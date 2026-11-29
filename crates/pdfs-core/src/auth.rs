@@ -44,6 +44,7 @@ use zeroize::Zeroizing;
 use crate::config::{APP_VERSION, AppDirs, USER_AGENT};
 use crate::error::{Error, Result};
 use crate::kernelkey;
+use crate::server::Server;
 
 /// How often a wrong mailbox password is asked for again before the login gives up.
 const MAILBOX_ATTEMPTS: u32 = 3;
@@ -90,9 +91,26 @@ pub struct StoredSession {
     /// two-password one. `None` means they are not stored here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_passphrases: Option<BTreeMap<String, String>>,
+    /// The API base URL of the server this session was made on, for one that
+    /// is not Proton's (see [`crate::server`]). `None` for Proton, and for
+    /// every blob written before self-hosted servers could be named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
 }
 
 impl StoredSession {
+    /// The server this session belongs to; `None` is Proton's.
+    ///
+    /// A value that does not read as a server address is an error, never
+    /// Proton: falling back would send this session's tokens to a server it
+    /// was not made on.
+    pub fn server(&self) -> Result<Option<Server>> {
+        match &self.server {
+            Some(url) => Server::parse(url),
+            None => Ok(None),
+        }
+    }
+
     fn to_params(&self) -> ResumeParameters {
         ResumeParameters {
             session_id: self.session_id.clone().into(),
@@ -110,7 +128,8 @@ impl StoredSession {
     }
 }
 
-fn client_config() -> ProtonClientConfiguration {
+/// The SDK configuration for `server`, `None` being Proton's.
+fn client_config(server: Option<&Server>) -> ProtonClientConfiguration {
     let (app_version, user_agent) = match AppDirs::new() {
         Ok(dirs) => {
             let config = dirs.load_config();
@@ -121,7 +140,11 @@ fn client_config() -> ProtonClientConfiguration {
         }
         Err(_) => (APP_VERSION.to_string(), USER_AGENT.to_string()),
     };
-    ProtonClientConfiguration::new(app_version).with_user_agent(user_agent)
+    let config = ProtonClientConfiguration::new(app_version).with_user_agent(user_agent);
+    match server {
+        Some(server) => config.with_base_url(server.base_url()),
+        None => config,
+    }
 }
 
 /// Run `op` on the session's keyring entry.
@@ -186,13 +209,17 @@ pub enum KeyState {
 ///
 /// A gated login fails with [`Error::HumanVerificationRequired`]; a front-end
 /// that can present the challenge should use [`login_interactive`] instead.
+///
+/// `server` is the server to sign in to, `None` being Proton's; the stored
+/// session keeps it, and every resume goes back there.
 pub async fn login(
+    server: Option<&Server>,
     username: &str,
     password: &str,
     get_totp: impl Fn() -> Result<String>,
     get_mailbox: impl Fn(u32) -> Result<Mailbox>,
 ) -> Result<()> {
-    login_verified(username, password, None, get_totp, get_mailbox).await
+    login_verified(server, username, password, None, get_totp, get_mailbox).await
 }
 
 /// [`login`], able to answer a human-verification gate rather than fail on it.
@@ -209,16 +236,18 @@ pub async fn login(
 /// challenge in a row means the token was rejected, and looping on it would trap
 /// the user in a CAPTCHA that never clears.
 pub async fn login_interactive(
+    server: Option<&Server>,
     username: &str,
     password: &str,
     get_totp: impl Fn() -> Result<String>,
     get_mailbox: impl Fn(u32) -> Result<Mailbox>,
     get_hv: impl FnOnce(HumanVerification) -> Result<HumanVerificationCredential>,
 ) -> Result<()> {
-    match login_verified(username, password, None, &get_totp, &get_mailbox).await {
+    match login_verified(server, username, password, None, &get_totp, &get_mailbox).await {
         Err(Error::HumanVerificationRequired(hv)) => {
             let credential = get_hv(*hv)?;
             login_verified(
+                server,
                 username,
                 password,
                 Some(&credential),
@@ -276,6 +305,7 @@ pub fn browser_verified(hv: &HumanVerification) -> HumanVerificationCredential {
 /// this. The login starts over from the SRP handshake rather than resuming: the
 /// gated attempt never got a session, and its `srp_session` is spent.
 pub async fn login_verified(
+    server: Option<&Server>,
     username: &str,
     password: &str,
     verification: Option<&HumanVerificationCredential>,
@@ -287,7 +317,7 @@ pub async fn login_verified(
     // still has the `locked` scope: after its first refresh it never will
     // again, and without them no later resume can unlock the key chain. See
     // `StoredSession::key_salts`.
-    let mut step = login::begin(client_config(), username, password, verification)
+    let mut step = login::begin(client_config(server), username, password, verification)
         .await
         .map_err(sign_in_error)?;
     let (unlocked, remember) = loop {
@@ -330,6 +360,7 @@ pub async fn login_verified(
         mailbox_password: String::new(),
         key_salts: unlocked.key_salts,
         key_passphrases: None,
+        server: server.map(|server| server.base_url().to_owned()),
     };
     keep_passphrases(stored, &unlocked.key_passphrases, remember)
 }
@@ -658,7 +689,10 @@ fn resume_stored(stored: &StoredSession) -> Result<ProtonApiSession> {
         refresh = %fingerprint(&resumed.refresh_token),
         "resuming the stored session"
     );
-    let session = ProtonApiSession::resume(client_config(), resumed.to_params())?;
+    let session = ProtonApiSession::resume(
+        client_config(stored.server()?.as_ref()),
+        resumed.to_params(),
+    )?;
     let sink = register_refresh_handler(&session, stored.refresh_token.clone());
     if let Some(tokens) = unsaved {
         let _ = sink.rotated(tokens);
@@ -1157,6 +1191,27 @@ mod tests {
         let written = serde_json::to_string(&stored).unwrap();
         assert!(!written.contains("hunter2"));
         assert!(!written.contains("mailbox_password"));
+    }
+
+    #[test]
+    fn a_session_remembers_its_server_and_older_blobs_are_protons() {
+        let proton: StoredSession = serde_json::from_str(&blob("")).unwrap();
+        assert_eq!(proton.server().unwrap(), None);
+        assert!(!serde_json::to_string(&proton).unwrap().contains("server"));
+
+        let own: StoredSession =
+            serde_json::from_str(&blob(r#","server":"http://127.0.0.1:8080/""#)).unwrap();
+        let server = own.server().unwrap().expect("a server");
+        assert_eq!(server.base_url(), "http://127.0.0.1:8080/");
+        let written = serde_json::to_string(&own).unwrap();
+        assert!(written.contains(r#""server":"http://127.0.0.1:8080/""#));
+        let config = client_config(Some(&server));
+        assert_eq!(config.base_url, "http://127.0.0.1:8080/");
+
+        // Never Proton's by default: that would hand these tokens to it.
+        let broken: StoredSession =
+            serde_json::from_str(&blob(r#","server":"not a url""#)).unwrap();
+        assert!(broken.server().is_err());
     }
 
     #[test]

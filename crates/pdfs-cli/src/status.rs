@@ -104,6 +104,7 @@ pub(super) fn cmd_status() -> Result<()> {
             "username": session.as_ref().map(|s| s.username.clone()),
             "user_id": session.as_ref().map(|s| s.user_id.clone()),
             "scopes": session.as_ref().map(|s| s.scopes.clone()),
+            "server": session.as_ref().and_then(|s| s.server.clone()),
             "keys": session.as_ref().map(|_| key_state_name()),
             "mount": mount,
         });
@@ -114,6 +115,9 @@ pub(super) fn cmd_status() -> Result<()> {
     match auth::load() {
         Ok(s) => {
             println!("Logged in as {} (user {})", s.username, s.user_id);
+            if let Some(server) = &s.server {
+                println!("Server: {server}");
+            }
             println!("Scopes: {}", s.scopes.join(", "));
             match key_state_name() {
                 "locked" => println!("Keys: locked — run `pdfs unlock`"),

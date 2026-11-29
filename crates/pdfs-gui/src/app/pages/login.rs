@@ -5,6 +5,10 @@ pub(crate) struct LoginState {
     // Login page.
     pub(crate) email: adw::EntryRow,
     pub(crate) password: adw::PasswordEntryRow,
+    /// Under "Advanced": the API address of a self-hosted server to sign in
+    /// to instead of Proton. Empty means Proton.
+    pub(crate) server: adw::EntryRow,
+    pub(crate) advanced: adw::ExpanderRow,
     pub(crate) login_button: gtk4::Button,
     /// Spins inside the Sign in button while a sign-in is running.
     pub(crate) login_spinner: Spinner,
@@ -36,6 +40,20 @@ pub(crate) fn build_login_page() -> (gtk4::Widget, LoginState) {
         .build();
     group.add(&email);
     group.add(&password);
+
+    let server = adw::EntryRow::builder()
+        .title(gettext("Server address"))
+        .input_purpose(gtk4::InputPurpose::Url)
+        .build();
+    let advanced = adw::ExpanderRow::builder()
+        .title(gettext("Advanced"))
+        .subtitle(gettext(
+            "Sign in to a self-hosted server instead of Proton. Leave the address empty to use Proton.",
+        ))
+        .build();
+    advanced.add_row(&server);
+    let advanced_group = adw::PreferencesGroup::new();
+    advanced_group.add(&advanced);
 
     let login_spinner = spinner();
     login_spinner.set_visible(false);
@@ -71,6 +89,7 @@ pub(crate) fn build_login_page() -> (gtk4::Widget, LoginState) {
     inner.set_margin_end(12);
     inner.append(&header);
     inner.append(&group);
+    inner.append(&advanced_group);
     inner.append(&login_button);
     inner.append(&login_status);
     let links = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
@@ -102,6 +121,8 @@ pub(crate) fn build_login_page() -> (gtk4::Widget, LoginState) {
         LoginState {
             email,
             password,
+            server,
+            advanced,
             login_button,
             login_spinner,
             login_status,
@@ -192,6 +213,17 @@ pub(crate) fn wire_login(ui: &Rc<Ui>) {
     ui.login
         .password
         .connect_entry_activated(move |_| btn.emit_clicked());
+    let btn = ui.login.login_button.clone();
+    ui.login
+        .server
+        .connect_entry_activated(move |_| btn.emit_clicked());
+
+    // The server of the last sign-in, so signing in again after a sign-out
+    // goes back to it without typing it again.
+    if let Some(url) = ui.dirs.load_config().server_url {
+        ui.login.server.set_text(&url);
+        ui.login.advanced.set_expanded(true);
+    }
 
     let ui = ui.clone();
     let button = ui.login.login_button.clone();
@@ -204,6 +236,16 @@ pub(crate) fn wire_login(ui: &Rc<Ui>) {
                 .set_text(&gettext("Enter your email and password."));
             return;
         }
+        let server = match pdfs_core::server::Server::parse(&ui.login.server.text()) {
+            Ok(server) => server,
+            Err(_) => {
+                ui.login.advanced.set_expanded(true);
+                ui.login.login_status.set_text(&gettext(
+                    "Enter a server address that starts with https:// or http://, or leave it empty to use Proton.",
+                ));
+                return;
+            }
+        };
 
         set_signing_in(&ui, true);
         ui.login.login_status.set_text(&gettext("Signing in…"));
@@ -212,7 +254,7 @@ pub(crate) fn wire_login(ui: &Rc<Ui>) {
             totp: totp_req_rx,
             hv: hv_req_rx,
             mailbox: mailbox_req_rx,
-        } = spawn_login(username, password);
+        } = spawn_login(server.clone(), username, password);
 
         // Surface the 2FA dialog only if the SDK actually asks for a code (i.e.
         // the account has 2FA enabled). The worker blocks until the dialog feeds
@@ -277,6 +319,7 @@ pub(crate) fn wire_login(ui: &Rc<Ui>) {
                 Ok(()) => {
                     ui.login.login_status.set_text("");
                     ui.login.password.set_text("");
+                    remember_server(server.as_ref()).await;
                     // Cache the new identity so `refresh` never hits the keyring.
                     // Read on a worker: a keyring that has to be unlocked first
                     // answers only once the user has, and the window must not
@@ -301,7 +344,28 @@ fn set_signing_in(ui: &Rc<Ui>, running: bool) {
     ui.login.login_button.set_sensitive(!running);
     ui.login.email.set_sensitive(!running);
     ui.login.password.set_sensitive(!running);
+    ui.login.advanced.set_sensitive(!running);
     ui.login.login_spinner.set_visible(running);
+}
+
+/// Keep the server just signed in to as the one the next sign-in uses. Best
+/// effort: the session already remembers its own server, so a config that
+/// cannot be written only costs typing the address again.
+async fn remember_server(server: Option<&pdfs_core::server::Server>) {
+    let chosen = server.map(|server| server.base_url().to_owned());
+    let saved = gio::spawn_blocking(move || {
+        let dirs = AppDirs::new()?;
+        let mut config = dirs.load_config();
+        if config.server_url == chosen {
+            return Ok(());
+        }
+        config.server_url = chosen;
+        dirs.save_config(&config)
+    })
+    .await;
+    if let Ok(Err(e)) = saved {
+        tracing::warn!("signed in, but the server choice was not saved: {e}");
+    }
 }
 
 /// What to tell the person when sign-in fails. Proton's own API messages are
@@ -371,7 +435,11 @@ pub(crate) struct LoginChannels {
 /// runtime. The returned [`LoginChannels`] carry the final result and the lazy
 /// prompts. Each login closure blocks the worker on a sender the UI answers, so
 /// a code is requested lazily and can't expire before the password proof.
-pub(crate) fn spawn_login(username: String, password: String) -> LoginChannels {
+pub(crate) fn spawn_login(
+    server: Option<pdfs_core::server::Server>,
+    username: String,
+    password: String,
+) -> LoginChannels {
     let (tx, rx) = async_channel::bounded(1);
     // Two, not one: a CAPTCHA-gated login restarts, so a 2FA account is asked
     // for a code on each attempt and a single slot would deadlock the worker.
@@ -391,6 +459,7 @@ pub(crate) fn spawn_login(username: String, password: String) -> LoginChannels {
         };
         let result = rt.block_on(async move {
             auth::login_interactive(
+                server.as_ref(),
                 &username,
                 &password,
                 || {
@@ -432,7 +501,22 @@ pub(crate) fn spawn_login(username: String, password: String) -> LoginChannels {
                 },
             )
             .await
-            .map_err(|e| login_error_message(&e))
+            .map_err(|e| match (&e, &server) {
+                // A self-hosted address that does not answer is far more
+                // often a typo or a stopped server than a lost connection.
+                (
+                    pdfs_core::Error::Proton(pdfs_core::proton_sdk::ProtonError::Transport(_)),
+                    Some(server),
+                ) => {
+                    let server = server.to_string();
+                    // Translators: {server} is a web address such as https://drive.example.org/.
+                    gettext_f(
+                        "Couldn't reach {server}. Check the address and that the server is running.",
+                        &[("server", &server)],
+                    )
+                }
+                _ => login_error_message(&e),
+            })
         });
         let _ = tx.send_blocking(result);
     });

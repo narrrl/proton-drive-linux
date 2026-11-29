@@ -159,6 +159,11 @@ enum Command {
         /// Without it the unlock lives in kernel memory for this session only.
         #[arg(long)]
         remember: bool,
+        /// Sign in to a self-hosted server that speaks the Drive API, by its
+        /// API base URL (such as `https://drive.example.org/`), instead of
+        /// Proton. Remembered for later sign-ins; `--server proton` goes back.
+        #[arg(long, value_name = "URL")]
+        server: Option<String>,
     },
     /// Enter the mailbox password of a two-password account so the daemon can
     /// unlock your files. Needed once per login session.
@@ -1091,7 +1096,11 @@ fn main() -> Result<()> {
         pdfs_core::kernelkey::forbid_dumps();
     }
     match cli.command {
-        Command::Login { username, remember } => cmd_login(username, remember),
+        Command::Login {
+            username,
+            remember,
+            server,
+        } => cmd_login(username, remember, server),
         Command::Unlock { remember } => cmd_unlock(remember),
         Command::Lock { forget } => cmd_lock(forget),
         Command::Logout { yes } => cmd_logout(yes),

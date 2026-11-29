@@ -11,9 +11,32 @@ pub(super) fn prompt_line(label: &str) -> Result<String> {
     Ok(line.trim().to_owned())
 }
 
-pub(super) fn cmd_login(username: Option<String>, remember: bool) -> Result<()> {
+pub(super) fn cmd_login(
+    username: Option<String>,
+    remember: bool,
+    server: Option<String>,
+) -> Result<()> {
+    // `--server` replaces the remembered choice; without it the last one holds.
+    let dirs = AppDirs::new()?;
+    let mut config = dirs.load_config();
+    let server = match &server {
+        Some(url) => pdfs_core::server::Server::parse(url)?,
+        None => config.resolved_server()?,
+    };
+    if let Some(server) = &server {
+        println!("Signing in to {server}");
+        if server.is_plaintext() {
+            eprintln!(
+                "warning: {server} is plain http, so the session tokens cross the network \
+                 unencrypted. Your files stay end-to-end encrypted, but anyone on the way \
+                 can use the session. Put the server behind https."
+            );
+        }
+    }
+
     let username = match username {
         Some(u) => u,
+        None if server.is_some() => prompt_line("Email or username")?,
         None => prompt_line("Proton email")?,
     };
     let password = rpassword::prompt_password("Password: ").context("read password")?;
@@ -42,6 +65,7 @@ pub(super) fn cmd_login(username: Option<String>, remember: bool) -> Result<()> 
 
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(auth::login_interactive(
+        server.as_ref(),
         &username,
         &password,
         get_totp,
@@ -49,6 +73,14 @@ pub(super) fn cmd_login(username: Option<String>, remember: bool) -> Result<()> 
         get_hv,
     ))
     .map_err(login_failure)?;
+
+    let chosen = server.as_ref().map(|server| server.base_url().to_owned());
+    if config.server_url != chosen {
+        config.server_url = chosen;
+        if let Err(e) = dirs.save_config(&config) {
+            eprintln!("warning: signed in, but the server choice was not saved: {e}");
+        }
+    }
 
     // A daemon that is already up is parked in `wait_for_session`, sleeping
     // between keyring checks; restart it so the mount appears now instead of
