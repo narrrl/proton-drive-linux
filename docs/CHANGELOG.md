@@ -11,6 +11,14 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Changed
+
+- **A download is no longer held up by HTTP/2 flow control.** proton-sdk and proton-drive-rs
+  0.12.11 let Proton send 8 MiB of one response and 32 MiB across a connection before the
+  client has read them, instead of 2 MiB and 5 MiB. A 4 MiB block used to stop twice for a
+  round trip, which held one block download near 9 MiB/s at 150 ms whatever the link could
+  carry. Opening a file that is not cached locally and syncing large files down both gain.
+
 ## [4.0.0] — 2026-11-28
 
 4.0.0 splits the daemon into services that each own their state. The sync engine, the mounted
