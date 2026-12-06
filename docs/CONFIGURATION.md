@@ -93,6 +93,7 @@ fix it.
 | `proton_theme` | bool | follow system | General → Appearance | Proton's colours instead of the system theme |
 | `online_map` | bool | `false` | General → Appearance | Street map for Places from OpenFreeMap |
 | `tray_hidden` | bool | `false` | General → Appearance | Hide the tray icon |
+| `tray_icon_style` | `automatic` / `light` / `dark` | `automatic` | General → Appearance → Tray icon color | `automatic` uses icons that take the panel's text colour. `light` and `dark` keep a fixed colour, for panels that do not recolour icons |
 | `update_check` | bool | `false` | General → Updates | Ask GitHub once a day for a newer release and show it over the sidebar. Not offered where a package manager installs updates |
 | `update_last_checked` | Unix seconds | none | — | Written by the update check, so a restart does not ask again within a day |
 | `update_latest` | version | none | — | The latest release the update check found |

@@ -11,6 +11,14 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Added
+
+- **A tray icon you can see on a dark panel.** Some panels, such as Quickshell-based shells on
+  Niri, do not recolour the tray's icons and drew them dark grey. **Preferences → General →
+  Appearance → Tray icon color** now offers **Light, for dark panels** and **Dark, for light
+  panels** next to **Automatic**, and the running tray switches at once. The config key is
+  `tray_icon_style` (#222).
+
 ### Changed
 
 - **A download is no longer held up by HTTP/2 flow control.** proton-sdk and proton-drive-rs
