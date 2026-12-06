@@ -11,6 +11,13 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+## [4.1.0] — 2026-12-06
+
+Downloads are faster on links with some latency, and the tray icon can keep a light or dark colour
+on panels that do not recolour it.
+
+Schema: **52**, unchanged.
+
 ### Added
 
 - **A tray icon you can see on a dark panel.** Some panels, such as Quickshell-based shells on
@@ -2707,6 +2714,7 @@ First stable release: FUSE files-on-demand mount, sync daemon under `proton-driv
 - The outstanding FUSE defects tracked in `docs/BUGS.md`, plus a truncate defect, validated
   by a new POSIX compliance suite for the filesystem.
 
+[4.1.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.1.0
 [4.0.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.0.0
 [3.10.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v3.10.0
 [3.9.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v3.9.0
