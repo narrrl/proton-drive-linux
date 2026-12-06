@@ -25,7 +25,7 @@ cargo build --workspace
 
 GUI and FUSE targets need the GTK4, libadwaita, WebKitGTK 6, libsecret, D-Bus, and FUSE3
 development packages listed in [`docs/INSTALL.md`](docs/INSTALL.md#build-dependencies). Minimum
-supported Rust version is 1.96. [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md#running-from-source)
+supported Rust version is 1.99. [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md#running-from-source)
 explains how to run your build next to, or instead of, the installed service.
 
 ## Quality gates

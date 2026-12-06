@@ -34,9 +34,9 @@ jobs:
             libdbus-1-dev
 
       - name: Set up Rust
-        uses: actions-rust-lang/setup-rust-toolchain@v1
+        uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
-          toolchain: '1.96'
+          toolchain: '1.99'
           components: rustfmt, clippy
           cache: false
 
@@ -95,9 +95,9 @@ jobs:
             rpm
 
       - name: Set up Rust
-        uses: actions-rust-lang/setup-rust-toolchain@v1
+        uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
-          toolchain: '1.96'
+          toolchain: '1.99'
           cache: false
 
       # Restores the release-profile dependencies that CI builds on main.
@@ -263,11 +263,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v32
 
       # Pulls from the project's binary cache, and pushes what this run built
       # when the token is there; a fork's pull request has none and only pulls.
-      - uses: cachix/cachix-action@v17
+      - uses: cachix/cachix-action@v18
         with:
           name: proton-drive-linux
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}

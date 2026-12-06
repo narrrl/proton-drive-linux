@@ -39,5 +39,5 @@ copr-cli build narl-rs/proton-drive-linux ~/rpmbuild/SRPMS/proton-drive-linux-*.
 ## Project settings
 
 - Chroots: `fedora-44-x86_64`, `fedora-45-x86_64` and `fedora-rawhide-x86_64`. The spec is
-  `ExclusiveArch: x86_64` and needs `rust >= 1.96`.
+  `ExclusiveArch: x86_64` and needs `rust >= 1.99`.
 - Network access in builds: off.

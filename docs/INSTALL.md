@@ -326,7 +326,7 @@ session.
 | GTK / libadwaita | GTK 4.12, libadwaita 1.5 (1.8 or newer gets the newest widgets) |
 | WebKitGTK | 6.0, used only for the CAPTCHA page during sign-in |
 | Secret Service | GNOME Keyring, KWallet, KeePassXC, or another provider of `org.freedesktop.secrets` |
-| Rust | 1.96 |
+| Rust | 1.99 |
 
 The session is stored only in the Secret Service. Without a running provider, sign-in succeeds
 but cannot be saved, and the service cannot start unattended.
@@ -353,7 +353,7 @@ sudo dnf install -y cargo rust gettext pkgconf-pkg-config fuse3-devel gtk4-devel
 sudo pacman -S --needed rust gettext pkgconf fuse3 gtk4 libadwaita webkitgtk-6.0 libsecret dbus
 ```
 
-If your distribution ships a Rust older than 1.96, install a newer one with
+If your distribution ships a Rust older than 1.99, install a newer one with
 [rustup](https://rustup.rs).
 
 ### Compile

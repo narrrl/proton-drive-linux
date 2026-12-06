@@ -29,6 +29,9 @@ pub(crate) struct SessionCells {
     /// Registration happens earlier for the primary drain, so registration
     /// alone cannot answer whether the location is mounted.
     pub(crate) session_live: Arc<AtomicBool>,
+    /// Set by `Filesystem::destroy` once the kernel connection is gone, which
+    /// is how the mount loop tells that something else unmounted it.
+    pub(crate) ended: Arc<AtomicBool>,
 }
 
 impl SessionCells {
@@ -38,6 +41,7 @@ impl SessionCells {
             root: Arc::new(OnceLock::new()),
             notifier: Arc::new(OnceLock::new()),
             session_live: Arc::new(AtomicBool::new(false)),
+            ended: Arc::new(AtomicBool::new(false)),
         }
     }
 

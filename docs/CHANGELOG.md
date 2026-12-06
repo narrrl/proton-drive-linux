@@ -26,6 +26,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   client has read them, instead of 2 MiB and 5 MiB. A 4 MiB block used to stop twice for a
   round trip, which held one block download near 9 MiB/s at 150 ms whatever the link could
   carry. Opening a file that is not cached locally and syncing large files down both gain.
+- **Building from source needs Rust 1.99 or newer**, up from 1.96. Fedora 44 and newer, Arch and
+  nixos-unstable already ship it. Dependencies are updated to their newest releases, among them
+  fuser 0.19, notify 9, gettext-rs 0.9 and lofty 0.26.
 
 ## [4.0.0] — 2026-11-28
 

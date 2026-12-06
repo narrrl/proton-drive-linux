@@ -834,7 +834,7 @@ pub(crate) fn mount_with(
                 break MountOutcome::ResumeStored;
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                if bg.guard.is_finished() {
+                if core.session.ended.load(Ordering::Acquire) {
                     info!("mount ended externally");
                     core.mounts.lock().close();
                     if let Err(e) = teardown_session(&core.session.session_live, || bg.join()) {
