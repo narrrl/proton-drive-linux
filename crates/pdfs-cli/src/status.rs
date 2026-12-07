@@ -313,6 +313,28 @@ pub(super) fn effect_line(intent: &pdfs_core::control::EffectIntent) -> String {
 }
 
 /// A wait, in ms below a second, where most admission waits fall.
+/// How many lines of [`Diagnostics::db_writer`](pdfs_core::control::Diagnostics)
+/// `pdfs diagnostics` prints; `--json` has them all.
+const DB_WRITER_SHOWN: usize = 12;
+
+/// One place that takes the database's write connection, in `pdfs diagnostics`:
+/// `ops.rs:629: 120 times, held 2s in total, 80ms at most; waited 4s, 1s at most`.
+pub(super) fn db_writer_line(site: &pdfs_core::control::DbWriterSite) -> String {
+    let mut line = format!(
+        "{}: {} times, held {} in total, {} at most; waited {}, {} at most",
+        site.site,
+        site.count,
+        wait_ms(site.held_ms),
+        wait_ms(site.longest_hold_ms),
+        wait_ms(site.waited_ms),
+        wait_ms(site.longest_wait_ms),
+    );
+    if let Some(ms) = site.holding_ms {
+        line.push_str(&format!(" (holding it for {})", wait_ms(ms)));
+    }
+    line
+}
+
 fn wait_ms(ms: u64) -> String {
     if ms < 1000 {
         format!("{ms}ms")
@@ -410,6 +432,29 @@ pub(super) fn cmd_diagnostics() -> Result<()> {
                         "  {:<38} {:>7} calls {:>5} failed  {:>9} ms total {:>7} ms longest",
                         call.call, call.count, call.errors, call.total_ms, call.longest_ms,
                     );
+                }
+            }
+            if !d.fuse_jobs.is_empty() {
+                println!("mount requests on the worker pool since start:");
+                for job in &d.fuse_jobs {
+                    println!(
+                        "  {:<12} {:>7} times, served {:>6} in total, {:>6} at most; queued {:>6}, {:>6} at most",
+                        job.label,
+                        job.count,
+                        wait_ms(job.served_ms),
+                        wait_ms(job.longest_served_ms),
+                        wait_ms(job.queued_ms),
+                        wait_ms(job.longest_queued_ms),
+                    );
+                }
+            }
+            if !d.db_writer.is_empty() {
+                println!("database writes since start, by the line that took the connection:");
+                for site in d.db_writer.iter().take(DB_WRITER_SHOWN) {
+                    println!("  {}", db_writer_line(site));
+                }
+                if d.db_writer.len() > DB_WRITER_SHOWN {
+                    println!("  and {} more", d.db_writer.len() - DB_WRITER_SHOWN);
                 }
             }
             if d.upload_paths.iter().any(|stat| stat.count > 0) {
@@ -562,9 +607,31 @@ pub(super) fn cmd_cache_inspect(deep: bool) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use pdfs_core::control::{AdmissionLoad, EffectIntent};
+    use pdfs_core::control::{AdmissionLoad, DbWriterSite, EffectIntent};
 
-    use super::{admission_line, effect_line};
+    use super::{admission_line, db_writer_line, effect_line};
+
+    #[test]
+    fn a_db_writer_line_says_who_held_the_connection() {
+        let site = DbWriterSite {
+            site: "ops.rs:629".into(),
+            count: 120,
+            waited_ms: 4_000,
+            longest_wait_ms: 1_200,
+            held_ms: 2_500,
+            longest_hold_ms: 80,
+            holding_ms: None,
+        };
+        assert_eq!(
+            db_writer_line(&site),
+            "ops.rs:629: 120 times, held 2s in total, 80ms at most; waited 4s, 1s at most"
+        );
+        let holding = DbWriterSite {
+            holding_ms: Some(19_000),
+            ..site
+        };
+        assert!(db_writer_line(&holding).ends_with(" (holding it for 19s)"));
+    }
 
     #[test]
     fn an_effect_line_says_what_waits_and_why() {

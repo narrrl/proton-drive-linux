@@ -10,10 +10,10 @@
 //! trip waits behind megabytes of transfer (audit A6). Some threads are
 //! therefore reserved for metadata and never accept a transfer.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 use tracing::warn;
@@ -70,6 +70,20 @@ type Job = Box<dyn FnOnce() + Send + 'static>;
 struct Queued {
     label: &'static str,
     job: Job,
+    /// When [`Workers::run`] queued it, for the wait in [`JobStat`].
+    queued_at: Instant,
+}
+
+/// How the jobs of one label fared since start: how long they waited for a
+/// worker and how long they ran. A slow `create` on the mount is one of the
+/// two; which one says whether the pool or the job is the cost.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct JobStat {
+    pub(crate) count: u64,
+    pub(crate) queued: Duration,
+    pub(crate) longest_queued: Duration,
+    pub(crate) served: Duration,
+    pub(crate) longest_served: Duration,
 }
 
 /// Which lane a job belongs in.
@@ -139,6 +153,9 @@ pub(crate) struct PoolSnapshot {
     pub(crate) transfer_queued: usize,
     pub(crate) meta_completed: u64,
     pub(crate) transfer_completed: u64,
+    /// Every label run since start, the one with the most time served first.
+    /// Empty when a worker was recording at that moment.
+    pub(crate) jobs: Vec<(&'static str, JobStat)>,
 }
 
 /// The queues and the two wait sets over them.
@@ -166,6 +183,9 @@ struct Pool {
     transfer_completed: AtomicU64,
     slots: Vec<Slot>,
     started: Instant,
+    /// [`JobStat`] per label. A worker holds it for one map update after each
+    /// job; a snapshot only `try_lock`s it.
+    jobs: Mutex<HashMap<&'static str, JobStat>>,
 }
 
 impl Pool {
@@ -213,6 +233,7 @@ impl Workers {
                 .map(|name| Slot::new(name.clone(), 0))
                 .collect(),
             started: Instant::now(),
+            jobs: Mutex::new(HashMap::new()),
         });
         let mut handles = Vec::with_capacity(n);
         for (i, name) in names.iter().enumerate() {
@@ -255,7 +276,10 @@ impl Workers {
                             Lane::Transfer => inner.transfer_queued.fetch_sub(1, Ordering::Relaxed),
                         };
                         let slot = &inner.slots[i];
-                        *slot.label.lock() = queued.label;
+                        let label = queued.label;
+                        let started = Instant::now();
+                        let waited = started - queued.queued_at;
+                        *slot.label.lock() = label;
                         slot.since_ms.store(inner.now_ms(), Ordering::Relaxed);
                         slot.busy.store(true, Ordering::Relaxed);
                         // A panicking handler must not cost the pool a worker
@@ -283,6 +307,16 @@ impl Workers {
                         // the same check — an SDK-side `.lock().unwrap()`
                         // silently invalidates this comment.
                         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(queued.job));
+                        let served = started.elapsed();
+                        {
+                            let mut jobs = inner.jobs.lock();
+                            let stat = jobs.entry(label).or_default();
+                            stat.count += 1;
+                            stat.queued += waited;
+                            stat.longest_queued = stat.longest_queued.max(waited);
+                            stat.served += served;
+                            stat.longest_served = stat.longest_served.max(served);
+                        }
                         slot.busy.store(false, Ordering::Relaxed);
                         slot.since_ms.store(inner.now_ms(), Ordering::Relaxed);
                         *slot.label.lock() = "";
@@ -377,6 +411,7 @@ impl Workers {
         let queued = Queued {
             label,
             job: Box::new(job),
+            queued_at: Instant::now(),
         };
         let depth = match lane {
             Lane::Meta => {
@@ -441,8 +476,16 @@ impl Workers {
                 }
             })
             .collect();
+        let mut jobs: Vec<(&'static str, JobStat)> = self
+            .inner
+            .jobs
+            .try_lock()
+            .map(|jobs| jobs.iter().map(|(label, stat)| (*label, *stat)).collect())
+            .unwrap_or_default();
+        jobs.sort_by(|a, b| b.1.served.cmp(&a.1.served).then(a.0.cmp(b.0)));
         PoolSnapshot {
             workers,
+            jobs,
             meta_queued: self.inner.meta_queued.load(Ordering::Relaxed),
             transfer_queued: self.inner.transfer_queued.load(Ordering::Relaxed),
             meta_completed: self.inner.meta_completed.load(Ordering::Relaxed),
