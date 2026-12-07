@@ -41,6 +41,7 @@ pub(crate) fn is_stale_mount(path: &Path) -> bool {
 pub(super) struct SecondaryMount {
     session: BackgroundSession,
     conn: Option<u32>,
+    mountpoint: PathBuf,
     session_live: Arc<AtomicBool>,
 }
 
@@ -113,18 +114,20 @@ impl SecondaryMount {
     pub(super) fn new(
         session: BackgroundSession,
         conn: Option<u32>,
+        mountpoint: PathBuf,
         session_live: Arc<AtomicBool>,
     ) -> Self {
         Self {
             session,
             conn,
+            mountpoint,
             session_live,
         }
     }
 
     pub(super) fn teardown(self) -> std::io::Result<()> {
         teardown_session(&self.session_live, || {
-            umount_session_unblocked(self.session, self.conn)
+            umount_session_unblocked(self.session, self.conn, &self.mountpoint)
         })
     }
 }
@@ -163,14 +166,27 @@ pub(super) fn abort_fuse_connection(id: u32) {
 /// its connection first (so the session loop exits promptly), then lazily
 /// unmount and join. `conn` is the id captured at mount time; `None` skips the
 /// abort and just unmounts (a healthy idle mount joins on its own `Destroy`).
+///
+/// fuser (0.19 on) leaves a mount alone whose connection has already ended, so
+/// after the abort its `umount_and_join` only joins, and the kernel mount stays
+/// behind as a dead endpoint (ENOTCONN) that the next start trips over. The
+/// lazy unmount after it removes that mount. It runs whenever the connection
+/// was aborted, without first asking whether the mount is dead: the kernel
+/// answers a `stat` of the mount's root from its attribute cache for a while,
+/// so the dead mount still looks alive.
 pub(super) fn umount_session_unblocked(
     session: BackgroundSession,
     conn: Option<u32>,
+    mountpoint: &Path,
 ) -> std::io::Result<()> {
     if let Some(id) = conn {
         abort_fuse_connection(id);
     }
-    session.umount_and_join()
+    let joined = session.umount_and_join();
+    if conn.is_some() {
+        lazy_unmount(mountpoint);
+    }
+    joined
 }
 
 /// Best-effort teardown of a stale mount left behind by a crashed daemon. A
@@ -180,6 +196,15 @@ pub(super) fn umount_session_unblocked(
 /// when the old mount is still busy. Swallow all output/errors: if there is no
 /// stale mount this is simply a no-op.
 pub(super) fn clear_stale_mount(mountpoint: &Path) {
+    if lazy_unmount(mountpoint) {
+        info!(mountpoint = %mountpoint.display(), "cleared stale mount before remount");
+    }
+}
+
+/// `fusermount3 -u -z` on `mountpoint`, falling back to `fusermount`. Whether
+/// either one unmounted something; output and errors are swallowed, since a
+/// path with nothing mounted on it fails too.
+fn lazy_unmount(mountpoint: &Path) -> bool {
     for bin in ["fusermount3", "fusermount"] {
         let ok = std::process::Command::new(bin)
             .arg("-u")
@@ -191,10 +216,10 @@ pub(super) fn clear_stale_mount(mountpoint: &Path) {
             .map(|s| s.success())
             .unwrap_or(false);
         if ok {
-            info!(mountpoint = %mountpoint.display(), "cleared stale mount before remount");
-            return;
+            return true;
         }
     }
+    false
 }
 
 /// Make sure `mountpoint` is a directory a mount can go on, clearing a dead
@@ -712,7 +737,7 @@ pub(crate) fn mount_with(
                     }
                 }
                 if let Err(unmount_error) = teardown_session(&core.session.session_live, || {
-                    umount_session_unblocked(bg, main_conn)
+                    umount_session_unblocked(bg, main_conn, mountpoint)
                 }) {
                     warn!(error = %unmount_error, "unmount after control startup failure failed");
                 }
@@ -815,7 +840,7 @@ pub(crate) fn mount_with(
                 info!("stop requested; unmounting");
                 core.mounts.lock().close();
                 if let Err(e) = teardown_session(&core.session.session_live, || {
-                    umount_session_unblocked(bg, main_conn)
+                    umount_session_unblocked(bg, main_conn, mountpoint)
                 }) {
                     warn!(error = %e, "umount_and_join failed");
                 }
@@ -827,14 +852,14 @@ pub(crate) fn mount_with(
                 info!("unmounting to resume the stored session");
                 core.mounts.lock().close();
                 if let Err(e) = teardown_session(&core.session.session_live, || {
-                    umount_session_unblocked(bg, main_conn)
+                    umount_session_unblocked(bg, main_conn, mountpoint)
                 }) {
                     warn!(error = %e, "umount_and_join failed");
                 }
                 break MountOutcome::ResumeStored;
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                if bg.guard.is_finished() {
+                if core.session.ended.load(Ordering::Acquire) {
                     info!("mount ended externally");
                     core.mounts.lock().close();
                     if let Err(e) = teardown_session(&core.session.session_live, || bg.join()) {

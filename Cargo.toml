@@ -3,22 +3,19 @@ resolver = "2"
 members = ["crates/pdfs-core", "crates/pdfs-store", "crates/pdfs-drive", "crates/pdfs-sync", "crates/pdfs-sched", "crates/pdfs-vfs", "crates/pdfs-fuse", "crates/pdfs-daemon", "crates/pdfs-cli", "crates/pdfs-gui"]
 
 [workspace.package]
-version = "4.0.0"
+version = "4.1.0"
 edition = "2024"
 license = "MIT"
 authors = ["Nils Pukropp <contact@narl.io>"]
-rust-version = "1.96"
+rust-version = "1.99"
 repository = "https://github.com/narrrl/proton-drive-linux"
 homepage = "https://proton-drive.narl.io"
-readme = "README.md"
-keywords = ["proton", "drive", "fuse", "sync", "linux"]
-categories = ["filesystem", "command-line-utilities"]
 
 [workspace.dependencies]
-proton-sdk = { version = "0.12.11" }
-proton-drive-rs = { version = "0.12.11" }
-proton-gallery-app-rs = "0.1.0"
-proton-gallery-rs = "0.1.5"
+proton-sdk = { version = "0.14" }
+proton-drive-rs = { version = "0.14" }
+proton-gallery-app-rs = "0.2"
+proton-gallery-rs = "0.2"
 proton-map-rs = "0.1.0"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 
@@ -64,21 +61,21 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # Cover pictures of songs, read from their tags (ID3, FLAC, Ogg, MP4, APE) for
 # the song's thumbnail. Its default feature is required: 0.25 does not build
 # without it.
-lofty = "0.25"
-rusqlite = { version = "0.41", features = ["bundled"] }
+lofty = "0.26"
+rusqlite = { version = "0.43", features = ["bundled"] }
 # keyring 4 split into `keyring-core` plus per-platform stores. The libdbus
 # Secret Service store is the one keyring 3's `sync-secret-service` wrapped, and
 # with no `target` it matches items v3 wrote, so existing logins survive.
 keyring-core = "1"
 # The keyring store all three apps share: reconnects after a Secret Service
 # restart (B285) and replaces items instead of editing them (B291).
-proton-auth-rs = "0.1.1"
-proton-base-rs = "0.1"
-proton-media-rs = "0.1.1"
+proton-auth-rs = "0.2"
+proton-base-rs = "0.2"
+proton-media-rs = "0.3"
 dbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
 # The same Secret Service client the store wraps, used directly to replace an
 # item instead of editing it, which oo7 before 0.7.0 kept only in memory (B291).
-dbus-secret-service = { version = "4.1", features = ["crypto-rust"] }
+dbus-secret-service = { version = "4.2", features = ["crypto-rust"] }
 clap = { version = "4", features = ["derive"] }
 # `unstable-dynamic`: Tab calls `pdfs` back, so arguments complete from the
 # running service. Only `pdfs-cli/src/complete.rs` uses it.
@@ -86,7 +83,7 @@ clap_complete = { version = "4.6", features = ["unstable-dynamic"] }
 rpassword = "7"
 async-trait = "0.1"
 futures = "0.3"
-fuser = "0.18"
+fuser = "0.19"
 libc = "0.2"
 
 [profile.release]

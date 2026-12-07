@@ -13,7 +13,7 @@ on:
       fedora:
         description: 'Fedora release to build on'
         required: false
-        default: '44'
+        default: '45'
         type: string
       prerelease:
         description: 'Also publish a pre-release anyone can download without a GitHub login'
@@ -44,11 +44,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # Fedora's packaged Rust can trail the workspace's minimum (1.96).
+      # Fedora's packaged Rust can trail the workspace's minimum (1.99).
       - name: Set up Rust
-        uses: actions-rust-lang/setup-rust-toolchain@v1
+        uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
-          toolchain: '1.96'
+          toolchain: '1.99'
           cache: false
 
       - name: Cache Cargo target

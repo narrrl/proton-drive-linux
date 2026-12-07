@@ -2405,6 +2405,50 @@ pub struct Diagnostics {
     /// answer in time, or from a daemon that predates the field.
     #[serde(default)]
     pub effects: Option<EffectReport>,
+    /// Each place in the daemon that took the database's one write connection
+    /// since start, the longest holder in total first. A slow create or rename
+    /// on the mount is usually a wait here. Empty from a daemon that predates
+    /// the field.
+    #[serde(default)]
+    pub db_writer: Vec<DbWriterSite>,
+    /// The mount's requests that ran on the worker pool since start, by kind,
+    /// the kind with the most time served first. Empty from a daemon that
+    /// predates the field.
+    #[serde(default)]
+    pub fuse_jobs: Vec<FuseJobStat>,
+}
+
+/// One kind of mount request served on the worker pool, in
+/// [`Diagnostics::fuse_jobs`].
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+pub struct FuseJobStat {
+    /// The request, such as `create` or `read`.
+    pub label: String,
+    pub count: u64,
+    /// The time its requests waited for a worker, in total and at most, in ms.
+    pub queued_ms: u64,
+    pub longest_queued_ms: u64,
+    /// The time they took once a worker had them, in total and at most, in ms.
+    pub served_ms: u64,
+    pub longest_served_ms: u64,
+}
+
+/// One source line that takes the database's write connection, in
+/// [`Diagnostics::db_writer`].
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+pub struct DbWriterSite {
+    /// The file and line that took it, such as `ops.rs:629`.
+    pub site: String,
+    /// How many times it took the connection and gave it back.
+    pub count: u64,
+    /// The time it waited for the connection, in total and at most, in ms.
+    pub waited_ms: u64,
+    pub longest_wait_ms: u64,
+    /// The time it held the connection, in total and at most, in ms.
+    pub held_ms: u64,
+    pub longest_hold_ms: u64,
+    /// How long it has held the connection so far, when it holds it now.
+    pub holding_ms: Option<u64>,
 }
 
 /// The mirror effects not settled yet, in [`Diagnostics::effects`].

@@ -24,7 +24,6 @@
 //! and never name a submodule.
 
 use parking_lot::Mutex;
-use pdfs_core::lockrank::{Rank, Ranked, RankedGuard};
 use rusqlite::Connection;
 
 use pdfs_core::{Error, Result};
@@ -50,6 +49,7 @@ mod state;
 mod sync;
 mod trash;
 mod utils;
+pub(crate) mod writer;
 
 pub use albums::StoredAlbum;
 pub use cache::CacheEntryInput;
@@ -99,10 +99,10 @@ const WAL_AUTOCHECKPOINT_PAGES: i64 = 500;
 
 /// Handle to the unified metadata database.
 ///
-/// Cheap to wrap in an `Arc`; clone the `Arc`, not this. All access goes through
-/// the inner `Mutex<Connection>`.
+/// Cheap to wrap in an `Arc`; clone the `Arc`, not this. All writes go through
+/// [`writer::Writer`], which times each place that takes the connection.
 pub struct Db {
-    conn: Ranked<Connection>,
+    conn: writer::Writer,
     /// Read-only connections for `SELECT`-only methods. `None` for an in-memory
     /// database, where a second connection would open a different, empty one —
     /// those fall back to the write connection.
@@ -163,7 +163,7 @@ impl ReadPool {
 /// for `self.read()?` and nothing else.
 pub(super) struct Reader<'a> {
     pooled: Option<Connection>,
-    writer: Option<RankedGuard<'a, Connection>>,
+    writer: Option<writer::WriterGuard<'a>>,
     pool: Option<&'a ReadPool>,
 }
 
@@ -195,10 +195,10 @@ impl Drop for Reader<'_> {
 /// reachable; losing that row loses a write `close()` already reported as
 /// done. A FULL commit syncs the WAL, which covers every NORMAL commit before
 /// it as well.
-pub(super) struct Durable<'a>(RankedGuard<'a, Connection>);
+pub(super) struct Durable<'a>(writer::WriterGuard<'a>);
 
 impl<'a> Durable<'a> {
-    pub(super) fn new(conn: RankedGuard<'a, Connection>) -> Result<Self> {
+    pub(super) fn new(conn: writer::WriterGuard<'a>) -> Result<Self> {
         conn.pragma_update(None, "synchronous", "FULL")?;
         Ok(Self(conn))
     }
@@ -294,7 +294,7 @@ impl Db {
             Err(e) => return Err(e),
         };
         let db = Self {
-            conn: Ranked::new(Rank::DbWriter, conn),
+            conn: writer::Writer::new(conn),
             // No pool for `:memory:`. A second connection to that name is a
             // second, empty database rather than another view of this one, so
             // every routed read would find a schema that does not exist.
@@ -319,8 +319,16 @@ impl Db {
 
     /// The write connection for a commit that accepts a user's change into
     /// the queue. See [`Durable`].
+    #[track_caller]
     pub(super) fn durable(&self) -> Result<Durable<'_>> {
         Durable::new(self.conn.lock())
+    }
+
+    /// Each source line that took the write connection since start: how often,
+    /// how long it waited for it and how long it held it, the longest holder
+    /// in total first. The line holding it now carries `holding_ms`.
+    pub fn writer_sites(&self) -> Vec<pdfs_core::control::DbWriterSite> {
+        self.conn.sites()
     }
 
     /// A connection for a `SELECT`-only method.
@@ -391,7 +399,7 @@ impl Db {
         conn.pragma_update(None, "wal_autocheckpoint", WAL_AUTOCHECKPOINT_PAGES)?;
 
         let db = Self {
-            conn: Ranked::new(Rank::DbWriter, conn),
+            conn: writer::Writer::new(conn),
             readers: None,
             _single_writer: None,
             run: next_run(),
@@ -416,7 +424,7 @@ impl Db {
         // connection unless explicitly enabled.
         conn.pragma_update(None, "foreign_keys", "ON")?;
         let db = Self {
-            conn: Ranked::new(Rank::DbWriter, conn),
+            conn: writer::Writer::new(conn),
             readers: None,
             _single_writer: None,
             run: next_run(),

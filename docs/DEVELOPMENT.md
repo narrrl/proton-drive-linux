@@ -14,7 +14,7 @@ for how the pieces fit together.
 
 ## Setup
 
-You need Rust 1.96 or newer and the native development packages listed under
+You need Rust 1.99 or newer and the native development packages listed under
 [Build dependencies](INSTALL.md#build-dependencies) for your distribution. Then:
 
 ```bash

@@ -18,30 +18,15 @@ use pdfs_core::control::{
 };
 use pdfs_core::service;
 
-mod account;
-mod complete;
-mod diagnose;
-mod files;
-mod journal;
-mod photos;
-mod sharing;
-mod status;
-mod sync;
-
-use account::*;
-use diagnose::*;
-use files::*;
-use photos::*;
-use sharing::*;
-use status::*;
-use sync::*;
-
 /// `println!` for this binary, shadowing std's, which panics when stdout is
 /// closed: `pdfs ls | head` ended in a "Broken pipe" panic once `head` had its
 /// lines. This one hands the failure to [`stdout_written`] instead.
 ///
 /// Restoring the default `SIGPIPE` would also stop the panic, but the same
 /// binary runs the daemon, which must not die when a socket's peer goes away.
+///
+/// Defined before the `mod` lines below: a `macro_rules!` only reaches the
+/// modules declared after it, and the command modules print too.
 macro_rules! println {
     ($($arg:tt)*) => {{
         use std::io::Write as _;
@@ -68,6 +53,24 @@ fn stdout_written(result: std::io::Result<()>) {
         std::process::exit(1);
     }
 }
+
+mod account;
+mod complete;
+mod diagnose;
+mod files;
+mod journal;
+mod photos;
+mod sharing;
+mod status;
+mod sync;
+
+use account::*;
+use diagnose::*;
+use files::*;
+use photos::*;
+use sharing::*;
+use status::*;
+use sync::*;
 
 #[derive(Parser)]
 #[command(

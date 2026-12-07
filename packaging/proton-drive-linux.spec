@@ -10,7 +10,7 @@
 # Match Arch PKGBUILD `!lto` — LTO has broken some GTK/Rust links in practice.
 %global _lto_cflags %{nil}
 
-%{!?version: %global version 4.0.0}
+%{!?version: %global version 4.1.0}
 %global forge https://github.com/narrrl/proton-drive-linux
 # Files come from the checkout, or from the unpacked tag archive.
 %global src %{?git_dir}%{!?git_dir:.}
@@ -31,7 +31,7 @@ Source2:        https://github.com/narrrl/proton-rs/releases/download/basemap-v1
 %global basemap_sha256 ce9acab1b7ed7f15b23e2365b1b6a580db79f4bc4421851ee673eff4c920d280
 
 BuildRequires:  cargo
-BuildRequires:  rust >= 1.96
+BuildRequires:  rust >= 1.99
 BuildRequires:  pkgconf-pkg-config
 BuildRequires:  fuse3-devel
 BuildRequires:  gtk4-devel

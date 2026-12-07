@@ -13,6 +13,27 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Added
 
+- **`pdfs diagnostics` shows where the mount's time goes.** Two new sections: the mount requests
+  served on the worker pool, by kind, with how long they waited for a worker and how long they
+  ran; and each place that took the database's one write connection, with how long it waited and
+  held it, and which one holds it now. A slow `open` or rename on the mount is usually one of the
+  two. `--json` has every entry.
+
+### Fixed
+
+- **A rescan of the home folder no longer holds up the mount.** The search index of the home
+  folder is refreshed every 15 minutes, in transactions of up to half a second, and each create,
+  rename or upload on the mount waited for the one in progress. They are now at most 20 ms long.
+
+## [4.1.0] — 2026-12-06
+
+Downloads are faster on links with some latency, and the tray icon can keep a light or dark colour
+on panels that do not recolour it.
+
+Schema: **52**, unchanged.
+
+### Added
+
 - **A tray icon you can see on a dark panel.** Some panels, such as Quickshell-based shells on
   Niri, do not recolour the tray's icons and drew them dark grey. **Preferences → General →
   Appearance → Tray icon color** now offers **Light, for dark panels** and **Dark, for light
@@ -26,6 +47,21 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   client has read them, instead of 2 MiB and 5 MiB. A 4 MiB block used to stop twice for a
   round trip, which held one block download near 9 MiB/s at 150 ms whatever the link could
   carry. Opening a file that is not cached locally and syncing large files down both gain.
+- **proton-sdk and proton-drive-rs 0.14.** A folder create whose answer timed out is no longer
+  sent again: the repeat failed with "already exists" for the folder the first attempt had
+  made. Renaming or moving a shared item no longer breaks its name for the people it is shared
+  with, and photos in an album someone else shares open. The proton-rs crates move with it
+  (proton-gallery-app-rs 0.2, proton-media-rs 0.3), and the bundled SQLite comes from rusqlite
+  0.43.
+- **Building from source needs Rust 1.99 or newer**, up from 1.96. Fedora 44 and newer, Arch and
+  nixos-unstable already ship it. Dependencies are updated to their newest releases, among them
+  fuser 0.19, notify 9, gettext-rs 0.9 and lofty 0.26.
+
+### Fixed
+
+- **`pdfs ls | head` no longer panics with "Broken pipe" again.** 4.0.0 split the command line
+  tool into modules, and only the commands left in the main file kept the quiet exit on a closed
+  pipe. Every command exits 0 again once the reader has stopped.
 
 ## [4.0.0] — 2026-11-28
 
@@ -2692,6 +2728,7 @@ First stable release: FUSE files-on-demand mount, sync daemon under `proton-driv
 - The outstanding FUSE defects tracked in `docs/BUGS.md`, plus a truncate defect, validated
   by a new POSIX compliance suite for the filesystem.
 
+[4.1.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.1.0
 [4.0.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.0.0
 [3.10.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v3.10.0
 [3.9.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v3.9.0
