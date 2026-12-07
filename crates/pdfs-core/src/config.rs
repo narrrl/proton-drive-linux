@@ -336,6 +336,13 @@ pub struct AppConfig {
     /// predating the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_latest: Option<String>,
+    /// The server the next sign-in goes to, as an API base URL, when it is not
+    /// Proton's: a self-hosted server that speaks the Drive API. `None` means
+    /// Proton. Only new sign-ins read it; a stored session keeps the server it
+    /// was made on (see [`crate::server`]). Defaulted for configs predating
+    /// the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_url: Option<String>,
 }
 
 /// The My Files page's view choices, remembered between runs.
@@ -466,6 +473,16 @@ impl AppConfig {
     /// [`USER_AGENT`].
     pub fn resolved_user_agent(&self) -> &str {
         self.user_agent.as_deref().unwrap_or(USER_AGENT)
+    }
+
+    /// The server the next sign-in goes to; `None` is Proton's. A value that
+    /// does not read as a server address is an error rather than Proton's,
+    /// so a typo in the file never signs in somewhere unintended.
+    pub fn resolved_server(&self) -> Result<Option<crate::server::Server>> {
+        match &self.server_url {
+            Some(url) => crate::server::Server::parse(url),
+            None => Ok(None),
+        }
     }
 
     /// The effective cache budget in bytes: the user's explicit choice, or
@@ -1122,6 +1139,7 @@ mod tests {
             update_check: true,
             update_last_checked: Some(1_760_000_000),
             update_latest: Some("3.6.0".to_string()),
+            server_url: Some("https://drive.example.org/".to_string()),
         };
         let json = serde_json::to_string(&config).unwrap();
         let decoded: AppConfig = serde_json::from_str(&json).unwrap();
@@ -1145,6 +1163,11 @@ mod tests {
         assert_eq!(decoded.files_view, config.files_view);
         assert_eq!(decoded.photos_view, config.photos_view);
         assert_eq!(decoded.window, config.window);
+        assert_eq!(
+            decoded.resolved_server().unwrap().unwrap().base_url(),
+            "https://drive.example.org/"
+        );
+        assert_eq!(AppConfig::default().resolved_server().unwrap(), None);
     }
 
     #[test]

@@ -21,6 +21,7 @@ pub mod opener;
 pub mod profile;
 pub mod sdkcache;
 pub mod search;
+pub mod server;
 pub mod service;
 pub mod shell;
 pub mod shutdown;

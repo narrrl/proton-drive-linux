@@ -18,6 +18,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   ran; and each place that took the database's one write connection, with how long it waited and
   held it, and which one holds it now. A slow `open` or rename on the mount is usually one of the
   two. `--json` has every entry.
+- Sign in to a self-hosted server that speaks the Proton Drive API instead of Proton: the login
+  page has **Advanced → Server address**, and `pdfs login` takes `--server <url>`. A stored session
+  keeps its server and always resumes there; sessions from earlier releases are Proton's. See
+  [`server_url`](CONFIGURATION.md#server_url).
 
 ### Fixed
 
