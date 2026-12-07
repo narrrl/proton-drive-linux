@@ -11,6 +11,20 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Added
+
+- **`pdfs diagnostics` shows where the mount's time goes.** Two new sections: the mount requests
+  served on the worker pool, by kind, with how long they waited for a worker and how long they
+  ran; and each place that took the database's one write connection, with how long it waited and
+  held it, and which one holds it now. A slow `open` or rename on the mount is usually one of the
+  two. `--json` has every entry.
+
+### Fixed
+
+- **A rescan of the home folder no longer holds up the mount.** The search index of the home
+  folder is refreshed every 15 minutes, in transactions of up to half a second, and each create,
+  rename or upload on the mount waited for the one in progress. They are now at most 20 ms long.
+
 ## [4.1.0] — 2026-12-06
 
 Downloads are faster on links with some latency, and the tray icon can keep a light or dark colour

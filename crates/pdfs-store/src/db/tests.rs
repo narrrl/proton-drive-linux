@@ -1499,6 +1499,37 @@ fn rescanning_an_unchanged_file_keeps_exactly_one_index_entry() {
     }
 }
 
+/// A batch written one row per transaction, the way a slow disk slices it,
+/// ends up exactly as a batch written at once: every row indexed once, and
+/// the writer given back between the slices.
+#[test]
+fn a_local_batch_written_in_slices_indexes_every_entry_once() {
+    let db = Db::open_in_memory().unwrap();
+    let entries: Vec<LocalEntry> = (0..5)
+        .map(|i| {
+            local(
+                &format!("/home/u/slice-{i}.txt"),
+                &format!("slice-{i}.txt"),
+                false,
+            )
+        })
+        .collect();
+    let g = db.local_begin_scan().unwrap();
+    db.local_upsert_sliced(g, &entries, std::time::Duration::ZERO)
+        .unwrap();
+    assert_eq!(db.local_finish_scan(g, 1).unwrap(), 5);
+    assert_eq!(db.search_local("slice", 10).unwrap().len(), 5);
+    // Beginning and finishing the scan take the writer once each, from
+    // other lines; the slices are the line that took it most.
+    let slices = db
+        .writer_sites()
+        .into_iter()
+        .filter(|site| site.site.starts_with("local.rs:"))
+        .map(|site| site.count)
+        .max();
+    assert_eq!(slices, Some(5), "one transaction per entry");
+}
+
 /// A scan that stopped early or lost a batch did not see every file, so it
 /// must not prune the ones it missed (`docs/BUGS.md` B217).
 #[test]

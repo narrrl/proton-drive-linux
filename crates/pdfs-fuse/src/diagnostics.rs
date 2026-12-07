@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use pdfs_core::control::{
-    AdmissionLoad, Diagnostics, DriveCallStat, EffectIntent, EffectReport, InflightRequest,
-    ServiceState, UploadPathStat, WorkerState,
+    AdmissionLoad, Diagnostics, DriveCallStat, EffectIntent, EffectReport, FuseJobStat,
+    InflightRequest, ServiceState, UploadPathStat, WorkerState,
 };
 
 use pdfs_core::lifecycle::ServiceBoard;
@@ -229,6 +229,21 @@ impl Core {
                     admitted: load.admitted,
                     waited_ms: millis(load.waited),
                     longest_wait_ms: millis(load.longest_wait),
+                })
+                .collect(),
+            // Timings kept beside the connection, not read through it, so a
+            // writer that never lets go is still reported.
+            db_writer: self.db.writer_sites(),
+            fuse_jobs: pool
+                .jobs
+                .iter()
+                .map(|(label, stat)| FuseJobStat {
+                    label: (*label).to_owned(),
+                    count: stat.count,
+                    queued_ms: millis(stat.queued),
+                    longest_queued_ms: millis(stat.longest_queued),
+                    served_ms: millis(stat.served),
+                    longest_served_ms: millis(stat.longest_served),
                 })
                 .collect(),
         }

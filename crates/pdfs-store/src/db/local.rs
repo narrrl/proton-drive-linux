@@ -1,6 +1,8 @@
 //! The local-file index: a generation-stamped scan of the mount, so search can
 //! answer over files the daemon has on disk as well as the remote tree.
 
+use std::time::{Duration, Instant};
+
 use rusqlite::{OptionalExtension, params};
 
 use super::Db;
@@ -9,6 +11,11 @@ use pdfs_core::localindex::LocalEntry;
 
 use super::nodes::candidate_trigrams;
 use super::utils::{TRIGRAM_MIN, like_escape};
+
+/// How long one transaction of [`Db::local_upsert_batch`] may hold the write
+/// connection. A create on the mount waits at most this long behind a rescan
+/// of the home folder.
+const LOCAL_SLICE: Duration = Duration::from_millis(20);
 
 /// One hit from [`Db::search_local`]: an indexed file on the machine itself, not
 /// in Drive. `path` is absolute.
@@ -57,7 +64,44 @@ impl Db {
     /// Hence the update-then-insert shape below rather than an upsert: the
     /// distinction between "already indexed" and "new row" is exactly what
     /// decides whether the index needs a write.
+    ///
+    /// The batch is written in slices of at most [`LOCAL_SLICE`], each its own
+    /// transaction, and the write connection is given back between them. A
+    /// whole batch of new paths took up to half a second, every rescan of the
+    /// home folder wrote a few hundred of them, and each create, rename or
+    /// upload on the mount waited for the one in progress. A slice that stops
+    /// early leaves nothing half done: every row it wrote is complete, and the
+    /// next slice goes on from the row after it.
     pub fn local_upsert_batch(&self, generation: i64, entries: &[LocalEntry]) -> Result<()> {
+        self.local_upsert_sliced(generation, entries, LOCAL_SLICE)
+    }
+
+    /// [`Db::local_upsert_batch`] with slices of at most `slice`.
+    pub(super) fn local_upsert_sliced(
+        &self,
+        generation: i64,
+        entries: &[LocalEntry],
+        slice: Duration,
+    ) -> Result<()> {
+        let mut rest = entries;
+        while !rest.is_empty() {
+            let written = self.local_upsert_slice(generation, rest, slice)?;
+            rest = &rest[written..];
+        }
+        Ok(())
+    }
+
+    /// Write the first entries of `entries` in one transaction, until they are
+    /// all written or `slice` has passed. How many it wrote; at least one, so a
+    /// batch always moves on.
+    fn local_upsert_slice(
+        &self,
+        generation: i64,
+        entries: &[LocalEntry],
+        slice: Duration,
+    ) -> Result<usize> {
+        let started = Instant::now();
+        let mut written = 0;
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
         {
@@ -78,10 +122,14 @@ impl Db {
                     insert.execute(row)?;
                     index.execute(params![tx.last_insert_rowid(), e.name, e.path])?;
                 }
+                written += 1;
+                if started.elapsed() >= slice {
+                    break;
+                }
             }
         }
         tx.commit()?;
-        Ok(())
+        Ok(written)
     }
 
     /// Close scan generation `generation`: drop every row an older scan wrote

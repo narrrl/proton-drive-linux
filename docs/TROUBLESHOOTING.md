@@ -186,6 +186,24 @@ systemctl --user restart proton-drive.service
 The service restarts by itself when it stops answering for two minutes. Attach the
 `pdfs diagnostics` output to a bug report; it shows which part is stuck.
 
+### Saving or creating files in the folder is slow
+
+`pdfs diagnostics` keeps two tallies since the service started:
+
+```
+mount requests on the worker pool since start:
+  create           100 times, served     1s in total,   88ms at most; queued    9ms,    1ms at most
+database writes since start, by the line that took the connection:
+  ops.rs:629: 101 times, held 778ms in total, 23ms at most; waited 22ms, 9ms at most
+```
+
+- **Mount requests** that a program waits on, by kind. `served` is the time the service spent
+  on them, `queued` the time they waited for a free worker. Both small while the program still
+  waits a long time means the time goes elsewhere, often to the request before it.
+- **Database writes**, by the line in the source that took the database's one write connection.
+  Every create, rename and upload waits for it, so a large `held … at most` on one line is the
+  usual cause of an occasional slow save. A line with `(holding it for …)` holds it right now.
+
 ### A change made on another device does not show up
 
 Changes from other devices normally arrive within seconds. To fetch a folder again at once:
