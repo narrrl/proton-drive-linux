@@ -52,6 +52,9 @@ pub(crate) struct StatusState {
     pub(crate) online_map_row: adw::SwitchRow,
     /// "Show tray icon" toggle. Guarded by [`Self::settings_suppress`].
     pub(crate) tray_row: adw::SwitchRow,
+    /// Tray icon style: Automatic, Light or Dark, in [`TrayIconStyle`]
+    /// order. Guarded by [`Self::settings_suppress`].
+    pub(crate) tray_style_row: adw::ComboRow,
     /// "Check for updates" toggle, not shown where a package manager brings
     /// updates. Guarded by [`Self::settings_suppress`].
     pub(crate) update_row: adw::SwitchRow,
@@ -167,6 +170,7 @@ pub(crate) struct MainWidgets {
     pub(crate) theme_row: adw::SwitchRow,
     pub(crate) online_map_row: adw::SwitchRow,
     pub(crate) tray_row: adw::SwitchRow,
+    pub(crate) tray_style_row: adw::ComboRow,
     pub(crate) update_row: adw::SwitchRow,
     pub(crate) language_row: adw::ComboRow,
     /// Preferences → Sync and → Apps, wired once the app's state exists.
@@ -254,6 +258,22 @@ pub(crate) fn build_main_page() -> MainWidgets {
         .subtitle(gettext("Sync status and quick actions in the panel"))
         .build();
     appearance_group.add(&tray_row);
+    let tray_style_row = adw::ComboRow::builder()
+        .title(gettext("Tray icon color"))
+        .subtitle(gettext(
+            "Pick Light or Dark if the icon is hard to see on your panel",
+        ))
+        .model(&gtk4::StringList::new(&[
+            &gettext("Automatic"),
+            &gettext("Light, for dark panels"),
+            &gettext("Dark, for light panels"),
+        ]))
+        .build();
+    tray_row
+        .bind_property("active", &tray_style_row, "sensitive")
+        .sync_create()
+        .build();
+    appearance_group.add(&tray_style_row);
     let language_row = build_language_row();
     appearance_group.add(&language_row);
 
@@ -470,6 +490,7 @@ pub(crate) fn build_main_page() -> MainWidgets {
         theme_row,
         online_map_row,
         tray_row,
+        tray_style_row,
         update_row,
         language_row,
         sync_prefs,
@@ -497,6 +518,29 @@ fn build_language_row() -> adw::ComboRow {
 pub(crate) fn language_index(code: Option<&str>) -> u32 {
     code.and_then(|code| i18n::LANGUAGES.iter().position(|(known, _)| *known == code))
         .map_or(0, |at| at as u32 + 1)
+}
+
+/// The tray style picker's rows, in order.
+const TRAY_STYLES: [TrayIconStyle; 3] = [
+    TrayIconStyle::Automatic,
+    TrayIconStyle::Light,
+    TrayIconStyle::Dark,
+];
+
+/// The picker row for a tray icon style.
+pub(crate) fn tray_style_index(style: TrayIconStyle) -> u32 {
+    TRAY_STYLES
+        .iter()
+        .position(|known| *known == style)
+        .map_or(0, |at| at as u32)
+}
+
+/// The tray icon style a picker row stands for; an unknown row is Automatic.
+pub(crate) fn tray_style_at(index: u32) -> TrayIconStyle {
+    usize::try_from(index)
+        .ok()
+        .and_then(|at| TRAY_STYLES.get(at).copied())
+        .unwrap_or_default()
 }
 
 /// The language code a picker row stands for; `None` is the system default.
@@ -572,6 +616,9 @@ pub(crate) fn wire_settings(
         .set_active(config.proton_theme.unwrap_or(false));
     ui.status.online_map_row.set_active(config.online_map);
     ui.status.tray_row.set_active(!config.tray_hidden);
+    ui.status
+        .tray_style_row
+        .set_selected(tray_style_index(config.tray_icon_style));
     ui.status.update_row.set_active(config.update_check);
     ui.status
         .language_row
@@ -767,6 +814,30 @@ pub(crate) fn wire_settings(
             pdfs_core::tray::quit(&ui_tray.dirs);
         }
     });
+
+    // Tray icon color: the running tray reads it again when asked, so the
+    // icon changes at once.
+    let ui_tray_style = ui.clone();
+    ui.status
+        .tray_style_row
+        .connect_selected_notify(move |row| {
+            if ui_tray_style.status.settings_suppress.get() {
+                return;
+            }
+            let style = tray_style_at(row.selected());
+            if let Err(e) = ui_tray_style
+                .dirs
+                .update_config(|config| config.tray_icon_style = style)
+            {
+                toast_error(
+                    &ui_tray_style,
+                    &gettext("Couldn't save the tray setting"),
+                    &e.to_string(),
+                );
+                return;
+            }
+            pdfs_core::tray::reload(&ui_tray_style.dirs);
+        });
 
     // Language: read once at start by the app, the tray and the prompt, so a
     // change applies on the next launch.
@@ -1804,7 +1875,17 @@ pub(crate) fn repaint_pins(ui: &Rc<Ui>, pins: &[pdfs_core::control::Pin], mounte
 
 #[cfg(test)]
 mod tests {
-    use super::quota_display;
+    use super::{TRAY_STYLES, quota_display, tray_style_at, tray_style_index};
+    use pdfs_core::config::TrayIconStyle;
+
+    #[test]
+    fn every_tray_style_round_trips_through_its_picker_row() {
+        for style in TRAY_STYLES {
+            assert_eq!(tray_style_at(tray_style_index(style)), style);
+        }
+        assert_eq!(tray_style_index(TrayIconStyle::Automatic), 0);
+        assert_eq!(tray_style_at(99), TrayIconStyle::Automatic);
+    }
 
     #[test]
     fn quota_display_reports_used_total_and_percentage() {

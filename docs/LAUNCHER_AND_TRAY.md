@@ -87,6 +87,14 @@ syncing, paused, needs a look (a failing change), or needs you to sign in again 
 folder means it is offline and showing cached files, and with a cross that the service is not
 running or nobody is signed in. The icons take the panel's text colour.
 
+Some panels do not recolour icons and draw them dark grey, which is hard to see on a dark panel.
+Quickshell-based shells and several wlroots and Niri bars do this. Under
+**Preferences → General → Appearance → Tray icon color**, pick **Light, for dark panels** or
+**Dark, for light panels**. The icon changes at once. **Automatic** keeps the icons that follow the
+panel.
+
+![The light icons on a dark panel and the dark icons on a light panel](../images/tray-icons-fixed.png)
+
 - **GNOME** shows tray icons only with the
   [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/).
   KDE Plasma and most other desktops show it without help.

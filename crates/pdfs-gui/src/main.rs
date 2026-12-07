@@ -13,6 +13,7 @@
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -20,7 +21,7 @@ use ksni::blocking::TrayMethods;
 use ksni::menu::StandardItem;
 use ksni::{MenuItem, Status, ToolTip, Tray};
 use pdfs_core::auth;
-use pdfs_core::config::AppDirs;
+use pdfs_core::config::{AppDirs, TrayIconStyle};
 use pdfs_core::control::{
     Event, Feed, JobItem, Request, Response, TransferDirection, TransferItem, daemon_outdated,
     follow, send,
@@ -55,20 +56,23 @@ enum Phase {
 }
 
 impl Phase {
-    /// The tray's own symbolic icon for the phase ([`tray_icons`]). Symbolic
-    /// icons take the panel's text colour.
-    fn icon(self) -> &'static str {
+    /// The state's part of the tray's icon names ([`tray_icons`]).
+    fn icon_state(self) -> &'static str {
         match self {
-            Phase::Synced => "io.narl.proton-drive-linux-tray-synced-symbolic",
-            Phase::Syncing => "io.narl.proton-drive-linux-tray-syncing-symbolic",
-            Phase::Paused => "io.narl.proton-drive-linux-tray-paused-symbolic",
-            Phase::Offline => "io.narl.proton-drive-linux-tray-offline-symbolic",
-            Phase::Attention => "io.narl.proton-drive-linux-tray-attention-symbolic",
-            Phase::SessionExpired => "io.narl.proton-drive-linux-tray-session-expired-symbolic",
-            Phase::Disconnected | Phase::SignedOut => {
-                "io.narl.proton-drive-linux-tray-disconnected-symbolic"
-            }
+            Phase::Synced => "synced",
+            Phase::Syncing => "syncing",
+            Phase::Paused => "paused",
+            Phase::Offline => "offline",
+            Phase::Attention => "attention",
+            Phase::SessionExpired => "session-expired",
+            Phase::Disconnected | Phase::SignedOut => "disconnected",
         }
+    }
+
+    /// The tray's own icon for the phase in `style`. Symbolic icons take the
+    /// panel's text colour; the light and dark ones keep their own.
+    fn icon(self, style: TrayIconStyle) -> String {
+        tray_icons::name(self.icon_state(), style)
     }
 }
 
@@ -160,6 +164,9 @@ struct DriveTray {
     /// Where [`tray_icons::install`] put the icons, or empty when it could
     /// not, which leaves the panel to the installed theme.
     icon_theme_path: String,
+    /// Which icons to show, from the config; Preferences changes it through
+    /// [`pdfs_core::tray::RELOAD`].
+    style: TrayIconStyle,
 }
 
 /// Ask the daemon for its status, falling back to the stored session so the
@@ -425,7 +432,7 @@ impl Tray for DriveTray {
     }
 
     fn icon_name(&self) -> String {
-        self.state.phase.icon().into()
+        self.state.phase.icon(self.style)
     }
 
     fn icon_theme_path(&self) -> String {
@@ -603,14 +610,29 @@ fn main() -> Result<()> {
     }
 
     // The app asks the tray to leave through its socket, when the user hides
-    // the icon from Preferences or stops Proton Drive.
+    // the icon from Preferences or stops Proton Drive, and to read its
+    // settings again when they change. The item may still be waiting for the
+    // panel, so the handle arrives once it exists; a reload before then is
+    // already covered by the config read below.
+    let tray_handle: Arc<OnceLock<ksni::blocking::Handle<DriveTray>>> = Arc::default();
+    let listener_handle = tray_handle.clone();
     std::thread::spawn(move || {
         for stream in lock_socket.incoming().flatten() {
             let mut line = String::new();
-            if BufReader::new(stream).read_line(&mut line).is_ok()
-                && line.trim() == pdfs_core::tray::QUIT
-            {
-                std::process::exit(0);
+            if BufReader::new(stream).read_line(&mut line).is_err() {
+                continue;
+            }
+            match line.trim() {
+                pdfs_core::tray::QUIT => std::process::exit(0),
+                pdfs_core::tray::RELOAD => {
+                    let style = AppDirs::new()
+                        .map(|dirs| dirs.load_config().tray_icon_style)
+                        .unwrap_or_default();
+                    if let Some(handle) = listener_handle.get() {
+                        handle.update(move |t: &mut DriveTray| t.style = style);
+                    }
+                }
+                _ => {}
             }
         }
     });
@@ -630,6 +652,7 @@ fn main() -> Result<()> {
         state: poll_state(&socket, &default_mountpoint),
         socket: socket.clone(),
         icon_theme_path,
+        style: dirs.load_config().tray_icon_style,
     };
 
     // The tray autostarts with the session and can beat the desktop's SNI
@@ -639,6 +662,7 @@ fn main() -> Result<()> {
         .assume_sni_available(true)
         .spawn()
         .context("start tray service")?;
+    let _ = tray_handle.set(handle.clone());
 
     // Follow the daemon forever, pushing each fresh state into the tray so the
     // menu reflects mount/login changes made elsewhere (e.g. via the CLI).
@@ -711,9 +735,13 @@ mod tests {
             Phase::SignedOut,
         ] {
             assert!(
-                tray_icons::ICONS
-                    .iter()
-                    .any(|(name, _)| *name == phase.icon()),
+                [
+                    TrayIconStyle::Automatic,
+                    TrayIconStyle::Light,
+                    TrayIconStyle::Dark,
+                ]
+                .into_iter()
+                .all(|style| tray_icons::all().any(|(name, _)| name == phase.icon(style))),
                 "{phase:?}"
             );
         }
@@ -725,6 +753,7 @@ mod tests {
             state: status_state(&status(""), &[], &[], Path::new("/m")),
             socket: PathBuf::new(),
             icon_theme_path: String::new(),
+            style: TrayIconStyle::Automatic,
         };
         for (phase, icon) in [
             (

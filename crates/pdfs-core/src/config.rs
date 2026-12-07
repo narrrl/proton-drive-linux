@@ -170,6 +170,35 @@ fn resolve_sweep_mode(env: Option<&str>, stored: Option<SweepMode>) -> SweepMode
         .unwrap_or_default()
 }
 
+/// Which of its icons the tray shows.
+///
+/// Most panels recolour a symbolic icon to their own text colour. Some draw it
+/// as it is, dark grey, which is nearly invisible on a dark panel (#222). The
+/// fixed styles are for those.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TrayIconStyle {
+    /// Symbolic icons, which take the panel's text colour where it supports
+    /// that.
+    #[default]
+    Automatic,
+    /// A light glyph, for dark panels.
+    Light,
+    /// A dark glyph, for light panels.
+    Dark,
+}
+
+impl TrayIconStyle {
+    /// The suffix of the icon names in this style.
+    pub fn icon_suffix(self) -> &'static str {
+        match self {
+            Self::Automatic => "symbolic",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+}
+
 /// Configuration structure allowing the user to customize client identification headers.
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
 pub struct AppConfig {
@@ -260,6 +289,11 @@ pub struct AppConfig {
     /// back on. Defaulted for configs predating the field.
     #[serde(default)]
     pub tray_hidden: bool,
+    /// Which icons the tray shows: symbolic, or fixed light or dark ones for
+    /// panels that do not recolour symbolic icons. Defaulted for configs
+    /// predating the field.
+    #[serde(default)]
+    pub tray_icon_style: TrayIconStyle,
     /// Language for the desktop app, tray and search prompt, as a gettext code
     /// such as `de` or `pt_BR`. `None` means "follow the system locale".
     /// Defaulted for configs predating the field.
@@ -1080,6 +1114,7 @@ mod tests {
                 maximized: true,
             },
             tray_hidden: true,
+            tray_icon_style: TrayIconStyle::Light,
             language: Some("de".to_string()),
             online_map: true,
             local_first: Some(false),
@@ -1097,6 +1132,8 @@ mod tests {
         assert_eq!(decoded.resolved_user_agent(), "test-agent/1.0");
         assert_eq!(decoded.proton_theme, Some(true));
         assert!(decoded.tray_hidden);
+        assert_eq!(decoded.tray_icon_style, TrayIconStyle::Light);
+        assert!(json.contains(r#""tray_icon_style":"light""#), "{json}");
         assert!(decoded.online_map);
         assert!(decoded.update_check);
         assert_eq!(decoded.update_last_checked, Some(1_760_000_000));
@@ -1298,6 +1335,11 @@ mod tests {
         let decoded: AppConfig = serde_json::from_str(json).unwrap();
         assert!(decoded.ignore_patterns.is_none());
         assert!(!decoded.tray_hidden, "an old config keeps the tray icon");
+        assert_eq!(
+            decoded.tray_icon_style,
+            TrayIconStyle::Automatic,
+            "an old config keeps the symbolic tray icons"
+        );
         assert!(
             decoded.language.is_none(),
             "an old config follows the system"
