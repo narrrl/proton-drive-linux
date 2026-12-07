@@ -2909,9 +2909,9 @@ dependencies = [
 
 [[package]]
 name = "libsqlite3-sys"
-version = "0.39.1"
+version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14a5f01b87b92705d07b433c06f96cbc764637d81a0bffb5734ce17cf0f9a2b3"
+checksum = "b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215"
 dependencies = [
  "cc",
  "pkg-config",
@@ -4089,9 +4089,9 @@ dependencies = [
 
 [[package]]
 name = "proton-auth-rs"
-version = "0.1.2"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c4d962a7c6e386096af24bc781bcbaac1f20c6a5c96c1ebe758b511fcd48a64e"
+checksum = "ed84eae02e0c99b64b5fbbcfd09eb1556e5bdb56074f4b8c7311cc30af77836c"
 dependencies = [
  "apple-native-keyring-store",
  "dbus-secret-service",
@@ -4105,9 +4105,9 @@ dependencies = [
 
 [[package]]
 name = "proton-base-rs"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "451151bb1025ea5cb362f69e2bfb2d45afed603e5c6daa3dc752333a7c29c878"
+checksum = "b4ba731939cba760c25c13eec9a8d1f6bfb5dd49f9ce2cf9fc2a36a9761d2fc3"
 dependencies = [
  "rusqlite",
  "thiserror 2.0.21",
@@ -4115,9 +4115,9 @@ dependencies = [
 
 [[package]]
 name = "proton-drive-rs"
-version = "0.12.11"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "565678cfddb76b2277f7db27ac1eec4c301d3a8d010de460d9fd583de49cf9f4"
+checksum = "df278bcac7aff878edf5cb7d45b301f1239e459a69489ec6e07c59a45e6b3ca3"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4143,9 +4143,9 @@ dependencies = [
 
 [[package]]
 name = "proton-drive-tree-rs"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e77c16e471464599569211453931dd772c74987ff7f93ebc9242b1d5a06915af"
+checksum = "31e7cc75d62d2d4782eb41d77d6de3243af9f1e6583d2bb0f9abe79152172a5e"
 dependencies = [
  "async-trait",
  "futures",
@@ -4158,9 +4158,9 @@ dependencies = [
 
 [[package]]
 name = "proton-gallery-app-rs"
-version = "0.1.2"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b1b593f504bbed3fc9d103e247a6a1a1b98fec15367fdda06bf6aae4e13d8e8"
+checksum = "7af118a7bc7960e701e29bcf042642fcae3756c58287e59487c427311c60a05f"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -4181,9 +4181,9 @@ dependencies = [
 
 [[package]]
 name = "proton-gallery-drive-rs"
-version = "0.1.4"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20d30fa26fd7bfdef60f848a68bf348181596e0f1d7d804e360686c1dedbcca3"
+checksum = "b524fcae342f39e7dc42ea9cd36982a2d7afa50c6b4ed1aec379c90b412fe926"
 dependencies = [
  "async-trait",
  "hex",
@@ -4202,9 +4202,9 @@ dependencies = [
 
 [[package]]
 name = "proton-gallery-rs"
-version = "0.1.5"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e374d2053de5df0e6b0797df65d0d024dbce35f7aedfefd4a656896a0495dc9b"
+checksum = "562da76dc445998f99b7212067b6d50752b0b132baf4cd9089a432dc3efee975"
 dependencies = [
  "aes-gcm 0.11.1",
  "async-trait",
@@ -4239,9 +4239,9 @@ dependencies = [
 
 [[package]]
 name = "proton-media-rs"
-version = "0.2.1"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "88843c71f2f24580a4d2b35d0398a3e0dec6419bc1ea370b30e4baf90631add0"
+checksum = "911ef4233da68ca868a2a03d9539e00ac617b0b75b73ba2e4dde4c992c112041"
 dependencies = [
  "async-trait",
  "futures",
@@ -4254,9 +4254,9 @@ dependencies = [
 
 [[package]]
 name = "proton-sdk"
-version = "0.12.11"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e4675eca8fbbedd4e2dc9e67d69eeef1d2bba593503783d98f9f2725a8669e8"
+checksum = "499ca6a8d4868ad33eee50af9f7a093202fd323865d95df650b3bd8598d88b2d"
 dependencies = [
  "aes-gcm 0.11.1",
  "async-trait",
@@ -4754,9 +4754,9 @@ dependencies = [
 
 [[package]]
 name = "rusqlite"
-version = "0.41.1"
+version = "0.43.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da9bba6f3506135e120a6586df05be18b48d18896600646a4bec8f993d91a594"
+checksum = "f172c4812a19b26d1c23cdb0070e69db335503dfa378b910eb857386e5b8beba"
 dependencies = [
  "bitflags",
  "fallible-iterator",
