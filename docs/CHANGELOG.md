@@ -11,28 +11,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
-### Added
+## [4.1.0] — 2026-12-07
 
-- **`pdfs diagnostics` shows where the mount's time goes.** Two new sections: the mount requests
-  served on the worker pool, by kind, with how long they waited for a worker and how long they
-  ran; and each place that took the database's one write connection, with how long it waited and
-  held it, and which one holds it now. A slow `open` or rename on the mount is usually one of the
-  two. `--json` has every entry.
-- Sign in to a self-hosted server that speaks the Proton Drive API instead of Proton: the login
-  page has **Advanced → Server address**, and `pdfs login` takes `--server <url>`. A stored session
-  keeps its server and always resumes there; sessions from earlier releases are Proton's. See
-  [`server_url`](CONFIGURATION.md#server_url).
-
-### Fixed
-
-- **A rescan of the home folder no longer holds up the mount.** The search index of the home
-  folder is refreshed every 15 minutes, in transactions of up to half a second, and each create,
-  rename or upload on the mount waited for the one in progress. They are now at most 20 ms long.
-
-## [4.1.0] — 2026-12-06
-
-Downloads are faster on links with some latency, and the tray icon can keep a light or dark colour
-on panels that do not recolour it.
+Downloads are faster on links with some latency, the tray icon can keep a light or dark colour on
+panels that do not recolour it, and you can sign in to a self-hosted Drive server.
 
 Schema: **52**, unchanged.
 
@@ -43,6 +25,15 @@ Schema: **52**, unchanged.
   Appearance → Tray icon color** now offers **Light, for dark panels** and **Dark, for light
   panels** next to **Automatic**, and the running tray switches at once. The config key is
   `tray_icon_style` (#222).
+- **`pdfs diagnostics` shows where the mount's time goes.** Two new sections: the mount requests
+  served on the worker pool, by kind, with how long they waited for a worker and how long they
+  ran; and each place that took the database's one write connection, with how long it waited and
+  held it, and which one holds it now. A slow `open` or rename on the mount is usually one of the
+  two. `--json` has every entry.
+- **Sign in to a self-hosted server** that speaks the Proton Drive API instead of Proton: the login
+  page has **Advanced → Server address**, and `pdfs login` takes `--server <url>`. A stored session
+  keeps its server and always resumes there; sessions from earlier releases are Proton's. See
+  [`server_url`](CONFIGURATION.md#server_url).
 
 ### Changed
 
@@ -66,6 +57,11 @@ Schema: **52**, unchanged.
 - **`pdfs ls | head` no longer panics with "Broken pipe" again.** 4.0.0 split the command line
   tool into modules, and only the commands left in the main file kept the quiet exit on a closed
   pipe. Every command exits 0 again once the reader has stopped.
+- **A rescan of the home folder no longer holds up the mount.** The search index of the home
+  folder is refreshed every 15 minutes, in transactions of up to half a second, and each create,
+  rename or upload on the mount waited for the one in progress. They are now at most 20 ms long.
+- **The Nix flake builds again on current nixpkgs.** Its cargo hook pointed SQLite and AWS-LC at
+  system libraries the package does not have; the bundled copies are built instead.
 
 ## [4.0.0] — 2026-11-28
 
