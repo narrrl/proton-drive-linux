@@ -3310,10 +3310,12 @@ pub(crate) fn split_dropped(
 }
 
 /// The full-colour icon for an entry: [`icon_base_for`], except that folders
-/// are Proton's own purple ones while the Proton theme is on.
+/// take the colour of the Proton or Axion theme while one is on.
 pub(crate) fn icon_for(entry: &DirEntry) -> &'static str {
-    if entry.is_dir && proton_theme_active() {
-        return "pdfs-proton-folder";
+    if entry.is_dir
+        && let Some(folder) = themed_folder_icon()
+    {
+        return folder;
     }
     icon_base_for(entry)
 }

@@ -38,7 +38,7 @@ use pages::takeout::*;
 use pages::trash::*;
 use pages::verify::*;
 use reload::{LoadTicket, Loader, replace_items};
-use theme::{load_resources, proton_theme_active, set_proton_theme};
+use theme::{load_resources, set_app_theme, themed_folder_icon};
 use update::*;
 use widgets::compat::*;
 use widgets::crumb::*;
@@ -79,7 +79,9 @@ use gtk4::glib::BoxedAnyObject;
 
 use pdfs_core::auth;
 
-use pdfs_core::config::{AppDirs, FileSort, FilesView, PhotosView, TrayIconStyle, WindowState};
+use pdfs_core::config::{
+    AppDirs, AppTheme, FileSort, FilesView, PhotosView, TrayIconStyle, WindowState,
+};
 
 use pdfs_core::control::{
     ActivityEntry, ActivityKind, AlbumInfo, BookmarkInfo, ConflictInfo, ConflictKeep, DeviceInfo,
@@ -234,7 +236,7 @@ fn main() -> glib::ExitCode {
     app.connect_startup(|_| {
         load_resources("/de/nils/protondrivelinux/style.css");
         if let Ok(dirs) = AppDirs::new() {
-            set_proton_theme(dirs.load_config().proton_theme.unwrap_or(false));
+            set_app_theme(dirs.load_config().app_theme());
         }
         // Refresh the file manager's right-click pin/unpin scripts, so they always
         // match the installed `pdfs`.

@@ -25,7 +25,7 @@ use pdfs_core::opener::{self, OpenWith};
 
 use crate::activation::{DriveActivation, drive_activation, mounted_or_relative, present_within};
 use crate::compat::{Spinner, spinner};
-use crate::theme::set_proton_theme;
+use crate::theme::set_app_theme;
 use crate::{
     FILTERS, Filter, Hit, SEARCH_DEBOUNCE, SEARCH_LIMIT, file_name, gettext, gettext_f, ngettext_f,
     rank_hits_by, spawn_request,
@@ -537,7 +537,7 @@ impl Ui {
             // hidden.
             if let Ok(dirs) = AppDirs::new() {
                 let config = dirs.load_config();
-                set_proton_theme(config.proton_theme.unwrap_or(false));
+                set_app_theme(config.app_theme());
                 *self.opener.borrow_mut() = config.resolved_open_with();
                 self.history
                     .refresh(config.resolved_prompt().resolved_remember_recent());
