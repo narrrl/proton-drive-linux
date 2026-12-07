@@ -30,6 +30,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   nixos-unstable already ship it. Dependencies are updated to their newest releases, among them
   fuser 0.19, notify 9, gettext-rs 0.9 and lofty 0.26.
 
+### Fixed
+
+- **`pdfs ls | head` no longer panics with "Broken pipe" again.** 4.0.0 split the command line
+  tool into modules, and only the commands left in the main file kept the quiet exit on a closed
+  pipe. Every command exits 0 again once the reader has stopped.
+
 ## [4.0.0] — 2026-11-28
 
 4.0.0 splits the daemon into services that each own their state. The sync engine, the mounted
