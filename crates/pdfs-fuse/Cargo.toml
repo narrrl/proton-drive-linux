@@ -39,7 +39,7 @@ serde_json.workspace = true
 base64.workspace = true
 image.workspace = true
 lofty.workspace = true
-notify = "8"
+notify = "9"
 parking_lot.workspace = true
 
 [dev-dependencies]

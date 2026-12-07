@@ -40,6 +40,11 @@ impl Filesystem for ProtonFs {
         Ok(())
     }
 
+    /// The session ended: unmounted by the daemon or by something else.
+    fn destroy(&mut self) {
+        self.core.session.ended.store(true, Ordering::Release);
+    }
+
     /// Free and total space, as `df` and every "will this fit?" preflight ask.
     ///
     /// Reported in [`REPORTED_BLKSIZE`] units against the *account* quota, not
@@ -235,7 +240,14 @@ impl Filesystem for ProtonFs {
     /// allocate a scratch file and, when a queued revision is the base, duplicate
     /// a blob that is the whole file — so it is served from a worker rather than
     /// stalling every other request on the mount behind it.
-    fn open(&self, _req: &Request, ino: INodeNo, flags: OpenFlags, reply: ReplyOpen) {
+    fn open(
+        &self,
+        _req: &Request,
+        ino: INodeNo,
+        flags: OpenFlags,
+        _kill_suid_gid: bool,
+        reply: ReplyOpen,
+    ) {
         let ino = self.tree(ino);
         if flags.acc_mode() == OpenAccMode::O_RDONLY {
             self.serve_open(ino, flags, reply);
@@ -383,6 +395,8 @@ impl Filesystem for ProtonFs {
         _mode: u32,
         _umask: u32,
         _flags: i32,
+        _kill_suid_gid: bool,
+        _owner: Owner,
         reply: ReplyCreate,
     ) {
         let parent = self.tree(parent).0;
@@ -449,6 +463,7 @@ impl Filesystem for ProtonFs {
         _chgtime: Option<SystemTime>,
         _bkuptime: Option<SystemTime>,
         _flags: Option<BsdFileFlags>,
+        _kill_suid_gid: bool,
         reply: ReplyAttr,
     ) {
         let ino = self.tree(ino);
@@ -656,6 +671,7 @@ impl Filesystem for ProtonFs {
         name: &OsStr,
         _mode: u32,
         _umask: u32,
+        _owner: Owner,
         reply: ReplyEntry,
     ) {
         let parent = self.tree(parent).0;
@@ -687,6 +703,7 @@ impl Filesystem for ProtonFs {
         newparent: INodeNo,
         newname: &OsStr,
         flags: RenameFlags,
+        _owner: Option<Owner>,
         reply: ReplyEmpty,
     ) {
         let parent = self.tree(parent).0;
@@ -787,6 +804,7 @@ impl Filesystem for ProtonFs {
         _mode: u32,
         _umask: u32,
         _rdev: u32,
+        _owner: Owner,
         reply: ReplyEntry,
     ) {
         // Drive stores files and folders; devices, FIFOs and sockets have no
@@ -800,6 +818,7 @@ impl Filesystem for ProtonFs {
         _parent: INodeNo,
         _link_name: &OsStr,
         _target: &Path,
+        _owner: Owner,
         reply: ReplyEntry,
     ) {
         // EPERM, not ENOSYS: the operation is meaningful, Drive simply cannot

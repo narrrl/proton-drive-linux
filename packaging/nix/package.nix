@@ -89,6 +89,12 @@ rustPlatform.buildRustPackage {
     dbus
   ];
 
+  # Build the C libraries the crates bundle, SQLite and AWS-LC among them, as
+  # every other package of the client does. nixpkgs' cargo hook otherwise
+  # points them at system copies that are not among the inputs, and the
+  # build fails to find AWS-LC and to link -lsqlite3.
+  dontCargoUseSystemLibs = true;
+
   # The app looks for its catalogs here instead of /usr/share/locale.
   env.PDFS_LOCALEDIR = "${placeholder "out"}/share/locale";
 

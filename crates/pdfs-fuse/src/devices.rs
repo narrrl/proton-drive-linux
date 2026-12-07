@@ -1263,6 +1263,7 @@ impl Core {
         Ok(SecondaryMount::new(
             session,
             fuse_connection_id(local),
+            local.to_path_buf(),
             session_live,
         ))
     }
