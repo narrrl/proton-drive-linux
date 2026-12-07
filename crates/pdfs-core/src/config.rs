@@ -199,6 +199,16 @@ impl TrayIconStyle {
     }
 }
 
+/// What the desktop app paints itself in: the system theme and accent,
+/// the Proton web apps' colours, or Axion's (the self-hosted Drive server).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AppTheme {
+    #[default]
+    System,
+    Proton,
+    Axion,
+}
+
 /// Configuration structure allowing the user to customize client identification headers.
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
 pub struct AppConfig {
@@ -272,6 +282,11 @@ pub struct AppConfig {
     /// while it only changed the accent.
     #[serde(default, alias = "proton_accent")]
     pub proton_theme: Option<bool>,
+    /// Paint the desktop app in Axion's colours, the self-hosted Drive
+    /// server's. Wins over [`Self::proton_theme`]. Defaulted for configs
+    /// predating the field.
+    #[serde(default)]
+    pub axion_theme: Option<bool>,
     /// How the desktop app's My Files page lays out and orders a folder.
     /// Defaulted for configs predating the field.
     #[serde(default)]
@@ -463,6 +478,23 @@ fn identity_override<'de, D: Deserializer<'de>>(
 }
 
 impl AppConfig {
+    /// The colours the desktop app paints itself in.
+    pub fn app_theme(&self) -> AppTheme {
+        if self.axion_theme == Some(true) {
+            AppTheme::Axion
+        } else if self.proton_theme == Some(true) {
+            AppTheme::Proton
+        } else {
+            AppTheme::System
+        }
+    }
+
+    /// Save a choice of colours.
+    pub fn set_app_theme(&mut self, theme: AppTheme) {
+        self.proton_theme = Some(theme == AppTheme::Proton);
+        self.axion_theme = Some(theme == AppTheme::Axion);
+    }
+
     /// The `x-pm-appversion` sent to Proton: the user's override, or
     /// [`APP_VERSION`].
     pub fn resolved_app_version(&self) -> &str {
@@ -1114,6 +1146,7 @@ mod tests {
             open_with: None,
             prompt: None,
             proton_theme: Some(true),
+            axion_theme: None,
             files_view: FilesView {
                 list: true,
                 sort: FileSort::Modified,
@@ -1221,6 +1254,23 @@ mod tests {
         let partial: PhotosView = serde_json::from_str(r#"{"square":true}"#).unwrap();
         assert!(partial.square);
         assert_eq!(partial.row_height, None);
+    }
+
+    #[test]
+    fn the_axion_theme_wins_over_the_proton_theme() {
+        let mut config = AppConfig::default();
+        assert_eq!(config.app_theme(), AppTheme::System);
+        config.set_app_theme(AppTheme::Proton);
+        assert_eq!(config.app_theme(), AppTheme::Proton);
+        config.set_app_theme(AppTheme::Axion);
+        assert_eq!(
+            (config.proton_theme, config.axion_theme),
+            (Some(false), Some(true))
+        );
+        assert_eq!(config.app_theme(), AppTheme::Axion);
+        config.axion_theme = None;
+        config.proton_theme = Some(true);
+        assert_eq!(config.app_theme(), AppTheme::Proton);
     }
 
     #[test]

@@ -1,14 +1,17 @@
-//! The bundled resources and the optional Proton theme, shared by `pdfs-app`
-//! and `pdfs-prompt` so both paint the same way from the same preference.
+//! The bundled resources and the optional Proton and Axion themes, shared by
+//! `pdfs-app` and `pdfs-prompt` so both paint the same way from the same
+//! preference.
 
 use std::cell::RefCell;
+
+use pdfs_core::config::AppTheme;
 
 use adw::prelude::*;
 use gtk4::{gio, glib};
 
 /// Register the bundled GResources (custom icons, the stylesheets) and load
-/// `stylesheet`, the front end's own sheet. The Proton theme is a separate
-/// provider, applied by [`set_proton_theme`] from the saved preference.
+/// `stylesheet`, the front end's own sheet. The Proton and Axion themes are a
+/// separate provider, applied by [`set_app_theme`] from the saved preference.
 pub(crate) fn load_resources(stylesheet: &str) {
     let bytes = include_bytes!(concat!(env!("OUT_DIR"), "/pdfs.gresource"));
     let resource_data = glib::Bytes::from_static(bytes);
@@ -37,21 +40,36 @@ pub(crate) fn load_resources(stylesheet: &str) {
 }
 
 thread_local! {
-    /// The Proton theme provider while it is installed. Kept so turning the
-    /// preference off can remove exactly what turning it on added.
-    static PROTON_THEME: RefCell<Option<gtk4::CssProvider>> = const { RefCell::new(None) };
+    /// The theme provider while one is installed, and which theme it paints.
+    /// Kept so a change of preference can remove exactly what was added.
+    static THEME: RefCell<Option<(AppTheme, gtk4::CssProvider)>> = const { RefCell::new(None) };
 }
 
-/// Whether the Proton theme is on.
-pub(crate) fn proton_theme_active() -> bool {
-    PROTON_THEME.with(|slot| slot.borrow().is_some())
+/// The colours the app paints itself in now.
+pub(crate) fn app_theme() -> AppTheme {
+    THEME.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .map_or(AppTheme::System, |(theme, _)| *theme)
+    })
+}
+
+/// The full-colour folder icon of the active theme, or `None` to use the
+/// icon theme's own folder.
+pub(crate) fn themed_folder_icon() -> Option<&'static str> {
+    match app_theme() {
+        AppTheme::System => None,
+        AppTheme::Proton => Some("pdfs-proton-folder"),
+        AppTheme::Axion => Some("pdfs-axion-folder"),
+    }
 }
 
 /// libadwaita's own stylesheet, bundled in the library.
 const ADWAITA_STYLESHEET: &str = "/org/gnome/Adwaita/styles/gtk.css";
 
-/// The Proton palette laid over it, from our own bundle.
+/// The palettes laid over it, from our own bundle.
 const PROTON_PALETTE: &str = "/de/nils/protondrivelinux/proton-theme.css";
+const AXION_PALETTE: &str = "/de/nils/protondrivelinux/axion-theme.css";
 
 /// Make the theme provider's `@media (prefers-color-scheme)` and
 /// `(prefers-contrast)` rules match what libadwaita shows, now and whenever it
@@ -99,60 +117,64 @@ fn follow_style_manager(provider: &gtk4::CssProvider) {
     });
 }
 
-/// Paint the window in the Proton web apps' colours (`on`) or follow the
-/// system theme and accent colour.
+/// Paint the window in the Proton web apps' colours, in Axion's, or follow
+/// the system theme and accent colour.
 ///
 /// Setting libadwaita's colour variables alone isn't enough: a GTK theme the
 /// user's `gtk.css` imports (Catppuccin, Fluent, ...) sits above the app and
 /// hard-codes its own accent into hundreds of rules. So the theme provider,
 /// one above the user's CSS, first resets every property, then re-applies
-/// libadwaita's whole stylesheet and finally the Proton palette, which leaves
+/// libadwaita's whole stylesheet and finally the palette, which leaves
 /// nothing of the user's theme inside the app.
-pub(crate) fn set_proton_theme(on: bool) {
+pub(crate) fn set_app_theme(theme: AppTheme) {
     let Some(display) = gtk4::gdk::Display::default() else {
         return;
     };
-    PROTON_THEME.with(|slot| {
+    THEME.with(|slot| {
         let mut slot = slot.borrow_mut();
-        match (on, slot.as_ref()) {
-            (true, None) => {
-                let stylesheet = |path| {
-                    gio::resources_lookup_data(path, gio::ResourceLookupFlags::NONE)
-                        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-                };
-                let palette = stylesheet(PROTON_PALETTE).unwrap_or_default();
-                let css = match stylesheet(ADWAITA_STYLESHEET) {
-                    // Its images are named relative to the sheet, which a
-                    // string loaded here doesn't have.
-                    Ok(adwaita) => format!(
-                        "* {{ all: unset; }}\n{}\n{palette}",
-                        adwaita.replace(
-                            "url(\"assets/",
-                            "url(\"resource:///org/gnome/Adwaita/styles/assets/"
-                        )
-                    ),
-                    // Still recolours everything that follows libadwaita's
-                    // variables; only a custom theme's own rules show through.
-                    Err(e) => {
-                        tracing::warn!("libadwaita stylesheet not found, only recolouring: {e}");
-                        palette
-                    }
-                };
-                let provider = gtk4::CssProvider::new();
-                follow_style_manager(&provider);
-                provider.load_from_string(&css);
-                gtk4::style_context_add_provider_for_display(
-                    &display,
-                    &provider,
-                    gtk4::STYLE_PROVIDER_PRIORITY_USER + 1,
-                );
-                *slot = Some(provider);
-            }
-            (false, Some(provider)) => {
-                gtk4::style_context_remove_provider_for_display(&display, provider);
-                *slot = None;
-            }
-            _ => {}
+        if slot.as_ref().map(|(current, _)| *current) == Some(theme)
+            || (slot.is_none() && theme == AppTheme::System)
+        {
+            return;
         }
+        if let Some((_, provider)) = slot.take() {
+            gtk4::style_context_remove_provider_for_display(&display, &provider);
+        }
+        let palette_path = match theme {
+            AppTheme::System => return,
+            AppTheme::Proton => PROTON_PALETTE,
+            AppTheme::Axion => AXION_PALETTE,
+        };
+        let stylesheet = |path| {
+            gio::resources_lookup_data(path, gio::ResourceLookupFlags::NONE)
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        };
+        let palette = stylesheet(palette_path).unwrap_or_default();
+        let css = match stylesheet(ADWAITA_STYLESHEET) {
+            // Its images are named relative to the sheet, which a
+            // string loaded here doesn't have.
+            Ok(adwaita) => format!(
+                "* {{ all: unset; }}\n{}\n{palette}",
+                adwaita.replace(
+                    "url(\"assets/",
+                    "url(\"resource:///org/gnome/Adwaita/styles/assets/"
+                )
+            ),
+            // Still recolours everything that follows libadwaita's
+            // variables; only a custom theme's own rules show through.
+            Err(e) => {
+                tracing::warn!("libadwaita stylesheet not found, only recolouring: {e}");
+                palette
+            }
+        };
+        let provider = gtk4::CssProvider::new();
+        follow_style_manager(&provider);
+        provider.load_from_string(&css);
+        gtk4::style_context_add_provider_for_display(
+            &display,
+            &provider,
+            gtk4::STYLE_PROVIDER_PRIORITY_USER + 1,
+        );
+        *slot = Some((theme, provider));
     });
 }

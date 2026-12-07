@@ -1,0 +1,80 @@
+/* Axion theme — the colours of Axion, the self-hosted Drive server's web
+ * app (web/app/css/tokens.css in Axion): ink-black and magenta in dark
+ * mode, light grey and a deeper magenta in light mode.
+ *
+ * Loaded like proton-theme.css, after libadwaita's own stylesheet, which it
+ * re-applies on top of the user's GTK theme. Only libadwaita's colour
+ * variables are set here; every widget derives its look from them.
+ */
+
+:root {
+    --accent-bg-color: #b40055;
+    --accent-fg-color: #ffffff;
+    --accent-color: #b40055;
+    --destructive-bg-color: #c11c46;
+    --destructive-fg-color: #ffffff;
+    --error-bg-color: #c11c46;
+    --error-fg-color: #ffffff;
+    --success-bg-color: #1f7a55;
+    --success-fg-color: #ffffff;
+    --warning-bg-color: #f2b65e;
+    --warning-fg-color: rgb(0 0 0 / 80%);
+
+    --window-bg-color: #ffffff;
+    --window-fg-color: #201b20;
+    --view-bg-color: #ffffff;
+    --view-fg-color: #201b20;
+    --headerbar-bg-color: #ffffff;
+    --headerbar-fg-color: #201b20;
+    --headerbar-backdrop-color: #ffffff;
+    --sidebar-bg-color: #f5f4f5;
+    --sidebar-fg-color: #201b20;
+    --sidebar-backdrop-color: #f8f7f8;
+    --secondary-sidebar-bg-color: #f8f7f8;
+    --secondary-sidebar-fg-color: #201b20;
+    --secondary-sidebar-backdrop-color: #f8f7f8;
+    --card-bg-color: #f5f4f5;
+    --card-fg-color: #201b20;
+    --dialog-bg-color: #ffffff;
+    --dialog-fg-color: #201b20;
+    --popover-bg-color: #ffffff;
+    --popover-fg-color: #201b20;
+    --thumbnail-bg-color: #efedef;
+    --thumbnail-fg-color: #201b20;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --accent-bg-color: #ff5caa;
+        --accent-fg-color: #200510;
+        --accent-color: #ff85be;
+        --destructive-bg-color: #ff7896;
+        --destructive-fg-color: #200510;
+        --error-bg-color: #ff7896;
+        --error-fg-color: #200510;
+        --success-bg-color: #6fd3a4;
+        --success-fg-color: #0c1a12;
+
+        --window-bg-color: #100e10;
+        --window-fg-color: #f6f2f5;
+        --view-bg-color: #100e10;
+        --view-fg-color: #f6f2f5;
+        --headerbar-bg-color: #191719;
+        --headerbar-fg-color: #f6f2f5;
+        --headerbar-backdrop-color: #191719;
+        --sidebar-bg-color: #0c0b0c;
+        --sidebar-fg-color: #f6f2f5;
+        --sidebar-backdrop-color: #0c0b0c;
+        --secondary-sidebar-bg-color: #141214;
+        --secondary-sidebar-fg-color: #f6f2f5;
+        --secondary-sidebar-backdrop-color: #141214;
+        --card-bg-color: #242124;
+        --card-fg-color: #f6f2f5;
+        --dialog-bg-color: #242124;
+        --dialog-fg-color: #f6f2f5;
+        --popover-bg-color: #242124;
+        --popover-fg-color: #f6f2f5;
+        --thumbnail-bg-color: #242124;
+        --thumbnail-fg-color: #f6f2f5;
+    }
+}
