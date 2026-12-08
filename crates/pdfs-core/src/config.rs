@@ -277,14 +277,16 @@ pub struct AppConfig {
     #[serde(default)]
     pub prompt: Option<PromptConfig>,
     /// Paint the desktop app in Proton's colours instead of the system theme
-    /// and accent colour. `None` means "follow the system". Defaulted for
+    /// and accent colour. `None` (with [`Self::axion_theme`] `None` too) means
+    /// "no choice made", see [`Self::app_theme`]. Defaulted for
     /// configs predating the field; also read from `proton_accent`, its name
     /// while it only changed the accent.
     #[serde(default, alias = "proton_accent")]
     pub proton_theme: Option<bool>,
     /// Paint the desktop app in Axion's colours, the self-hosted Drive
-    /// server's. Wins over [`Self::proton_theme`]. Defaulted for configs
-    /// predating the field.
+    /// server's. Wins over [`Self::proton_theme`]. When both are `None` the
+    /// app picks from [`Self::server_url`] (see [`Self::app_theme`]).
+    /// Defaulted for configs predating the field.
     #[serde(default)]
     pub axion_theme: Option<bool>,
     /// How the desktop app's My Files page lays out and orders a folder.
@@ -478,21 +480,31 @@ fn identity_override<'de, D: Deserializer<'de>>(
 }
 
 impl AppConfig {
-    /// The colours the desktop app paints itself in.
-    pub fn app_theme(&self) -> AppTheme {
-        if self.axion_theme == Some(true) {
-            AppTheme::Axion
-        } else if self.proton_theme == Some(true) {
-            AppTheme::Proton
-        } else {
-            AppTheme::System
+    /// The colours the person chose, or `None` when they never chose and
+    /// the app picks them from the server (see [`Self::app_theme`]).
+    pub fn theme_choice(&self) -> Option<AppTheme> {
+        match (self.proton_theme, self.axion_theme) {
+            (None, None) => None,
+            (_, Some(true)) => Some(AppTheme::Axion),
+            (Some(true), _) => Some(AppTheme::Proton),
+            _ => Some(AppTheme::System),
         }
     }
 
-    /// Save a choice of colours.
-    pub fn set_app_theme(&mut self, theme: AppTheme) {
-        self.proton_theme = Some(theme == AppTheme::Proton);
-        self.axion_theme = Some(theme == AppTheme::Axion);
+    /// The colours the desktop app paints itself in: the person's choice,
+    /// else Axion's on a self-hosted server and the system's on Proton's.
+    pub fn app_theme(&self) -> AppTheme {
+        self.theme_choice().unwrap_or(if self.server_url.is_some() {
+            AppTheme::Axion
+        } else {
+            AppTheme::System
+        })
+    }
+
+    /// Save a choice of colours; `None` lets the server decide again.
+    pub fn set_theme_choice(&mut self, theme: Option<AppTheme>) {
+        self.proton_theme = theme.map(|theme| theme == AppTheme::Proton);
+        self.axion_theme = theme.map(|theme| theme == AppTheme::Axion);
     }
 
     /// The `x-pm-appversion` sent to Proton: the user's override, or
@@ -1260,9 +1272,9 @@ mod tests {
     fn the_axion_theme_wins_over_the_proton_theme() {
         let mut config = AppConfig::default();
         assert_eq!(config.app_theme(), AppTheme::System);
-        config.set_app_theme(AppTheme::Proton);
+        config.set_theme_choice(Some(AppTheme::Proton));
         assert_eq!(config.app_theme(), AppTheme::Proton);
-        config.set_app_theme(AppTheme::Axion);
+        config.set_theme_choice(Some(AppTheme::Axion));
         assert_eq!(
             (config.proton_theme, config.axion_theme),
             (Some(false), Some(true))
@@ -1271,6 +1283,25 @@ mod tests {
         config.axion_theme = None;
         config.proton_theme = Some(true);
         assert_eq!(config.app_theme(), AppTheme::Proton);
+    }
+
+    #[test]
+    fn without_a_choice_a_self_hosted_server_gets_the_axion_theme() {
+        let mut config = AppConfig::default();
+        assert_eq!(config.theme_choice(), None);
+        assert_eq!(config.app_theme(), AppTheme::System);
+        config.server_url = Some("https://drive.example.org/".to_string());
+        assert_eq!(config.app_theme(), AppTheme::Axion);
+        // An explicit choice, System included, wins over the server.
+        config.set_theme_choice(Some(AppTheme::System));
+        assert_eq!(config.app_theme(), AppTheme::System);
+        config.set_theme_choice(Some(AppTheme::Proton));
+        assert_eq!(config.app_theme(), AppTheme::Proton);
+        config.set_theme_choice(None);
+        assert_eq!(config.app_theme(), AppTheme::Axion);
+        // Turning only the old Proton accent off was a choice too.
+        config.proton_theme = Some(false);
+        assert_eq!(config.app_theme(), AppTheme::System);
     }
 
     #[test]

@@ -242,12 +242,12 @@ pub(crate) fn build_main_page() -> MainWidgets {
         .build();
     let themes = gtk4::StringList::new(&[]);
     for theme in APP_THEMES {
-        themes.append(&app_theme_label(theme));
+        themes.append(&theme_choice_label(theme));
     }
     let theme_row = adw::ComboRow::builder()
         .title(gettext("Colors"))
         .subtitle(gettext(
-            "Follow the system theme and accent color, or use Proton's or Axion's colors",
+            "Automatic uses Axion's colors on a self-hosted server and the system's on Proton",
         ))
         .model(&themes)
         .build();
@@ -526,26 +526,46 @@ pub(crate) fn language_index(code: Option<&str>) -> u32 {
         .map_or(0, |at| at as u32 + 1)
 }
 
-/// The colours picker's rows, in order.
-const APP_THEMES: [AppTheme; 3] = [AppTheme::System, AppTheme::Proton, AppTheme::Axion];
+/// The colours picker's rows, in order; `None` is Automatic.
+const APP_THEMES: [Option<AppTheme>; 4] = [
+    None,
+    Some(AppTheme::System),
+    Some(AppTheme::Proton),
+    Some(AppTheme::Axion),
+];
 
-fn app_theme_label(theme: AppTheme) -> String {
+fn theme_choice_label(theme: Option<AppTheme>) -> String {
     match theme {
+        // Translators: the colours setting; Axion's colors on a self-hosted server, the system's on Proton.
+        None => gettext("Automatic"),
         // Translators: the colours setting; follow the desktop's theme and accent color.
-        AppTheme::System => gettext("System"),
+        Some(AppTheme::System) => gettext("System"),
         // Translators: the colours setting; the Proton web apps' colors. A name, not translated.
-        AppTheme::Proton => gettext("Proton"),
+        Some(AppTheme::Proton) => gettext("Proton"),
         // Translators: the colours setting; the colors of Axion, a self-hosted Drive server. A name, not translated.
-        AppTheme::Axion => gettext("Axion"),
+        Some(AppTheme::Axion) => gettext("Axion"),
     }
 }
 
-/// The colours picker's row for a theme.
-pub(crate) fn app_theme_index(theme: AppTheme) -> u32 {
+/// The colours picker's row for a choice.
+pub(crate) fn theme_choice_index(theme: Option<AppTheme>) -> u32 {
     APP_THEMES
         .iter()
         .position(|known| *known == theme)
         .unwrap_or(0) as u32
+}
+
+/// Paint the app in `theme` now. Folders swap their icon with the theme,
+/// so every file list binds its rows again.
+pub(crate) fn apply_app_theme(ui: &Ui, theme: AppTheme) {
+    if theme == crate::theme::app_theme() {
+        return;
+    }
+    set_app_theme(theme);
+    for list in file_lists(ui) {
+        let rows = list.model.n_items();
+        list.model.items_changed(0, rows, rows);
+    }
 }
 
 /// The tray style picker's rows, in order.
@@ -641,7 +661,7 @@ pub(crate) fn wire_settings(
     });
     ui.status
         .theme_row
-        .set_selected(app_theme_index(config.app_theme()));
+        .set_selected(theme_choice_index(config.theme_choice()));
     ui.status.online_map_row.set_active(config.online_map);
     ui.status.tray_row.set_active(!config.tray_hidden);
     ui.status
@@ -757,19 +777,16 @@ pub(crate) fn wire_settings(
         if ui_theme.status.settings_suppress.get() {
             return;
         }
-        let theme = APP_THEMES
+        let choice = APP_THEMES
             .get(row.selected() as usize)
             .copied()
             .unwrap_or_default();
-        set_app_theme(theme);
-        // Folders swap their icon with the theme; have every row bound again.
-        for list in file_lists(&ui_theme) {
-            let rows = list.model.n_items();
-            list.model.items_changed(0, rows, rows);
-        }
+        let mut config = ui_theme.dirs.load_config();
+        config.set_theme_choice(choice);
+        apply_app_theme(&ui_theme, config.app_theme());
         if let Err(e) = ui_theme
             .dirs
-            .update_config(|config| config.set_app_theme(theme))
+            .update_config(|config| config.set_theme_choice(choice))
         {
             toast_error(
                 &ui_theme,

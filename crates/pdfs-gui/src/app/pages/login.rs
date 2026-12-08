@@ -320,6 +320,8 @@ pub(crate) fn wire_login(ui: &Rc<Ui>) {
                     ui.login.login_status.set_text("");
                     ui.login.password.set_text("");
                     remember_server(server.as_ref()).await;
+                    // Automatic colours follow the server just signed in to.
+                    apply_app_theme(&ui, ui.dirs.load_config().app_theme());
                     // Cache the new identity so `refresh` never hits the keyring.
                     // Read on a worker: a keyring that has to be unlocked first
                     // answers only once the user has, and the window must not
