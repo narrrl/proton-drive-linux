@@ -13,6 +13,11 @@ description = "CLI for the Proton Drive Linux client"
 name = "pdfs"
 path = "src/main.rs"
 
+[features]
+# The Axion build: sign-in to Axion servers, which speak the Proton Drive
+# API. The Proton build has none of it.
+axion = ["pdfs-core/axion"]
+
 [dependencies]
 pdfs-core.workspace = true
 pdfs-store.workspace = true

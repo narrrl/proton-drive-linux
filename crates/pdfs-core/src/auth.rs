@@ -44,7 +44,7 @@ use zeroize::Zeroizing;
 use crate::config::{APP_VERSION, AppDirs, USER_AGENT};
 use crate::error::{Error, Result};
 use crate::kernelkey;
-use crate::server::Server;
+use crate::server::{Connected, Resumed, Server};
 
 /// How often a wrong mailbox password is asked for again before the login gives up.
 const MAILBOX_ATTEMPTS: u32 = 3;
@@ -96,14 +96,18 @@ pub struct StoredSession {
     /// every blob written before self-hosted servers could be named.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
+    /// What the sign-in on [`Self::server`] trusted on first use, and how to
+    /// reach it offline; opaque outside [`crate::server`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_pin: Option<String>,
 }
 
 impl StoredSession {
     /// The server this session belongs to; `None` is Proton's.
     ///
-    /// A value that does not read as a server address is an error, never
-    /// Proton: falling back would send this session's tokens to a server it
-    /// was not made on.
+    /// A value that does not read as a server address, or one this build
+    /// cannot sign in to, is an error, never Proton: falling back would send
+    /// this session's tokens to a server it was not made on.
     pub fn server(&self) -> Result<Option<Server>> {
         match &self.server {
             Some(url) => Server::parse(url),
@@ -128,8 +132,9 @@ impl StoredSession {
     }
 }
 
-/// The SDK configuration for `server`, `None` being Proton's.
-fn client_config(server: Option<&Server>) -> ProtonClientConfiguration {
+/// The SDK configuration for Proton, with the configured app version and
+/// user agent.
+fn base_config() -> ProtonClientConfiguration {
     let (app_version, user_agent) = match AppDirs::new() {
         Ok(dirs) => {
             let config = dirs.load_config();
@@ -140,10 +145,34 @@ fn client_config(server: Option<&Server>) -> ProtonClientConfiguration {
         }
         Err(_) => (APP_VERSION.to_string(), USER_AGENT.to_string()),
     };
-    let config = ProtonClientConfiguration::new(app_version).with_user_agent(user_agent);
-    match server {
-        Some(server) => config.with_base_url(server.base_url()),
-        None => config,
+    ProtonClientConfiguration::new(app_version).with_user_agent(user_agent)
+}
+
+/// The configuration for a fresh sign-in on `server`, `None` being Proton's,
+/// and what to keep with the session. A server is asked who it is first.
+async fn login_config(server: Option<&Server>) -> Result<Connected> {
+    let Some(server) = server else {
+        return Ok(Connected {
+            config: base_config(),
+            pin: None,
+        });
+    };
+    // A session made on this server before pinned what it trusted then.
+    let earlier = load()
+        .ok()
+        .filter(|stored| stored.server.as_deref() == Some(server.base_url()))
+        .and_then(|stored| stored.server_pin);
+    server.connect(base_config(), earlier.as_deref()).await
+}
+
+/// How `stored` reaches its server again, without contacting it.
+fn resume_config(stored: &StoredSession) -> Result<Resumed> {
+    match stored.server()? {
+        None => Ok(Resumed {
+            config: base_config(),
+            public_link_base: None,
+        }),
+        Some(server) => server.resume(base_config(), stored.server_pin.as_deref()),
     }
 }
 
@@ -317,9 +346,18 @@ pub async fn login_verified(
     // still has the `locked` scope: after its first refresh it never will
     // again, and without them no later resume can unlock the key chain. See
     // `StoredSession::key_salts`.
-    let mut step = login::begin(client_config(server), username, password, verification)
+    let connected = login_config(server).await?;
+    let mut step = login::begin(connected.config, username, password, verification)
         .await
-        .map_err(sign_in_error)?;
+        .map_err(|e| match (server, sign_in_error(e)) {
+            // Only Proton's page answers Proton's challenge: never send
+            // another server's token there.
+            (Some(server), Error::HumanVerificationRequired(_)) => Error::Other(format!(
+                "{server} asked for a human verification, which only Proton offers; \
+                 check the server address"
+            )),
+            (_, e) => e,
+        })?;
     let (unlocked, remember) = loop {
         step = match step {
             Step::SecondFactor(pending) => {
@@ -361,6 +399,7 @@ pub async fn login_verified(
         key_salts: unlocked.key_salts,
         key_passphrases: None,
         server: server.map(|server| server.base_url().to_owned()),
+        server_pin: connected.pin,
     };
     keep_passphrases(stored, &unlocked.key_passphrases, remember)
 }
@@ -667,10 +706,14 @@ pub async fn resume_client() -> Result<(ProtonDriveClient, ProtonApiSession)> {
         None => return Err(Error::Locked),
     };
 
-    let client = tune(
+    let mut client = tune(
         ProtonDriveClient::with_key_passphrases(&session, passphrases.clone()),
         &passphrases,
     );
+    // A server's public links are on its own origin, not drive.proton.me.
+    if let Some(base) = resume_config(&stored)?.public_link_base {
+        client = client.with_public_link_base(base);
+    }
     Ok((client, session))
 }
 
@@ -689,10 +732,7 @@ fn resume_stored(stored: &StoredSession) -> Result<ProtonApiSession> {
         refresh = %fingerprint(&resumed.refresh_token),
         "resuming the stored session"
     );
-    let session = ProtonApiSession::resume(
-        client_config(stored.server()?.as_ref()),
-        resumed.to_params(),
-    )?;
+    let session = ProtonApiSession::resume(resume_config(stored)?.config, resumed.to_params())?;
     let sink = register_refresh_handler(&session, stored.refresh_token.clone());
     if let Some(tokens) = unsaved {
         let _ = sink.rotated(tokens);
@@ -1198,20 +1238,44 @@ mod tests {
         let proton: StoredSession = serde_json::from_str(&blob("")).unwrap();
         assert_eq!(proton.server().unwrap(), None);
         assert!(!serde_json::to_string(&proton).unwrap().contains("server"));
+        let resumed = resume_config(&proton).unwrap();
+        assert_eq!(resumed.config.base_url, base_config().base_url);
+        assert!(resumed.public_link_base.is_none());
 
+        // Never Proton's by default: that would hand these tokens to it.
+        let broken: StoredSession =
+            serde_json::from_str(&blob(r#","server":"not a url""#)).unwrap();
+        assert!(broken.server().is_err());
+        assert!(resume_config(&broken).is_err());
+    }
+
+    /// A session made on a server by the Axion build is refused by the
+    /// Proton build, never resumed against Proton.
+    #[cfg(not(feature = "axion"))]
+    #[test]
+    fn the_proton_build_refuses_a_session_on_another_server() {
+        let own: StoredSession =
+            serde_json::from_str(&blob(r#","server":"http://127.0.0.1:8080/""#)).unwrap();
+        let error = resume_config(&own).unwrap_err().to_string();
+        assert!(error.contains("Axion build"), "{error}");
+    }
+
+    #[cfg(feature = "axion")]
+    #[test]
+    fn the_axion_build_resumes_a_session_on_its_server() {
         let own: StoredSession =
             serde_json::from_str(&blob(r#","server":"http://127.0.0.1:8080/""#)).unwrap();
         let server = own.server().unwrap().expect("a server");
         assert_eq!(server.base_url(), "http://127.0.0.1:8080/");
         let written = serde_json::to_string(&own).unwrap();
         assert!(written.contains(r#""server":"http://127.0.0.1:8080/""#));
-        let config = client_config(Some(&server));
-        assert_eq!(config.base_url, "http://127.0.0.1:8080/");
-
-        // Never Proton's by default: that would hand these tokens to it.
-        let broken: StoredSession =
-            serde_json::from_str(&blob(r#","server":"not a url""#)).unwrap();
-        assert!(broken.server().is_err());
+        let resumed = resume_config(&own).unwrap();
+        assert_eq!(resumed.config.base_url, "http://127.0.0.1:8080/");
+        assert!(resumed.config.verification_base.is_none());
+        assert_eq!(
+            resumed.public_link_base.as_deref(),
+            Some("http://127.0.0.1:8080")
+        );
     }
 
     #[test]

@@ -56,6 +56,16 @@ jobs:
       - name: Unit tests
         run: cargo test --workspace --locked
 
+      # The Axion build: the same crates with sign-in to Axion servers.
+      - name: Lints (Axion build)
+        run: cargo clippy --workspace --all-targets --locked --features pdfs-cli/axion,pdfs-gui/axion -- -D warnings
+
+      - name: Unit tests (Axion build)
+        run: cargo test -p pdfs-core --locked --features axion
+
+      - name: The Proton build has no Axion code
+        run: '! cargo tree --locked -e features -p pdfs-cli -p pdfs-gui | grep -q axion-client'
+
       - name: Account-free filesystem acceptance
         run: scripts/fuse-acceptance.sh --offline-only
 

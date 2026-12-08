@@ -246,9 +246,11 @@ pub(crate) fn build_main_page() -> MainWidgets {
     }
     let theme_row = adw::ComboRow::builder()
         .title(gettext("Colors"))
-        .subtitle(gettext(
-            "Automatic uses Axion's colors on a self-hosted server and the system's on Proton",
-        ))
+        .subtitle(if cfg!(feature = "axion") {
+            gettext("Automatic uses Axion's colors on an Axion server and the system's on Proton")
+        } else {
+            gettext("Automatic follows the system")
+        })
         .model(&themes)
         .build();
     appearance_group.add(&theme_row);
@@ -527,12 +529,17 @@ pub(crate) fn language_index(code: Option<&str>) -> u32 {
 }
 
 /// The colours picker's rows, in order; `None` is Automatic.
+#[cfg(feature = "axion")]
 const APP_THEMES: [Option<AppTheme>; 4] = [
     None,
     Some(AppTheme::System),
     Some(AppTheme::Proton),
     Some(AppTheme::Axion),
 ];
+/// The colours picker's rows, in order; `None` is Automatic. Axion's
+/// colours are only in the Axion build.
+#[cfg(not(feature = "axion"))]
+const APP_THEMES: [Option<AppTheme>; 3] = [None, Some(AppTheme::System), Some(AppTheme::Proton)];
 
 fn theme_choice_label(theme: Option<AppTheme>) -> String {
     match theme {

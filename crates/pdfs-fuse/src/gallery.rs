@@ -86,7 +86,7 @@ impl Gallery {
     async fn app(&self) -> CoreResult<&App> {
         self.app
             .get_or_try_init(|| async {
-                App::open_hosted(
+                App::open_embedded(
                     self.root.clone(),
                     self.session.clone(),
                     self.client.clone(),
