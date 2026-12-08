@@ -25,6 +25,7 @@
     <!-- The Proton theme's folder: a full-colour icon from the icon theme
          can't be recoloured by CSS. -->
     <file preprocess="xml-stripblanks">scalable/places/pdfs-proton-folder.svg</file>
+    <file preprocess="xml-stripblanks">scalable/places/pdfs-axion-folder.svg</file>
     <!-- The app icon, from the one file packaging installs, so the in-app brand
          matches the launcher and resolves even when nothing is installed. -->
     <file alias="scalable/apps/io.narl.proton-drive-linux.svg" preprocess="xml-stripblanks">../../../packaging/io.narl.proton-drive-linux.svg</file>
@@ -35,6 +36,7 @@
   <gresource prefix="/de/nils/protondrivelinux">
     <file>style.css</file>
     <file>proton-theme.css</file>
+    <file>axion-theme.css</file>
     <!-- The search launcher's own sheet, over the same palette. -->
     <file>prompt.css</file>
   </gresource>

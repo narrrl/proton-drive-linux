@@ -159,9 +159,10 @@ enum Command {
         /// Without it the unlock lives in kernel memory for this session only.
         #[arg(long)]
         remember: bool,
-        /// Sign in to a self-hosted server that speaks the Drive API, by its
-        /// API base URL (such as `https://drive.example.org/`), instead of
-        /// Proton. Remembered for later sign-ins; `--server proton` goes back.
+        /// Sign in to an Axion server, by its API base URL (such as
+        /// `https://drive.example.org/`), instead of Proton. Remembered for
+        /// later sign-ins; `--server proton` goes back. Axion build only.
+        #[cfg(feature = "axion")]
         #[arg(long, value_name = "URL")]
         server: Option<String>,
     },
@@ -1099,8 +1100,13 @@ fn main() -> Result<()> {
         Command::Login {
             username,
             remember,
+            #[cfg(feature = "axion")]
             server,
-        } => cmd_login(username, remember, server),
+        } => {
+            #[cfg(not(feature = "axion"))]
+            let server = None;
+            cmd_login(username, remember, server)
+        }
         Command::Unlock { remember } => cmd_unlock(remember),
         Command::Lock { forget } => cmd_lock(forget),
         Command::Logout { yes } => cmd_logout(yes),

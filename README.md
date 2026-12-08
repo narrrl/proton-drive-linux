@@ -116,6 +116,20 @@ New to the client? [Getting started](docs/GETTING_STARTED.md) walks through the 
 [Installation](docs/INSTALL.md) has the optional extras (tray on GNOME, RAW and video
 thumbnails), updating, headless use and uninstalling.
 
+### The Axion build
+
+The packages above are Proton apps and sign in to Proton only. To use the client with
+[Axion](https://github.com/narrrl/proton-selfhosted/blob/main/docs/AXION.md), a self-hosted
+server that speaks the Proton Drive API and is not affiliated with Proton, build it with the
+`axion` feature:
+
+```bash
+cargo build --release --locked --features pdfs-cli/axion,pdfs-gui/axion
+```
+
+It adds **Advanced → Server address** to the login page and `pdfs login --server <url>`. Sessions
+it makes on an Axion server are refused by the Proton build.
+
 ## Documentation
 
 The documentation is in [`docs/`](docs/README.md) and on the

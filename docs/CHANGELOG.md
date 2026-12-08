@@ -11,6 +11,30 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+Signing in to a server other than Proton moves to a separate **Axion build**. The Proton build is
+a Proton app again: it signs in to Proton only and contains no self-hosting code.
+
+### Changed
+
+- **Self-hosted sign-in needs the Axion build.** 4.1.0 let any build sign in to a self-hosted server.
+  That is now the Axion build, made with `--features pdfs-cli/axion,pdfs-gui/axion`, for
+  [Axion](https://github.com/narrrl/proton-selfhosted/blob/main/docs/AXION.md), a self-hosted
+  server that speaks the Proton Drive API. It is not affiliated with Proton. The Proton build hides
+  **Advanced → Server address**, drops `pdfs login --server`, and refuses a stored session or a
+  `server_url` for another server, with a message that names the Axion build, rather than sending
+  it to Proton.
+- The Axion build asks the server who it is before signing in, and trusts the key that signs
+  its own SRP modulus on first use: a later sign-in that is offered another key is refused.
+- proton-sdk and proton-drive-rs 0.15.1, and the 0.3 gallery crates.
+
+### Fixed
+
+- **Public links on a self-hosted server** were shown on `drive.proton.me`. They now use the
+  server's own address.
+- **A self-hosted server that asked for a CAPTCHA** had its challenge opened on Proton's
+  verification page, which sent the server's token to Proton. The sign-in now stops with a message
+  instead.
+
 ## [4.1.0] — 2026-12-07
 
 Downloads are faster on links with some latency, the tray icon can keep a light or dark colour on

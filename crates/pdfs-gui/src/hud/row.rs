@@ -10,7 +10,7 @@ use gtk4::{gdk, gio, glib};
 
 use super::highlight;
 use super::thumbs::Thumbs;
-use crate::theme::proton_theme_active;
+use crate::theme::themed_folder_icon;
 use crate::{Hit, format_age, human_bytes};
 
 /// Edge of a row's thumbnail.
@@ -61,15 +61,11 @@ pub(crate) fn fill_slot(slot: &gtk4::Overlay, hit: &Hit, thumbs: &Rc<Thumbs>, mo
 }
 
 /// The desktop's own full-colour icon for a file name, so results look like
-/// the user's file manager. Folders are Proton's purple ones while the Proton
-/// theme is on, as in the app's browser.
+/// the user's file manager. Folders take the colour of the Proton or Axion
+/// theme while one is on, as in the app's browser.
 pub(crate) fn icon_for(name: &str, is_dir: bool, size: u64) -> gio::Icon {
     if is_dir {
-        let folder = if proton_theme_active() {
-            "pdfs-proton-folder"
-        } else {
-            "folder"
-        };
+        let folder = themed_folder_icon().unwrap_or("folder");
         return gio::ThemedIcon::new(folder).upcast();
     }
     gio::functions::content_type_get_icon(&content_type_for(name, size))

@@ -46,8 +46,9 @@ pub(crate) struct StatusState {
     pub(crate) download_limit_row: adw::SpinRow,
     /// Shows where the primary mount lives; its Change button picks a new one.
     pub(crate) mountpoint_row: adw::ActionRow,
-    /// "Proton theme" toggle. Guarded by [`Self::settings_suppress`].
-    pub(crate) theme_row: adw::SwitchRow,
+    /// The colours picker: system, Proton or Axion. Guarded by
+    /// [`Self::settings_suppress`].
+    pub(crate) theme_row: adw::ComboRow,
     /// Street map on the Places map. Guarded by [`Self::settings_suppress`].
     pub(crate) online_map_row: adw::SwitchRow,
     /// "Show tray icon" toggle. Guarded by [`Self::settings_suppress`].
@@ -167,7 +168,7 @@ pub(crate) struct MainWidgets {
     /// Shows the active mountpoint; its suffix button picks a new one.
     pub(crate) mountpoint_row: adw::ActionRow,
     pub(crate) mountpoint_button: gtk4::Button,
-    pub(crate) theme_row: adw::SwitchRow,
+    pub(crate) theme_row: adw::ComboRow,
     pub(crate) online_map_row: adw::SwitchRow,
     pub(crate) tray_row: adw::SwitchRow,
     pub(crate) tray_style_row: adw::ComboRow,
@@ -239,11 +240,18 @@ pub(crate) fn build_main_page() -> MainWidgets {
     let appearance_group = adw::PreferencesGroup::builder()
         .title(gettext("Appearance"))
         .build();
-    let theme_row = adw::SwitchRow::builder()
-        .title(gettext("Proton theme"))
-        .subtitle(gettext(
-            "Use Proton's colors instead of the system theme and accent color",
-        ))
+    let themes = gtk4::StringList::new(&[]);
+    for theme in APP_THEMES {
+        themes.append(&theme_choice_label(theme));
+    }
+    let theme_row = adw::ComboRow::builder()
+        .title(gettext("Colors"))
+        .subtitle(if cfg!(feature = "axion") {
+            gettext("Automatic uses Axion's colors on an Axion server and the system's on Proton")
+        } else {
+            gettext("Automatic follows the system")
+        })
+        .model(&themes)
         .build();
     appearance_group.add(&theme_row);
     let online_map_row = adw::SwitchRow::builder()
@@ -520,6 +528,53 @@ pub(crate) fn language_index(code: Option<&str>) -> u32 {
         .map_or(0, |at| at as u32 + 1)
 }
 
+/// The colours picker's rows, in order; `None` is Automatic.
+#[cfg(feature = "axion")]
+const APP_THEMES: [Option<AppTheme>; 4] = [
+    None,
+    Some(AppTheme::System),
+    Some(AppTheme::Proton),
+    Some(AppTheme::Axion),
+];
+/// The colours picker's rows, in order; `None` is Automatic. Axion's
+/// colours are only in the Axion build.
+#[cfg(not(feature = "axion"))]
+const APP_THEMES: [Option<AppTheme>; 3] = [None, Some(AppTheme::System), Some(AppTheme::Proton)];
+
+fn theme_choice_label(theme: Option<AppTheme>) -> String {
+    match theme {
+        // Translators: the colours setting; Axion's colors on a self-hosted server, the system's on Proton.
+        None => gettext("Automatic"),
+        // Translators: the colours setting; follow the desktop's theme and accent color.
+        Some(AppTheme::System) => gettext("System"),
+        // Translators: the colours setting; the Proton web apps' colors. A name, not translated.
+        Some(AppTheme::Proton) => gettext("Proton"),
+        // Translators: the colours setting; the colors of Axion, a self-hosted Drive server. A name, not translated.
+        Some(AppTheme::Axion) => gettext("Axion"),
+    }
+}
+
+/// The colours picker's row for a choice.
+pub(crate) fn theme_choice_index(theme: Option<AppTheme>) -> u32 {
+    APP_THEMES
+        .iter()
+        .position(|known| *known == theme)
+        .unwrap_or(0) as u32
+}
+
+/// Paint the app in `theme` now. Folders swap their icon with the theme,
+/// so every file list binds its rows again.
+pub(crate) fn apply_app_theme(ui: &Ui, theme: AppTheme) {
+    if theme == crate::theme::app_theme() {
+        return;
+    }
+    set_app_theme(theme);
+    for list in file_lists(ui) {
+        let rows = list.model.n_items();
+        list.model.items_changed(0, rows, rows);
+    }
+}
+
 /// The tray style picker's rows, in order.
 const TRAY_STYLES: [TrayIconStyle; 3] = [
     TrayIconStyle::Automatic,
@@ -613,7 +668,7 @@ pub(crate) fn wire_settings(
     });
     ui.status
         .theme_row
-        .set_active(config.proton_theme.unwrap_or(false));
+        .set_selected(theme_choice_index(config.theme_choice()));
     ui.status.online_map_row.set_active(config.online_map);
     ui.status.tray_row.set_active(!config.tray_hidden);
     ui.status
@@ -725,20 +780,20 @@ pub(crate) fn wire_settings(
 
     // Theme: saved with the rest of the config, applied right away.
     let ui_theme = ui.clone();
-    ui.status.theme_row.connect_active_notify(move |row| {
+    ui.status.theme_row.connect_selected_notify(move |row| {
         if ui_theme.status.settings_suppress.get() {
             return;
         }
-        let on = row.is_active();
-        set_proton_theme(on);
-        // Folders swap their icon with the theme; have every row bound again.
-        for list in file_lists(&ui_theme) {
-            let rows = list.model.n_items();
-            list.model.items_changed(0, rows, rows);
-        }
+        let choice = APP_THEMES
+            .get(row.selected() as usize)
+            .copied()
+            .unwrap_or_default();
+        let mut config = ui_theme.dirs.load_config();
+        config.set_theme_choice(choice);
+        apply_app_theme(&ui_theme, config.app_theme());
         if let Err(e) = ui_theme
             .dirs
-            .update_config(|config| config.proton_theme = Some(on))
+            .update_config(|config| config.set_theme_choice(choice))
         {
             toast_error(
                 &ui_theme,

@@ -1,152 +1,106 @@
 //! Which Drive server a sign-in talks to.
 //!
-//! Proton's own API is the default. A self-hosted server that speaks the same
-//! API (such as proton-drive-selfhosted) can be named instead, for a new
-//! sign-in only: a stored session remembers the server it was made on and
-//! always resumes there, so changing the setting never sends one server's
-//! tokens to another.
+//! This build is a Proton app: it signs in to Proton, and [`Server`] has no
+//! values at all unless it is built with the `axion` feature, which adds
+//! Axion, a self-hosted server that speaks the Proton Drive API (see
+//! [`crate::axion`]). A stored session remembers the server it was made on
+//! and always resumes there; a build that cannot reach that server refuses
+//! the session instead of sending its tokens to Proton.
 
-use std::fmt;
+use proton_sdk::config::ProtonClientConfiguration;
 
-use proton_sdk::config::DEFAULT_BASE_URL;
+#[cfg(not(feature = "axion"))]
+use crate::error::Result;
 
-use crate::error::{Error, Result};
+#[cfg(feature = "axion")]
+pub use crate::axion::Server;
 
-/// A server's API base URL, checked and written the way the SDK joins paths
-/// onto it: `http` or `https`, a host, an optional path, one trailing slash.
+/// A server other than Proton's. This build has none: see the module docs.
+#[cfg(not(feature = "axion"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Server(String);
+pub enum Server {}
 
+/// What a fresh sign-in on a server leaves to keep with the session.
+#[derive(Debug, Clone)]
+pub struct Connected {
+    pub config: ProtonClientConfiguration,
+    /// Opaque to everything but [`Server::resume`]: what was trusted on
+    /// first use, and how to reach the server offline.
+    pub pin: Option<String>,
+}
+
+/// How a stored session reaches its server again.
+#[derive(Debug, Clone)]
+pub struct Resumed {
+    pub config: ProtonClientConfiguration,
+    /// Where the server serves public links; `None` keeps Proton's.
+    pub public_link_base: Option<String>,
+}
+
+#[cfg(not(feature = "axion"))]
 impl Server {
-    /// Read a server address as a person types it.
-    ///
-    /// Empty, `proton` and Proton's own API address all mean the default and
-    /// give `None`. Anything else must be an `http://` or `https://` URL with
-    /// a host and no query, fragment or credentials.
+    /// Read a server address as a person types it: empty, `proton` and
+    /// Proton's own addresses give `None`; anything else is refused.
     pub fn parse(input: &str) -> Result<Option<Self>> {
         let input = input.trim();
-        if input.is_empty() || input.eq_ignore_ascii_case("proton") {
+        if input.is_empty()
+            || input.eq_ignore_ascii_case("proton")
+            || proton_sdk::config::is_proton_url(input)
+        {
             return Ok(None);
         }
-        let invalid = |why: &str| Error::Other(format!("not a server address ({why}): {input}"));
-        let lower = input.to_ascii_lowercase();
-        let rest_at = if lower.starts_with("https://") {
-            "https://".len()
-        } else if lower.starts_with("http://") {
-            "http://".len()
-        } else {
-            return Err(invalid("it must start with https:// or http://"));
-        };
-        let rest = &input[rest_at..];
-        if rest.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(invalid("it contains spaces"));
-        }
-        if rest.contains(['?', '#']) {
-            return Err(invalid("it has a query or fragment"));
-        }
-        let host = rest.split('/').next().unwrap_or_default();
-        if host.contains('@') {
-            return Err(invalid("it has credentials in it"));
-        }
-        if host.is_empty() || host.starts_with(':') {
-            return Err(invalid("it has no host"));
-        }
-        let url = format!("{}{}/", &lower[..rest_at], rest.trim_end_matches('/'));
-        if url.eq_ignore_ascii_case(DEFAULT_BASE_URL) {
-            return Ok(None);
-        }
-        Ok(Some(Self(url)))
+        Err(crate::error::Error::Other(PROTON_ONLY.to_owned()))
     }
 
-    /// The base URL to hand the SDK.
     pub fn base_url(&self) -> &str {
-        &self.0
+        match *self {}
     }
 
-    /// Whether requests to this server go unencrypted over the network: plain
-    /// `http://` to anything but this machine. Drive content stays end-to-end
-    /// encrypted either way, but the session's bearer tokens do not.
     pub fn is_plaintext(&self) -> bool {
-        let Some(rest) = self.0.strip_prefix("http://") else {
-            return false;
-        };
-        let authority = rest.split('/').next().unwrap_or_default();
-        let host = match authority.strip_prefix('[') {
-            Some(v6) => v6.split(']').next().unwrap_or_default(),
-            None => authority.split(':').next().unwrap_or_default(),
-        };
-        let loopback = host.eq_ignore_ascii_case("localhost")
-            || host
-                .parse::<std::net::IpAddr>()
-                .is_ok_and(|ip| ip.is_loopback());
-        !loopback
+        match *self {}
+    }
+
+    pub(crate) async fn connect(
+        &self,
+        _base: ProtonClientConfiguration,
+        _pin: Option<&str>,
+    ) -> Result<Connected> {
+        match *self {}
+    }
+
+    pub(crate) fn resume(
+        &self,
+        _base: ProtonClientConfiguration,
+        _pin: Option<&str>,
+    ) -> Result<Resumed> {
+        match *self {}
     }
 }
 
-impl fmt::Display for Server {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+#[cfg(not(feature = "axion"))]
+impl std::fmt::Display for Server {
+    fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match *self {}
     }
 }
 
-#[cfg(test)]
+/// Why this build refuses a server address or a session made on one.
+#[cfg(not(feature = "axion"))]
+pub const PROTON_ONLY: &str = "this build of Proton Drive for Linux signs in to Proton only; \
+     a self-hosted server such as Axion needs the Axion build";
+
+#[cfg(all(test, not(feature = "axion")))]
 mod tests {
     use super::*;
 
-    fn parsed(input: &str) -> Option<String> {
-        Server::parse(input)
-            .unwrap()
-            .map(|s| s.base_url().to_owned())
-    }
-
     #[test]
-    fn empty_and_proton_mean_the_default() {
-        assert_eq!(parsed(""), None);
-        assert_eq!(parsed("  Proton "), None);
-        assert_eq!(parsed(DEFAULT_BASE_URL), None);
-        assert_eq!(parsed("https://drive-api.proton.me"), None);
-    }
-
-    #[test]
-    fn addresses_get_one_trailing_slash_and_a_lowercase_scheme() {
-        assert_eq!(
-            parsed("HTTPS://drive.example.org").as_deref(),
-            Some("https://drive.example.org/")
-        );
-        assert_eq!(
-            parsed("http://127.0.0.1:8080//").as_deref(),
-            Some("http://127.0.0.1:8080/")
-        );
-        assert_eq!(
-            parsed("https://example.org/drive-api/").as_deref(),
-            Some("https://example.org/drive-api/")
-        );
-    }
-
-    #[test]
-    fn malformed_addresses_are_refused() {
-        for bad in [
-            "drive.example.org",
-            "ftp://example.org",
-            "https://",
-            "https://:8080",
-            "https://user:pw@example.org",
-            "https://example.org/?x=1",
-            "https://example.org/#top",
-            "https://exa mple.org",
-        ] {
-            assert!(Server::parse(bad).is_err(), "{bad}");
+    fn only_proton_is_a_server() {
+        for proton in ["", "  ", "proton", "Proton", "https://drive-api.proton.me/"] {
+            assert!(Server::parse(proton).unwrap().is_none(), "{proton}");
         }
-    }
-
-    #[test]
-    fn only_plain_http_off_this_machine_is_plaintext() {
-        let server = |url: &str| Server::parse(url).unwrap().unwrap();
-        assert!(server("http://192.168.1.5:8080").is_plaintext());
-        assert!(server("http://nas.local").is_plaintext());
-        assert!(!server("http://localhost:8080").is_plaintext());
-        assert!(!server("http://127.0.0.1:8080").is_plaintext());
-        assert!(!server("http://[::1]:8080").is_plaintext());
-        assert!(!server("https://nas.local").is_plaintext());
+        for other in ["https://drive.example.org", "http://127.0.0.1:8080"] {
+            let error = Server::parse(other).unwrap_err().to_string();
+            assert!(error.contains("Axion build"), "{error}");
+        }
     }
 }

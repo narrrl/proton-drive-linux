@@ -406,6 +406,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "axion-client"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8015883ddd6e27d7513dd08edc8819718b66d22ea928bc9e10c32de7ff9e3905"
+dependencies = [
+ "base64 0.22.1",
+ "futures-util",
+ "proton-sdk",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "base16ct"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3700,6 +3717,7 @@ name = "pdfs-core"
 version = "4.1.0"
 dependencies = [
  "async-trait",
+ "axion-client",
  "base64 0.23.1",
  "chrono",
  "dbus-secret-service",
@@ -4089,9 +4107,9 @@ dependencies = [
 
 [[package]]
 name = "proton-auth-rs"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed84eae02e0c99b64b5fbbcfd09eb1556e5bdb56074f4b8c7311cc30af77836c"
+checksum = "1db062e470cb5afb5df1f17485c9107cbde933fdf3b737aae597e57e32728f72"
 dependencies = [
  "apple-native-keyring-store",
  "dbus-secret-service",
@@ -4115,9 +4133,9 @@ dependencies = [
 
 [[package]]
 name = "proton-drive-rs"
-version = "0.14.0"
+version = "0.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df278bcac7aff878edf5cb7d45b301f1239e459a69489ec6e07c59a45e6b3ca3"
+checksum = "9c7699e73081b3ff79d7e5aa6a895f5fd446c11316d997f01400692185b76d0c"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4143,9 +4161,9 @@ dependencies = [
 
 [[package]]
 name = "proton-drive-tree-rs"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31e7cc75d62d2d4782eb41d77d6de3243af9f1e6583d2bb0f9abe79152172a5e"
+checksum = "e9905229dd97000638fd40f753283ea372429e81d30a7e67c6b6f9912e8297b9"
 dependencies = [
  "async-trait",
  "futures",
@@ -4158,9 +4176,9 @@ dependencies = [
 
 [[package]]
 name = "proton-gallery-app-rs"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7af118a7bc7960e701e29bcf042642fcae3756c58287e59487c427311c60a05f"
+checksum = "a16fb3891a4b10f81c638fab52d119d7435ce99720ff5681fa065954134174cd"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -4181,9 +4199,9 @@ dependencies = [
 
 [[package]]
 name = "proton-gallery-drive-rs"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b524fcae342f39e7dc42ea9cd36982a2d7afa50c6b4ed1aec379c90b412fe926"
+checksum = "9acc99b469c73e53c3052fc0534a5172bf629255b7f90aa8b7c809253cca1e3b"
 dependencies = [
  "async-trait",
  "hex",
@@ -4239,9 +4257,9 @@ dependencies = [
 
 [[package]]
 name = "proton-media-rs"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "911ef4233da68ca868a2a03d9539e00ac617b0b75b73ba2e4dde4c992c112041"
+checksum = "b9e9c39e71e2e3b79d8123100dfb6d72c83b31baa4597f50c8b6a9c26e481d2c"
 dependencies = [
  "async-trait",
  "futures",
@@ -4254,9 +4272,9 @@ dependencies = [
 
 [[package]]
 name = "proton-sdk"
-version = "0.14.0"
+version = "0.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "499ca6a8d4868ad33eee50af9f7a093202fd323865d95df650b3bd8598d88b2d"
+checksum = "b7f41503e934d19a6771ac80fdb93ba20ed44e1ca83d101ab5abf03e156eabed"
 dependencies = [
  "aes-gcm 0.11.1",
  "async-trait",

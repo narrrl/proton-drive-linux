@@ -9,7 +9,13 @@ repository.workspace = true
 homepage.workspace = true
 description = "Core auth/session/config for the Proton Drive Linux client"
 
+[features]
+# Axion, a self-hosted server speaking the Proton Drive API. Off in the
+# Proton build, which then contains none of it.
+axion = ["dep:axion-client"]
+
 [dependencies]
+axion-client = { workspace = true, optional = true }
 proton-sdk.workspace = true
 proton-drive-rs.workspace = true
 proton-gallery-rs.workspace = true

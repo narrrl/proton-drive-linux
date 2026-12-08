@@ -199,6 +199,16 @@ impl TrayIconStyle {
     }
 }
 
+/// What the desktop app paints itself in: the system theme and accent,
+/// the Proton web apps' colours, or Axion's (the self-hosted Drive server).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AppTheme {
+    #[default]
+    System,
+    Proton,
+    Axion,
+}
+
 /// Configuration structure allowing the user to customize client identification headers.
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
 pub struct AppConfig {
@@ -267,11 +277,18 @@ pub struct AppConfig {
     #[serde(default)]
     pub prompt: Option<PromptConfig>,
     /// Paint the desktop app in Proton's colours instead of the system theme
-    /// and accent colour. `None` means "follow the system". Defaulted for
+    /// and accent colour. `None` (with [`Self::axion_theme`] `None` too) means
+    /// "no choice made", see [`Self::app_theme`]. Defaulted for
     /// configs predating the field; also read from `proton_accent`, its name
     /// while it only changed the accent.
     #[serde(default, alias = "proton_accent")]
     pub proton_theme: Option<bool>,
+    /// Paint the desktop app in Axion's colours, the self-hosted Drive
+    /// server's. Wins over [`Self::proton_theme`]. When both are `None` the
+    /// app picks from [`Self::server_url`] (see [`Self::app_theme`]).
+    /// Defaulted for configs predating the field.
+    #[serde(default)]
+    pub axion_theme: Option<bool>,
     /// How the desktop app's My Files page lays out and orders a folder.
     /// Defaulted for configs predating the field.
     #[serde(default)]
@@ -337,8 +354,8 @@ pub struct AppConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_latest: Option<String>,
     /// The server the next sign-in goes to, as an API base URL, when it is not
-    /// Proton's: a self-hosted server that speaks the Drive API. `None` means
-    /// Proton. Only new sign-ins read it; a stored session keeps the server it
+    /// Proton's: an Axion server, in the Axion build. `None` means Proton; the
+    /// Proton build refuses any other value rather than ignoring it. Only new sign-ins read it; a stored session keeps the server it
     /// was made on (see [`crate::server`]). Defaulted for configs predating
     /// the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -463,6 +480,36 @@ fn identity_override<'de, D: Deserializer<'de>>(
 }
 
 impl AppConfig {
+    /// The colours the person chose, or `None` when they never chose and
+    /// the app picks them from the server (see [`Self::app_theme`]).
+    pub fn theme_choice(&self) -> Option<AppTheme> {
+        match (self.proton_theme, self.axion_theme) {
+            (None, None) => None,
+            // Axion's colours belong to the Axion build.
+            (_, Some(true)) if cfg!(feature = "axion") => Some(AppTheme::Axion),
+            (Some(true), _) => Some(AppTheme::Proton),
+            _ => Some(AppTheme::System),
+        }
+    }
+
+    /// The colours the desktop app paints itself in: the person's choice,
+    /// else, in the Axion build, Axion's on an Axion server, and the
+    /// system's otherwise.
+    pub fn app_theme(&self) -> AppTheme {
+        self.theme_choice()
+            .unwrap_or(if cfg!(feature = "axion") && self.server_url.is_some() {
+                AppTheme::Axion
+            } else {
+                AppTheme::System
+            })
+    }
+
+    /// Save a choice of colours; `None` lets the server decide again.
+    pub fn set_theme_choice(&mut self, theme: Option<AppTheme>) {
+        self.proton_theme = theme.map(|theme| theme == AppTheme::Proton);
+        self.axion_theme = theme.map(|theme| theme == AppTheme::Axion);
+    }
+
     /// The `x-pm-appversion` sent to Proton: the user's override, or
     /// [`APP_VERSION`].
     pub fn resolved_app_version(&self) -> &str {
@@ -1114,6 +1161,7 @@ mod tests {
             open_with: None,
             prompt: None,
             proton_theme: Some(true),
+            axion_theme: None,
             files_view: FilesView {
                 list: true,
                 sort: FileSort::Modified,
@@ -1163,10 +1211,16 @@ mod tests {
         assert_eq!(decoded.files_view, config.files_view);
         assert_eq!(decoded.photos_view, config.photos_view);
         assert_eq!(decoded.window, config.window);
+        assert_eq!(decoded.server_url, config.server_url);
+        // The Axion build signs in there; the Proton build refuses rather
+        // than signing in to Proton instead.
+        #[cfg(feature = "axion")]
         assert_eq!(
             decoded.resolved_server().unwrap().unwrap().base_url(),
             "https://drive.example.org/"
         );
+        #[cfg(not(feature = "axion"))]
+        assert!(decoded.resolved_server().is_err());
         assert_eq!(AppConfig::default().resolved_server().unwrap(), None);
     }
 
@@ -1221,6 +1275,44 @@ mod tests {
         let partial: PhotosView = serde_json::from_str(r#"{"square":true}"#).unwrap();
         assert!(partial.square);
         assert_eq!(partial.row_height, None);
+    }
+
+    #[cfg(feature = "axion")]
+    #[test]
+    fn the_axion_theme_wins_over_the_proton_theme() {
+        let mut config = AppConfig::default();
+        assert_eq!(config.app_theme(), AppTheme::System);
+        config.set_theme_choice(Some(AppTheme::Proton));
+        assert_eq!(config.app_theme(), AppTheme::Proton);
+        config.set_theme_choice(Some(AppTheme::Axion));
+        assert_eq!(
+            (config.proton_theme, config.axion_theme),
+            (Some(false), Some(true))
+        );
+        assert_eq!(config.app_theme(), AppTheme::Axion);
+        config.axion_theme = None;
+        config.proton_theme = Some(true);
+        assert_eq!(config.app_theme(), AppTheme::Proton);
+    }
+
+    #[cfg(feature = "axion")]
+    #[test]
+    fn without_a_choice_a_self_hosted_server_gets_the_axion_theme() {
+        let mut config = AppConfig::default();
+        assert_eq!(config.theme_choice(), None);
+        assert_eq!(config.app_theme(), AppTheme::System);
+        config.server_url = Some("https://drive.example.org/".to_string());
+        assert_eq!(config.app_theme(), AppTheme::Axion);
+        // An explicit choice, System included, wins over the server.
+        config.set_theme_choice(Some(AppTheme::System));
+        assert_eq!(config.app_theme(), AppTheme::System);
+        config.set_theme_choice(Some(AppTheme::Proton));
+        assert_eq!(config.app_theme(), AppTheme::Proton);
+        config.set_theme_choice(None);
+        assert_eq!(config.app_theme(), AppTheme::Axion);
+        // Turning only the old Proton accent off was a choice too.
+        config.proton_theme = Some(false);
+        assert_eq!(config.app_theme(), AppTheme::System);
     }
 
     #[test]

@@ -27,10 +27,19 @@ const RESET_PASSWORD_URL: &str = "https://account.proton.me/reset-password";
 /// in a clamp. The 2FA code is prompted lazily in a dialog (see [`prompt_2fa`])
 /// only when the account actually requires it.
 pub(crate) fn build_login_page() -> (gtk4::Widget, LoginState) {
-    let group = adw::PreferencesGroup::builder()
-        .title(gettext("Sign in to Proton"))
-        .description(gettext("Use your Proton account to connect Drive."))
-        .build();
+    let group = if cfg!(feature = "axion") {
+        adw::PreferencesGroup::builder()
+            .title(gettext("Sign in"))
+            .description(gettext(
+                "Use your Proton account, or an account on an Axion server under Advanced.",
+            ))
+            .build()
+    } else {
+        adw::PreferencesGroup::builder()
+            .title(gettext("Sign in to Proton"))
+            .description(gettext("Use your Proton account to connect Drive."))
+            .build()
+    };
 
     let email = adw::EntryRow::builder()
         .title(gettext("Email or username"))
@@ -48,12 +57,14 @@ pub(crate) fn build_login_page() -> (gtk4::Widget, LoginState) {
     let advanced = adw::ExpanderRow::builder()
         .title(gettext("Advanced"))
         .subtitle(gettext(
-            "Sign in to a self-hosted server instead of Proton. Leave the address empty to use Proton.",
+            "Sign in to an Axion server instead of Proton. Leave the address empty to use Proton.",
         ))
         .build();
     advanced.add_row(&server);
     let advanced_group = adw::PreferencesGroup::new();
     advanced_group.add(&advanced);
+    // Only the Axion build signs in anywhere but Proton.
+    advanced_group.set_visible(cfg!(feature = "axion"));
 
     let login_spinner = spinner();
     login_spinner.set_visible(false);
@@ -220,6 +231,7 @@ pub(crate) fn wire_login(ui: &Rc<Ui>) {
 
     // The server of the last sign-in, so signing in again after a sign-out
     // goes back to it without typing it again.
+    #[cfg(feature = "axion")]
     if let Some(url) = ui.dirs.load_config().server_url {
         ui.login.server.set_text(&url);
         ui.login.advanced.set_expanded(true);
@@ -320,6 +332,8 @@ pub(crate) fn wire_login(ui: &Rc<Ui>) {
                     ui.login.login_status.set_text("");
                     ui.login.password.set_text("");
                     remember_server(server.as_ref()).await;
+                    // Automatic colours follow the server just signed in to.
+                    apply_app_theme(&ui, ui.dirs.load_config().app_theme());
                     // Cache the new identity so `refresh` never hits the keyring.
                     // Read on a worker: a keyring that has to be unlocked first
                     // answers only once the user has, and the window must not

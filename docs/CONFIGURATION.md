@@ -160,8 +160,11 @@ you need to turn it off.
 
 ### `server_url`
 
-The server the next sign-in goes to, when it is not Proton's: a self-hosted server that speaks the
-Proton Drive API, such as proton-drive-selfhosted, named by its API base URL (`https://drive.example.org/`). Absent means Proton.
+**Axion build only.** The server the next sign-in goes to, when it is not Proton's: an
+[Axion](https://github.com/narrrl/proton-selfhosted/blob/main/docs/AXION.md) server, a
+self-hosted server that speaks the Proton Drive API, named by its API base URL
+(`https://drive.example.org/`). Absent means Proton. The Proton build refuses to sign in while it
+is set, rather than signing in to Proton instead.
 
 The login page sets it under **Advanced → Server address**, and `pdfs login --server <url>` does
 the same from a terminal; `pdfs login --server proton` goes back to Proton. Both remember the

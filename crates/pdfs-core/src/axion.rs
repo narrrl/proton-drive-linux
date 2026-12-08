@@ -1,0 +1,155 @@
+//! Axion: a self-hosted server that speaks the Proton Drive API. Only in
+//! builds with the `axion` feature; a Proton build has none of this.
+//!
+//! Axion is not Proton. Its own API (`/axion/v1`) is reached through
+//! axion-client, which also tells it apart from Proton before sign-in and
+//! pins the key its SRP modulus is signed with on the first sign-in.
+
+use std::fmt;
+
+use axion_client::{Pinned, ServerIdentity};
+use proton_sdk::config::ProtonClientConfiguration;
+
+use crate::error::{Error, Result};
+use crate::server::{Connected, Resumed};
+
+/// An Axion server's API base URL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Server(axion_client::Server);
+
+impl Server {
+    /// Read a server address as a person types it. Empty, `proton` and
+    /// Proton's own addresses give `None`.
+    pub fn parse(input: &str) -> Result<Option<Self>> {
+        axion_client::Server::parse(input)
+            .map(|server| server.map(Self))
+            .map_err(|e| Error::Other(e.to_string()))
+    }
+
+    /// The base URL to hand the SDK.
+    pub fn base_url(&self) -> &str {
+        self.0.base_url()
+    }
+
+    /// Whether requests to this server go unencrypted over the network:
+    /// plain `http://` to anything but this machine.
+    pub fn is_plaintext(&self) -> bool {
+        self.0.is_plaintext()
+    }
+
+    /// Ask the server who it is and build the configuration for a fresh
+    /// sign-in. `pin` is the one saved with an earlier session on it: a
+    /// changed modulus key is then refused.
+    pub(crate) async fn connect(
+        &self,
+        base: ProtonClientConfiguration,
+        pin: Option<&str>,
+    ) -> Result<Connected> {
+        let identity = ServerIdentity::probe(&self.0, &base)
+            .await
+            .map_err(|e| match e {
+                axion_client::Error::NotAxion(_) => Error::Other(format!(
+                    "{} is not an Axion server; check the address",
+                    self.0
+                )),
+                other => Error::Other(format!("{} could not be reached: {other}", self.0)),
+            })?;
+        let pinned = pin
+            .and_then(|pin| Pinned::decode(pin).ok())
+            .and_then(|pin| pin.fingerprint());
+        let config = identity
+            .configure(base, pinned.as_deref())
+            .map_err(|e| match e {
+                axion_client::Error::ModulusKeyChanged { .. } => Error::Other(format!(
+                    "{} now signs in with a different key than before; \
+                     ask its administrator before you trust it",
+                    self.0
+                )),
+                other => Error::Other(other.to_string()),
+            })?;
+        Ok(Connected {
+            config,
+            pin: Some(identity.pinned().encode()),
+        })
+    }
+
+    /// Rebuild a stored session's configuration without contacting the
+    /// server. A session from before pins were kept trusts no extra key: it
+    /// was made with Proton's modulus.
+    pub(crate) fn resume(
+        &self,
+        base: ProtonClientConfiguration,
+        pin: Option<&str>,
+    ) -> Result<Resumed> {
+        let pinned = match pin {
+            Some(pin) => Pinned::decode(pin).map_err(|e| Error::Other(e.to_string()))?,
+            None => Pinned {
+                server: self.base_url().to_owned(),
+                modulus_key: None,
+                public_link_base: self.0.origin().to_owned(),
+            },
+        };
+        if pinned.server != self.base_url() {
+            return Err(Error::Other(
+                "the stored session's server does not match its pin; sign in again".into(),
+            ));
+        }
+        let config = pinned
+            .configure(base)
+            .map_err(|e| Error::Other(e.to_string()))?;
+        Ok(Resumed {
+            config,
+            public_link_base: Some(pinned.public_link_base),
+        })
+    }
+}
+
+impl fmt::Display for Server {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn base() -> ProtonClientConfiguration {
+        ProtonClientConfiguration::new("external-drive-pdfs@0.0.0")
+    }
+
+    #[test]
+    fn proton_addresses_are_proton() {
+        assert!(Server::parse("").unwrap().is_none());
+        assert!(Server::parse("proton").unwrap().is_none());
+        assert!(
+            Server::parse("https://drive-api.proton.me/")
+                .unwrap()
+                .is_none()
+        );
+        assert!(Server::parse("ftp://nas.example").is_err());
+    }
+
+    #[test]
+    fn a_session_from_before_pins_resumes_on_its_server_with_its_links() {
+        let server = Server::parse("https://nas.example/api").unwrap().unwrap();
+        let resumed = server.resume(base(), None).unwrap();
+        assert_eq!(resumed.config.base_url, "https://nas.example/api/");
+        assert!(resumed.config.verification_base.is_none());
+        assert_eq!(
+            resumed.public_link_base.as_deref(),
+            Some("https://nas.example")
+        );
+    }
+
+    #[test]
+    fn a_pin_for_another_server_is_refused() {
+        let server = Server::parse("https://nas.example/").unwrap().unwrap();
+        let other = Pinned {
+            server: "https://elsewhere.example/".into(),
+            modulus_key: None,
+            public_link_base: "https://elsewhere.example".into(),
+        };
+        assert!(server.resume(base(), Some(&other.encode())).is_err());
+    }
+}
