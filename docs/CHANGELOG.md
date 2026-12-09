@@ -11,14 +11,32 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+## [4.2.0] — 2026-12-09
+
 Signing in to a server other than Proton moves to a separate **Axion build**. The Proton build is
 a Proton app again: it signs in to Proton only and contains no self-hosting code.
+
+The release has Axion builds next to the Proton packages, named `axion-drive-linux`: a `.tar.gz`, a
+`.deb` and an `.rpm`. They are for [Axion](https://github.com/narrrl/axion/blob/main/docs/AXION.md)
+servers only and are not affiliated with Proton. For Proton Drive, install the `proton-drive-linux`
+packages as before. The two install the same programs and files, so a system has one or the
+other: the Axion `.deb` and `.rpm` conflict with `proton-drive-linux`.
+
+Schema: **52**, unchanged.
+
+### Added
+
+- **A Colors picker** in **Preferences → General → Appearance** replaces the switch for Proton's
+  colours: **Automatic**, **System** or **Proton**. The Axion build adds **Axion**, the Axion web
+  app's ink-black and magenta, with magenta folders, and its **Automatic** picks Axion's colours
+  on an Axion server and the system's on Proton. The choice is saved as `axion_theme` beside
+  `proton_theme`, and a config that already chose Proton's colours or the system's keeps them.
 
 ### Changed
 
 - **Self-hosted sign-in needs the Axion build.** 4.1.0 let any build sign in to a self-hosted server.
   That is now the Axion build, made with `--features pdfs-cli/axion,pdfs-gui/axion`, for
-  [Axion](https://github.com/narrrl/proton-selfhosted/blob/main/docs/AXION.md), a self-hosted
+  [Axion](https://github.com/narrrl/axion/blob/main/docs/AXION.md), a self-hosted
   server that speaks the Proton Drive API. It is not affiliated with Proton. The Proton build hides
   **Advanced → Server address**, drops `pdfs login --server`, and refuses a stored session or a
   `server_url` for another server, with a message that names the Axion build, rather than sending
@@ -2752,6 +2770,7 @@ First stable release: FUSE files-on-demand mount, sync daemon under `proton-driv
 - The outstanding FUSE defects tracked in `docs/BUGS.md`, plus a truncate defect, validated
   by a new POSIX compliance suite for the filesystem.
 
+[4.2.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.2.0
 [4.1.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.1.0
 [4.0.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.0.0
 [3.10.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v3.10.0

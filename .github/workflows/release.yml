@@ -144,60 +144,7 @@ jobs:
 
       - name: Package Debian package (.deb)
         run: |
-          mkdir -p deb/DEBIAN
-          mkdir -p deb/usr/bin
-          mkdir -p deb/usr/share/applications
-          mkdir -p deb/usr/share/icons/hicolor/scalable/apps
-          mkdir -p deb/usr/share/licenses/proton-drive-linux
-          mkdir -p deb/usr/lib/systemd/user
-          mkdir -p deb/etc/xdg/autostart
-
-          # Copy binaries
-          cp target/release/pdfs deb/usr/bin/
-          cp target/release/pdfs-tray deb/usr/bin/
-          cp target/release/pdfs-app deb/usr/bin/
-          cp target/release/pdfs-prompt deb/usr/bin/
-
-          # Copy desktop integration files
-          cp packaging/io.narl.proton-drive-linux.desktop deb/usr/share/applications/
-          cp packaging/io.narl.proton-drive-linux-tray.desktop deb/etc/xdg/autostart/
-          cp packaging/io.narl.proton-drive-linux.svg deb/usr/share/icons/hicolor/scalable/apps/
-          install -Dm644 -t deb/usr/share/icons/hicolor/scalable/status crates/pdfs-gui/resources/icons/tray/*.svg
-          install -Dm644 packaging/io.narl.proton-drive-linux.policy deb/usr/share/polkit-1/actions/io.narl.proton-drive-linux.policy
-          cp packaging/proton-drive.service deb/usr/lib/systemd/user/
-          cp LICENSE deb/usr/share/licenses/proton-drive-linux/
-          # The offline Places basemap, already fetched for the tarball.
-          scripts/fetch-basemap.sh
-          install -Dm644 data/basemap-v1.pmtiles deb/usr/share/proton-drive-linux/basemap-v1.pmtiles
-          po/build.sh deb/usr/share/locale
-          packaging/completions.sh target/release/pdfs deb/usr/share
-
-          # Stops the running daemon before removal, so the mount stops mirroring deletes
-          install -m755 packaging/deb/prerm deb/DEBIAN/prerm
-
-          # Calculate Installed-Size in KB for the control file
-          INSTALLED_SIZE=$(du -sk deb | cut -f1)
-
-          # Write DEBIAN/control file
-          cat <<EOF > deb/DEBIAN/control
-          Package: proton-drive-linux
-          Version: ${{ env.VERSION }}
-          Section: utils
-          Priority: optional
-          Architecture: amd64
-          Maintainer: Nils Pukropp <contact@narl.io>
-          Depends: polkitd, fuse3, libgtk-4-1 (>= 4.12.0), libadwaita-1-0 (>= 1.5.0), libsecret-1-0, libwebkitgtk-6.0-4, libimage-exiftool-perl
-          Installed-Size: ${INSTALLED_SIZE}
-          Homepage: https://proton-drive.narl.io
-          Description: Unofficial Proton Drive client for Linux
-           Files-on-demand Proton Drive for the Linux desktop, unaffiliated with Proton AG:
-           - FUSE virtual mount with block-level caching
-           - Scriptable command-line interface (pdfs)
-           - GTK4 desktop application, system tray, and search launcher
-          EOF
-
-          # Build Debian package
-          dpkg-deb --build deb proton-drive-linux_${{ env.VERSION }}_amd64.deb
+          packaging/deb/build.sh target/release "${{ env.VERSION }}" .
 
       - name: Package Fedora package (.rpm)
         run: |
@@ -223,7 +170,39 @@ jobs:
           # Copy built RPM to root directory
           cp rpmbuild/RPMS/x86_64/*.rpm .
 
-      - name: Sign Fedora package (.rpm)
+      # The Axion build: the same programs with sign-in to self-hosted Axion
+      # servers, packaged as axion-drive-linux. It rebuilds into target/release,
+      # so it comes after every Proton package is made from there.
+      - name: Build Axion release binaries
+        run: |
+          cargo build --release --locked --features pdfs-cli/axion,pdfs-gui/axion
+          cargo tree --locked -e features -p pdfs-cli -p pdfs-gui --features pdfs-cli/axion,pdfs-gui/axion | grep -F axion-client >/dev/null
+
+      - name: Package Axion tarball (.tar.gz)
+        run: |
+          tarball=$(packaging/tarball/build.sh target/release "${{ env.VERSION }}" . axion-drive-linux)
+          packaging/tarball/test.sh "$tarball"
+
+      - name: Package Axion Debian package (.deb)
+        run: |
+          packaging/deb/build.sh target/release "${{ env.VERSION }}" . axion-drive-linux
+
+      - name: Package Axion Fedora package (.rpm)
+        run: |
+          RPM_VERSION=$(echo "${{ env.VERSION }}" | tr '-' '.')
+          rpmbuild -bb \
+            --nodeps \
+            --define "_topdir $PWD/rpmbuild" \
+            --define "_sourcedir $PWD" \
+            --define "git_dir $PWD" \
+            --define "prebuilt 1" \
+            --define "axion 1" \
+            --define "version ${RPM_VERSION}" \
+            --define "_dbpath $PWD/rpmbuild/db" \
+            packaging/proton-drive-linux.spec
+          cp rpmbuild/RPMS/x86_64/axion-drive-linux-*.rpm .
+
+      - name: Sign Fedora packages (.rpm)
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_KEY_NAME: ${{ secrets.GPG_KEY_NAME }}

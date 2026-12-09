@@ -3,22 +3,24 @@
 # service, the Places basemap, translations, shell completions and install.sh, under one top-level
 # directory with a /usr-like tree, then pack it.
 #
-# usage: packaging/tarball/build.sh <binary dir> <version> <output dir>
+# usage: packaging/tarball/build.sh <binary dir> <version> <output dir> [package]
 #   e.g. packaging/tarball/build.sh target/release 3.8.0 dist
-# Writes <output dir>/proton-drive-linux-<version>-x86_64.tar.gz and prints
-# its path.
+# <package> names the tarball: proton-drive-linux (the default), or
+# axion-drive-linux for the build with `--features pdfs-cli/axion,pdfs-gui/axion`.
+# Writes <output dir>/<package>-<version>-x86_64.tar.gz and prints its path.
 set -euo pipefail
 
-if [ $# -ne 3 ]; then
-  echo "usage: $0 <binary dir> <version> <output dir>" >&2
+if [ $# -lt 3 ] || [ $# -gt 4 ]; then
+  echo "usage: $0 <binary dir> <version> <output dir> [package]" >&2
   exit 2
 fi
 bin_dir="$1"
 version="$2"
 out="$3"
+package="${4:-proton-drive-linux}"
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-name="proton-drive-linux-$version-x86_64"
+name="$package-$version-x86_64"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 root="$stage/$name"

@@ -5,26 +5,36 @@
 #   %build needs network so Cargo can fetch crates.io and Git dependencies.
 # - From the release tarballs (COPR, .github/workflows/copr.yml), when git_dir is not
 #   defined. Source1 holds every crate, so the build runs offline.
+#
+# --define "axion 1" builds axion-drive-linux instead: the same programs built with
+# `--features pdfs-cli/axion,pdfs-gui/axion`, for self-hosted Axion servers. It installs
+# the same files as proton-drive-linux, so the two conflict.
 
 %global debug_package %{nil}
 # Match Arch PKGBUILD `!lto` — LTO has broken some GTK/Rust links in practice.
 %global _lto_cflags %{nil}
 
-%{!?version: %global version 4.1.0}
+%{!?version: %global version 4.2.0}
 %global forge https://github.com/narrrl/proton-drive-linux
 # Files come from the checkout, or from the unpacked tag archive.
 %global src %{?git_dir}%{!?git_dir:.}
+%global srcname proton-drive-linux
 
+%if 0%{?axion}
+Name:           axion-drive-linux
+Summary:        Drive client for Linux, Axion build, for self-hosted Axion servers
+%else
 Name:           proton-drive-linux
+Summary:        Unofficial Proton Drive client for Linux (FUSE, CLI, GTK4 app + tray)
+%endif
 Version:        %{version}
 Release:        1%{?dist}
-Summary:        Unofficial Proton Drive client for Linux (FUSE, CLI, GTK4 app + tray)
 License:        MIT
 URL:            https://proton-drive.narl.io
 ExclusiveArch:  x86_64
 %if 0%{!?git_dir:1}
-Source0:        %{forge}/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
-Source1:        %{forge}/releases/download/v%{version}/%{name}-vendor-%{version}.tar.xz
+Source0:        %{forge}/archive/refs/tags/v%{version}.tar.gz#/%{srcname}-%{version}.tar.gz
+Source1:        %{forge}/releases/download/v%{version}/%{srcname}-vendor-%{version}.tar.xz
 # The offline Places basemap, checked against its pinned SHA-256 in %%prep.
 Source2:        https://github.com/narrrl/proton-rs/releases/download/basemap-v1/basemap-v1.pmtiles
 %endif
@@ -64,11 +74,22 @@ Suggests:       fzf
 Suggests:       foot
 
 Provides:       pdfs = %{version}-%{release}
+%if 0%{?axion}
+Conflicts:      proton-drive-linux
+%endif
 
 %description
+%if 0%{?axion}
+The Axion build of proton-drive-linux, for Axion, a self-hosted server that
+speaks the Proton Drive API: a FUSE virtual mount with block-level caching, a
+scriptable CLI, and a GTK4/Libadwaita desktop app with system tray and search
+launcher. Not affiliated with Proton AG; for Proton Drive, install
+proton-drive-linux instead.
+%else
 Files-on-demand Proton Drive for the Linux desktop: a FUSE virtual mount with
 block-level caching, a scriptable CLI, and a GTK4/Libadwaita desktop app with
 system tray and search launcher. Unofficial and not affiliated with Proton AG.
+%endif
 
 %prep
 %if 0%{?git_dir:1}
@@ -77,7 +98,7 @@ test -f %{git_dir}/Cargo.toml
 cp -a %{git_dir}/LICENSE .
 %else
 # -a 1 unpacks the vendored crates and their source mappings.
-%autosetup -n %{name}-%{version} -a 1
+%autosetup -n %{srcname}-%{version} -a 1
 echo "%{basemap_sha256}  %{SOURCE2}" | sha256sum --check --quiet
 # Older vendor tarballs contained only crates.io dependencies.
 if [ ! -f .cargo/config.toml ]; then
@@ -100,6 +121,7 @@ test -x %{git_dir}/target/release/pdfs
 %else
 cd %{src}
 cargo build --release %{?git_dir:--locked}%{!?git_dir:--frozen} \
+  %{?axion:--features pdfs-cli/axion,pdfs-gui/axion} \
   --bin pdfs \
   --bin pdfs-tray \
   --bin pdfs-app \
