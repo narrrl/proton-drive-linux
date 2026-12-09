@@ -120,7 +120,10 @@ thumbnails), updating, headless use and uninstalling.
 
 The packages above are Proton apps and sign in to Proton only. To use the client with
 [Axion](https://github.com/narrrl/axion/blob/main/docs/AXION.md), a self-hosted
-server that speaks the Proton Drive API and is not affiliated with Proton, build it with the
+server that speaks the Proton Drive API and is not affiliated with Proton, download the
+`axion-drive-linux` `.tar.gz`, `.deb` or `.rpm` from the
+[latest release](https://github.com/narrrl/proton-drive-linux/releases/latest). They install the
+same programs as the Proton packages, so a system has one or the other. Or build it with the
 `axion` feature:
 
 ```bash

@@ -18,7 +18,7 @@ trap 'rm -rf "$work"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 tar -xzf "$tarball" -C "$work"
-src="$(find "$work" -mindepth 1 -maxdepth 1 -type d -name 'proton-drive-linux-*')"
+src="$(find "$work" -mindepth 1 -maxdepth 1 -type d -name '*-drive-linux-*')"
 [ -x "$src/install.sh" ] || fail "no install.sh in the tarball"
 
 export HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config"
