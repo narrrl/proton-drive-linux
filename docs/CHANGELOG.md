@@ -18,6 +18,11 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   Cloud Files API ([WINDOWS.md](WINDOWS.md)). CI runs `pdfs-vfs`'s tests on a Windows runner.
   Nothing changes on Linux: the config and database locks use `File::try_lock`, which is the
   same `flock` as before.
+- **A name policy for Windows.** `pdfs-vfs::names` decides the local name of every Drive item
+  per platform. Names Windows cannot hold (`CON`, a trailing dot, `:` and the like, and names
+  that differ only by case) get a reversible escape that leads back to the same item, or are
+  left out and reported. The Windows client itself moves to its own repository,
+  [proton-drive-windows](https://github.com/narrrl/proton-drive-windows).
 
 ### Fixed
 

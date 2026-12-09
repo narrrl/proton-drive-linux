@@ -11,7 +11,8 @@
 //! ([`open`]): the scratch file a handle writes into, which bytes of it are
 //! authored, the released write that waits for its upload, and directory
 //! handles; what the mount accepted but has not sent to Drive yet
-//! ([`writes`]); the POSIX rules on names and on what a rename may replace
+//! ([`writes`]); the POSIX rules on names and on what a rename may replace,
+//! and the local name of a Drive item on Linux and on Windows
 //! ([`names`]); which nodes a folder lists ([`nodes`]); and two services
 //! behind host ports: the open files from open to close ([`files`]), and
 //! create, mkdir, unlink, rmdir and rename ([`namespace`]).
