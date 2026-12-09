@@ -18,7 +18,7 @@ a Proton app again: it signs in to Proton only and contains no self-hosting code
 
 - **Self-hosted sign-in needs the Axion build.** 4.1.0 let any build sign in to a self-hosted server.
   That is now the Axion build, made with `--features pdfs-cli/axion,pdfs-gui/axion`, for
-  [Axion](https://github.com/narrrl/proton-selfhosted/blob/main/docs/AXION.md), a self-hosted
+  [Axion](https://github.com/narrrl/axion/blob/main/docs/AXION.md), a self-hosted
   server that speaks the Proton Drive API. It is not affiliated with Proton. The Proton build hides
   **Advanced → Server address**, drops `pdfs login --server`, and refuses a stored session or a
   `server_url` for another server, with a message that names the Axion build, rather than sending

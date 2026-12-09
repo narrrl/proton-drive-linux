@@ -119,7 +119,7 @@ thumbnails), updating, headless use and uninstalling.
 ### The Axion build
 
 The packages above are Proton apps and sign in to Proton only. To use the client with
-[Axion](https://github.com/narrrl/proton-selfhosted/blob/main/docs/AXION.md), a self-hosted
+[Axion](https://github.com/narrrl/axion/blob/main/docs/AXION.md), a self-hosted
 server that speaks the Proton Drive API and is not affiliated with Proton, build it with the
 `axion` feature:
 

@@ -161,7 +161,7 @@ you need to turn it off.
 ### `server_url`
 
 **Axion build only.** The server the next sign-in goes to, when it is not Proton's: an
-[Axion](https://github.com/narrrl/proton-selfhosted/blob/main/docs/AXION.md) server, a
+[Axion](https://github.com/narrrl/axion/blob/main/docs/AXION.md) server, a
 self-hosted server that speaks the Proton Drive API, named by its API base URL
 (`https://drive.example.org/`). Absent means Proton. The Proton build refuses to sign in while it
 is set, rather than signing in to Proton instead.
