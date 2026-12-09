@@ -673,29 +673,25 @@ const CONFIG_LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// replaced by a rename on every save, so a lock on it would guard a file
 /// nobody reads any more.
 fn lock_config(path: &Path) -> Result<std::fs::File> {
-    use std::os::fd::AsRawFd as _;
-    use std::os::unix::fs::OpenOptionsExt as _;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let mut name = path.as_os_str().to_owned();
     name.push(".lock");
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(PathBuf::from(name))?;
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).read(true).write(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let file = options.open(PathBuf::from(name))?;
     let deadline = std::time::Instant::now() + CONFIG_LOCK_WAIT;
     loop {
-        // SAFETY: `file` owns the descriptor and outlives the call.
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-            return Ok(file);
-        }
-        let e = std::io::Error::last_os_error();
-        if e.raw_os_error() != Some(libc::EWOULDBLOCK) {
-            return Err(Error::Io(e));
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) => {}
+            Err(std::fs::TryLockError::Error(e)) => return Err(Error::Io(e)),
         }
         if std::time::Instant::now() >= deadline {
             return Err(Error::Other(format!(
@@ -899,6 +895,7 @@ fn is_machine_id(id: &str) -> bool {
 
 /// Make `dir` owner-only (`0700`). These directories contain decrypted bytes,
 /// plaintext names, and an authenticated control socket, so failure is fatal.
+#[cfg(unix)]
 fn restrict_dir(dir: &Path) -> Result<()> {
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt};
     let before = std::fs::symlink_metadata(dir)?;
@@ -925,6 +922,21 @@ fn restrict_dir(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Other platforms: refuse anything but a real directory. A directory under
+/// the user's profile is private to the user by its inherited ACL. Checking
+/// that ACL belongs to the platform's host integration and is not done here.
+#[cfg(not(unix))]
+fn restrict_dir(dir: &Path) -> Result<()> {
+    let before = std::fs::symlink_metadata(dir)?;
+    if before.file_type().is_symlink() || !before.is_dir() {
+        return Err(Error::Other(format!(
+            "sensitive path is not a real directory: {}",
+            dir.display()
+        )));
+    }
+    Ok(())
+}
+
 /// Make a just-bound Unix socket owner-only (`0600`).
 ///
 /// Connecting to the control socket drives the daemon with its authenticated
@@ -937,6 +949,7 @@ fn restrict_dir(dir: &Path) -> Result<()> {
 /// carries the umask's mode. It is closed in practice by the containing
 /// directory: [`Dirs::ensure`] has already made the state directory `0700`, so
 /// nothing else can reach the socket to exploit the window.
+#[cfg(unix)]
 pub fn restrict_socket(path: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;

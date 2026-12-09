@@ -7,11 +7,12 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use parking_lot::Mutex;
+
+use crate::pio::FileExt as _;
 
 use pdfs_drive::{node_revision_id, node_size};
 use pdfs_store::cache::StagedWrite;
@@ -441,6 +442,22 @@ impl OpenFiles {
     }
 }
 
+/// The Linux `fallocate(2)` mode bits a handle understands. The numbers are
+/// the kernel's ABI; a FUSE adapter passes the mode through unchanged, and no
+/// other platform sends one.
+pub mod falloc {
+    pub const KEEP_SIZE: i32 = 0x01;
+    pub const PUNCH_HOLE: i32 = 0x02;
+    pub const ZERO_RANGE: i32 = 0x10;
+
+    #[cfg(target_os = "linux")]
+    const _: () = assert!(
+        KEEP_SIZE == libc::FALLOC_FL_KEEP_SIZE
+            && PUNCH_HOLE == libc::FALLOC_FL_PUNCH_HOLE
+            && ZERO_RANGE == libc::FALLOC_FL_ZERO_RANGE
+    );
+}
+
 /// What an `fallocate` mode does to a write handle, for the modes it can
 /// record (`docs/BUGS.md` B224).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -456,9 +473,9 @@ pub enum Fallocate {
 impl Fallocate {
     /// The kind of `mode`, or `None` for a mode a handle cannot record.
     pub fn from_mode(mode: i32) -> Option<Self> {
-        const KEEP: i32 = libc::FALLOC_FL_KEEP_SIZE;
-        const PUNCH: i32 = libc::FALLOC_FL_PUNCH_HOLE;
-        const ZERO: i32 = libc::FALLOC_FL_ZERO_RANGE;
+        const KEEP: i32 = falloc::KEEP_SIZE;
+        const PUNCH: i32 = falloc::PUNCH_HOLE;
+        const ZERO: i32 = falloc::ZERO_RANGE;
         match mode {
             0 => Some(Fallocate::Allocate { keep_size: false }),
             KEEP => Some(Fallocate::Allocate { keep_size: true }),
@@ -577,7 +594,7 @@ impl std::error::Error for WriteError {}
 /// [`WriteHandle::record_write`] afterwards, and only on success.
 pub fn stage_write(file: &File, offset: u64, data: &[u8]) -> Result<(), WriteError> {
     file.write_all_at(data, offset).map_err(|error| {
-        if error.raw_os_error() == Some(libc::ENOSPC) {
+        if error.kind() == std::io::ErrorKind::StorageFull {
             WriteError::NoSpace
         } else {
             WriteError::Io(error)
@@ -934,6 +951,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn only_the_modes_a_handle_can_record_are_accepted() {
         let keep = libc::FALLOC_FL_KEEP_SIZE;
         assert_eq!(

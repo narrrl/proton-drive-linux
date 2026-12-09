@@ -443,14 +443,7 @@ impl<H: FilesHost> Files<H> {
         };
         // The syscall can take a while on a large range; the state lock is
         // not held across it, as `write` does not hold it across its I/O.
-        let ret = {
-            use std::os::unix::io::AsRawFd;
-            // SAFETY: the descriptor stays open for the call, through `file`.
-            unsafe { libc::fallocate(file.as_raw_fd(), mode, offset as i64, length as i64) }
-        };
-        if ret != 0 {
-            return Err(FileError::Storage(std::io::Error::last_os_error()));
-        }
+        allocate(&file, mode, offset, length).map_err(FileError::Storage)?;
         let mut st = self.state();
         let grown = st
             .open
@@ -647,15 +640,33 @@ impl<H: FilesHost> Files<H> {
     /// a full disk usually surfaces at the sync rather than at `write(2)`, and
     /// running out of space is what a program checks for.
     fn sync_error(&self, e: &std::io::Error) -> FileError<H::Error> {
-        match e.raw_os_error() {
-            Some(libc::ENOSPC) => {
+        match e.kind() {
+            std::io::ErrorKind::StorageFull => {
                 self.cache.emergency_evict();
                 FileError::NoSpace
             }
-            Some(libc::EDQUOT) => FileError::QuotaExceeded,
+            std::io::ErrorKind::QuotaExceeded => FileError::QuotaExceeded,
             _ => FileError::Io,
         }
     }
+}
+
+/// Apply an `fallocate` mode to a scratch file.
+#[cfg(target_os = "linux")]
+fn allocate(file: &std::fs::File, mode: i32, offset: u64, length: u64) -> std::io::Result<()> {
+    use std::os::unix::io::AsRawFd;
+    // SAFETY: the descriptor stays open for the call, through `file`.
+    let ret = unsafe { libc::fallocate(file.as_raw_fd(), mode, offset as i64, length as i64) };
+    if ret != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Only a Linux FUSE adapter sends an `fallocate` mode.
+#[cfg(not(target_os = "linux"))]
+fn allocate(_file: &std::fs::File, _mode: i32, _offset: u64, _length: u64) -> std::io::Result<()> {
+    Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
 }
 
 /// The revision a write open starts from.
@@ -957,6 +968,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn an_fallocate_mode_the_handle_cannot_record_is_unsupported() {
         let fx = Fixture::new();
         let ino = fx.add("f", false);
@@ -1024,7 +1036,7 @@ mod tests {
         // Everything is the user's: the edit, the hole and the write.
         assert_eq!(handle.written.0, vec![(0, 16)]);
         let mut bytes = vec![0; 16];
-        std::os::unix::fs::FileExt::read_exact_at(&*handle.file, &mut bytes, 0).unwrap();
+        crate::pio::FileExt::read_exact_at(&*handle.file, &mut bytes, 0).unwrap();
         assert_eq!(&bytes, b"mnopqrst\0\0\0\0hijk");
     }
 

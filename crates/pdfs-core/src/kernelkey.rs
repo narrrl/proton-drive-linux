@@ -18,6 +18,7 @@
 //! `CONFIG_KEYS`); every operation then reports it as an error and the caller
 //! falls back to asking again, never to storing the secret somewhere weaker.
 
+#[cfg(target_os = "linux")]
 use std::ffi::CString;
 use std::io;
 
@@ -27,6 +28,7 @@ use zeroize::Zeroizing;
 /// namespaced so they cannot collide with another program's keys, and carry
 /// the [`crate::config::instance`] so a second instance keeps its own.
 pub struct Key {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     name: &'static str,
 }
 
@@ -52,12 +54,18 @@ pub const UNSAVED_TOKENS: Key = Key {
     name: "pdfs:unsaved-tokens:test",
 };
 
+#[cfg(target_os = "linux")]
 const KEY_TYPE: &[u8] = b"user\0";
 
+#[cfg(target_os = "linux")]
 const KEY_SPEC_USER_KEYRING: i32 = -4;
+#[cfg(target_os = "linux")]
 const KEYCTL_REVOKE: libc::c_long = 3;
+#[cfg(target_os = "linux")]
 const KEYCTL_SETPERM: libc::c_long = 5;
+#[cfg(target_os = "linux")]
 const KEYCTL_SEARCH: libc::c_long = 10;
+#[cfg(target_os = "linux")]
 const KEYCTL_READ: libc::c_long = 11;
 
 /// Possessor and owner may view, read, write, search, link and set attributes;
@@ -69,12 +77,15 @@ const KEYCTL_READ: libc::c_long = 11;
 /// guarantee — so with the default, the daemon could store a key it then
 /// cannot read back. The owner is the same user that could ptrace the daemon
 /// anyway, so granting it read access gives up nothing.
+#[cfg(target_os = "linux")]
 const PERM_OWNER_AND_POSSESSOR: u32 = 0x3f3f_0000;
 
+#[cfg(target_os = "linux")]
 fn last_error<T>() -> io::Result<T> {
     Err(io::Error::last_os_error())
 }
 
+#[cfg(target_os = "linux")]
 fn find(description: &std::ffi::CStr) -> io::Result<Option<libc::c_long>> {
     // SAFETY: both strings are NUL-terminated and outlive the call.
     let id = unsafe {
@@ -101,6 +112,7 @@ fn find(description: &std::ffi::CStr) -> io::Result<Option<libc::c_long>> {
 /// Stop this process from being core-dumped or ptraced by an unprivileged
 /// process of the same user, so the secrets in its memory stay out of crash
 /// reports. Call once at start of a long-lived process that holds them.
+#[cfg(target_os = "linux")]
 pub fn forbid_dumps() {
     // SAFETY: `PR_SET_DUMPABLE` takes plain integers and only affects this process.
     let rc = unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) };
@@ -109,6 +121,7 @@ pub fn forbid_dumps() {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl Key {
     /// The key's description: its name, suffixed with the instance when one
     /// is set.
@@ -215,7 +228,37 @@ impl Key {
     }
 }
 
-#[cfg(test)]
+/// Other platforms have no kernel keyring. Every operation reports it as
+/// unsupported, and the caller asks again instead of storing the secret
+/// somewhere weaker, as it does when Linux lacks `CONFIG_KEYS`.
+#[cfg(not(target_os = "linux"))]
+impl Key {
+    pub fn store(&self, _secret: &[u8]) -> io::Result<()> {
+        Err(unsupported())
+    }
+
+    pub fn load(&self) -> io::Result<Option<Zeroizing<Vec<u8>>>> {
+        Err(unsupported())
+    }
+
+    pub fn clear(&self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn unsupported() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        "no kernel keyring on this platform",
+    )
+}
+
+/// Core dumps are a Linux setting here; other platforms keep their default.
+#[cfg(not(target_os = "linux"))]
+pub fn forbid_dumps() {}
+
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 

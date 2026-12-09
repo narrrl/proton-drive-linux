@@ -1334,6 +1334,10 @@ mod tests {
                 std::process::id(),
                 N.fetch_add(1, Ordering::Relaxed)
             ));
+            // A run on Windows cannot remove a folder whose database is still
+            // open when the guard drops, and process ids repeat there, so a
+            // later run can meet an old folder of the same name.
+            let _ = std::fs::remove_dir_all(&p);
             std::fs::create_dir_all(&p).unwrap();
             TempDir(p)
         }

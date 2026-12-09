@@ -51,6 +51,7 @@ These pages are also published as the
 | [Testing](TESTING.md) | Unit tests, simulation runs and the FUSE acceptance suite |
 | [Translating](TRANSLATING.md) | Adding and updating translations |
 | [Roadmap](ROADMAP.md) | Planned work and verification still owed |
+| [Windows](WINDOWS.md) | The plan for a Windows client on the Cloud Files API, and what is done so far |
 | [Bug ledger](BUGS.md) | Every tracked defect with its analysis and status |
 
 Also see [CONTRIBUTING.md](../CONTRIBUTING.md), and [SECURITY.md](../SECURITY.md) to report a

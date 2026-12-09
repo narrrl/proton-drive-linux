@@ -1,7 +1,6 @@
 //! The POSIX rules on names and on what a rename may replace.
 
 use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
 
 /// Why a pathname component cannot name a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,7 +28,9 @@ pub enum ReplaceError {
 /// Linux filesystems conventionally cap a component at `NAME_MAX` (255 bytes),
 /// but the FUSE kernel path can pass a longer component through to userspace.
 pub fn component(name: &OsStr) -> Result<String, NameError> {
-    let bytes = name.as_bytes();
+    // The raw bytes on Unix. Elsewhere an encoding of the same length for
+    // valid UTF-8, and a name that is not UTF-8 is refused below either way.
+    let bytes = name.as_encoded_bytes();
     if bytes.len() > 255 {
         return Err(NameError::TooLong);
     }

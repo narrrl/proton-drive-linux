@@ -77,6 +77,32 @@ jobs:
           fi
           grep -q "refusing primary non-FUSE path" acceptance.out
 
+  # The mounted-files service and the crates under it build and pass their
+  # tests on Windows, where a native adapter (Cloud Files) will sit on them.
+  # See docs/WINDOWS.md.
+  windows-core:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install minimum supported Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: '1.99'
+          components: clippy
+          cache: false
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          shared-key: windows
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Lints
+        run: cargo clippy -p pdfs-vfs --lib --features test-support --locked -- -D warnings
+
+      - name: Unit tests
+        run: cargo test -p pdfs-vfs --locked
+
   # Real Proton credentials and /dev/fuse deliberately do not run on pull
   # requests. Follow docs/TESTING.md on a dedicated test-account runner.
 

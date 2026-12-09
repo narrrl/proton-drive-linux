@@ -5,15 +5,15 @@
 //! JSON line, and reads one JSON-line [`Response`]. Keeping the wire format
 //! line-delimited JSON makes the socket trivially scriptable.
 
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
-use std::path::Path;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::Result;
+#[cfg(unix)]
+mod client;
 pub use crate::mounts::{MountAccess, MountKind, MountMode, MountSpec};
+#[cfg(unix)]
+pub use client::{Subscription, follow, send, send_with_timeout, subscribe};
 
 /// One pin, as carried over the control socket and listed in `status`.
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -42,12 +42,6 @@ pub struct Pin {
     #[serde(default)]
     pub cached: bool,
 }
-
-/// Cap on the *write* half of a round-trip. A crashed daemon can leave its
-/// listening socket in the kernel (e.g. as a `<defunct>` zombie): `connect`
-/// then succeeds but no one ever replies. A short write bound trips fast when
-/// the daemon is wedged before it has read anything.
-const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Cap on the *read* half. Some requests make the daemon do real work before it
 /// replies — `PhotosTimeline` downloads a page of thumbnails, `OpenFile`
@@ -1044,10 +1038,6 @@ pub enum Event {
 
 /// How often a quiet subscription sends [`Event::Heartbeat`].
 pub const HEARTBEAT: Duration = Duration::from_secs(10);
-
-/// How long [`Subscription::next_event`] waits for a line before it gives the
-/// daemon up as stuck: a few missed heartbeats.
-const SUBSCRIBE_READ_TIMEOUT: Duration = Duration::from_secs(25);
 
 /// Which kind of share entry a [`ShareEntry`] is, and which collection an
 /// [`Request::UpdateShareRole`]/[`Request::RemoveShareEntry`] targets.
@@ -3132,80 +3122,6 @@ impl Request {
     }
 }
 
-/// Send one [`Request`] to the daemon listening on `socket` and read its
-/// [`Response`]. Returns a crate [`crate::Error`] if no daemon is listening, and
-/// one for which [`crate::Error::is_timeout`] holds if the daemon took longer
-/// than [`Request::read_timeout`] to answer.
-///
-/// Shared by the CLI and GUI so both speak the wire format identically.
-pub fn send(socket: &Path, req: &Request) -> Result<Response> {
-    send_with_timeout(socket, req, req.read_timeout())
-}
-
-/// [`send`] with a caller-chosen limit on how long the daemon may take to
-/// answer, which also bounds the write. For a caller that must never keep a
-/// person waiting, such as shell completion, where a slow answer is worth less
-/// than none.
-pub fn send_with_timeout(socket: &Path, req: &Request, timeout: Duration) -> Result<Response> {
-    let mut stream = UnixStream::connect(socket)?;
-    stream.set_read_timeout(Some(timeout))?;
-    stream.set_write_timeout(Some(timeout.min(WRITE_TIMEOUT)))?;
-    let mut line = serde_json::to_vec(req)?;
-    line.push(b'\n');
-    stream.write_all(&line)?;
-    stream.flush()?;
-    let mut reader = BufReader::new(stream);
-    let mut resp = String::new();
-    reader.read_line(&mut resp)?;
-    Ok(serde_json::from_str(resp.trim())?)
-}
-
-/// An open [`Request::Subscribe`] connection. See [`subscribe`].
-pub struct Subscription {
-    reader: BufReader<UnixStream>,
-    line: String,
-}
-
-/// Start following the daemon listening on `socket`. Fails if no daemon is
-/// listening. A daemon too old to know [`Request::Subscribe`] answers it with an
-/// error, which the first [`Subscription::next_event`] returns as
-/// [`crate::Error::Other`].
-pub fn subscribe(socket: &Path) -> Result<Subscription> {
-    let mut stream = UnixStream::connect(socket)?;
-    stream.set_read_timeout(Some(SUBSCRIBE_READ_TIMEOUT))?;
-    stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
-    let mut line = serde_json::to_vec(&Request::Subscribe)?;
-    line.push(b'\n');
-    stream.write_all(&line)?;
-    stream.flush()?;
-    Ok(Subscription {
-        reader: BufReader::new(stream),
-        line: String::new(),
-    })
-}
-
-impl Subscription {
-    /// Wait for the next event. `Ok(None)` means the daemon closed the
-    /// connection; a timeout means it went [`SUBSCRIBE_READ_TIMEOUT`] without
-    /// even a heartbeat. A line from a newer daemon that this client cannot
-    /// read is skipped rather than ending the subscription.
-    pub fn next_event(&mut self) -> Result<Option<Event>> {
-        loop {
-            self.line.clear();
-            if self.reader.read_line(&mut self.line)? == 0 {
-                return Ok(None);
-            }
-            let line = self.line.trim();
-            if let Ok(event) = serde_json::from_str::<Event>(line) {
-                return Ok(Some(event));
-            }
-            if let Ok(Response::Error { message, .. }) = serde_json::from_str::<Response>(line) {
-                return Err(crate::Error::Other(message));
-            }
-        }
-    }
-}
-
 /// What [`follow`] reports.
 #[derive(Debug)]
 pub enum Feed {
@@ -3217,91 +3133,10 @@ pub enum Feed {
     Disconnected,
 }
 
-/// How often [`follow`] polls a daemon that cannot push events.
-const LEGACY_POLL: Duration = Duration::from_secs(3);
-
-/// The longest [`follow`] waits between attempts to reach a daemon.
-const RECONNECT_MAX: Duration = Duration::from_secs(5);
-
-/// Follow the daemon on `socket` for as long as `on` returns true, across
-/// daemon restarts. Blocks, so run it on a thread of its own.
-///
-/// A daemon that predates [`Request::Subscribe`] (still running after an
-/// upgrade, until its service restarts) is polled for its status and transfers
-/// instead, so a front-end sees the same events either way, only later.
-pub fn follow(socket: &Path, mut on: impl FnMut(Feed) -> bool) {
-    let mut connected = false;
-    let mut backoff = Duration::from_secs(1);
-    loop {
-        let ended = match subscribe(socket) {
-            Ok(mut subscription) => {
-                let mut first = true;
-                loop {
-                    match subscription.next_event() {
-                        Ok(Some(event)) => {
-                            if first {
-                                first = false;
-                                connected = true;
-                                backoff = Duration::from_secs(1);
-                                if !on(Feed::Connected) {
-                                    return;
-                                }
-                            }
-                            if !on(Feed::Event(event)) {
-                                return;
-                            }
-                        }
-                        Ok(None) => break Ok(()),
-                        Err(e) => break Err(e),
-                    }
-                }
-            }
-            Err(e) => Err(e),
-        };
-        if let Err(crate::Error::Other(_)) = ended {
-            if !connected {
-                connected = true;
-                if !on(Feed::Connected) {
-                    return;
-                }
-            }
-            if !poll_legacy(socket, &mut on) {
-                return;
-            }
-            std::thread::sleep(LEGACY_POLL);
-            continue;
-        }
-        if connected {
-            connected = false;
-            if !on(Feed::Disconnected) {
-                return;
-            }
-        }
-        std::thread::sleep(backoff);
-        backoff = (backoff * 2).min(RECONNECT_MAX);
-    }
-}
-
-/// One round of [`follow`]'s fallback: the status and transfers a subscription
-/// would have pushed. Returns what `on` returned.
-fn poll_legacy(socket: &Path, on: &mut impl FnMut(Feed) -> bool) -> bool {
-    match send(socket, &Request::Status) {
-        Ok(status @ Response::Status { .. }) => {
-            if !on(Feed::Event(Event::Status(Box::new(status)))) {
-                return false;
-            }
-        }
-        _ => return true,
-    }
-    if let Ok(Response::Transfers { items, jobs }) = send(socket, &Request::GetQueueStatus) {
-        return on(Feed::Event(Event::Transfers { items, jobs }));
-    }
-    true
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{BufRead, BufReader, Write};
 
     #[test]
     fn durations_in_a_trace_read_at_a_glance() {

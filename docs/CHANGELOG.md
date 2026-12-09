@@ -11,6 +11,14 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Changed
+
+- **The mounted-files service builds on Windows.** `pdfs-core`, `pdfs-store`, `pdfs-drive` and
+  `pdfs-vfs` compile and pass their tests on Windows, the first step to a Windows client on the
+  Cloud Files API ([WINDOWS.md](WINDOWS.md)). CI runs `pdfs-vfs`'s tests on a Windows runner.
+  Nothing changes on Linux: the config and database locks use `File::try_lock`, which is the
+  same `flock` as before.
+
 ### Fixed
 
 - **A sign-in after logging out of an Axion server checks the server's key again.** The key an
