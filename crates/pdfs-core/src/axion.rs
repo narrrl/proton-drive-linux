@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-use axion_client::{Pinned, ServerIdentity};
+use axion_client::{Pinned, Pins};
 use proton_sdk::config::ProtonClientConfiguration;
 
 use crate::error::{Error, Result};
@@ -38,38 +38,31 @@ impl Server {
     }
 
     /// Ask the server who it is and build the configuration for a fresh
-    /// sign-in. `pin` is the one saved with an earlier session on it: a
-    /// changed modulus key is then refused.
+    /// sign-in. `pin` is what was pinned on it before (see
+    /// [`remember_pin`]): a changed modulus key is then refused.
     pub(crate) async fn connect(
         &self,
         base: ProtonClientConfiguration,
         pin: Option<&str>,
     ) -> Result<Connected> {
-        let identity = ServerIdentity::probe(&self.0, &base)
+        let earlier = pin.and_then(|pin| Pinned::decode(pin).ok());
+        let connection = axion_client::connect(&self.0, base, earlier.as_ref())
             .await
             .map_err(|e| match e {
                 axion_client::Error::NotAxion(_) => Error::Other(format!(
                     "{} is not an Axion server; check the address",
                     self.0
                 )),
-                other => Error::Other(format!("{} could not be reached: {other}", self.0)),
-            })?;
-        let pinned = pin
-            .and_then(|pin| Pinned::decode(pin).ok())
-            .and_then(|pin| pin.fingerprint());
-        let config = identity
-            .configure(base, pinned.as_deref())
-            .map_err(|e| match e {
                 axion_client::Error::ModulusKeyChanged { .. } => Error::Other(format!(
                     "{} now signs in with a different key than before; \
                      ask its administrator before you trust it",
                     self.0
                 )),
-                other => Error::Other(other.to_string()),
+                other => Error::Other(format!("{} could not be reached: {other}", self.0)),
             })?;
         Ok(Connected {
-            config,
-            pin: Some(identity.pinned().encode()),
+            config: connection.config,
+            pin: Some(connection.pinned.encode()),
         })
     }
 
@@ -81,27 +74,34 @@ impl Server {
         base: ProtonClientConfiguration,
         pin: Option<&str>,
     ) -> Result<Resumed> {
-        let pinned = match pin {
-            Some(pin) => Pinned::decode(pin).map_err(|e| Error::Other(e.to_string()))?,
-            None => Pinned {
-                server: self.base_url().to_owned(),
-                modulus_key: None,
-                public_link_base: self.0.origin().to_owned(),
-            },
-        };
-        if pinned.server != self.base_url() {
-            return Err(Error::Other(
-                "the stored session's server does not match its pin; sign in again".into(),
-            ));
-        }
-        let config = pinned
-            .configure(base)
-            .map_err(|e| Error::Other(e.to_string()))?;
+        let resumed = axion_client::resume(&self.0, base, pin).map_err(|e| match e {
+            axion_client::Error::PinMismatch => Error::Other(format!(
+                "the stored session's pin is not for {}; sign in again",
+                self.0
+            )),
+            other => Error::Other(format!("the stored session on {}: {other}", self.0)),
+        })?;
         Ok(Resumed {
-            config,
-            public_link_base: Some(pinned.public_link_base),
+            config: resumed.config,
+            public_link_base: Some(resumed.pinned.public_link_base),
         })
     }
+
+    /// What `pins`, a saved pin book, holds for this server, as a pin for
+    /// [`Self::connect`].
+    pub(crate) fn pin_in(&self, pins: &str) -> Option<String> {
+        Pins::decode(pins).get(&self.0).map(Pinned::encode)
+    }
+}
+
+/// `pins`, a saved pin book (empty if none), with `pin` from a sign-in kept.
+/// The book outlives sign-outs, so the key pinned at the first sign-in on a
+/// server is checked again at the next one.
+pub(crate) fn remember_pin(pins: Option<&str>, pin: &str) -> Result<String> {
+    let pinned = Pinned::decode(pin).map_err(|e| Error::Other(e.to_string()))?;
+    let mut book = pins.map(Pins::decode).unwrap_or_default();
+    book.remember(pinned);
+    Ok(book.encode())
 }
 
 impl fmt::Display for Server {
