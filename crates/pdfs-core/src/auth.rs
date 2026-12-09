@@ -157,12 +157,49 @@ async fn login_config(server: Option<&Server>) -> Result<Connected> {
             pin: None,
         });
     };
-    // A session made on this server before pinned what it trusted then.
-    let earlier = load()
+    server
+        .connect(base_config(), earlier_pin(server).as_deref())
+        .await
+}
+
+/// What a sign-in on `server` pinned before: from the pin book, which
+/// outlives sign-outs, or else from a session on it saved before the book was
+/// kept.
+fn earlier_pin(server: &Server) -> Option<String> {
+    #[cfg(feature = "axion")]
+    if let Some(pin) = load_pins().and_then(|pins| server.pin_in(&pins)) {
+        return Some(pin);
+    }
+    load()
         .ok()
         .filter(|stored| stored.server.as_deref() == Some(server.base_url()))
-        .and_then(|stored| stored.server_pin);
-    server.connect(base_config(), earlier.as_deref()).await
+        .and_then(|stored| stored.server_pin)
+}
+
+/// Keyring account of the Axion pin book: what each server's first sign-in
+/// trusted. It is not a secret, but it is kept with the session so nothing
+/// that can only write files can swap it; and unlike the session, it stays
+/// on [`logout`].
+#[cfg(feature = "axion")]
+const PINS_USER: &str = "axion-pins";
+
+/// The saved pin book, if any.
+#[cfg(feature = "axion")]
+fn load_pins() -> Option<String> {
+    match keyring().get(PINS_USER) {
+        Ok(pins) => pins,
+        Err(e) => {
+            tracing::warn!(error = %e, "could not read the Axion pin book");
+            None
+        }
+    }
+}
+
+/// Keep `pin`, from a successful sign-in, in the pin book.
+#[cfg(feature = "axion")]
+fn remember_pin(pin: &str) -> Result<()> {
+    let pins = crate::axion::remember_pin(load_pins().as_deref(), pin)?;
+    Ok(keyring().set(PINS_USER, &pins)?)
 }
 
 /// How `stored` reaches its server again, without contacting it.
@@ -399,9 +436,18 @@ pub async fn login_verified(
         key_salts: unlocked.key_salts,
         key_passphrases: None,
         server: server.map(|server| server.base_url().to_owned()),
-        server_pin: connected.pin,
+        server_pin: connected.pin.clone(),
     };
-    keep_passphrases(stored, &unlocked.key_passphrases, remember)
+    keep_passphrases(stored, &unlocked.key_passphrases, remember)?;
+    // The session keeps its pin too, so a book that cannot be written
+    // costs nothing until the next logout.
+    #[cfg(feature = "axion")]
+    if let Some(pin) = &connected.pin
+        && let Err(e) = remember_pin(pin)
+    {
+        tracing::warn!(error = %e, "could not keep the Axion server's pin across sign-outs");
+    }
+    Ok(())
 }
 
 /// Derive the key passphrases from `mailbox` and prove they unlock the account.
@@ -679,8 +725,15 @@ pub fn logout() -> Result<bool> {
         tracing::warn!(error = %e, "clearing the kernel-keyring unlock on logout failed");
     }
     let _ = kernelkey::UNSAVED_TOKENS.clear();
+    forget_session()?;
+    Ok(ended)
+}
+
+/// Delete the stored session. Nothing else in the keyring goes with it: the
+/// Axion pin book stays, so the next sign-in checks the same key.
+fn forget_session() -> Result<()> {
     match with_keyring(|entry| entry.delete_credential()) {
-        Ok(()) | Err(Error::Keyring(keyring_core::Error::NoEntry)) => Ok(ended),
+        Ok(()) | Err(Error::Keyring(keyring_core::Error::NoEntry)) => Ok(()),
         Err(e) => Err(e),
     }
 }
@@ -1276,6 +1329,64 @@ mod tests {
             resumed.public_link_base.as_deref(),
             Some("http://127.0.0.1:8080")
         );
+    }
+
+    /// Proton's public SRP modulus key, as a key a server pinned.
+    #[cfg(feature = "axion")]
+    const PINNED_KEY: &str = "-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+xjMEXAHLgxYJKwYBBAHaRw8BAQdAFurWXXwjTemqjD7CXjXVyKf0of7n9Ctm
+L8v9enkzggHNEnByb3RvbkBzcnAubW9kdWx1c8J3BBAWCgApBQJcAcuDBgsJ
+BwgDAgkQNQWFxOlRjyYEFQgKAgMWAgECGQECGwMCHgEAAPGRAP9sauJsW12U
+MnTQUZpsbJb53d0Wv55mZIIiJL2XulpWPQD/V6NglBd96lZKBmInSXX/kXat
+Sv+y0io+LR8i2+jV+AbOOARcAcuDEgorBgEEAZdVAQUBAQdAeJHUz1c9+KfE
+kSIgcBRE3WuXC4oj5a2/U3oASExGDW4DAQgHwmEEGBYIABMFAlwBy4MJEDUF
+hcTpUY8mAhsMAAD/XQD8DxNI6E78meodQI+wLsrKLeHn32iLvUqJbVDhfWSU
+WO4BAMcm1u02t4VKw++ttECPt+HUgPUq5pqQWe5Q2cW4TMsE
+=Y4Mw
+-----END PGP PUBLIC KEY BLOCK-----";
+
+    /// Logging out used to drop the only copy of a server's pin with the
+    /// session, so the next sign-in trusted whatever key the server offered.
+    #[cfg(feature = "axion")]
+    #[test]
+    fn a_pin_survives_logout_and_is_checked_at_the_next_login() {
+        use axion_client::Pinned;
+
+        let _turn = mock_keyring();
+        let server = Server::parse("https://nas.example/").unwrap().unwrap();
+        let pin = Pinned {
+            server: server.base_url().to_owned(),
+            modulus_key: Some(PINNED_KEY.to_owned()),
+            public_link_base: "https://nas.example".into(),
+        }
+        .encode();
+        // A sign-in keeps the pin with its session and in the book.
+        let mut stored = stored_with("r");
+        stored.server = Some(server.base_url().to_owned());
+        stored.server_pin = Some(pin.clone());
+        write_stored(&stored).unwrap();
+        remember_pin(&pin).unwrap();
+        // A later sign-in whose server offers no key keeps the first one.
+        let keyless = Pinned {
+            modulus_key: None,
+            ..Pinned::decode(&pin).unwrap()
+        };
+        remember_pin(&keyless.encode()).unwrap();
+
+        forget_session().unwrap();
+        assert!(matches!(load(), Err(Error::NotLoggedIn)));
+
+        let earlier = earlier_pin(&server).expect("the pin outlives the session");
+        let fingerprint = Pinned::decode(&earlier).unwrap().fingerprint();
+        assert!(fingerprint.is_some());
+        assert_eq!(
+            fingerprint,
+            Pinned::decode(&pin).unwrap().fingerprint(),
+            "the next sign-in checks the key pinned first"
+        );
+        let other = Server::parse("https://other.example/").unwrap().unwrap();
+        assert!(earlier_pin(&other).is_none());
     }
 
     #[test]

@@ -11,6 +11,13 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A sign-in after logging out of an Axion server checks the server's key again.** The key an
+  Axion server signs its sign-in with is pinned at the first sign-in, but the pin was kept only
+  with the session, so `pdfs logout` dropped it and the next sign-in trusted any key. Pins now
+  stay in the keyring across sign-outs. Only the Axion build is affected.
+
 ## [4.2.0] — 2026-12-09
 
 Signing in to a server other than Proton moves to a separate **Axion build**. The Proton build is

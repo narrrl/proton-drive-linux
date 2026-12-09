@@ -407,9 +407,9 @@ dependencies = [
 
 [[package]]
 name = "axion-client"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8015883ddd6e27d7513dd08edc8819718b66d22ea928bc9e10c32de7ff9e3905"
+checksum = "1400d03943d9bbaffc53cd464a44c934fc3211732dd9418cc1ed1e8fc985e858"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
