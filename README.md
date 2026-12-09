@@ -74,7 +74,7 @@ scriptable CLI.
 | Distribution | Package |
 |---|---|
 | Fedora 44 or newer | [`narl-rs/proton-drive-linux`](https://copr.fedorainfracloud.org/coprs/narl-rs/proton-drive-linux/) in COPR, updated with `dnf upgrade` |
-| Arch Linux | [`proton-drive-for-linux`](https://aur.archlinux.org/packages/proton-drive-for-linux) (also `-bin` and `-git`) in the AUR |
+| Arch Linux | [`proton-drive-for-linux`](https://aur.archlinux.org/packages/proton-drive-for-linux) (also `-bin` and `-git`) in the AUR; [`axion-drive-linux-bin`](https://aur.archlinux.org/packages/axion-drive-linux-bin) for [the Axion build](#the-axion-build) |
 | Debian, Ubuntu 24.04 or newer | `.deb` from the [latest release](https://github.com/narrrl/proton-drive-linux/releases/latest) |
 | NixOS | The flake in this repository: see [Installation → NixOS](docs/INSTALL.md#nixos-flake) |
 | Fedora Atomic (Silverblue, Kinoite, Bazzite, Bluefin) | A home-directory tarball or a COPR package layered with `rpm-ostree`. See [Installation → Fedora Atomic](docs/INSTALL.md#fedora-atomic-silverblue-kinoite-bazzite-bluefin) |
@@ -122,9 +122,10 @@ The packages above are Proton apps and sign in to Proton only. To use the client
 [Axion](https://github.com/narrrl/axion/blob/main/docs/AXION.md), a self-hosted
 server that speaks the Proton Drive API and is not affiliated with Proton, download the
 `axion-drive-linux` `.tar.gz`, `.deb` or `.rpm` from the
-[latest release](https://github.com/narrrl/proton-drive-linux/releases/latest). They install the
-same programs as the Proton packages, so a system has one or the other. Or build it with the
-`axion` feature:
+[latest release](https://github.com/narrrl/proton-drive-linux/releases/latest), or on Arch Linux
+install [`axion-drive-linux-bin`](https://aur.archlinux.org/packages/axion-drive-linux-bin) from
+the AUR (`paru -S axion-drive-linux-bin`). They install the same programs as the Proton packages,
+so a system has one or the other. Or build it with the `axion` feature:
 
 ```bash
 cargo build --release --locked --features pdfs-cli/axion,pdfs-gui/axion
