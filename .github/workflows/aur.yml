@@ -80,6 +80,8 @@ jobs:
           runuser -u builder -- git config --global user.name 'Nils Pukropp'
           runuser -u builder -- git config --global user.email 'contact@narl.io'
 
+      # update.sh and push.sh cover every release package: the Proton build's
+      # and axion-drive-linux-bin, the Axion build from the same release.
       - name: Update release packages
         if: env.VERSION != ''
         run: runuser -u builder -- packaging/aur/update.sh "${VERSION#v}"

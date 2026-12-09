@@ -14,9 +14,9 @@ fi
 
 cd "$(dirname "$(readlink -f "$0")")"
 
-# The -git package derives its pkgver from git describe, so only the two
+# The -git package derives its pkgver from git describe, so only the
 # release-based packages are versioned here.
-for pkg in proton-drive-for-linux proton-drive-for-linux-bin; do
+for pkg in proton-drive-for-linux proton-drive-for-linux-bin axion-drive-linux-bin; do
   sed -i -e "s/^pkgver=.*/pkgver=$version/" -e "s/^pkgrel=.*/pkgrel=1/" "$pkg/PKGBUILD"
   (cd "$pkg" && updpkgsums)
 done
@@ -26,7 +26,7 @@ done
 # --noprepare skips the cargo fetch in prepare().
 (cd proton-drive-for-linux-git && makepkg -od --noprepare --noconfirm && rm -rf src)
 
-for pkg in proton-drive-for-linux proton-drive-for-linux-git proton-drive-for-linux-bin; do
+for pkg in proton-drive-for-linux proton-drive-for-linux-git proton-drive-for-linux-bin axion-drive-linux-bin; do
   (cd "$pkg" && makepkg --printsrcinfo > .SRCINFO)
   echo "updated $pkg"
 done
