@@ -70,7 +70,7 @@ Each step ends with tests that pass on Linux and on the Windows CI runner.
 
 | Step | What | Proof |
 |---|---|---|
-| 1 (done) | `pdfs-core`, `pdfs-store`, `pdfs-drive` and `pdfs-vfs` build for Windows. Linux-only parts (kernel keyring, `flock`, reflink copy, Unix modes, control socket client) are gated with honest fallbacks | `cargo test -p pdfs-vfs` passes on `windows-2025` in CI; all 89 tests pass under Wine locally |
+| 1 (done) | `pdfs-core`, `pdfs-store`, `pdfs-drive` and `pdfs-vfs` build for Windows. Linux-only parts (kernel keyring, `flock`, reflink copy, Unix modes, control socket client) are gated with honest fallbacks | `cargo test -p pdfs-vfs` passes on `windows-2025` in CI; all tests pass under Wine locally |
 | 2 | Name policy in `pdfs-vfs::names`: a `Platform` with Linux and Windows rules, and a reversible escape for names Windows cannot hold | Fixtures for reserved names, trailing dot or space, case-only pairs, NFC/NFD pairs and the 255-unit limit. The escape round-trips to the same uid |
 | 3 | The read side into `pdfs-vfs`: a `Reads` service behind a port, used by the FUSE adapter unchanged | The FUSE simulation suite and acceptance cases stay green. A headless test reads ranges across block boundaries |
 | 4 | Listings and sizes into `pdfs-vfs` | Same as 3, plus a headless listing of a folder with a pending create |
@@ -96,3 +96,6 @@ Each step ends with tests that pass on Linux and on the Windows CI runner.
   `result_large_err` limit. Its error is boxed now.
 - **The config and database locks use `File::try_lock`.** On Linux it is the same `flock` call
   as before, so an old daemon and a new one still exclude each other.
+- **Wine is not Windows.** Wine passes Unix paths such as `/dev/full` through to the host, so a
+  test that passed under Wine failed on the Windows runner. The CI job on `windows-2025` is the
+  reference.

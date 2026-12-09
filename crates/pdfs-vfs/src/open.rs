@@ -896,7 +896,9 @@ mod tests {
         );
     }
 
+    /// `/dev/full` is Linux's always-full device; Windows has none.
     #[test]
+    #[cfg(target_os = "linux")]
     fn a_write_to_a_full_disk_is_no_space() {
         let full = File::options().write(true).open("/dev/full").unwrap();
         assert!(matches!(
