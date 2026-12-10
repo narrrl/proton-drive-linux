@@ -11,13 +11,20 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+## [4.3.0] — 2026-12-10
+
+A suspend no longer fails while a program reads the mount, and the Axion build keeps hidden albums
+hidden on the server. The rest is groundwork for a Windows client and changes nothing on Linux.
+
+Schema: **52**, unchanged.
+
 ### Added
 
 - **Hidden albums are hidden on the Axion server too.** In the Axion build, on a server that hides
   albums itself, an album hidden in Photos leaves the server's timeline, album list and every
   other Proton listing, so no app shows it, Proton's own included. Hiding or showing reaches the
   server at the next Gallery settings sync, and albums hidden or shown in Axion's web app follow.
-  Needs proton-gallery-app-rs 0.3.1 and axion-client 0.1.3. Only the Axion build is affected.
+  Needs proton-gallery-app-rs 0.3.2 and axion-client 0.1.3. Only the Axion build is affected.
 
 ### Changed
 
@@ -2803,6 +2810,7 @@ First stable release: FUSE files-on-demand mount, sync daemon under `proton-driv
 - The outstanding FUSE defects tracked in `docs/BUGS.md`, plus a truncate defect, validated
   by a new POSIX compliance suite for the filesystem.
 
+[4.3.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.3.0
 [4.2.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.2.0
 [4.1.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.1.0
 [4.0.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.0.0

@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/pdfs-core", "crates/pdfs-store", "crates/pdfs-drive", "crates/pdfs-sync", "crates/pdfs-sched", "crates/pdfs-vfs", "crates/pdfs-fuse", "crates/pdfs-daemon", "crates/pdfs-cli", "crates/pdfs-gui"]
 
 [workspace.package]
-version = "4.2.0"
+version = "4.3.0"
 edition = "2024"
 license = "MIT"
 authors = ["Nils Pukropp <contact@narl.io>"]
@@ -14,7 +14,7 @@ homepage = "https://proton-drive.narl.io"
 [workspace.dependencies]
 proton-sdk = { version = "0.15.1" }
 proton-drive-rs = { version = "0.15.1" }
-proton-gallery-app-rs = "0.3.1"
+proton-gallery-app-rs = "0.3.2"
 proton-gallery-drive-rs = "0.3.1"
 # Axion's own API, for the `axion` build only.
 axion-client = "0.1.3"
