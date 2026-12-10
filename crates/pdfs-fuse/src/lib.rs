@@ -347,9 +347,7 @@ const LOCAL_INDEX_CHECK: Duration = Duration::from_secs(60);
 
 use pdfs_vfs::ids::{ORPHAN_INO, ROOT_INO};
 
-use pdfs_vfs::nodes::{
-    apply_pending_sizes, is_unrevised, local_node, node_visible, overlay_queued,
-};
+use pdfs_vfs::nodes::{is_unrevised, local_node, node_visible};
 
 /// Convert one kernel pathname component into the UTF-8 name accepted by Drive.
 fn fuse_name(name: &OsStr) -> Result<String, Errno> {
@@ -667,11 +665,7 @@ const XATTR_PREVIEW: &str = "user.proton.preview";
 const MAX_THUMBNAIL_MISSES: usize = 8192;
 
 /// How many nodes one size-upgrade request covers.
-///
-/// Matches the SDK's own `MAX_BATCH_COUNT`, so a chunk is exactly one request:
-/// chunking smaller would add round trips, larger would be split anyway and
-/// delay the waiters this chunking exists to release (`docs/BUGS.md` B14).
-const SIZE_UPGRADE_CHUNK: usize = 150;
+const SIZE_UPGRADE_CHUNK: usize = pdfs_vfs::listings::SIZE_CHUNK;
 
 /// How many folders may have a size upgrade in flight at once.
 ///
@@ -3752,12 +3746,10 @@ mod tests {
         // A listing dropped as stale mid-run, then a drop: every create in that
         // folder looks the name up first, and answered EIO for want of it.
         let ensure = function_source(CORE_SOURCE, "fn list_children(");
-        assert_before(
-            ensure,
-            "if !self.is_online()",
-            "enumerate_folder_children_node_uids",
-        );
-        assert_eq!(ensure.matches("adopt_stale_listing(").count(), 3);
+        assert_before(ensure, "if !self.is_online()", "self.listings().fetch(");
+        // Offline before asking, and a link lost while asking.
+        assert_eq!(ensure.matches("adopt_stale_listing(").count(), 2);
+        assert!(ensure.contains("Err(ListError::Offline) =>"));
         let online = function_source(include_str!("link.rs"), "fn after_reconnect(");
         assert!(online.contains("self.relist_offline_listings();"));
     }
@@ -3782,7 +3774,12 @@ mod tests {
         assert_before(thumbnail, "if !self.is_online()", "download_thumbnail");
         assert!(thumbnail.contains(".block_on_bounded(self.client.download_thumbnail("));
         let upgrade = function_source(CORE_SOURCE, "fn run_size_upgrade(");
-        assert!(upgrade.contains("block_on_within(BATCH_CALL_TIMEOUT"));
+        assert!(upgrade.contains("self.listings().sizes(chunk, BATCH_CALL_TIMEOUT)"));
+        let sizes = function_source(
+            include_str!("../../pdfs-vfs/src/listings.rs"),
+            "pub fn sizes(",
+        );
+        assert!(sizes.contains("self.host.bounded(limit"));
         let shared = function_source(CORE_SOURCE, "fn ensure_shared_children(");
         assert!(shared.contains("block_on_within(BATCH_CALL_TIMEOUT"));
         assert!(!shared.contains("self.rt"));

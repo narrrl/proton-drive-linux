@@ -195,8 +195,7 @@ impl Core {
                 if self.shutdown.is_stopping() {
                     break;
                 }
-                let result =
-                    self.block_on_within(BATCH_CALL_TIMEOUT, self.drive.enumerate_nodes(chunk));
+                let result = self.listings().sizes(chunk, BATCH_CALL_TIMEOUT);
                 self.apply_size_upgrade(key, result);
                 slot.chunk_done();
             }
@@ -227,7 +226,9 @@ impl Core {
         if !self.is_online() {
             return None;
         }
-        let result = self.block_on_bounded(self.drive.enumerate_nodes(std::slice::from_ref(uid)));
+        let result = self
+            .listings()
+            .sizes(std::slice::from_ref(uid), link::INTERACTIVE_CALL_TIMEOUT);
         if let Err(e) = &result {
             self.lost_link(e, "settle a provisional size");
         }
@@ -306,9 +307,12 @@ impl Core {
         folder_ino: u64,
         result: Result<Vec<Node>, ProtonError>,
     ) {
+        // The service laid the optimistic size of a queued write over what
+        // Drive answered: it is ahead of anything the server can report
+        // (B11).
         let core = self;
         {
-            let mut nodes = match result {
+            let nodes = match result {
                 Ok(nodes) => nodes,
                 Err(e) => {
                     // Not fatal: the listing stands, sizes just stay provisional
@@ -317,10 +321,6 @@ impl Core {
                     return;
                 }
             };
-            // A queued write is ahead of anything the server can report, so its
-            // optimistic size must survive this just as it survives a re-listing
-            // (B11).
-            core.stamp_pending_sizes(&mut nodes);
             let mut changed: Vec<u64> = Vec::new();
             let mut st = core.state();
             for node in nodes {
