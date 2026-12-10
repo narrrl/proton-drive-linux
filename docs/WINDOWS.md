@@ -61,6 +61,11 @@ Manager, which `proton-auth-rs` already supports.
    ring still live in `pdfs-fuse` (`reads.rs`). Cloud Files calls the daemon only for ranges
    the OS does not have, so the read has to be reachable without a FUSE handle: "bytes
    `[a, b)` of revision R of node N". This is ARCHITECTURE.md step 5, read side.
+   **Done** (`reads::Reads` behind `reads::ReadsHost`). The service reports a failed read as
+   `ReadError::Offline` (no link, no answer in time, or the system going to sleep) or
+   `ReadError::Failed`, so Cloud Files can tell the OS the network is unavailable. FUSE maps
+   both to `EIO`, as before. Reads through an open write handle and the gap fill of a closing
+   file still live in `pdfs-fuse`; step 7 needs the gap fill for local edits.
 2. **Listings and sizes behind a port.** `ensure_children` and `sizes.rs` are in `pdfs-fuse`.
    `FETCH_PLACEHOLDERS` needs the same listing, with exact plaintext sizes: a placeholder's size
    is what Explorer shows and what the OS asks the provider to fill.
@@ -92,7 +97,7 @@ Each step ends with tests that pass on Linux and on the Windows CI runner.
 |---|---|---|
 | 1 (done) | `pdfs-core`, `pdfs-store`, `pdfs-drive` and `pdfs-vfs` build for Windows. Linux-only parts (kernel keyring, `flock`, reflink copy, Unix modes, control socket client) are gated with honest fallbacks | `cargo test -p pdfs-vfs` passes on `windows-2025` in CI; all tests pass under Wine locally |
 | 2 (done) | Name policy in `pdfs-vfs::names`: a `Platform` with Linux and Windows rules, and a reversible escape for names Windows cannot hold | Fixtures for reserved names, trailing dot or space, case-only pairs, NFC/NFD pairs and the 255-unit limit. The escape round-trips to the same uid |
-| 3 | The read side into `pdfs-vfs`: a `Reads` service behind a port, used by the FUSE adapter unchanged | The FUSE simulation suite and acceptance cases stay green. A headless test reads ranges across block boundaries |
+| 3 (done) | The read side into `pdfs-vfs`: a `Reads` service behind a port, used by the FUSE adapter unchanged | The FUSE simulation suite and acceptance cases stay green. A headless test reads ranges across block boundaries |
 | 4 | Listings and sizes into `pdfs-vfs` | Same as 3, plus a headless listing of a folder with a pending create |
 | 5 | Change facts with a cursor, consumed by FUSE as invalidations | Headless test: a stored cursor replays the same facts after restart; a lost cursor leads to a rebuild |
 | 6 | `pdfs-cfapi` prototype: register a sync root, serve `FETCH_PLACEHOLDERS` and `FETCH_DATA` from the fake Drive | A Windows integration test lists and hydrates a file. Cancel a fetch mid-way |

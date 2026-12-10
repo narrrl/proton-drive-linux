@@ -65,9 +65,7 @@ use pdfs_core::localindex;
 use pdfs_core::search::relevance_score;
 use pdfs_core::syncignore::is_transient_name;
 use pdfs_core::{Access, CoreError, CoreResult, access_for, perm_bits};
-use pdfs_store::cache::{
-    BLOCK_SIZE, Baseline, BlockGeometry, BlockSpan, ContentCache, StagedWrite,
-};
+use pdfs_store::cache::{BLOCK_SIZE, Baseline, ContentCache, StagedWrite};
 use pdfs_store::db::{
     Db, LOCAL_VOLUME, OP_CREATE, OP_MKDIR, OP_RENAME, OP_REVISION, OP_TRASH, PARK_UNTIL, PendingOp,
     PublishedSharedRoot, RenameMeta, StoredNode, StoredSyncFolder, StoredTrash,
@@ -89,7 +87,7 @@ mod devices;
 mod diagnostics;
 mod drain;
 mod enqueue;
-use drive::{DriveApi, RevisionRead};
+use drive::DriveApi;
 use pdfs_core::timestamp::now_secs;
 use pdfs_drive as drive;
 pub(crate) use pdfs_drive::{media_type_for, node_content_sha1, parse_uid, remote_name_is_safe};
@@ -850,8 +848,8 @@ struct Core {
     state: Arc<Ranked<State>>,
     cache: Arc<ContentCache>,
     /// What the read path keeps between reads: open revision readers, decrypted
-    /// blocks, fetches in flight and prefetch. See [`reads::ReadState`].
-    reads: reads::ReadState,
+    /// blocks, fetches in flight and prefetch. See [`pdfs_vfs::reads::ReadState`].
+    reads: pdfs_vfs::reads::ReadState,
     /// Threads that serve the FUSE handlers which touch the network, so the
     /// session's dispatch loop stays free to answer cheap metadata calls while a
     /// cold read is on the wire. See [`Workers`].
@@ -3794,7 +3792,10 @@ mod tests {
     fn a_remote_read_gives_up_at_its_deadline() {
         // The SDK bounds requests, not reads; a stalled link held one `read`
         // for 34 minutes.
-        let remote = function_source(include_str!("reads.rs"), "fn read_range_remote(");
+        let remote = function_source(
+            include_str!("../../pdfs-vfs/src/reads.rs"),
+            "fn read_range_remote(",
+        );
         assert_before(
             remote,
             "let fetch = async",
@@ -3810,7 +3811,7 @@ mod tests {
         );
         // A suspend ends the wait too: a read parked across the freeze kept
         // its caller out of it, and the suspend failed (B311).
-        assert!(remote.contains("() = crate::sleep::GATE.entered() => None"));
+        assert!(remote.contains("() = self.host.sleep_entered() => None"));
     }
 
     #[test]
