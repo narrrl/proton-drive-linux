@@ -24,7 +24,7 @@ Schema: **52**, unchanged.
   albums itself, an album hidden in Photos leaves the server's timeline, album list and every
   other Proton listing, so no app shows it, Proton's own included. Hiding or showing reaches the
   server at the next Gallery settings sync, and albums hidden or shown in Axion's web app follow.
-  Needs proton-gallery-app-rs 0.3.1 and axion-client 0.1.3. Only the Axion build is affected.
+  Needs proton-gallery-app-rs 0.3.2 and axion-client 0.1.3. Only the Axion build is affected.
 
 ### Changed
 

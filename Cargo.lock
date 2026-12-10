@@ -4178,9 +4178,9 @@ dependencies = [
 
 [[package]]
 name = "proton-gallery-app-rs"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f89ab414af6bed7bde8bc0f5048fc3f46bc6ac4035dcbd7402531f1cb770f91a"
+checksum = "142e55cf9a55aa46f9f6b7004ee12542686fea2d79c495c5acdabab82cbbfdf5"
 dependencies = [
  "async-trait",
  "futures-util",
