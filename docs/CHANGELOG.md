@@ -31,6 +31,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   that differ only by case) get a reversible escape that leads back to the same item, or are
   left out and reported. The Windows client itself moves to its own repository,
   [proton-drive-windows](https://github.com/narrrl/proton-drive-windows).
+- **The read path moves into `pdfs-vfs`.** Ranged reads of a revision, the block ring, the
+  block cache, read-ahead and the repair of a short block are a `pdfs-vfs` service now, so a
+  Windows adapter can read a range without a FUSE handle ([WINDOWS.md](WINDOWS.md) step 3).
+  Reads through the mount behave as before.
 
 ### Fixed
 
