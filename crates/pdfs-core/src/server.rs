@@ -13,12 +13,33 @@ use proton_sdk::config::ProtonClientConfiguration;
 use crate::error::Result;
 
 #[cfg(feature = "axion")]
-pub use crate::axion::Server;
+pub use crate::axion::{HiddenAlbums, Server};
 
 /// A server other than Proton's. This build has none: see the module docs.
 #[cfg(not(feature = "axion"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Server {}
+
+/// A server's own hidden albums. This build has no server: see the module
+/// docs.
+#[cfg(not(feature = "axion"))]
+#[derive(Debug)]
+pub enum HiddenAlbums {}
+
+#[cfg(not(feature = "axion"))]
+impl HiddenAlbums {
+    pub fn new(server: &Server, _session: &proton_sdk::session::ProtonApiSession) -> Self {
+        match *server {}
+    }
+
+    pub async fn list(&self, _volume: &str) -> Result<Vec<String>> {
+        match *self {}
+    }
+
+    pub async fn set(&self, _volume: &str, _album: &str, _hidden: bool) -> Result<()> {
+        match *self {}
+    }
+}
 
 /// What a fresh sign-in on a server leaves to keep with the session.
 #[derive(Debug, Clone)]
