@@ -17,13 +17,15 @@
 //! behind host ports: the open files from open to close ([`files`]);
 //! create, mkdir, unlink, rmdir and rename ([`namespace`]); the read path,
 //! bytes of one revision from the caches or from Drive ([`reads`]); and a
-//! folder's listing from Drive, with exact file sizes ([`listings`]).
+//! folder's listing from Drive, with exact file sizes ([`listings`]). What
+//! changed on Drive since a stored cursor comes as facts ([`changes`]).
 //!
 //! A second adapter, [`headless`], serves the same services by path with no
 //! kernel and no Drive. The scenarios in `conformance` (with the
 //! `test-support` feature) run through it here and through a FUSE mount in
 //! `pdfs-fuse`, and both have to see the same outcomes.
 
+pub mod changes;
 #[cfg(any(test, feature = "test-support"))]
 pub mod conformance;
 pub mod files;

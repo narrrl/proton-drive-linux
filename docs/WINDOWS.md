@@ -78,6 +78,11 @@ Manager, which `proton-auth-rs` already supports.
    Cloud Files adapter needs "binding removed", "binding added" and "content version changed"
    facts, and a cursor it can store, so it can catch up after a restart. If the cursor is lost,
    it rebuilds from a full listing. The Drive event cursor (`db.set_event_cursor`) is the base.
+   **Done** (`changes::Changes` and `changes::Fact`). The feed names no name and no revision, so
+   "binding added" and "content version changed" are one fact, `Fact::Bound`, after which the
+   adapter reads the node again. `Fact::Unbound` covers a trash and a delete, and `Fact::Rebuild`
+   a lost cursor, a cursor Drive no longer knows, and a change to shared access. The adapter
+   acknowledges each event once applied, which stores the cursor.
 4. **A revision from a whole local file.** FUSE writes arrive as ranges through a handle.
    Cloud Files sees only a file that changed on disk. The queue needs an entry point that
    takes a closed local file and the revision it was based on.
@@ -104,7 +109,7 @@ Each step ends with tests that pass on Linux and on the Windows CI runner.
 | 2 (done) | Name policy in `pdfs-vfs::names`: a `Platform` with Linux and Windows rules, and a reversible escape for names Windows cannot hold | Fixtures for reserved names, trailing dot or space, case-only pairs, NFC/NFD pairs and the 255-unit limit. The escape round-trips to the same uid |
 | 3 (done) | The read side into `pdfs-vfs`: a `Reads` service behind a port, used by the FUSE adapter unchanged | The FUSE simulation suite and acceptance cases stay green. A headless test reads ranges across block boundaries |
 | 4 (done) | Listings and sizes into `pdfs-vfs` | Same as 3, plus a headless listing of a folder with a pending create |
-| 5 | Change facts with a cursor, consumed by FUSE as invalidations | Headless test: a stored cursor replays the same facts after restart; a lost cursor leads to a rebuild |
+| 5 (done) | Change facts with a cursor, consumed by FUSE as invalidations | Headless test: a stored cursor replays the same facts after restart; a lost cursor leads to a rebuild |
 | 6 | `pdfs-cfapi` prototype: register a sync root, serve `FETCH_PLACEHOLDERS` and `FETCH_DATA` from the fake Drive | A Windows integration test lists and hydrates a file. Cancel a fetch mid-way |
 | 7 | Deletes, renames and local edits through the namespace service and the queue | The conformance scenarios run through a Cloud Files adapter, with the differences Windows needs written down per scenario |
 | 8 | Daemon host on Windows: service lifecycle, named-pipe control, Credential Manager, installer | Sign in, browse, open, edit and go offline on a real Windows machine |
