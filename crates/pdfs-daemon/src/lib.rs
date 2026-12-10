@@ -248,6 +248,12 @@ pub fn mount_once(mountpoint: Option<PathBuf>) -> Result<pdfs_fuse::MountOutcome
         tracing::info!("small files are uploaded in blocks: small_uploads is off in the config");
     }
     let client = client.with_small_file_upload(small_uploads);
+    // A server that hides albums itself keeps them out of every Proton
+    // listing; the gallery reaches them through it. Never on Proton.
+    let hidden_albums = auth::load()
+        .ok()
+        .and_then(|stored| stored.server().ok().flatten())
+        .map(|server| Arc::new(pdfs_core::server::HiddenAlbums::new(&server, &session)));
 
     // Token updates are persisted automatically in real-time. The SDK session has
     // a token refresh callback registered during `resume_client` that writes updated
@@ -265,6 +271,7 @@ pub fn mount_once(mountpoint: Option<PathBuf>) -> Result<pdfs_fuse::MountOutcome
         pdfs_fuse::MountOptions {
             username,
             gallery_session: Some(session.clone()),
+            gallery_hidden_albums: hidden_albums,
             sweep_mode: config.resolved_conflict_sweep(),
             upload_limit: config.upload_limit.unwrap_or(0),
             download_limit: config.download_limit.unwrap_or(0),

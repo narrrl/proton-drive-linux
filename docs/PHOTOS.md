@@ -16,6 +16,13 @@ includes hidden Proton albums and hidden Drive folders, including folders
 inside public galleries. Leaving Hidden albums or switching away from the
 window locks it and closes its previews.
 
+In the Axion build, on an [Axion](https://github.com/narrrl/axion/blob/main/docs/AXION.md)
+server that hides albums itself, a hidden Proton album is hidden on the server
+as well: it and its photos leave the timeline, the album list and every other
+listing the server serves, so they appear in no app. Hiding or showing reaches
+the server at the next Gallery settings sync, and an album hidden or shown in
+Axion's web app follows here. On Proton, hidden albums stay a Gallery setting.
+
 For a system package, the policy is installed with the app. For a source build
 or a per-user tarball install, have your system administrator install
 `packaging/io.narl.proton-drive-linux.policy` (or the corresponding file under the

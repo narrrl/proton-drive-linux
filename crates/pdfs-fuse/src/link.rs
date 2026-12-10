@@ -134,16 +134,28 @@ impl Link {
     }
 
     /// Wait up to `budget` for the link to come back. Returns whether it is up.
+    ///
+    /// Gives up at once while the system is going to sleep: a caller parked
+    /// here across the freeze would abort the suspend (`docs/BUGS.md` B311).
     pub(crate) fn wait_online(&self, budget: Duration, shutdown: &Shutdown) -> bool {
         let deadline = Instant::now() + budget;
         let mut lost_at = self.lost_at.lock();
         while !self.is_online() {
-            if shutdown.is_stopping() || self.changed.wait_until(&mut lost_at, deadline).timed_out()
+            if shutdown.is_stopping()
+                || crate::sleep::is_sleeping()
+                || self.changed.wait_until(&mut lost_at, deadline).timed_out()
             {
                 return self.is_online();
             }
         }
         true
+    }
+
+    /// Wake every thread waiting on the link, so it looks again: the system
+    /// is going to sleep, or woke up.
+    pub(crate) fn wake(&self) {
+        let _guard = self.lost_at.lock();
+        self.changed.notify_all();
     }
 
     /// Wait while the link is up. Returns `false` if the daemon is stopping.
@@ -209,15 +221,39 @@ pub(crate) async fn bounded<T>(
     bounded_by(INTERACTIVE_CALL_TIMEOUT, call).await
 }
 
-/// Run a remote call, giving up after `limit`.
+/// Run a remote call, giving up after `limit`, or as soon as the system is
+/// going to sleep (`docs/BUGS.md` B311).
 pub(crate) async fn bounded_by<T>(
     limit: Duration,
     call: impl Future<Output = Result<T, ProtonError>>,
 ) -> Result<T, ProtonError> {
-    match tokio::time::timeout(limit, call).await {
-        Ok(result) => result,
-        Err(_) => Err(no_answer(limit)),
+    bounded_by_gate(&crate::sleep::GATE, limit, call).await
+}
+
+/// [`bounded_by`] against a given sleep gate.
+async fn bounded_by_gate<T>(
+    gate: &crate::sleep::Gate,
+    limit: Duration,
+    call: impl Future<Output = Result<T, ProtonError>>,
+) -> Result<T, ProtonError> {
+    tokio::select! {
+        result = tokio::time::timeout(limit, call) => match result {
+            Ok(result) => result,
+            Err(_) => Err(no_answer(limit)),
+        },
+        () = gate.entered() => Err(going_to_sleep()),
     }
+}
+
+/// The error a call reports when the system goes to sleep while it waits. A
+/// network error, so callers take the path they take for a lost link.
+pub(crate) fn going_to_sleep() -> ProtonError {
+    ProtonError::Api(ProtonApiError {
+        code: ResponseCode::RequestTimeout,
+        http_status: 408,
+        message: "the system is going to sleep".to_string(),
+        details: None,
+    })
 }
 
 /// The next delay between probes, given the current one and how long the
@@ -496,6 +532,48 @@ mod tests {
             message: String::new(),
             details: None,
         })
+    }
+
+    /// A call parked on a dead link must not outlast the system's announcement
+    /// that it is going to sleep (`docs/BUGS.md` B311).
+    #[tokio::test]
+    async fn a_call_gives_up_when_the_system_goes_to_sleep() {
+        let gate = std::sync::Arc::new(crate::sleep::Gate::new());
+        let call = tokio::spawn({
+            let gate = gate.clone();
+            async move {
+                bounded_by_gate(
+                    &gate,
+                    Duration::from_secs(600),
+                    std::future::pending::<Result<(), ProtonError>>(),
+                )
+                .await
+            }
+        });
+        tokio::task::yield_now().await;
+        gate.enter();
+        let error = tokio::time::timeout(Duration::from_secs(1), call)
+            .await
+            .expect("the call gives up at once")
+            .unwrap()
+            .unwrap_err();
+        assert!(is_network_error(&error));
+    }
+
+    #[tokio::test]
+    async fn a_call_started_while_asleep_fails_at_once() {
+        let gate = crate::sleep::Gate::new();
+        gate.enter();
+        let result = tokio::time::timeout(
+            Duration::from_millis(100),
+            bounded_by_gate(&gate, Duration::from_secs(600), async { Ok(()) }),
+        )
+        .await
+        .expect("no wait");
+        // Either branch may win for a call that is already done; neither waits.
+        if let Err(error) = result {
+            assert!(is_network_error(&error));
+        }
     }
 
     #[test]

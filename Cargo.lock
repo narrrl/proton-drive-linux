@@ -407,9 +407,9 @@ dependencies = [
 
 [[package]]
 name = "axion-client"
-version = "0.1.2"
+version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1400d03943d9bbaffc53cd464a44c934fc3211732dd9418cc1ed1e8fc985e858"
+checksum = "c3f3c664bb6f96edecba51d2918b999028c2c970829093e62c112b08ccd9fac8"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -3776,6 +3776,7 @@ version = "4.2.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
+ "dbus",
  "fuser",
  "futures",
  "getrandom 0.4.3",
@@ -3795,6 +3796,7 @@ dependencies = [
  "pdfs-vfs",
  "proton-drive-rs",
  "proton-gallery-app-rs",
+ "proton-gallery-drive-rs",
  "proton-gallery-rs",
  "proton-media-rs",
  "rustix",
@@ -4176,9 +4178,9 @@ dependencies = [
 
 [[package]]
 name = "proton-gallery-app-rs"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a16fb3891a4b10f81c638fab52d119d7435ce99720ff5681fa065954134174cd"
+checksum = "f89ab414af6bed7bde8bc0f5048fc3f46bc6ac4035dcbd7402531f1cb770f91a"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -4199,9 +4201,9 @@ dependencies = [
 
 [[package]]
 name = "proton-gallery-drive-rs"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9acc99b469c73e53c3052fc0534a5172bf629255b7f90aa8b7c809253cca1e3b"
+checksum = "17c8f6e55f46614501f784a1b5face374e6d10bf17b8b89178dfc937fe11e0cf"
 dependencies = [
  "async-trait",
  "hex",
@@ -4220,9 +4222,9 @@ dependencies = [
 
 [[package]]
 name = "proton-gallery-rs"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "562da76dc445998f99b7212067b6d50752b0b132baf4cd9089a432dc3efee975"
+checksum = "cd5815aa9f4cb7d9475cafab0091451505949527525814776585fb8bb8e1fed7"
 dependencies = [
  "aes-gcm 0.11.1",
  "async-trait",

@@ -108,6 +108,7 @@ impl Daemon {
                         MountOptions {
                             username: "sim".into(),
                             gallery_session: None,
+                            gallery_hidden_albums: None,
                             sweep_mode: AppConfig::default().resolved_conflict_sweep(),
                             upload_limit: 0,
                             download_limit: 0,

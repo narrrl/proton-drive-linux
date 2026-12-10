@@ -13,11 +13,13 @@ use std::time::{Duration, Instant};
 use pdfs_core::control::{
     GalleryAction, GalleryAlbum, GalleryFolder, GalleryPlace, PhotoItem, PhotoKind, Response,
 };
+use pdfs_core::server::HiddenAlbums;
 use pdfs_core::{CoreError, CoreResult};
 use pdfs_store::db::Db;
 use proton_drive_rs::ProtonDriveClient;
 use proton_drive_rs::proton_sdk::session::ProtonApiSession;
 use proton_gallery_app_rs::{App, View};
+use proton_gallery_drive_rs::connector::AlbumPrivacy;
 use proton_gallery_rs::CancellationToken;
 use proton_gallery_rs::model::{AssetKey, SourceId};
 use tokio::sync::{Mutex, Notify, OnceCell};
@@ -27,6 +29,9 @@ use super::{Core, NodeUid, parse_uid};
 pub(super) struct Gallery {
     root: PathBuf,
     session: ProtonApiSession,
+    /// The server's own hidden albums, when the session is on one that
+    /// hides albums itself.
+    hidden_albums: Option<Arc<HiddenAlbums>>,
     cancel: CancellationToken,
     app: OnceCell<App>,
     checked: Mutex<Option<Instant>>,
@@ -37,6 +42,33 @@ pub(super) struct Gallery {
     client: ProtonDriveClient,
     events: Arc<super::events::EventHub>,
     db: Arc<Db>,
+}
+
+/// The server's hidden albums, as the gallery reaches them.
+struct ServerHiddenAlbums(Arc<HiddenAlbums>);
+
+#[async_trait::async_trait]
+impl AlbumPrivacy for ServerHiddenAlbums {
+    async fn hidden_albums(&self, volume: &str) -> Result<Vec<NodeUid>, &'static str> {
+        let albums = self.0.list(volume).await.map_err(|error| {
+            tracing::warn!("hidden albums: {error}");
+            "Couldn’t list the server’s hidden albums."
+        })?;
+        Ok(albums
+            .into_iter()
+            .map(|album| NodeUid::new(volume.into(), album.as_str().into()))
+            .collect())
+    }
+
+    async fn set_hidden(&self, album: &NodeUid, hidden: bool) -> Result<(), &'static str> {
+        self.0
+            .set(album.volume_id.as_str(), album.link_id.as_str(), hidden)
+            .await
+            .map_err(|error| {
+                tracing::warn!("hide an album on the server: {error}");
+                "Couldn’t hide or show the album on the server."
+            })
+    }
 }
 
 #[derive(Default, PartialEq, Eq)]
@@ -58,6 +90,7 @@ impl Gallery {
     pub(super) fn new(
         root: PathBuf,
         session: ProtonApiSession,
+        hidden_albums: Option<Arc<HiddenAlbums>>,
         client: ProtonDriveClient,
         events: Arc<super::events::EventHub>,
         db: Arc<Db>,
@@ -68,6 +101,7 @@ impl Gallery {
             db,
             root,
             session,
+            hidden_albums,
             cancel: CancellationToken::new(),
             app: OnceCell::new(),
             checked: Mutex::new(None),
@@ -86,13 +120,27 @@ impl Gallery {
     async fn app(&self) -> CoreResult<&App> {
         self.app
             .get_or_try_init(|| async {
-                App::open_embedded(
-                    self.root.clone(),
-                    self.session.clone(),
-                    self.client.clone(),
-                    self.cancel.child_token(),
-                )
-                .await
+                match &self.hidden_albums {
+                    Some(hidden) => {
+                        App::open_embedded_with_privacy(
+                            self.root.clone(),
+                            self.session.clone(),
+                            self.client.clone(),
+                            self.cancel.child_token(),
+                            Arc::new(ServerHiddenAlbums(hidden.clone())),
+                        )
+                        .await
+                    }
+                    None => {
+                        App::open_embedded(
+                            self.root.clone(),
+                            self.session.clone(),
+                            self.client.clone(),
+                            self.cancel.child_token(),
+                        )
+                        .await
+                    }
+                }
                 .map_err(gallery_error)
             })
             .await
