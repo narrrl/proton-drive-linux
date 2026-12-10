@@ -155,13 +155,20 @@ const STARTUP_WATCHDOG: Duration = Duration::from_secs(600);
 /// [`restore_watchdog`] once it can prove the daemon answers. A startup that
 /// wedges for good is still aborted, only later.
 pub fn stretch_watchdog_for_startup() {
+    stretch_watchdog(STARTUP_WATCHDOG);
+}
+
+/// Give the daemon `budget` before the watchdog fires, until
+/// [`restore_watchdog`]. For stretches where it cannot ping: starting, or
+/// frozen across a sleep that may fail and be retried (`docs/BUGS.md` B311).
+pub(crate) fn stretch_watchdog(budget: Duration) {
     if watchdog_period().is_some() {
-        notify(&format!("WATCHDOG_USEC={}\n", STARTUP_WATCHDOG.as_micros()));
+        notify(&format!("WATCHDOG_USEC={}\n", budget.as_micros()));
     }
 }
 
 /// Put back the timeout the unit configured, undoing
-/// [`stretch_watchdog_for_startup`].
+/// [`stretch_watchdog`].
 pub(crate) fn restore_watchdog() {
     if watchdog_period().is_none() {
         return;

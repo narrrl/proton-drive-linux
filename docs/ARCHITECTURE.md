@@ -502,7 +502,7 @@ thread is called, whether the mount can run without it, and, if it blocks where 
 not reach, the call that wakes it: the drain's condvar, the sync engine's `Stop` message, a
 connection to the control socket. The mount builds the list and starts it through
 `Services::start`. A required service that cannot start fails the mount attempt, which is retried;
-an optional one (the sync engine, the event sampler, the supervisor, the inhibitor) is logged and
+an optional one (the sync engine, the event sampler, the supervisor, the inhibitor, the sleep watch) is logged and
 skipped. A stop signals, wakes and joins them in reverse start
 order, up to one 10-second deadline, and names any that are still running at the end. A
 service can also be an async task on the runtime (`Services::spawn_task`): the event streams and
@@ -848,6 +848,10 @@ The mount's background loops are services of their own too, each started from th
 - `keeper::PinKeeper` keeps pinned files current. Its `KeeperHost` port finds a node in the tree,
   lists kept folders, describes a file as a pin keeps it and downloads it.
 - The inhibitor takes only the database and the stop signal.
+- The sleep watch (`sleep.rs`, B311) holds a logind delay lock for sleep. When the system is
+  about to sleep, it closes a process-wide gate that ends every wait in `link::bounded_by` and
+  every read fetch, then lets the lock go. It takes a `Core` for the mount's link and the
+  worker pool's busy count.
 
 The drain workers, the control listener, the event sampler and the supervisor still take a whole
 `Core`. The drain is the write-back, which is part of the mounted-files service (step 5); the

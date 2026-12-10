@@ -265,3 +265,24 @@ impl Service for Inhibitor {
         super::inhibit::run(&self.db, &self.shutdown);
     }
 }
+
+/// Answers requests parked on the network before the system sleeps (B311).
+///
+/// Optional: without it a suspend can fail while a program reads the mount.
+pub(crate) struct SleepWatch {
+    pub(crate) core: Core,
+}
+
+impl Service for SleepWatch {
+    fn name(&self) -> String {
+        "pdfs-sleep".to_owned()
+    }
+
+    fn required(&self) -> bool {
+        false
+    }
+
+    fn run(self: Box<Self>) {
+        super::sleep::run(&self.core);
+    }
+}
