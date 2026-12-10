@@ -1480,6 +1480,51 @@ fn local_scan_indexes_then_prunes_stale_paths() {
     assert_eq!(db.search_local("notes", 10).unwrap().len(), 1);
 }
 
+/// A rescan writes only what changed. Stamping every row it found with its
+/// generation rewrote the whole table at every rescan of the home folder.
+#[test]
+fn a_rescan_leaves_unchanged_rows_alone() {
+    let db = Db::open_in_memory().unwrap();
+    let scan = |mtime: i64| {
+        let g = db.local_begin_scan().unwrap();
+        let mut changed = local("/home/u/b.txt", "b.txt", false);
+        changed.mtime = mtime;
+        db.local_upsert_batch(g, &[local("/home/u/a.txt", "a.txt", false), changed])
+            .unwrap();
+        assert_eq!(db.local_finish_scan(g, mtime).unwrap(), 2);
+        g
+    };
+    let first = scan(5);
+    let second = scan(9);
+    let stamp = |path: &str| -> i64 {
+        db.read()
+            .unwrap()
+            .query_row(
+                "SELECT scan_gen FROM local_files WHERE path = ?1",
+                [path],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(stamp("/home/u/a.txt"), first, "unchanged, so not written");
+    assert_eq!(stamp("/home/u/b.txt"), second, "its mtime changed");
+    assert_eq!(db.search_local("b.txt", 10).unwrap()[0].mtime, 9);
+}
+
+/// A scan that another scan overtook prunes nothing.
+#[test]
+fn an_overtaken_scan_prunes_nothing() {
+    let db = Db::open_in_memory().unwrap();
+    let g = db.local_begin_scan().unwrap();
+    db.local_upsert_batch(g, &[local("/home/u/a.txt", "a.txt", false)])
+        .unwrap();
+    db.local_finish_scan(g, 1).unwrap();
+    let old = db.local_begin_scan().unwrap();
+    let _new = db.local_begin_scan().unwrap();
+    assert!(db.local_finish_scan(old, 2).is_err());
+    assert_eq!(db.search_local("a.txt", 10).unwrap().len(), 1);
+}
+
 /// The index is maintained incrementally rather than rebuilt at the end of a
 /// scan, so the case that used to be covered for free — a file the scan sees
 /// again — needs its own test: a re-scan must neither lose the entry nor

@@ -44,6 +44,9 @@ const SKIP_PATH_SUFFIXES: &[&str] = &["go/pkg/mod"];
 /// database without bound. Reaching it stops the walk early.
 pub const MAX_ENTRIES: usize = 400_000;
 
+/// Walker threads for one scan.
+const WALK_THREADS: usize = 2;
+
 /// Rows handed to the sink at a time. Large enough that the per-transaction cost
 /// amortises, small enough that the writer lock is released often (FUSE
 /// write-through shares the same connection).
@@ -94,7 +97,10 @@ pub fn scan(
         .hidden(true)
         .follow_links(false)
         .same_file_system(true)
-        .threads(std::thread::available_parallelism().map_or(4, |n| n.get().min(8)))
+        // Two walkers keep the sink busy: the writes to SQLite behind it are
+        // one at a time, and more threads only took more of the machine at
+        // once for a scan that runs in the background (B312).
+        .threads(WALK_THREADS)
         .filter_entry(move |entry| {
             let path = entry.path();
             if excludes.iter().any(|e| path.starts_with(e)) {

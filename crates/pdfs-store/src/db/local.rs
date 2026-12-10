@@ -45,6 +45,15 @@ impl Db {
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             [next.to_string()],
         )?;
+        // The rows this scan finds, by id, so the end of the scan can prune the
+        // rest without the scan rewriting every row it finds unchanged. Temp
+        // tables belong to their connection, and every write goes through this
+        // one; `temp_store` is `MEMORY`, so a few hundred thousand ids cost a few
+        // MiB and no disk.
+        conn.execute_batch(
+            "CREATE TEMP TABLE IF NOT EXISTS local_seen (id INTEGER PRIMARY KEY);
+             DELETE FROM temp.local_seen;",
+        )?;
         Ok(next)
     }
 
@@ -61,9 +70,16 @@ impl Db {
     /// content can never change. Only insertions and deletions touch the index;
     /// a re-scan that finds the same files does no index work at all.
     ///
-    /// Hence the update-then-insert shape below rather than an upsert: the
+    /// Hence the look-up-then-write shape below rather than an upsert: the
     /// distinction between "already indexed" and "new row" is exactly what
     /// decides whether the index needs a write.
+    ///
+    /// A row the scan finds unchanged is not written at all, only noted in
+    /// `temp.local_seen`. Rewriting it to stamp the generation rewrote the
+    /// row, its `scan_gen` index entry and its name index entry, for every
+    /// file in the home folder at every rescan: on a home of 267,000 entries
+    /// each rescan took 13 to 37 s and wrote the whole table to the WAL again,
+    /// every 15 minutes.
     ///
     /// The batch is written in slices of at most [`LOCAL_SLICE`], each its own
     /// transaction, and the write connection is given back between them. A
@@ -105,10 +121,12 @@ impl Db {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
         {
+            let mut existing = tx.prepare_cached(
+                "SELECT id, is_dir, size, mtime FROM local_files WHERE path = ?1",
+            )?;
             let mut update = tx.prepare_cached(
-                "UPDATE local_files
-                    SET name = ?2, is_dir = ?3, size = ?4, mtime = ?5, scan_gen = ?6
-                  WHERE path = ?1",
+                "UPDATE local_files SET is_dir = ?2, size = ?3, mtime = ?4, scan_gen = ?5
+                  WHERE id = ?1",
             )?;
             let mut insert = tx.prepare_cached(
                 "INSERT INTO local_files (path, name, is_dir, size, mtime, scan_gen)
@@ -116,12 +134,42 @@ impl Db {
             )?;
             let mut index =
                 tx.prepare_cached("INSERT INTO local_fts (rowid, name, path) VALUES (?1, ?2, ?3)")?;
+            let mut seen =
+                tx.prepare_cached("INSERT OR IGNORE INTO temp.local_seen (id) VALUES (?1)")?;
             for e in entries {
-                let row = params![e.path, e.name, e.is_dir as i64, e.size, e.mtime, generation];
-                if update.execute(row)? == 0 {
-                    insert.execute(row)?;
-                    index.execute(params![tx.last_insert_rowid(), e.name, e.path])?;
-                }
+                let is_dir = e.is_dir as i64;
+                let found = existing
+                    .query_row(params![e.path], |r| {
+                        Ok((
+                            r.get::<_, i64>(0)?,
+                            r.get::<_, i64>(1)?,
+                            r.get::<_, i64>(2)?,
+                            r.get::<_, i64>(3)?,
+                        ))
+                    })
+                    .optional()?;
+                // `name` is derived from `path`, the key, so a row found by
+                // path already has the right name and index entry.
+                let id = match found {
+                    Some((id, was_dir, size, mtime))
+                        if (was_dir, size, mtime) == (is_dir, e.size, e.mtime) =>
+                    {
+                        id
+                    }
+                    Some((id, ..)) => {
+                        update.execute(params![id, is_dir, e.size, e.mtime, generation])?;
+                        id
+                    }
+                    None => {
+                        insert.execute(params![
+                            e.path, e.name, is_dir, e.size, e.mtime, generation
+                        ])?;
+                        let id = tx.last_insert_rowid();
+                        index.execute(params![id, e.name, e.path])?;
+                        id
+                    }
+                };
+                seen.execute(params![id])?;
                 written += 1;
                 if started.elapsed() >= slice {
                     break;
@@ -132,9 +180,9 @@ impl Db {
         Ok(written)
     }
 
-    /// Close scan generation `generation`: drop every row an older scan wrote
-    /// (those paths are gone from disk), drop their FTS entries, and stamp the
-    /// completion time. Returns the number of indexed entries.
+    /// Close scan generation `generation`: drop every row this scan did not
+    /// find (those paths are gone from disk), drop their FTS entries, and stamp
+    /// the completion time. Returns the number of indexed entries.
     ///
     /// The FTS deletes name the old values explicitly, which is how an
     /// external-content FTS5 table is told to retract a row — see
@@ -143,15 +191,32 @@ impl Db {
     pub fn local_finish_scan(&self, generation: i64, finished_at: i64) -> Result<i64> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
+        // `temp.local_seen` holds what the scan that began last found. Pruning
+        // by it after another scan began would drop what this one found.
+        let current: Option<i64> = tx
+            .query_row(
+                "SELECT value FROM sync_state WHERE key = 'local_scan_gen'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+            .and_then(|v| v.parse().ok());
+        if current != Some(generation) {
+            return Err(pdfs_core::Error::Other(format!(
+                "local scan {generation} is not the current one"
+            )));
+        }
         tx.execute(
             "INSERT INTO local_fts (local_fts, rowid, name, path)
-             SELECT 'delete', id, name, path FROM local_files WHERE scan_gen != ?1",
-            params![generation],
+             SELECT 'delete', id, name, path FROM local_files
+              WHERE id NOT IN (SELECT id FROM temp.local_seen)",
+            [],
         )?;
         tx.execute(
-            "DELETE FROM local_files WHERE scan_gen != ?1",
-            params![generation],
+            "DELETE FROM local_files WHERE id NOT IN (SELECT id FROM temp.local_seen)",
+            [],
         )?;
+        tx.execute("DELETE FROM temp.local_seen", [])?;
         tx.execute(
             "INSERT INTO sync_state (key, value) VALUES ('local_indexed_at', ?1)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
