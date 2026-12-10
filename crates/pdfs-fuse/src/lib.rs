@@ -33,7 +33,7 @@
 
 use parking_lot::{Condvar, Mutex};
 use pdfs_core::lockrank::{Rank, Ranked};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::Write;

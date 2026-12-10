@@ -380,6 +380,7 @@ mod tests {
         let batch = f.facts(&changes);
         let failed = Err(pdfs_core::Error::Other("the DB is full".into()));
         assert!(changes.acknowledge(&batch[0].0, failed).is_err());
+        drop(changes);
         let ids = |batch: &[(DriveEvent, Option<Fact>)]| -> Vec<String> {
             batch
                 .iter()
@@ -396,7 +397,9 @@ mod tests {
         let mut changes = f.start();
         assert!(changes.needs_rebuild());
         f.seed(&mut changes);
-        assert!(!f.start().needs_rebuild());
+        drop(changes);
+        let mut changes = f.start();
+        assert!(!changes.needs_rebuild());
 
         // A cursor Drive no longer knows.
         changes
