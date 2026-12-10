@@ -1,6 +1,11 @@
-//! The POSIX rules on names and on what a rename may replace.
+//! The POSIX rules on names and on what a rename may replace, and how a
+//! Drive name becomes a local name on each platform ([`Platform`]).
+
+mod platform;
 
 use std::ffi::OsStr;
+
+pub use platform::{Listing, Omitted, Platform, Unrepresentable};
 
 /// Why a pathname component cannot name a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -8,6 +8,19 @@ the reasons for this split are in [ARCHITECTURE.md §13](ARCHITECTURE.md#13-wher
 Nothing here ships yet. This page records what is done, what each next step proves, and the
 decisions still open.
 
+## Where the code lives
+
+The Windows client has its own repository,
+[proton-drive-windows](https://github.com/narrrl/proton-drive-windows). It holds the Cloud Files
+adapter (`pdfs-cfapi`), the Windows host and the installer: steps 6 to 8 below. The shared crates
+stay here, so steps 1 to 5, which change them, land in this repository, and CI tests them on a
+Windows runner.
+
+| What | Name |
+|---|---|
+| Installer for Proton accounts | `proton-drive-windows` |
+| Installer for Axion | `axion-drive-windows`, the same program built with the `axion` feature |
+
 ## Why Cloud Files and not WinFsp
 
 | | Cloud Files | WinFsp |
@@ -29,7 +42,7 @@ and the sharing rules. The provider answers a small set of callbacks.
 
 | Cloud Files | `pdfs-vfs` and the daemon |
 |---|---|
-| Sync root registration (`CfRegisterSyncRoot`), one per account | Host integration in a new `pdfs-cfapi` crate. The account id is the root's identity |
+| Sync root registration (`CfRegisterSyncRoot`), one per account | Host integration in a new `pdfs-cfapi` crate, in proton-drive-windows. The account id is the root's identity |
 | Placeholder identity blob (up to 4 KiB per item) | The node's local id (`lid`) and its revision id. Never the name: identity stays stable across renames, as on Linux |
 | `FETCH_PLACEHOLDERS`: list a folder | The tree's listing (`tree::State` and `ensure_children`, today in `pdfs-fuse/src/listing.rs`) |
 | `FETCH_DATA`: bytes `[offset, offset+len)` of a file | A ranged read of one revision (`read_range`, today in `pdfs-fuse/src/reads.rs`), written back with `CfExecute(TRANSFER_DATA)` |
@@ -63,6 +76,13 @@ Manager, which `proton-auth-rs` already supports.
    such remote item needs a defined outcome: shown under an escaped name that maps back to the
    same uid, or left out and reported. Never let an edit or delete reach the wrong uid through a
    name the platform could not represent.
+   **Done** (`names::Platform` and `names::Listing`). Windows names use rclone's escape:
+   `<>:"/\|?*` and control characters become their full-width or picture forms, a trailing dot
+   or space becomes `．` or `␠`, a device name gets a leading `‛`, and `‛` quotes any of these
+   characters already in a Drive name. In a case-only group the uid that sorts first keeps the
+   name; the others get `‛~` and eight hex digits from their uid before the extension. A name
+   that is still too long is left out and reported. NFC and NFD spellings stay two names, as
+   neither NTFS nor ext4 normalizes.
 
 ## Steps
 
@@ -71,7 +91,7 @@ Each step ends with tests that pass on Linux and on the Windows CI runner.
 | Step | What | Proof |
 |---|---|---|
 | 1 (done) | `pdfs-core`, `pdfs-store`, `pdfs-drive` and `pdfs-vfs` build for Windows. Linux-only parts (kernel keyring, `flock`, reflink copy, Unix modes, control socket client) are gated with honest fallbacks | `cargo test -p pdfs-vfs` passes on `windows-2025` in CI; all tests pass under Wine locally |
-| 2 | Name policy in `pdfs-vfs::names`: a `Platform` with Linux and Windows rules, and a reversible escape for names Windows cannot hold | Fixtures for reserved names, trailing dot or space, case-only pairs, NFC/NFD pairs and the 255-unit limit. The escape round-trips to the same uid |
+| 2 (done) | Name policy in `pdfs-vfs::names`: a `Platform` with Linux and Windows rules, and a reversible escape for names Windows cannot hold | Fixtures for reserved names, trailing dot or space, case-only pairs, NFC/NFD pairs and the 255-unit limit. The escape round-trips to the same uid |
 | 3 | The read side into `pdfs-vfs`: a `Reads` service behind a port, used by the FUSE adapter unchanged | The FUSE simulation suite and acceptance cases stay green. A headless test reads ranges across block boundaries |
 | 4 | Listings and sizes into `pdfs-vfs` | Same as 3, plus a headless listing of a folder with a pending create |
 | 5 | Change facts with a cursor, consumed by FUSE as invalidations | Headless test: a stored cursor replays the same facts after restart; a lost cursor leads to a rebuild |
