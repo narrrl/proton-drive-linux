@@ -30,5 +30,6 @@ pub mod names;
 pub mod namespace;
 pub mod nodes;
 pub mod open;
+pub mod pio;
 pub mod tree;
 pub mod writes;

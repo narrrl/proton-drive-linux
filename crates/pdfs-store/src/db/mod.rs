@@ -28,7 +28,6 @@ use rusqlite::Connection;
 
 use pdfs_core::{Error, Result};
 use std::fs::File;
-use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
 mod activity;
@@ -500,14 +499,10 @@ fn acquire_single_writer_lock(path: &Path) -> Result<Option<File>> {
         .open(&lock_path)?;
     let deadline = std::time::Instant::now() + LOCK_RETRY;
     loop {
-        // SAFETY: `file` owns the descriptor and outlives the call.
-        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-        if rc == 0 {
-            return Ok(Some(file));
-        }
-        let e = std::io::Error::last_os_error();
-        if e.raw_os_error() != Some(libc::EWOULDBLOCK) {
-            return Err(Error::Io(e));
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(std::fs::TryLockError::WouldBlock) => {}
+            Err(std::fs::TryLockError::Error(e)) => return Err(Error::Io(e)),
         }
         if std::time::Instant::now() >= deadline {
             return Err(Error::Other(format!(

@@ -23,6 +23,7 @@
 //! ```
 
 use std::ffi::OsStr;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -189,7 +190,7 @@ fn spawn(argv: &[String], path: &Path) {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .process_group(0)
+        .detached()
         .spawn();
     match spawned {
         Ok(child) => reap(child),
@@ -532,6 +533,24 @@ fn glob_match(pattern: &str, name: &str) -> bool {
         }
     }
     pattern[p..].iter().all(|c| *c == '*')
+}
+
+/// Start a program in a process group of its own, so a signal to the caller's
+/// group does not reach it. Other platforms start it as they do by default.
+trait Detached {
+    fn detached(&mut self) -> &mut Self;
+}
+
+impl Detached for Command {
+    #[cfg(unix)]
+    fn detached(&mut self) -> &mut Self {
+        self.process_group(0)
+    }
+
+    #[cfg(not(unix))]
+    fn detached(&mut self) -> &mut Self {
+        self
+    }
 }
 
 #[cfg(test)]

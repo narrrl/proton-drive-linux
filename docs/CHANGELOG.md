@@ -19,6 +19,14 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   server at the next Gallery settings sync, and albums hidden or shown in Axion's web app follow.
   Needs proton-gallery-app-rs 0.3.1 and axion-client 0.1.3. Only the Axion build is affected.
 
+### Changed
+
+- **The mounted-files service builds on Windows.** `pdfs-core`, `pdfs-store`, `pdfs-drive` and
+  `pdfs-vfs` compile and pass their tests on Windows, the first step to a Windows client on the
+  Cloud Files API ([WINDOWS.md](WINDOWS.md)). CI runs `pdfs-vfs`'s tests on a Windows runner.
+  Nothing changes on Linux: the config and database locks use `File::try_lock`, which is the
+  same `flock` as before.
+
 ### Fixed
 
 - **A laptop suspends while a program is reading the mount.** When the system went to sleep

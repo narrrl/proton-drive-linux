@@ -19,7 +19,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::io::{Read, Seek, SeekFrom};
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -373,7 +372,9 @@ pub struct PreserveWriteError {
     /// The recovery metadata that still describes those bytes, when one could
     /// be made durable. Callers must never clear this after an error.
     pub marker_path: Option<PathBuf>,
-    error: Error,
+    /// Boxed: a Windows `PathBuf` is larger, and the two paths with the error
+    /// inline make the `Err` of every rescue too big to return cheaply.
+    error: Box<Error>,
 }
 
 impl fmt::Display for PreserveWriteError {
@@ -389,7 +390,7 @@ impl fmt::Display for PreserveWriteError {
 
 impl std::error::Error for PreserveWriteError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.error)
+        Some(&*self.error)
     }
 }
 
@@ -498,7 +499,11 @@ impl ContentCache {
         std::fs::create_dir_all(&thumb_dir)?;
         let raw_thumb_dir = content_dir.join("raw-thumbnails");
         std::fs::create_dir_all(&raw_thumb_dir)?;
-        std::fs::set_permissions(&raw_thumb_dir, std::fs::Permissions::from_mode(0o700))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&raw_thumb_dir, std::fs::Permissions::from_mode(0o700))?;
+        }
         if let Ok(entries) = std::fs::read_dir(&raw_thumb_dir) {
             for entry in entries.flatten() {
                 let name = entry.file_name();
@@ -823,9 +828,7 @@ impl ContentCache {
         if std::fs::hard_link(src, &tmp).is_err() {
             std::fs::copy(src, &tmp)?;
         }
-        if let Ok(f) = std::fs::File::open(&tmp) {
-            let _ = f.sync_all();
-        }
+        let _ = sync_file(&tmp);
         let bytes = std::fs::metadata(&tmp)?.len();
         std::fs::rename(&tmp, &blob)?;
         // Linked from the blob already cached, the temp name was a second name
@@ -1179,6 +1182,7 @@ impl ContentCache {
     ///
     /// `dst` is truncated. Returns the number of bytes the destination ends up
     /// holding.
+    #[cfg(target_os = "linux")]
     pub fn clone_or_copy(src: &Path, dst: &Path) -> Result<u64> {
         use std::os::fd::AsRawFd as _;
 
@@ -1225,6 +1229,13 @@ impl ContentCache {
         // A short or refused `copy_file_range` (cross-filesystem on older
         // kernels, an unsupported fs) leaves a partial destination; the
         // portable copy truncates and rewrites it from scratch.
+        Ok(std::fs::copy(src, dst)?)
+    }
+
+    /// Other platforms: the portable copy. ReFS block cloning on Windows is
+    /// left for the Windows host.
+    #[cfg(not(target_os = "linux"))]
+    pub fn clone_or_copy(src: &Path, dst: &Path) -> Result<u64> {
         Ok(std::fs::copy(src, dst)?)
     }
 
@@ -1295,7 +1306,7 @@ impl ContentCache {
         // The rename is what publishes the sidecar; fsync the directory so the
         // rename itself survives, not just the bytes it points at.
         if let Some(dir) = side.parent() {
-            std::fs::File::open(dir)?.sync_all()?;
+            sync_dir(dir)?;
         }
         Ok(())
     }
@@ -1511,7 +1522,7 @@ impl ContentCache {
         } else {
             false
         };
-        std::fs::File::open(&path)?.sync_all()?;
+        sync_file(&path)?;
         // Sidecar last: a staged file without one is still recoverable bytes,
         // while a sidecar without a file would describe nothing.
         let side = path.with_extension("json");
@@ -1524,7 +1535,7 @@ impl ContentCache {
         side_file.sync_all()?;
         drop(side_file);
         std::fs::rename(&side_tmp, &side)?;
-        std::fs::File::open(&self.staging_dir)?.sync_all()?;
+        sync_dir(&self.staging_dir)?;
         if copied {
             std::fs::remove_file(scratch)?;
         }
@@ -1561,7 +1572,7 @@ impl ContentCache {
             PreserveWriteError {
                 surviving_path: surviving_path.to_path_buf(),
                 marker_path,
-                error,
+                error: Box::new(error),
             }
         };
         // If rename cannot happen, this marker is what lets the next open move
@@ -1578,19 +1589,18 @@ impl ContentCache {
             side_file.sync_all()?;
             drop(side_file);
             std::fs::rename(&side_tmp, &side)?;
-            std::fs::File::open(&self.staging_dir)?.sync_all()?;
+            sync_dir(&self.staging_dir)?;
             Ok(())
         };
 
         match std::fs::rename(scratch, path) {
             Ok(()) => {
-                if let Err(error) = std::fs::File::open(path).and_then(|file| file.sync_all()) {
+                if let Err(error) = sync_file(path) {
                     if std::fs::rename(path, scratch).is_ok() {
                         if !Self::scratch_sidecar(scratch).is_file() {
                             let _ = self.mark_scratch_durable(scratch, meta);
                         }
-                        let _ =
-                            std::fs::File::open(&self.scratch_dir).and_then(|dir| dir.sync_all());
+                        let _ = sync_dir(&self.scratch_dir);
                         return Err(retained(scratch, error.into()));
                     }
                     return Err(retained(path, error.into()));
@@ -1599,11 +1609,7 @@ impl ContentCache {
                 let side_result = if marker_result.is_ok() {
                     std::fs::rename(&scratch_side, &side)
                         .map_err(Error::from)
-                        .and_then(|()| {
-                            std::fs::File::open(&self.staging_dir)?
-                                .sync_all()
-                                .map_err(Error::from)
-                        })
+                        .and_then(|()| sync_dir(&self.staging_dir).map_err(Error::from))
                 } else {
                     publish_sidecar()
                 };
@@ -1617,8 +1623,7 @@ impl ContentCache {
                         if !Self::scratch_sidecar(scratch).is_file() {
                             let _ = self.mark_scratch_durable(scratch, meta);
                         }
-                        let _ =
-                            std::fs::File::open(&self.scratch_dir).and_then(|dir| dir.sync_all());
+                        let _ = sync_dir(&self.scratch_dir);
                         return Err(retained(scratch, error));
                     }
                     return Err(retained(path, error));
@@ -1642,8 +1647,7 @@ impl ContentCache {
                                 .unwrap_or_else(|| std::ffi::OsStr::new("denied-write")),
                         );
                         if std::fs::rename(scratch, &recovery).is_ok() {
-                            let _ = std::fs::File::open(&self.recovery_dir)
-                                .and_then(|dir| dir.sync_all());
+                            let _ = sync_dir(&self.recovery_dir);
                             // These bytes are unaccompanied, but re-arm the
                             // scan anyway: the flag exists to skip a directory
                             // nothing has written to, and something just did.
@@ -1663,7 +1667,7 @@ impl ContentCache {
                         )),
                     ));
                 }
-                if let Err(error) = std::fs::File::open(path).and_then(|file| file.sync_all()) {
+                if let Err(error) = sync_file(path) {
                     let surviving = if source_marked { scratch } else { path };
                     return Err(retained(surviving, error.into()));
                 }
@@ -2049,6 +2053,37 @@ impl ContentCache {
         }
         self.reseed_totals();
         freed
+    }
+}
+
+/// Make a file's bytes durable, by path.
+///
+/// Windows flushes a file only through a handle with write access, so the
+/// file is opened for writing there; Unix syncs through any descriptor.
+fn sync_file(path: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    let file = std::fs::OpenOptions::new().write(true).open(path)?;
+    #[cfg(not(windows))]
+    let file = std::fs::File::open(path)?;
+    file.sync_all()
+}
+
+/// Make the names in a directory durable, after a create or a rename in it.
+///
+/// Unix needs an `fsync` of the directory for a rename to survive a crash.
+/// Windows cannot open a directory as a file, and NTFS logs a rename in its
+/// metadata journal, so there is nothing to sync there. Whether a rename on
+/// Windows is durable at return is still to be checked on a real volume
+/// (`MOVEFILE_WRITE_THROUGH`), see `docs/WINDOWS.md`.
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        let _ = dir;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::File::open(dir)?.sync_all()
     }
 }
 

@@ -70,6 +70,7 @@ pub enum Failure {
 
 impl Failure {
     /// The failure an OS error stands for, as the FUSE adapter answers it.
+    #[cfg(unix)]
     pub fn from_errno(errno: i32) -> Self {
         match errno {
             libc::ENOENT => Failure::NotFound,
@@ -211,7 +212,7 @@ impl FilesHost for LocalHost {
         _base_size: u64,
         written: &Intervals,
     ) -> Result<(), HostError> {
-        use std::os::unix::fs::FileExt;
+        use crate::pio::FileExt as _;
         let base = self.base(uid);
         file.set_len(len).map_err(|_| HostError::Io)?;
         for (start, end, authored) in written.segments(0, len) {
