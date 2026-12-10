@@ -11,6 +11,14 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Added
+
+- **Hidden albums are hidden on the Axion server too.** In the Axion build, on a server that hides
+  albums itself, an album hidden in Photos leaves the server's timeline, album list and every
+  other Proton listing, so no app shows it, Proton's own included. Hiding or showing reaches the
+  server at the next Gallery settings sync, and albums hidden or shown in Axion's web app follow.
+  Needs proton-gallery-app-rs 0.3.1 and axion-client 0.1.3. Only the Axion build is affected.
+
 ### Changed
 
 - **The mounted-files service builds on Windows.** `pdfs-core`, `pdfs-store`, `pdfs-drive` and
@@ -21,6 +29,11 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A laptop suspends while a program is reading the mount.** When the system went to sleep
+  with a read waiting on the network, the reader could not be frozen. The suspend failed and
+  was retried all night (issue #236). The daemon now holds a logind delay lock for sleep. When
+  a suspend starts, it fails the requests that wait on the network, then lets the suspend go
+  ahead. Its watchdog no longer kills it across a suspend that fails (B311).
 - **A sign-in after logging out of an Axion server checks the server's key again.** The key an
   Axion server signs its sign-in with is pinned at the first sign-in, but the pin was kept only
   with the session, so `pdfs logout` dropped it and the next sign-in trusted any key. Pins now

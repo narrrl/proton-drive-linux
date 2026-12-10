@@ -337,6 +337,8 @@ pub struct MountOptions {
     /// Proton account the session belongs to, for display and per-user paths.
     pub username: String,
     pub gallery_session: Option<proton_drive_rs::proton_sdk::session::ProtonApiSession>,
+    /// The session's server's own hidden albums; `None` on Proton.
+    pub gallery_hidden_albums: Option<Arc<pdfs_core::server::HiddenAlbums>>,
     /// What the background conflict sweep may do. See `docs/BUGS.md` B71.
     pub sweep_mode: SweepMode,
     /// Upload and download caps in bytes per second (`0` = no cap).
@@ -485,6 +487,7 @@ pub(crate) fn mount_with(
     let MountOptions {
         username,
         gallery_session,
+        gallery_hidden_albums,
         sweep_mode,
         upload_limit,
         download_limit,
@@ -521,6 +524,7 @@ pub(crate) fn mount_with(
         Arc::new(super::gallery::Gallery::new(
             gallery_dir,
             session,
+            gallery_hidden_albums,
             client.clone(),
             events.clone(),
             db.clone(),
@@ -817,6 +821,11 @@ pub(crate) fn mount_with(
                 db: core.db.clone(),
                 shutdown: core.shutdown.clone(),
             }),
+        );
+        // Answer reads parked on the network before a suspend (B311).
+        start_late(
+            &mut workers,
+            Box::new(services::SleepWatch { core: core.clone() }),
         );
     }
 

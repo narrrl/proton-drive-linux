@@ -110,6 +110,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B311](#b311--suspend-fails-over-and-over-while-a-read-waits-on-the-network) | Suspend fails over and over while a read waits on the network |
 | [B306](#b306--a-change-made-as-its-nodes-create-lands-is-refused-with-permission-denied) | A change made as its node's create lands is refused with "Permission denied" |
 | [B305](#b305--a-mirrored-file-whose-upload-went-unanswered-gets-a-conflict-copy-of-its-own-edit) | A mirrored file whose upload went unanswered gets a conflict copy of its own edit |
 | [B304](#b304--a-write-released-while-its-files-create-lands-is-kept-as-a-conflict-copy) | A write released while its file's create lands is kept as a conflict copy |
@@ -412,6 +413,50 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B311 — Suspend fails over and over while a read waits on the network
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-10, [issue #236](https://github.com/narrrl/proton-drive-linux/issues/236). A
+laptop with its lid closed tried to suspend 50 times in one night and stayed awake. The report
+includes a short repro: two `dd` reads of large uncached files, then `systemctl suspend`.
+**Where:** `crates/pdfs-fuse/src/sleep.rs`, `link::bounded_by`, `Core::read_range_remote`
+
+**Repro:** Start reading files that are not cached, then suspend. Every attempt ends with
+`Freezing user space processes failed after 20 seconds`, and the reader is listed in state D
+inside FUSE (`request_wait_answer`, or `folio_wait_bit_common` under `vfs_read` or `fuse_open`).
+After two minutes the systemd watchdog kills the daemon, and every open file returns `EIO`.
+
+**Cause:**
+1. NetworkManager takes the link down in the same second that logind announces the suspend, so
+   every download in flight stalls.
+2. Two seconds later, systemd freezes `user.slice`, and the daemon with it.
+3. A program waiting on the mount is in an uninterruptible FUSE wait and cannot be frozen, so the
+   suspend aborts.
+4. The 120-second read deadline (B107) cannot help, because the thread that enforces it is
+   frozen too. Between attempts nothing is answered, and the cycle repeats.
+5. The frozen daemon also misses its watchdog pings.
+
+**Fix:** The daemon holds a logind sleep inhibitor in delay mode and listens for
+`PrepareForSleep`.
+- When the system is about to sleep, it closes a process-wide gate. Every remote call a handler
+  waits on (`link::bounded_by`) and every read fetch then gives up at once, as on a lost link:
+  - Reads fail with `EIO`.
+  - Metadata calls take their offline paths, and changes are queued.
+  - Uncached reads no longer wait 30 s for the link.
+- The daemon stretches its watchdog to 10 minutes and marks the mount offline. It then waits up
+  to 3 s for the FUSE workers to go idle and releases the lock, well inside logind's default
+  `InhibitDelayMaxSec` of 5 s.
+- On resume, it opens the gate, restores the watchdog and takes the lock again. The link probe
+  brings the mount back online, as after any outage.
+- Without a system bus or logind, nothing changes.
+- Not done here: keeping the page cache on open (`FOPEN_KEEP_CACHE`). An open waited on a page
+  that an in-flight read held locked. That read now ends at the gate.
+
+**Verified:** Unit tests: `link::tests::a_call_gives_up_when_the_system_goes_to_sleep`,
+`a_call_started_while_asleep_fails_at_once`, and the gate and settle tests in `sleep::tests`.
+`sleep::tests::takes_a_sleep_delay_lock` (ignored; it needs logind) takes the lock on a live
+system bus. Not yet checked: a real suspend with reads in flight.
 
 ### B310 — A write soon after a create landed was kept as a conflict copy of it
 

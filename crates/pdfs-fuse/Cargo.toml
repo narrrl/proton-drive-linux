@@ -20,6 +20,7 @@ zip.workspace = true
 sha1.workspace = true
 proton-drive-rs.workspace = true
 proton-gallery-app-rs.workspace = true
+proton-gallery-drive-rs.workspace = true
 proton-gallery-rs.workspace = true
 proton-media-rs.workspace = true
 hyper = { version = "1", features = ["http1", "server"] }
@@ -33,6 +34,8 @@ tokio.workspace = true
 tracing.workspace = true
 fuser.workspace = true
 libc.workspace = true
+# Already linked through pdfs-core's Secret Service client.
+dbus = "0.9"
 rustix = { version = "1", features = ["net", "process"] }
 serde.workspace = true
 serde_json.workspace = true
