@@ -85,6 +85,7 @@ SECTIONS = [
         ("DEVELOPMENT.md", "Development"),
         ("ARCHITECTURE.md", "Architecture"),
         ("SYNC_ENGINE.md", "Sync-Engine"),
+        ("WINDOWS.md", "Windows"),
         ("TESTING.md", "Testing"),
         ("TRANSLATING.md", "Translating"),
         ("ROADMAP.md", "Roadmap"),
