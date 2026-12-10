@@ -13,10 +13,11 @@
 //! handles; what the mount accepted but has not sent to Drive yet
 //! ([`writes`]); the POSIX rules on names and on what a rename may replace,
 //! and the local name of a Drive item on Linux and on Windows
-//! ([`names`]); which nodes a folder lists ([`nodes`]); and two services
-//! behind host ports: the open files from open to close ([`files`]), and
-//! create, mkdir, unlink, rmdir and rename ([`namespace`]); and the read
-//! path, bytes of one revision from the caches or from Drive ([`reads`]).
+//! ([`names`]); which nodes a folder lists ([`nodes`]); and four services
+//! behind host ports: the open files from open to close ([`files`]);
+//! create, mkdir, unlink, rmdir and rename ([`namespace`]); the read path,
+//! bytes of one revision from the caches or from Drive ([`reads`]); and a
+//! folder's listing from Drive, with exact file sizes ([`listings`]).
 //!
 //! A second adapter, [`headless`], serves the same services by path with no
 //! kernel and no Drive. The scenarios in `conformance` (with the
@@ -28,6 +29,7 @@ pub mod conformance;
 pub mod files;
 pub mod headless;
 pub mod ids;
+pub mod listings;
 pub mod names;
 pub mod namespace;
 pub mod nodes;

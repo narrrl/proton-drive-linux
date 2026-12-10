@@ -865,7 +865,7 @@ node once, then asks the service.
 
 What is left in `Core` is the mounted-files side: the tree and its per-mount state, reads,
 queued writes and the drain, listings and sizes, path requests, and the registry of on-demand
-mounts. Step 5 turns that into the `pdfs-vfs` service; reads have moved already. `Core` also implements the services'
+mounts. Step 5 turns that into the `pdfs-vfs` service; reads and the Drive side of listings have moved already. `Core` also implements the services'
 host ports and builds each service on demand, which moves to `pdfs-daemon` once the services no
 longer need the tree.
 
@@ -892,6 +892,17 @@ whether the system is going to sleep and where a created file landed go through
 `reads::ReadsHost`, which `Core` implements. Reads through an open write handle, and filling a
 closing file's gaps from its base, stay in `pdfs-fuse` and call the service. A Cloud Files
 adapter needs only the service: it asks for ranges the OS has not hydrated, with no handle.
+
+The listing service, `listings::Listings`, answers what is in a folder: Drive's children from the
+cheap enumeration, with what the queue made, moved in or moved away laid over for a folder of
+the account's own (B132, B166), the optimistic size of a queued write (B11), and without the
+trashed, the hidden and names no local file system can hold. `Listings::sizes` fetches exact
+plaintext sizes for files the cheap enumeration left provisional, and `Listings::fetch_exact`
+does both, which is what a Cloud Files placeholder needs. The link state, the daemon's admission
+of cold listings and the bound on a remote call go through `listings::ListingsHost`. The FUSE
+adapter keeps what is about inodes and the kernel: interning a listing into the tree, the single
+flight per folder, the publication of a shared folder's listing, and the `stat`s parked on a
+size upgrade.
 
 The namespace service, `namespace::Namespace`, serves create, mkdir, unlink, rmdir and rename: whether a
 new node is made on Drive at once or queued, the parked create of a transient name, the POSIX

@@ -2,6 +2,7 @@
 //! is merged with (queued ops, landed creates, offline copies).
 
 use super::*;
+use pdfs_vfs::listings::{Fetched, ListError, Listings, ListingsHost};
 
 /// How many folders the mount lists on Drive at once, in the daemon's
 /// admission ([`pdfs_sched::Class::Listing`]).
@@ -13,7 +14,46 @@ use super::*;
 /// tells the two apart.
 pub(crate) const COLD_LISTINGS: usize = 32;
 
+impl ListingsHost for Core {
+    type Admission = pdfs_sched::Permit;
+
+    fn is_online(&self) -> bool {
+        Core::is_online(self)
+    }
+
+    fn lost_link(&self, error: &ProtonError, what: &str) -> bool {
+        Core::lost_link(self, error, what)
+    }
+
+    fn admit_listing(&self) -> impl Future<Output = pdfs_sched::Permit> + Send {
+        self.sync.admission.admit(pdfs_sched::Step {
+            class: pdfs_sched::Class::Listing,
+            root: 0,
+        })
+    }
+
+    fn bounded<T: Send>(
+        &self,
+        limit: Duration,
+        call: impl Future<Output = Result<T, ProtonError>> + Send,
+    ) -> impl Future<Output = Result<T, ProtonError>> + Send {
+        crate::link::bounded_by(limit, call)
+    }
+}
+
 impl Core {
+    /// The listing service over this daemon's DB, with this mount as its
+    /// host.
+    pub(super) fn listings(&self) -> Listings<Core> {
+        Listings::new(
+            self.drive.clone(),
+            self.db.clone(),
+            self.writes.clone(),
+            self.rt.clone(),
+            self.clone(),
+        )
+    }
+
     /// Whether [`Core::ensure_children`] would answer for `ino` without
     /// touching the network. Lets a handler decide between answering inline
     /// and handing off to a worker.
@@ -65,48 +105,11 @@ impl Core {
     /// lock: no site in the daemon holds `pending` and `state` at once, and this
     /// is not the place to become the first.
     pub(super) fn stamp_pending_sizes(&self, nodes: &mut [Node]) {
-        let sizes = self.writes.queued_sizes();
-        if sizes.is_empty() {
-            return;
-        }
-        apply_pending_sizes(nodes, &sizes);
+        self.listings().stamp_pending_sizes(nodes);
     }
 
     pub(super) fn is_own_or_virtual(&self, uid: &NodeUid) -> bool {
         is_own_or_virtual_uid(uid, &self.primary_root_uid.volume_id)
-    }
-
-    /// The nodes of `before`, queued in `folder_uid` when its listing was asked
-    /// of Drive, that are no longer queued in `after`, as the DB has them now.
-    ///
-    /// Their create landed while the listing was on the wire, after Drive took
-    /// it, and so is in neither. One unlinked or moved away meanwhile is not
-    /// under the folder by that name any more and stays out.
-    pub(super) fn landed_meanwhile(
-        &self,
-        folder_uid: &NodeUid,
-        before: Vec<Node>,
-        after: &[Node],
-    ) -> Vec<Node> {
-        let still: HashSet<&str> = after.iter().map(|node| node.name.as_str()).collect();
-        let landed: HashSet<String> = before
-            .into_iter()
-            .map(|node| node.name)
-            .filter(|name| !still.contains(name.as_str()))
-            .collect();
-        if landed.is_empty() {
-            return Vec::new();
-        }
-        match self.db.known_children(folder_uid) {
-            Ok(known) => known
-                .into_iter()
-                .filter(|node| landed.contains(&node.name))
-                .collect(),
-            Err(e) => {
-                warn!(%folder_uid, error = %e, "db known_children failed");
-                Vec::new()
-            }
-        }
     }
 
     /// Serve a listing without the network: the one already in memory if any,
@@ -294,76 +297,21 @@ impl Core {
 
         let refresh_generation =
             refresh_foreign.then(|| self.shared.shared_generation.load(Ordering::SeqCst));
-        // What is queued before Drive is asked: a create that lands while the
-        // listing is on the wire is in neither Drive's answer nor the queue read
-        // after it (`docs/BUGS.md` B166).
-        let queued_before = (!foreign)
-            .then(|| self.db.queued_children(&folder_uid).ok())
-            .flatten();
-        // Asking Drive waits for the daemon's admission of cold listings,
-        // which counts it in `pdfs diagnostics`. The permit covers the two
-        // calls to Drive and goes before the listing is published.
-        let admitted = self
-            .rt
-            .block_on(self.sync.admission.admit(pdfs_sched::Step {
-                class: pdfs_sched::Class::Listing,
-                root: 0,
-            }));
-        let uids = match self
-            .rt
-            .block_on(self.drive.enumerate_folder_children_node_uids(&folder_uid))
-        {
-            Ok(uids) => uids,
-            Err(e) if self.lost_link(&e, "list folder") => {
+        // The service asks Drive, inside the daemon's admission of cold
+        // listings, and lays the queue over a folder of the account's own
+        // (B132, B166). A shared folder's listing is published as Drive has it.
+        let Fetched {
+            listed: uids,
+            nodes: mut filtered_nodes,
+        } = match self.listings().fetch(&folder_uid, !foreign) {
+            Ok(fetched) => fetched,
+            Err(ListError::Offline) => {
                 return self.adopt_stale_listing(ino, &folder_uid, cached, primary_root);
             }
-            Err(e) => {
-                error!(%folder_uid, error = %e, "enumerate folder children failed");
-                return Err(Errno::EIO);
-            }
+            Err(ListError::Failed) => return Err(Errno::EIO),
         };
-        // Cheap enumeration: `Light` skips unlocking each *file's* node key,
-        // which is an S2K derivation per file and was ~74% of the cost of a cold
-        // listing (B12 — measured with `perf`, 64% of cycles in SHA-256 alone).
-        // Folders are unlocked either way; their keys are what the children are
-        // decrypted with, so the walk cannot proceed without them.
-        //
-        // The price is that files come back without a `claimed_size`, so
-        // `node_size` falls back to the *ciphertext* size until
-        // `spawn_size_upgrade` below fills the real one in.
-        let mut nodes = match self.rt.block_on(self.drive.enumerate_nodes_light(&uids)) {
-            Ok(nodes) => nodes,
-            Err(e) if self.lost_link(&e, "list folder") => {
-                return self.adopt_stale_listing(ino, &folder_uid, cached, primary_root);
-            }
-            Err(e) => {
-                error!(%folder_uid, error = %e, "enumerate nodes failed");
-                return Err(Errno::EIO);
-            }
-        };
-        drop(admitted);
-        // Drive shows none of what is still queued for the folder (B132).
-        // A shared folder's listing is published as Drive has it.
-        if !foreign {
-            match self.db.queued_children(&folder_uid) {
-                Ok((mut queued, gone)) => {
-                    if let Some((before, _)) = queued_before {
-                        queued.extend(self.landed_meanwhile(&folder_uid, before, &queued));
-                    }
-                    overlay_queued(&mut nodes, queued, &gone)
-                }
-                Err(e) => warn!(%folder_uid, error = %e, "db queued_children failed"),
-            }
-        }
-        // Same as the DB path above: the remote's size for a file with a write
-        // still queued is the pre-write one (B11).
-        self.stamp_pending_sizes(&mut nodes);
-        let hidden = self.writes.hidden();
-        let mut filtered_nodes: Vec<Node> = nodes
-            .into_iter()
-            .filter(|node| node_visible(node, &folder_uid, &hidden))
-            .collect();
         if foreign {
+            let hidden = self.writes.hidden();
             for node in &mut filtered_nodes {
                 node.parent_uid = Some(folder_uid.clone());
             }
