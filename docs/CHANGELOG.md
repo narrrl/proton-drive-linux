@@ -11,6 +11,13 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+## [4.3.0] — 2026-12-10
+
+A suspend no longer fails while a program reads the mount, and the Axion build keeps hidden albums
+hidden on the server. The rest is groundwork for a Windows client and changes nothing on Linux.
+
+Schema: **52**, unchanged.
+
 ### Added
 
 - **Hidden albums are hidden on the Axion server too.** In the Axion build, on a server that hides
@@ -2803,6 +2810,7 @@ First stable release: FUSE files-on-demand mount, sync daemon under `proton-driv
 - The outstanding FUSE defects tracked in `docs/BUGS.md`, plus a truncate defect, validated
   by a new POSIX compliance suite for the filesystem.
 
+[4.3.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.3.0
 [4.2.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.2.0
 [4.1.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.1.0
 [4.0.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.0.0
