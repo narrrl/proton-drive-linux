@@ -450,6 +450,15 @@ impl Workers {
         }
     }
 
+    /// How many workers hold a job right now.
+    pub(crate) fn busy(&self) -> usize {
+        self.inner
+            .slots
+            .iter()
+            .filter(|slot| slot.busy.load(Ordering::Relaxed))
+            .count()
+    }
+
     /// What every worker is doing right now, without taking the queue lock.
     ///
     /// A diagnostic is worth having exactly when the daemon is stuck, so this

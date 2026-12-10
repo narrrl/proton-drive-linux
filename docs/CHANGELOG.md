@@ -13,6 +13,11 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A laptop suspends while a program is reading the mount.** When the system went to sleep
+  with a read waiting on the network, the reader could not be frozen. The suspend failed and
+  was retried all night (issue #236). The daemon now holds a logind delay lock for sleep. When
+  a suspend starts, it fails the requests that wait on the network, then lets the suspend go
+  ahead. Its watchdog no longer kills it across a suspend that fails (B311).
 - **A sign-in after logging out of an Axion server checks the server's key again.** The key an
   Axion server signs its sign-in with is pinned at the first sign-in, but the pin was kept only
   with the session, so `pdfs logout` dropped it and the next sign-in trusted any key. Pins now

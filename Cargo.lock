@@ -3776,6 +3776,7 @@ version = "4.2.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
+ "dbus",
  "fuser",
  "futures",
  "getrandom 0.4.3",

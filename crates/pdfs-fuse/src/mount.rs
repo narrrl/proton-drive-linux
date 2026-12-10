@@ -818,6 +818,11 @@ pub(crate) fn mount_with(
                 shutdown: core.shutdown.clone(),
             }),
         );
+        // Answer reads parked on the network before a suspend (B311).
+        start_late(
+            &mut workers,
+            Box::new(services::SleepWatch { core: core.clone() }),
+        );
     }
 
     // Stop signals (SIGTERM from `systemctl --user stop`, SIGINT from Ctrl-C)

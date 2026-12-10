@@ -947,6 +947,11 @@ impl Core {
             let deadline = Instant::now() + READ_FETCH_TIMEOUT;
             let mut retried = false;
             let fetched = loop {
+                // A read parked here across a suspend aborts it (B311).
+                if crate::sleep::is_sleeping() {
+                    debug!(%uid, offset, len, "read of uncached blocks while going to sleep; failing it");
+                    return Err(Errno::EIO);
+                }
                 if !self.is_online() {
                     let wait =
                         READ_OFFLINE_WAIT.min(deadline.saturating_duration_since(Instant::now()));
@@ -981,11 +986,22 @@ impl Core {
                 // it; blocks that already landed stay cached for the retry. The
                 // timer is built inside the runtime: a FUSE worker has no reactor
                 // of its own, and building it out here panicked every remote read.
+                // The system going to sleep ends the fetch as the deadline does:
+                // the network is going away, and a read left waiting keeps its
+                // caller out of the freezer (`docs/BUGS.md` B311).
                 let budget = deadline.saturating_duration_since(Instant::now());
-                match self
-                    .rt
-                    .block_on(async { tokio::time::timeout(budget, fetch).await })
-                {
+                let outcome = self.rt.block_on(async {
+                    tokio::select! {
+                        result = tokio::time::timeout(budget, fetch) => Some(result),
+                        () = crate::sleep::GATE.entered() => None,
+                    }
+                });
+                let Some(outcome) = outcome else {
+                    debug!(%uid, offset, len, "system is going to sleep; failing a read");
+                    self.evict_reader(uid);
+                    return Err(Errno::EIO);
+                };
+                match outcome {
                     Ok(Ok(fetched)) => break fetched,
                     // The fetch saw the link go down; the top of the loop waits
                     // for it within what is left of the deadline.

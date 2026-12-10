@@ -128,6 +128,7 @@ mod services;
 mod shared;
 mod sharing;
 mod sizes;
+mod sleep;
 mod trash;
 use pdfs_core::shutdown;
 #[cfg(test)]
@@ -3802,7 +3803,14 @@ mod tests {
         assert!(remote.contains("let deadline = Instant::now() + READ_FETCH_TIMEOUT;"));
         // Built inside the runtime: a FUSE worker has no reactor, and a timer
         // built there panicked every remote read.
-        assert!(remote.contains("async { tokio::time::timeout(budget, fetch).await }"));
+        assert_before(
+            remote,
+            "self.rt.block_on(async {",
+            "result = tokio::time::timeout(budget, fetch) =>",
+        );
+        // A suspend ends the wait too: a read parked across the freeze kept
+        // its caller out of it, and the suspend failed (B311).
+        assert!(remote.contains("() = crate::sleep::GATE.entered() => None"));
     }
 
     #[test]
