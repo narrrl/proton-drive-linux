@@ -14,9 +14,10 @@ homepage = "https://proton-drive.narl.io"
 [workspace.dependencies]
 proton-sdk = { version = "0.15.1" }
 proton-drive-rs = { version = "0.15.1" }
-proton-gallery-app-rs = "0.3"
+proton-gallery-app-rs = "0.3.1"
+proton-gallery-drive-rs = "0.3.1"
 # Axion's own API, for the `axion` build only.
-axion-client = "0.1.2"
+axion-client = "0.1.3"
 proton-gallery-rs = "0.2"
 proton-map-rs = "0.1.0"
 chrono = { version = "0.4", default-features = false, features = ["std"] }

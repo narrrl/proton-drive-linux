@@ -11,6 +11,14 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Added
+
+- **Hidden albums are hidden on the Axion server too.** In the Axion build, on a server that hides
+  albums itself, an album hidden in Photos leaves the server's timeline, album list and every
+  other Proton listing, so no app shows it, Proton's own included. Hiding or showing reaches the
+  server at the next Gallery settings sync, and albums hidden or shown in Axion's web app follow.
+  Needs proton-gallery-app-rs 0.3.1 and axion-client 0.1.3. Only the Axion build is affected.
+
 ### Fixed
 
 - **A laptop suspends while a program is reading the mount.** When the system went to sleep

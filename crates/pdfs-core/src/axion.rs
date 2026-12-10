@@ -7,8 +7,11 @@
 
 use std::fmt;
 
-use axion_client::{Pinned, Pins};
+use axion_client::{AxionSession, Pinned, Pins, features};
 use proton_sdk::config::ProtonClientConfiguration;
+use proton_sdk::http::ApiHttpClient;
+use proton_sdk::session::ProtonApiSession;
+use tokio::sync::OnceCell;
 
 use crate::error::{Error, Result};
 use crate::server::{Connected, Resumed};
@@ -102,6 +105,73 @@ pub(crate) fn remember_pin(pins: Option<&str>, pin: &str) -> Result<String> {
     let mut book = pins.map(Pins::decode).unwrap_or_default();
     book.remember(pinned);
     Ok(book.encode())
+}
+
+/// Axion's hidden albums for a session on an Axion server: a hidden album
+/// and its photos are missing from every Proton listing, so the gallery
+/// asks here which albums are hidden, and hides or shows one here.
+///
+/// The server is asked what it offers on first use, not when this is made,
+/// so opening the gallery works offline. A server without hidden albums
+/// hides none, and refuses to hide one.
+pub struct HiddenAlbums {
+    http: ApiHttpClient,
+    axion: OnceCell<Option<AxionSession>>,
+}
+
+impl HiddenAlbums {
+    /// For `session`, made on `server`.
+    pub fn new(server: &Server, session: &ProtonApiSession) -> Self {
+        let _ = server;
+        Self {
+            http: session.http().clone(),
+            axion: OnceCell::new(),
+        }
+    }
+
+    async fn axion(&self) -> Result<Option<&AxionSession>> {
+        let axion = self
+            .axion
+            .get_or_try_init(|| async {
+                AxionSession::connect(&self.http)
+                    .await
+                    .map(|axion| axion.filter(|axion| axion.supports(features::HIDDEN_ALBUMS)))
+            })
+            .await
+            .map_err(|e| Error::Other(format!("the server's hidden albums: {e}")))?;
+        Ok(axion.as_ref())
+    }
+
+    /// The link IDs of the hidden albums of photos volume `volume`.
+    pub async fn list(&self, volume: &str) -> Result<Vec<String>> {
+        let Some(axion) = self.axion().await? else {
+            return Ok(vec![]);
+        };
+        let albums = axion
+            .hidden_albums(volume)
+            .await
+            .map_err(|e| Error::Other(format!("list hidden albums: {e}")))?;
+        Ok(albums.into_iter().map(|album| album.link_id).collect())
+    }
+
+    /// Hide album `album` of photos volume `volume`, or show it again.
+    pub async fn set(&self, volume: &str, album: &str, hidden: bool) -> Result<()> {
+        let Some(axion) = self.axion().await? else {
+            return Err(Error::Other(
+                "this server cannot hide albums; update it".to_owned(),
+            ));
+        };
+        axion
+            .set_album_hidden(volume, album, hidden)
+            .await
+            .map_err(|e| Error::Other(format!("hide an album: {e}")))
+    }
+}
+
+impl fmt::Debug for HiddenAlbums {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HiddenAlbums").finish_non_exhaustive()
+    }
 }
 
 impl fmt::Display for Server {
