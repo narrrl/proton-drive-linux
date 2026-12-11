@@ -147,6 +147,23 @@ fn emit_json(response: &CtlResponse) -> Result<bool> {
     Ok(true)
 }
 
+/// `pdfs service` actions.
+#[derive(Subcommand)]
+enum ServiceAction {
+    /// Start the daemon now.
+    Start,
+    /// Stop the daemon; the mount goes away.
+    Stop,
+    /// Restart the daemon, or start it when it is not running.
+    Restart,
+    /// Show the service manager in use and whether the daemon runs.
+    Status,
+    /// Start the daemon on login.
+    Enable,
+    /// Stop starting the daemon on login (it keeps running).
+    Disable,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Log in to a Proton account (SRP + optional 2FA) and store the session.
@@ -196,13 +213,24 @@ enum Command {
         mountpoint: Option<PathBuf>,
     },
     /// Run the auto-mount daemon: wait for login, mount, and keep it mounted
-    /// until stopped. This is what the systemd user service runs; you normally
+    /// until stopped. This is what the background service runs; you normally
     /// don't invoke it by hand.
     Daemon {
         /// Mountpoint; defaults to ~/ProtonDrive.
         #[arg(value_hint = ValueHint::DirPath)]
         mountpoint: Option<PathBuf>,
     },
+    /// Control the background service that runs the daemon, under systemd,
+    /// dinit, runit or s6, or `pdfs supervise` where none of them runs user
+    /// services (sysvinit).
+    Service {
+        #[command(subcommand)]
+        action: ServiceAction,
+    },
+    /// Run the daemon and restart it whenever it exits, until stopped. The
+    /// background service on systems without a user service manager.
+    #[command(hide = true)]
+    Supervise,
     /// Keep a file or folder on this device (download + cache it). A folder's
     /// files download in the background; `pdfs transfers` shows the progress.
     /// Needs a running mount.
@@ -1114,6 +1142,8 @@ fn main() -> Result<()> {
         Command::Locations => cmd_locations(),
         Command::Mount { mountpoint } => cmd_mount(mountpoint),
         Command::Daemon { mountpoint } => pdfs_daemon::run(mountpoint),
+        Command::Service { action } => cmd_service(action),
+        Command::Supervise => service::supervise().context("pdfs supervise"),
         Command::Pin { path } => cmd_pin(path),
         Command::Unpin { path } => cmd_unpin(path),
         Command::Pins => cmd_pins(),
@@ -1601,4 +1631,34 @@ mod unshare_tests {
             }
         ));
     }
+}
+
+fn cmd_service(action: ServiceAction) -> Result<()> {
+    let ok = match action {
+        ServiceAction::Start | ServiceAction::Restart => service::restart(),
+        ServiceAction::Stop => service::stop(),
+        ServiceAction::Enable => service::enable(),
+        ServiceAction::Disable => service::disable(),
+        ServiceAction::Status => {
+            let manager = service::manager();
+            let yes_no = |b: bool| if b { "yes" } else { "no" };
+            println!("manager:  {}", manager.name());
+            println!("running:  {}", yes_no(service::is_active()));
+            if service::is_failed() {
+                println!("failed:   yes (`pdfs service restart` retries)");
+            }
+            println!("on login: {}", yes_no(service::is_enabled()));
+            if !matches!(manager, service::Manager::Systemd) {
+                println!("log:      {}", service::log_path().display());
+            }
+            return Ok(());
+        }
+    };
+    if !ok {
+        bail!(
+            "the {} service manager reported a failure; `pdfs service status` shows the state",
+            service::manager().name()
+        );
+    }
+    Ok(())
 }

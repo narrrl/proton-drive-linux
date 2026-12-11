@@ -74,7 +74,8 @@ The script runs `pdfs` from `PATH` on every Tab, so it keeps working after an up
 | `pdfs status` | Account, mount, queue and cache state. |
 | `pdfs quota` | Storage used across all Proton products. |
 | `pdfs locations` | Every local place the service occupies: the Proton Drive folder and each synced folder, with mode and state. |
-| `pdfs daemon [MOUNTPOINT]` | Run the service in the foreground: wait for a session, mount, stay mounted. `proton-drive.service` runs this. |
+| `pdfs daemon [MOUNTPOINT]` | Run the service in the foreground: wait for a session, mount, stay mounted. The background service runs this. |
+| `pdfs service start\|stop\|restart\|status\|enable\|disable` | Control the background service under whichever manager the session has (systemd, dinit, runit, s6, or `pdfs supervise`); see [Service managers](INSTALL.md#service-managers). `status` names the manager. `enable` and `disable` choose whether it starts on login. |
 | `pdfs mount [MOUNTPOINT]` | Mount once and block until unmounted. Defaults to `~/ProtonDrive`. |
 
 If Proton asks for a CAPTCHA, `pdfs login` prints the address of the page. Open it in your

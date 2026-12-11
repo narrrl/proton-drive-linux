@@ -209,8 +209,9 @@ pub(super) fn outdated_daemon_note(version: &str) -> String {
         version.to_string()
     };
     format!(
-        "still runs {running}, this is {}; run `systemctl --user restart proton-drive` to finish the update",
+        "still runs {running}, this is {}; run `{}` to finish the update",
         env!("CARGO_PKG_VERSION"),
+        pdfs_core::service::manager().restart_hint(),
     )
 }
 

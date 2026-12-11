@@ -71,6 +71,8 @@ jobs:
     name: Build packages
     runs-on: ubuntu-24.04
     environment: 'rpm signing'
+    outputs:
+      version: ${{ steps.version.outputs.version }}
 
     steps:
       - name: Checkout repository
@@ -112,6 +114,7 @@ jobs:
           cargo build --release --locked
 
       - name: Determine version
+        id: version
         run: |
           if [[ $GITHUB_REF == refs/tags/* ]]; then
             # Extract version from tag (e.g. v0.1.0 -> 0.1.0)
@@ -123,6 +126,7 @@ jobs:
             VERSION="${VERSION}-dev-${GITHUB_SHA::7}"
           fi
           echo "VERSION=$VERSION" >> $GITHUB_ENV
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "Building version: $VERSION"
 
       # Binaries plus everything around them, with install.sh for a home
@@ -170,6 +174,13 @@ jobs:
           # Copy built RPM to root directory
           cp rpmbuild/RPMS/x86_64/*.rpm .
 
+      # The appimage job packs these; the Axion build below overwrites
+      # target/release, so the Proton binaries are kept aside first.
+      - name: Keep the binaries for the AppImage
+        run: |
+          install -Dm755 -t appimage-bin/proton-drive-linux \
+            target/release/{pdfs,pdfs-app,pdfs-tray,pdfs-prompt}
+
       # The Axion build: the same programs with sign-in to self-hosted Axion
       # servers, packaged as axion-drive-linux. It rebuilds into target/release,
       # so it comes after every Proton package is made from there.
@@ -201,6 +212,18 @@ jobs:
             --define "_dbpath $PWD/rpmbuild/db" \
             packaging/proton-drive-linux.spec
           cp rpmbuild/RPMS/x86_64/axion-drive-linux-*.rpm .
+
+      - name: Keep the Axion binaries for the AppImage
+        run: |
+          install -Dm755 -t appimage-bin/axion-drive-linux \
+            target/release/{pdfs,pdfs-app,pdfs-tray,pdfs-prompt}
+
+      - name: Upload the binaries for the AppImage
+        uses: actions/upload-artifact@v7
+        with:
+          name: appimage-binaries
+          path: appimage-bin/
+          if-no-files-found: error
 
       - name: Sign Fedora packages (.rpm)
         env:
@@ -234,6 +257,78 @@ jobs:
             *.rpm
           if-no-files-found: error
 
+  # The AppImages, for Gear Lever, Haul and AppImageUpdate: the binaries above
+  # with their libraries bundled. Packed on Debian 13 rather than the Ubuntu
+  # 24.04 the binaries are built on, because the bundled GTK is the one the app
+  # runs with and its stylesheet needs GTK 4.16 or newer (24.04 has 4.14). The
+  # AppImages need glibc 2.41 (Debian 13, Ubuntu 25.04, Fedora 42, Arch) or
+  # newer; older systems have the .deb and .rpm. Each embeds
+  # `gh-releases-zsync` update information for this repository's latest
+  # release, which is why the .zsync files are published next to them.
+  appimage:
+    name: Build AppImages
+    needs: build-release
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.build-release.outputs.version }}
+
+    steps:
+      - name: Install system dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates \
+            curl \
+            file \
+            patchelf \
+            gettext \
+            desktop-file-utils \
+            dpkg-dev \
+            pkg-config \
+            libgtk-4-dev \
+            libadwaita-1-dev \
+            libwebkitgtk-6.0-dev \
+            librsvg2-common \
+            squashfs-tools
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download binaries
+        uses: actions/download-artifact@v8
+        with:
+          name: appimage-binaries
+          path: appimage-bin
+
+      - name: Package AppImage (.AppImage)
+        run: |
+          packaging/appimage/build.sh appimage-bin/proton-drive-linux "$VERSION" dist
+
+      - name: Package Axion AppImage (.AppImage)
+        run: |
+          packaging/appimage/build.sh appimage-bin/axion-drive-linux "$VERSION" dist axion-drive-linux
+
+      - name: Check the AppImages
+        run: |
+          for package in proton-drive-linux axion-drive-linux; do
+            appimage="dist/$package-$VERSION-x86_64.AppImage"
+            test -s "$appimage.zsync"
+            APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" pdfs --version | grep -F "${VERSION%%-*}"
+          done
+
+      - name: Upload AppImages
+        uses: actions/upload-artifact@v7
+        with:
+          name: proton-drive-linux-appimages
+          path: |
+            dist/*.AppImage
+            dist/*.AppImage.zsync
+          if-no-files-found: error
+
   # The flake is the Nix release: a tag is what `github:narrrl/proton-drive-linux/vX.Y.Z`
   # pins, so it has to build before the release is announced.
   nix:
@@ -264,7 +359,7 @@ jobs:
 
   publish:
     name: Create GitHub Release
-    needs: [checks, build-release, nix]
+    needs: [checks, build-release, appimage, nix]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
 
@@ -275,7 +370,8 @@ jobs:
       - name: Download packages
         uses: actions/download-artifact@v8
         with:
-          name: proton-drive-linux-builds
+          pattern: proton-drive-linux-*
+          merge-multiple: true
 
       # The release notes are this version's section of the changelog, from its
       # heading up to the next one.
@@ -300,6 +396,8 @@ jobs:
             *.tar.gz
             *.tar.xz
             *.rpm
+            *.AppImage
+            *.AppImage.zsync
           draft: false
           prerelease: false
         env:

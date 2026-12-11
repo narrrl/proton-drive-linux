@@ -368,14 +368,14 @@ pub(super) fn cmd_diagnose() -> Result<()> {
                         human_secs(unix_now().saturating_sub(failure.since).max(0) as u64),
                         failure.attempts,
                         if failure.awaiting_keys {
-                            format!("{} — after recovering your account keys, restart proton-drive.service", failure.error)
+                            format!("{} — after recovering your account keys, restart the service (`pdfs service restart`)", failure.error)
                         } else {
                             failure.error
                         }
                     ),
                 ),
                 None => println!(
-                    "         (start it with `systemctl --user start proton-drive.service`)"
+                    "         (start it with `pdfs service start`)"
                 ),
             }
         }

@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Entry point of the AppImage. Picks which bundled program to run and sets up
+# what the bundled WebKitGTK needs.
+#
+#   Proton-Drive.AppImage                 the desktop app (pdfs-app)
+#   Proton-Drive.AppImage pdfs ...        the command line, e.g. `pdfs status`
+#   Proton-Drive.AppImage pdfs-tray       the tray
+#   Proton-Drive.AppImage pdfs-prompt     the search launcher
+#
+# A symlink named after one of the programs (e.g. ~/.local/bin/pdfs pointing at
+# the AppImage) runs that program too. The background service (systemd, dinit,
+# runit, s6, or `pdfs supervise`) is set up by the programs themselves, with the
+# AppImage's path (crates/pdfs-core/src/service.rs).
+set -euo pipefail
+
+here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+APPDIR="${APPDIR:-$here}"
+programs=" pdfs pdfs-app pdfs-tray pdfs-prompt "
+
+prog=""
+self="$(basename "${ARGV0:-$0}")"
+if [[ "$programs" == *" $self "* ]]; then
+    prog="$self"
+elif [[ $# -gt 0 && "$programs" == *" $1 "* ]]; then
+    prog="$1"
+    shift
+fi
+prog="${prog:-pdfs-app}"
+
+if [[ "$prog" == pdfs-app || "$prog" == pdfs-tray ]]; then
+    # libwebkitgtk-6.0 in the AppImage is patched to start its helper
+    # processes from ././/lib/x86_64-linux-gnu/webkitgtk-6.0, relative to the
+    # working directory, so the windowed programs run from $APPDIR/usr. The
+    # command line keeps the caller's directory for its relative paths.
+    cd "$APPDIR/usr"
+    # WebKit's bubblewrap sandbox cannot see the helpers inside the AppImage's
+    # FUSE mount. The only page it shows is Proton's human verification.
+    export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
+fi
+
+exec "$APPDIR/usr/bin/$prog" "$@"
