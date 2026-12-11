@@ -11,6 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+## [4.3.1] — 2026-12-11
+
+Less CPU in the background.
+
+Schema: **52**, unchanged.
+
 ### Fixed
 
 - **Less CPU every 15 minutes.** The rescan of the home folder for search rewrote every file's row
@@ -2816,6 +2822,7 @@ First stable release: FUSE files-on-demand mount, sync daemon under `proton-driv
 - The outstanding FUSE defects tracked in `docs/BUGS.md`, plus a truncate defect, validated
   by a new POSIX compliance suite for the filesystem.
 
+[4.3.1]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.3.1
 [4.3.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.3.0
 [4.2.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.2.0
 [4.1.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.1.0
