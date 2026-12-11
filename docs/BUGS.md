@@ -5674,7 +5674,7 @@ Either way, the next write open on the file within the drain debounce (`DRAIN_RE
 **Fix.** `StagedWrite::covers` counts an empty file as complete, at every site that sets the flag.
 `Core::changed_remote` records the echo of every rename and move, and `fetch_minted_node` the echo
 of every create made online. The event sync skips a node update whose id it applied lately
-(`RecentEvents`). `State::intern` keeps a file's mtime, and the size a listing left out, while its
+(`RecentEvents`, now in `pdfs-vfs/src/changes.rs`). `State::intern` keeps a file's mtime, and the size a listing left out, while its
 active revision id stays the same. `refresh_after_upload` caches the uploaded bytes before it
 rebases open handles, and lets go of the staged blob only after.
 

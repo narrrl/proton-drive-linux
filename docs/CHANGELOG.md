@@ -39,6 +39,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   with what the queue has not sent yet, and the exact plaintext size of each file are a
   `pdfs-vfs` service now, so a Windows adapter can make placeholders from them
   ([WINDOWS.md](WINDOWS.md) step 4). Listings through the mount behave as before.
+- **Remote changes come from a `pdfs-vfs` feed.** The Drive event cursor, the skipping of an
+  event seen twice and what each event means for the files shown are a `pdfs-vfs` service now,
+  so a Windows adapter can catch up after a restart from the same stored cursor
+  ([WINDOWS.md](WINDOWS.md) step 5). The mount applies remote changes as before.
 
 ### Fixed
 

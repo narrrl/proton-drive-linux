@@ -294,8 +294,9 @@ have a deadline (`INTERACTIVE_CALL_TIMEOUT`, 20 s); uploads get one that grows w
 
 ## 6. Remote changes
 
-`run_event_sync` follows Proton's event stream for the Drive volume. Each event updates the
-database and the tree, and the kernel is told about entries that changed. The cursor is stored as
+`run_event_sync` follows Proton's event stream for the Drive volume through
+`pdfs_vfs::changes::Changes`. Each event updates the database and the tree, and the kernel is told
+about entries that changed. The cursor is stored as
 events are applied, so changes made while the daemon was stopped arrive at the next start. An
 event for a revision in `own_sealed_rev` is our own echo, not a change from elsewhere.
 
@@ -903,6 +904,13 @@ of cold listings and the bound on a remote call go through `listings::ListingsHo
 adapter keeps what is about inodes and the kernel: interning a listing into the tree, the single
 flight per folder, the publication of a shared folder's listing, and the `stat`s parked on a
 size upgrade.
+
+The change feed, `changes::Changes`, follows Drive's event stream from the cursor in the DB. Each
+event reports one `changes::Fact`: a node bound under a folder (created, edited, renamed or moved
+in), a node unbound from its folder (trashed or deleted), or a rebuild, when changes went by
+unseen. The adapter applies an event and then acknowledges it, which stores the cursor, and
+`Changes::is_repeat` skips a node update applied lately (B123). The FUSE adapter turns facts into
+kernel invalidations in `apply_event`; Cloud Files will turn them into placeholder updates.
 
 The namespace service, `namespace::Namespace`, serves create, mkdir, unlink, rmdir and rename: whether a
 new node is made on Drive at once or queued, the parked create of a transient name, the POSIX
