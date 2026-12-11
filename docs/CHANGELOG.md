@@ -18,6 +18,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   everywhere else, sysvinit and OpenRC included. Sign-in, the tray's Connect and Disconnect, and
   **Start on login** work the same under each. `pdfs service` starts, stops and reports on it;
   [Service managers](INSTALL.md#service-managers) has the details.
+- **AppImage.** Each release ships `proton-drive-linux-*-x86_64.AppImage` and its Axion
+  counterpart, with embedded update information, so Gear Lever and Haul install and update them.
+  The tray starts on login from the AppImage too. They need glibc 2.41 or newer.
 
 ### Changed
 
