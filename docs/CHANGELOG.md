@@ -11,6 +11,17 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Added
+
+- **Runs without systemd.** The background service now runs under dinit (`dinit --user`), runit or
+  s6 when the session has one of them instead of systemd, and under the new `pdfs supervise`
+  everywhere else, sysvinit and OpenRC included. Sign-in, the tray's Connect and Disconnect, and
+  **Start on login** work the same under each. `pdfs service` starts, stops and reports on it;
+  [Service managers](INSTALL.md#service-managers) has the details.
+- **AppImage.** Each release ships `proton-drive-linux-*-x86_64.AppImage` and its Axion
+  counterpart, with embedded update information, so Gear Lever and Haul install and update them.
+  They need glibc 2.41 or newer.
+
 ## [4.3.1] — 2026-12-11
 
 Less CPU in the background.

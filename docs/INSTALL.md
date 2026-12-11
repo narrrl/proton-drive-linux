@@ -195,8 +195,9 @@ The AppImage runs the desktop app by default; name a program to run that one ins
 ./proton-drive-linux-*-x86_64.AppImage pdfs-tray
 ```
 
-Each start writes `~/.config/systemd/user/proton-drive.service` to run `pdfs daemon` from the
-AppImage's current path, unless a package or you already installed that unit.
+The background service runs `pdfs daemon` from the AppImage's current path, and the app and the
+tray point it at the new path when an AppImage manager moves the file. See
+[Service managers](#service-managers).
 
 ## Optional extras
 
@@ -211,6 +212,33 @@ The packages pull in what the client needs. These add features if you install th
 | `fzf` and a terminal (foot, kitty, alacritty, …) | `pdfs-prompt --fzf`, the search-as-you-type launcher |
 | [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/) (GNOME only) | The tray icon. KDE Plasma and most other desktops show it without help |
 
+## Service managers
+
+The daemon that keeps `~/ProtonDrive` mounted runs as a background service of your login session.
+The app, the tray and `pdfs service` use whichever manager the session has, in this order:
+
+| Manager | Service | Start on login |
+|---|---|---|
+| systemd | `proton-drive.service` (from the package, else written to `~/.config/systemd/user`) | `systemctl --user enable` |
+| dinit (`dinit --user`, e.g. Artix with turnstile) | `~/.config/dinit.d/proton-drive` | a link in the `boot` service's `waits-for.d` directory |
+| runit (a `runsvdir` you run, or `$SVDIR`) | `<dir>/proton-drive` | no `down` file in that directory |
+| s6 (an `s6-svscan` you run) | `<scandir>/proton-drive` | no `down` file in that directory |
+| none of these (sysvinit, OpenRC, …) | `pdfs supervise`, which restarts the daemon when it exits | `~/.config/autostart/io.narl.proton-drive-linux-daemon.desktop` |
+
+Set `PDFS_SERVICE_MANAGER` to `systemd`, `dinit`, `runit`, `s6` or `builtin` to choose one, and
+`PDFS_SERVICE_DIR` to name the runit or s6 directory. Under every manager but systemd, the
+daemon's output goes to `~/.local/state/proton-drive-linux/daemon.log`.
+
+```bash
+pdfs service status     # the manager in use, and whether the daemon runs
+pdfs service enable     # start it on login
+pdfs service restart    # start it now, or restart it
+pdfs service stop
+```
+
+The autostart entry `pdfs supervise` uses only runs in a desktop session. On a machine without one,
+start `pdfs supervise &` from your shell profile instead.
+
 ## First run
 
 ### With the desktop app
@@ -219,7 +247,7 @@ The packages pull in what the client needs. These add features if you install th
 2. Sign in with your Proton email and password, and your two-factor code if the account has one.
    If Proton asks for a CAPTCHA (common on a VPN or a new network), the app shows the challenge in
    a window and continues after you solve it.
-3. The app enables and starts `proton-drive.service`. Your Drive appears at `~/ProtonDrive`.
+3. The app enables and starts the background service ([Service managers](#service-managers)). Your Drive appears at `~/ProtonDrive`.
 
 The service belongs to your desktop session. It starts after you log in and stops when you log
 out. To put the folder somewhere else, change **Preferences → General → Location**.
@@ -233,7 +261,7 @@ another way stays untouched. Enable it yourself:
 
 ```bash
 pdfs login                                        # email, password, 2FA code
-systemctl --user enable --now proton-drive.service
+pdfs service enable && pdfs service start          # or: systemctl --user enable --now proton-drive.service
 pdfs status                                       # account, mount and queue state
 ```
 
