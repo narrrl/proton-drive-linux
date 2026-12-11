@@ -180,6 +180,24 @@ two would run different versions of the service.
 To update, download the new release and run its `install.sh`; a running service restarts on the new
 version. Turn on **Preferences → General → Check for updates** to hear about new releases.
 
+### AppImage
+
+`proton-drive-linux-*-x86_64.AppImage` from the latest release bundles GTK, libadwaita and
+WebKitGTK, so it only needs glibc 2.41 or newer (Debian 13, Ubuntu 25.04, Fedora 42, Arch) and
+FUSE 3 with a setuid `fusermount3`. Open it with [Gear Lever](https://github.com/mijorus/gearlever)
+or [Haul](https://github.com/ilikehamradio/haul) to add it to the applications menu; both update it
+from the release's `.zsync` file, through the update information embedded in the AppImage.
+
+The AppImage runs the desktop app by default; name a program to run that one instead:
+
+```bash
+./proton-drive-linux-*-x86_64.AppImage pdfs status
+./proton-drive-linux-*-x86_64.AppImage pdfs-tray
+```
+
+Each start writes `~/.config/systemd/user/proton-drive.service` to run `pdfs daemon` from the
+AppImage's current path, unless a package or you already installed that unit.
+
 ## Optional extras
 
 The packages pull in what the client needs. These add features if you install them:

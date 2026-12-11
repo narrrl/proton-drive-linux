@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Entry point of the AppImage. Picks which bundled program to run, keeps the
+# systemd user unit pointing at this AppImage, and sets up what the bundled
+# WebKitGTK needs.
+#
+#   Proton-Drive.AppImage                 the desktop app (pdfs-app)
+#   Proton-Drive.AppImage pdfs ...        the command line, e.g. `pdfs status`
+#   Proton-Drive.AppImage pdfs-tray       the tray
+#   Proton-Drive.AppImage pdfs-prompt     the search launcher
+#
+# A symlink named after one of the programs (e.g. ~/.local/bin/pdfs pointing at
+# the AppImage) runs that program too.
+set -euo pipefail
+
+here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+APPDIR="${APPDIR:-$here}"
+programs=" pdfs pdfs-app pdfs-tray pdfs-prompt "
+
+prog=""
+self="$(basename "${ARGV0:-$0}")"
+if [[ "$programs" == *" $self "* ]]; then
+    prog="$self"
+elif [[ $# -gt 0 && "$programs" == *" $1 "* ]]; then
+    prog="$1"
+    shift
+fi
+prog="${prog:-pdfs-app}"
+
+# The daemon runs as the systemd user unit proton-drive.service, which the app
+# and `pdfs login` start. A package installs that unit with /usr/bin/pdfs; for
+# the AppImage it is written here, with ExecStart on this AppImage's current
+# path. Gear Lever and Haul move and rename AppImages they integrate, so it is
+# rewritten whenever the path changes. A unit the user or a package wrote is
+# left alone.
+install_unit() {
+    [[ -n "${APPIMAGE:-}" ]] || return 0
+    command -v systemctl >/dev/null 2>&1 || return 0
+    local marker="# Written by the Proton Drive for Linux AppImage; edits are overwritten."
+    local dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+    local unit="$dir/proton-drive.service"
+    local d
+    if [[ ! -e "$unit" ]]; then
+        # A packaged install brings its own unit.
+        for d in /etc/systemd/user /usr/lib/systemd/user /lib/systemd/user /usr/local/lib/systemd/user; do
+            [[ -e "$d/proton-drive.service" ]] && return 0
+        done
+    elif ! grep -qxF "$marker" "$unit"; then
+        return 0
+    fi
+    local exec_path="${APPIMAGE//\\/\\\\}"
+    exec_path="${exec_path//\"/\\\"}"
+    exec_path="${exec_path//%/%%}"
+    local text
+    text="$marker
+$(sed "s|^ExecStart=.*|ExecStart=\"$(printf '%s' "$exec_path" | sed 's/[&|\\]/\\&/g')\" pdfs daemon|" \
+        "$APPDIR/usr/share/proton-drive-linux/proton-drive.service")"
+    if [[ ! -e "$unit" ]] || [[ "$(cat "$unit")" != "$text" ]]; then
+        mkdir -p "$dir"
+        printf '%s\n' "$text" > "$unit.tmp" && mv -f "$unit.tmp" "$unit"
+        systemctl --user daemon-reload >/dev/null 2>&1 || true
+    fi
+}
+install_unit || true
+
+if [[ "$prog" == pdfs-app || "$prog" == pdfs-tray ]]; then
+    # libwebkitgtk-6.0 in the AppImage is patched to start its helper
+    # processes from ././/lib/x86_64-linux-gnu/webkitgtk-6.0, relative to the
+    # working directory, so the windowed programs run from $APPDIR/usr. The
+    # command line keeps the caller's directory for its relative paths.
+    cd "$APPDIR/usr"
+    # WebKit's bubblewrap sandbox cannot see the helpers inside the AppImage's
+    # FUSE mount. The only page it shows is Proton's human verification.
+    export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
+fi
+
+exec "$APPDIR/usr/bin/$prog" "$@"
