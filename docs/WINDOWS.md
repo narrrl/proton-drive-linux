@@ -110,7 +110,7 @@ Each step ends with tests that pass on Linux and on the Windows CI runner.
 | 3 (done) | The read side into `pdfs-vfs`: a `Reads` service behind a port, used by the FUSE adapter unchanged | The FUSE simulation suite and acceptance cases stay green. A headless test reads ranges across block boundaries |
 | 4 (done) | Listings and sizes into `pdfs-vfs` | Same as 3, plus a headless listing of a folder with a pending create |
 | 5 (done) | Change facts with a cursor, consumed by FUSE as invalidations | Headless test: a stored cursor replays the same facts after restart; a lost cursor leads to a rebuild |
-| 6 | `pdfs-cfapi` prototype: register a sync root, serve `FETCH_PLACEHOLDERS` and `FETCH_DATA` from the fake Drive | A Windows integration test lists and hydrates a file. Cancel a fetch mid-way |
+| 6 (prototype in [proton-drive-windows#1](https://github.com/narrrl/proton-drive-windows/pull/1)) | `pdfs-cfapi` prototype: register a sync root, serve `FETCH_PLACEHOLDERS` and `FETCH_DATA` from the fake Drive | A Windows integration test lists and hydrates a file. Cancel a fetch mid-way |
 | 7 | Deletes, renames and local edits through the namespace service and the queue | The conformance scenarios run through a Cloud Files adapter, with the differences Windows needs written down per scenario |
 | 8 | Daemon host on Windows: service lifecycle, named-pipe control, Credential Manager, installer | Sign in, browse, open, edit and go offline on a real Windows machine |
 
@@ -131,6 +131,17 @@ Each step ends with tests that pass on Linux and on the Windows CI runner.
   `result_large_err` limit. Its error is boxed now.
 - **The config and database locks use `File::try_lock`.** On Linux it is the same `flock` call
   as before, so an old daemon and a new one still exclude each other.
+- **The GitHub `windows-2025` runner has the Cloud Files driver.** A test there registers a
+  sync root, connects its callbacks, lists, hydrates and cancels, so step 6 and later run in CI.
+- **Windows sends no callback for I/O by the process that connected the root.** Its own
+  `read_dir` of a new root lists nothing and its own reads see placeholders as they are. The
+  sync root test lists and copies through a child `cmd`, as Explorer would from outside.
+- **The registered folder is already a placeholder.** `CfConvertToPlaceholder` on the sync root
+  fails with `ERROR_CLOUD_FILE_INVALID_REQUEST`; with the full population policy, Windows asks
+  for its children on the first listing without it.
+- **Hydration asks for small ranges first.** A `copy` of a 3 MiB file asked for 4 KiB, then 4 KiB,
+  then the rest of the first MiB, then one MiB at a time. The adapter answers in units of 4 KiB
+  up to the end of the file, as Cloud Files requires.
 - **Wine is not Windows.** Wine passes Unix paths such as `/dev/full` through to the host, so a
   test that passed under Wine failed on the Windows runner. The CI job on `windows-2025` is the
   reference.
