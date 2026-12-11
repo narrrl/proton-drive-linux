@@ -110,6 +110,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B312](#b312--every-rescan-of-the-home-folder-rewrites-the-whole-local-index) | Every rescan of the home folder rewrites the whole local index |
 | [B311](#b311--suspend-fails-over-and-over-while-a-read-waits-on-the-network) | Suspend fails over and over while a read waits on the network |
 | [B306](#b306--a-change-made-as-its-nodes-create-lands-is-refused-with-permission-denied) | A change made as its node's create lands is refused with "Permission denied" |
 | [B305](#b305--a-mirrored-file-whose-upload-went-unanswered-gets-a-conflict-copy-of-its-own-edit) | A mirrored file whose upload went unanswered gets a conflict copy of its own edit |
@@ -413,6 +414,39 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B312 — Every rescan of the home folder rewrites the whole local index
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-11, on the maintainer's laptop. The daemon took noticeable CPU after start and
+again every 15 minutes. The log showed `local index rebuilt walked=267472 indexed=267472` with
+`elapsed_ms` between 12,713 and 37,001 at each rescan.
+**Where:** `Db::local_upsert_batch` and `Db::local_finish_scan` in
+`crates/pdfs-store/src/db/local.rs`; `localindex::scan` in `crates/pdfs-core/src/localindex.rs`
+
+**Repro:** Run the daemon with a home folder of a few hundred thousand files and watch its CPU when
+`local index rebuilt` is logged. On the laptop above, 8 walker threads used about 1.25 cores for
+13 s, about 16 s of CPU per scan. A plain `find` over the same tree with a `stat` of every entry
+took 2.6 s of CPU.
+
+**Cause:** A scan stamped every row it found with its generation, so that the end of the scan could
+prune the rows it did not find. The stamp rewrote each row, its `scan_gen` index entry and its
+name index entry, and wrote all of it to the WAL again, for every file in the home folder, even
+when nothing had changed. That was most of the cost. The walk also ran up to 8 threads, although
+the writes behind them run one at a time.
+
+**Fix:**
+- A row the scan finds unchanged is not written. Its id goes into `temp.local_seen`, an in-memory
+  temp table on the write connection, and the end of the scan prunes every row not in it.
+- A changed row updates only `is_dir`, `size` and `mtime`. `name` is derived from `path`, the key,
+  so it cannot change.
+- `local_finish_scan` refuses a generation that is not the latest, so a scan that another scan
+  overtook prunes nothing.
+- The walk uses 2 threads.
+
+**Verified:** `a_rescan_leaves_unchanged_rows_alone` and `an_overtaken_scan_prunes_nothing` in
+`crates/pdfs-store/src/db/tests.rs`, and the existing prune and rescan tests. Not yet measured on
+the laptop that found it.
 
 ### B311 — Suspend fails over and over while a read waits on the network
 

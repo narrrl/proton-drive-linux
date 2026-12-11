@@ -11,6 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Less CPU every 15 minutes.** The rescan of the home folder for search rewrote every file's row
+  in the index, even when nothing had changed. On a home folder of 267,000 files that took about
+  16 s of CPU at every rescan. It now writes only what changed (B312).
+
 ## [4.3.0] — 2026-12-10
 
 A suspend no longer fails while a program reads the mount, and the Axion build keeps hidden albums
