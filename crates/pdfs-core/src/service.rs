@@ -1,132 +1,1297 @@
-//! Thin wrappers over `systemctl --user` for the auto-mount daemon.
+//! The background service that runs `pdfs daemon`, under whichever service
+//! manager the user's session has.
 //!
-//! The mount is owned by a systemd *user* service (`proton-drive.service`, see
-//! `packaging/`). Front-ends never spawn `pdfs mount` directly anymore: logging
-//! in enables+starts the unit, logging out disables+stops it, and the tray's
-//! "Disconnect" just stops it. systemd then handles restart-on-failure and a
-//! clean SIGTERM stop (which the daemon turns into a lazy unmount).
+//! Front-ends never spawn `pdfs mount` directly: logging in enables+starts the
+//! service, logging out disables+stops it, and the tray's "Disconnect" just
+//! stops it. The manager restarts the daemon when it dies and stops it with
+//! SIGTERM, which the daemon turns into a lazy unmount.
 //!
-//! Every call is best-effort: a failure is logged but not fatal, since the user
-//! can always drive `systemctl --user` by hand.
+//! The manager is detected once per process, in this order ([`MANAGER_ENV`]
+//! picks one by name instead):
+//!
+//! * **systemd**: the user unit `proton-drive.service`. Packages install it;
+//!   without one, it is written to `~/.config/systemd/user`.
+//! * **dinit**: a user instance (`dinit --user`, as turnstile or the session
+//!   starts it). The service is `~/.config/dinit.d/proton-drive`; "start on
+//!   login" links it into the `boot` service's `waits-for.d` directory.
+//! * **runit**: a `runsvdir` the user runs (`$SVDIR`, or found running). The
+//!   service is the directory `<dir>/proton-drive`; a `down` file in it turns
+//!   off starting on login.
+//! * **s6**: an `s6-svscan` the user runs, with the same directory layout.
+//! * **builtin**: everything else, sysvinit included, where nothing
+//!   supervises user services. `pdfs supervise` runs the daemon and restarts it
+//!   when it exits, and an XDG autostart entry starts it on login.
+//!
+//! Every definition written here carries [`MARKER`] and is rewritten whenever
+//! the command changes, which happens when Gear Lever or Haul move an AppImage.
+//! One without the marker (a package's, `install.sh`'s, or the user's own) is
+//! left alone.
+//!
+//! dinit, runit, s6 and the builtin supervisor all run the same generated
+//! script ([`launch_script`]), which fills in the session environment a
+//! supervisor may lack and appends the daemon's output to [`log_path`].
+//!
+//! Every call is best-effort: a failure is logged but not fatal, since the
+//! user can always drive the manager by hand.
 
+use std::ffi::OsString;
+use std::io::{Read as _, Seek as _, Write as _};
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+use std::os::unix::process::CommandExt as _;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 /// The systemd user unit that runs `pdfs daemon`.
 pub const SERVICE: &str = "proton-drive.service";
 
-/// Run one `systemctl --user <args> proton-drive.service`, returning whether it
-/// succeeded. Output is suppressed; failures are logged.
+/// The service's name under dinit, runit and s6.
+pub const NAME: &str = "proton-drive";
+
+/// Names the service manager to use instead of detecting one: `systemd`,
+/// `dinit`, `runit`, `s6` or `builtin`.
+pub const MANAGER_ENV: &str = "PDFS_SERVICE_MANAGER";
+
+/// The runit or s6 scan directory to use instead of the running one.
+pub const SERVICE_DIR_ENV: &str = "PDFS_SERVICE_DIR";
+
+/// First line of every file this module writes. Files without it are not
+/// touched.
+const MARKER: &str = "# Written by Proton Drive for Linux; edits are overwritten.";
+
+/// The packaged unit, the template for one written to the user's directory.
+const SYSTEMD_UNIT: &str = include_str!("../../../packaging/proton-drive.service");
+
+/// Where packages install the systemd user unit.
+const SYSTEMD_UNIT_DIRS: &[&str] = &[
+    "/etc/systemd/user",
+    "/usr/local/lib/systemd/user",
+    "/usr/lib/systemd/user",
+    "/lib/systemd/user",
+];
+
+/// Where `dinit --user` looks for services after `~/.config/dinit.d`.
+const DINIT_SYSTEM_DIRS: &[&str] = &[
+    "/etc/dinit.d/user",
+    "/usr/lib/dinit.d/user",
+    "/usr/local/lib/dinit.d/user",
+];
+
+/// Seconds the daemon gets to unmount after SIGTERM, as the unit's
+/// `TimeoutStopSec`.
+const STOP_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Pause before the builtin supervisor starts a daemon that exited, as the
+/// unit's `RestartSec`.
+const RESTART_DELAY: Duration = Duration::from_secs(3);
+
+/// The daemon log is moved to `.old` when a start finds it larger than this.
+const LOG_ROTATE_BYTES: u64 = 8 * 1024 * 1024;
+
+/// A service manager that can run the daemon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Manager {
+    Systemd,
+    Dinit,
+    /// runit, with the user's `runsvdir` directory.
+    Runit(PathBuf),
+    /// s6, with the user's `s6-svscan` scan directory.
+    S6(PathBuf),
+    /// `pdfs supervise`, for systems without a user service manager.
+    Builtin,
+}
+
+impl Manager {
+    /// The manager's name, as [`MANAGER_ENV`] takes it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Manager::Systemd => "systemd",
+            Manager::Dinit => "dinit",
+            Manager::Runit(_) => "runit",
+            Manager::S6(_) => "s6",
+            Manager::Builtin => "builtin",
+        }
+    }
+
+    /// The command that restarts the service, for messages that tell the user
+    /// to.
+    pub fn restart_hint(&self) -> String {
+        match self {
+            Manager::Systemd => format!("systemctl --user restart {SERVICE}"),
+            Manager::Dinit => format!("dinitctl --user restart {NAME}"),
+            Manager::Runit(dir) => format!("sv restart {}", dir.join(NAME).display()),
+            Manager::S6(dir) => format!("s6-svc -r {}", dir.join(NAME).display()),
+            Manager::Builtin => "pdfs service restart".to_string(),
+        }
+    }
+}
+
+/// The service manager in use, detected on the first call.
+pub fn manager() -> &'static Manager {
+    static MANAGER: OnceLock<Manager> = OnceLock::new();
+    MANAGER.get_or_init(|| {
+        let manager = detect();
+        tracing::debug!(manager = manager.name(), "service manager");
+        manager
+    })
+}
+
+fn detect() -> Manager {
+    if let Some(name) = std::env::var(MANAGER_ENV).ok().filter(|n| !n.is_empty()) {
+        match name.as_str() {
+            "systemd" => return Manager::Systemd,
+            "dinit" => return Manager::Dinit,
+            "runit" => match runit_dir() {
+                Some(dir) => return Manager::Runit(dir),
+                None => tracing::warn!("{MANAGER_ENV}=runit, but no runsvdir directory found"),
+            },
+            "s6" => match s6_scandir() {
+                Some(dir) => return Manager::S6(dir),
+                None => tracing::warn!("{MANAGER_ENV}=s6, but no s6-svscan directory found"),
+            },
+            "builtin" | "none" | "sysvinit" => return Manager::Builtin,
+            other => tracing::warn!("{MANAGER_ENV}={other} is not a service manager this knows"),
+        }
+    }
+    // sd_booted(): systemd is the running init.
+    if Path::new("/run/systemd/system").is_dir() {
+        return Manager::Systemd;
+    }
+    if dinit_socket().is_some() {
+        return Manager::Dinit;
+    }
+    if let Some(dir) = runit_dir() {
+        return Manager::Runit(dir);
+    }
+    if let Some(dir) = s6_scandir() {
+        return Manager::S6(dir);
+    }
+    Manager::Builtin
+}
+
+// ------------------------------------------------------------------ public API
+
+/// Enable the service so it starts on future logins, and bring it up now.
+/// Called on successful login.
 ///
-/// The unit runs the default instance. With a named
-/// [`crate::config::instance`], nothing is run and the answer is `false`, so a
-/// test account's `pdfs login` never restarts the user's own daemon.
-fn systemctl(args: &[&str]) -> bool {
-    if crate::config::instance().is_some() {
-        tracing::debug!(args = ?args, "not running systemctl for a named instance");
+/// A restart rather than a plain start: the service may already be running
+/// but parked in the daemon's login-wait backoff (`pdfs daemon` sleeps between
+/// keyring checks), and restarting makes the new session take effect
+/// immediately.
+///
+/// With a named [`crate::config::instance`] nothing is run and the answer is
+/// `false`, as for every call here, so a test account's `pdfs login` never
+/// restarts the user's own daemon.
+pub fn enable_start() -> bool {
+    if skip() {
         return false;
     }
-    let ok = Command::new("systemctl")
-        .arg("--user")
-        .args(args)
-        .arg(SERVICE)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if !ok {
-        tracing::warn!(args = ?args, "systemctl --user {SERVICE} failed");
+    let enabled = enable();
+    restart() && enabled
+}
+
+/// Stop the running mount without disabling it. Called by the tray's
+/// "Disconnect": the next login (or reboot) brings it back.
+pub fn stop() -> bool {
+    if skip() {
+        return false;
     }
-    ok
+    match manager() {
+        Manager::Systemd => systemctl(&["stop"]),
+        Manager::Dinit => dinitctl(&["stop", NAME]),
+        Manager::Runit(dir) | Manager::S6(dir) if !dir.join(NAME).is_dir() => true,
+        Manager::Runit(dir) => run_logged("sv", &["-w", "20", "down"], Some(&dir.join(NAME))),
+        Manager::S6(dir) => run_logged(
+            "s6-svc",
+            &["-wD", "-T", "20000", "-d"],
+            Some(&dir.join(NAME)),
+        ),
+        Manager::Builtin => builtin_stop(),
+    }
+}
+
+/// Restart the service now, or start it when it is not running. Used by a
+/// front-end "Retry" action when the mount has failed.
+pub fn restart() -> bool {
+    if skip() {
+        return false;
+    }
+    ensure_definition();
+    match manager() {
+        Manager::Systemd => systemctl(&["restart"]),
+        Manager::Dinit => {
+            dinit_push_environment();
+            if is_active() {
+                dinitctl(&["restart", NAME])
+            } else {
+                dinitctl(&["start", NAME])
+            }
+        }
+        Manager::Runit(dir) => {
+            let service = dir.join(NAME);
+            wait_supervised(manager(), &service);
+            // `restart` only signals a service that is down; `up` starts it.
+            if is_active() {
+                run_logged("sv", &["-w", "20", "restart"], Some(&service))
+            } else {
+                run_logged("sv", &["-w", "15", "up"], Some(&service))
+            }
+        }
+        Manager::S6(dir) => {
+            let service = dir.join(NAME);
+            wait_supervised(manager(), &service);
+            if is_active() {
+                run_logged("s6-svc", &["-r"], Some(&service))
+            } else {
+                run_logged("s6-svc", &["-u"], Some(&service))
+            }
+        }
+        Manager::Builtin => builtin_stop() && builtin_start(),
+    }
+}
+
+/// Whether the daemon is running (or starting up), so a front-end can tell
+/// "service still coming up" from "service is down".
+pub fn is_active() -> bool {
+    if skip() {
+        return false;
+    }
+    match manager() {
+        Manager::Systemd => systemctl_query(&["is-active"]),
+        Manager::Dinit => dinitctl_query(&["is-started", NAME]),
+        Manager::Runit(dir) => output("sv", &["status"], Some(&dir.join(NAME)))
+            .is_some_and(|out| out.starts_with("run:")),
+        Manager::S6(dir) => output("s6-svstat", &["-o", "up"], Some(&dir.join(NAME)))
+            .is_some_and(|out| out.trim() == "true"),
+        Manager::Builtin => builtin_running(),
+    }
+}
+
+/// Whether the service has failed, letting a front-end show an actionable error
+/// (with Retry) rather than an indefinite "connecting…" spinner. runit, s6 and
+/// the builtin supervisor restart the daemon without limit and never call it
+/// failed.
+pub fn is_failed() -> bool {
+    if skip() {
+        return false;
+    }
+    match manager() {
+        Manager::Systemd => systemctl_query(&["is-failed"]),
+        Manager::Dinit => dinitctl_query(&["is-failed", NAME]),
+        Manager::Runit(_) | Manager::S6(_) | Manager::Builtin => false,
+    }
+}
+
+/// Whether the service starts on login, so the Settings page can render the
+/// "Start on login" switch in its true state.
+pub fn is_enabled() -> bool {
+    if skip() {
+        return false;
+    }
+    match manager() {
+        Manager::Systemd => systemctl_query(&["is-enabled"]),
+        Manager::Dinit => match dinit_boot_dir() {
+            Some(dir) => dir.join(NAME).symlink_metadata().is_ok(),
+            None => false,
+        },
+        Manager::Runit(dir) | Manager::S6(dir) => {
+            let service = dir.join(NAME);
+            service.join("run").exists() && !service.join("down").exists()
+        }
+        Manager::Builtin => std::fs::read_to_string(autostart_path())
+            .is_ok_and(|text| !text.lines().any(|l| l.trim() == "Hidden=true")),
+    }
+}
+
+/// Enable the service so it starts on future logins. Used by the Settings
+/// "Start on login" switch; pairs with [`disable`].
+///
+/// systemd: `reenable` rather than `enable`: older installs were enabled
+/// into `default.target.wants`, and a plain `enable` would add the new
+/// `graphical-session.target.wants` link while leaving the old one to start the
+/// unit too early. `reenable` drops every existing link and recreates them from
+/// the current `[Install]` section.
+pub fn enable() -> bool {
+    if skip() {
+        return false;
+    }
+    ensure_definition();
+    match manager() {
+        Manager::Systemd => systemctl(&["reenable"]),
+        Manager::Dinit => match dinit_boot_dir() {
+            Some(dir) => {
+                let link = dir.join(NAME);
+                if link.symlink_metadata().is_ok() {
+                    return true;
+                }
+                let made = std::fs::create_dir_all(&dir)
+                    .and_then(|()| std::os::unix::fs::symlink(dinit_service_path(), &link));
+                logged(made, "link the dinit service into boot")
+            }
+            // No boot service with a waits-for.d directory to link into: let
+            // dinitctl find where (it also starts the service).
+            None => dinitctl(&["enable", NAME]),
+        },
+        Manager::Runit(dir) | Manager::S6(dir) => remove_if_exists(&dir.join(NAME).join("down")),
+        Manager::Builtin => logged(
+            write_ours(&autostart_path(), &autostart_text(), 0o644).map(|_| ()),
+            "write the autostart entry",
+        ),
+    }
+}
+
+/// Stop starting the service on login, without stopping the running mount.
+/// Used by the Settings "Start on login" switch turning off; the current
+/// session stays mounted.
+pub fn disable() -> bool {
+    if skip() {
+        return false;
+    }
+    match manager() {
+        Manager::Systemd => systemctl(&["disable"]),
+        Manager::Dinit => match dinit_boot_dir() {
+            Some(dir) => remove_if_exists(&dir.join(NAME)),
+            None => dinitctl(&["disable", NAME]),
+        },
+        Manager::Runit(dir) | Manager::S6(dir) => {
+            let service = dir.join(NAME);
+            if !service.is_dir() {
+                return true;
+            }
+            logged(
+                std::fs::write(service.join("down"), b""),
+                "write the service's down file",
+            )
+        }
+        Manager::Builtin => {
+            let path = autostart_path();
+            match std::fs::read_to_string(&path) {
+                Ok(text) if is_ours(&text) => remove_if_exists(&path),
+                // Someone else's entry: hide it the way desktops do.
+                Ok(text) => logged(
+                    std::fs::write(&path, format!("{}\nHidden=true\n", text.trim_end())),
+                    "hide the autostart entry",
+                ),
+                Err(_) => true,
+            }
+        }
+    }
+}
+
+/// Disable the service so it no longer starts on login, and stop it now.
+/// Called on logout.
+pub fn disable_stop() -> bool {
+    if skip() {
+        return false;
+    }
+    match manager() {
+        Manager::Systemd => systemctl(&["disable", "--now"]),
+        _ => {
+            let disabled = disable();
+            stop() && disabled
+        }
+    }
+}
+
+/// Rewrite the service definitions written earlier so they run this copy of
+/// `pdfs`, without creating any. Gear Lever and Haul move an AppImage when they
+/// integrate it, which would leave the service starting a path that is gone;
+/// the app and the tray call this when they start. The running daemon keeps
+/// going; the new path takes effect on its next start.
+pub fn refresh() {
+    if skip() {
+        return;
+    }
+    let exists = match manager() {
+        Manager::Systemd => config_home().join("systemd/user").join(SERVICE).exists(),
+        Manager::Dinit => dinit_service_path().exists(),
+        Manager::Runit(dir) | Manager::S6(dir) => dir.join(NAME).exists(),
+        Manager::Builtin => launch_script_path().exists() || autostart_path().exists(),
+    };
+    if exists {
+        ensure_definition();
+    }
+}
+
+/// The file the daemon's output goes to under every manager but systemd,
+/// which keeps it in the journal.
+pub fn log_path() -> PathBuf {
+    state_home().join("proton-drive-linux").join("daemon.log")
+}
+
+/// The command that runs `pdfs`, without its arguments: inside an AppImage the
+/// AppImage itself (the files inside move with every run), otherwise the
+/// `pdfs` next to the running program, or `pdfs` from PATH.
+pub fn pdfs_command() -> Vec<OsString> {
+    if let Some(appimage) = std::env::var_os("APPIMAGE").filter(|p| Path::new(p).is_file()) {
+        return vec![appimage, "pdfs".into()];
+    }
+    let sibling = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("pdfs")))
+        .filter(|p| p.is_file());
+    vec![sibling.map_or_else(|| "pdfs".into(), PathBuf::into_os_string)]
+}
+
+// ------------------------------------------------------------- definitions
+
+/// Write (or refresh) the service definition for the manager in use.
+fn ensure_definition() {
+    let result = match manager() {
+        Manager::Systemd => ensure_systemd_unit(),
+        Manager::Dinit => {
+            ensure_launch_script().and_then(|()| {
+                match write_ours(&dinit_service_path(), &dinit_service_text(), 0o644)? {
+                    // A loaded service keeps its old settings until reloaded.
+                    Written::Updated => {
+                        dinitctl_query(&["reload", NAME]);
+                    }
+                    Written::Unchanged | Written::Foreign => {}
+                }
+                Ok(())
+            })
+        }
+        Manager::Runit(dir) | Manager::S6(dir) => {
+            ensure_launch_script().and_then(|()| ensure_service_dir(manager(), dir))
+        }
+        Manager::Builtin => ensure_launch_script().and_then(|()| {
+            // Keep an existing autostart entry pointing at the current path.
+            let path = autostart_path();
+            if path.exists() {
+                write_ours(&path, &autostart_text(), 0o644)?;
+            }
+            Ok(())
+        }),
+    };
+    if let Err(e) = result {
+        tracing::warn!(
+            manager = manager().name(),
+            "cannot write the service definition: {e}"
+        );
+    }
+}
+
+fn ensure_systemd_unit() -> std::io::Result<()> {
+    let unit = config_home().join("systemd/user").join(SERVICE);
+    let data_unit = data_home().join("systemd/user").join(SERVICE);
+    if !unit.exists()
+        && (data_unit.exists()
+            || SYSTEMD_UNIT_DIRS
+                .iter()
+                .any(|d| Path::new(d).join(SERVICE).exists()))
+    {
+        // A package (or the user) installed the unit.
+        return Ok(());
+    }
+    if write_ours(&unit, &systemd_unit_text(), 0o644)? == Written::Updated {
+        run_quiet("systemctl", &["--user", "daemon-reload"], None);
+    }
+    Ok(())
+}
+
+fn systemd_unit_text() -> String {
+    let exec = daemon_argv()
+        .iter()
+        .map(|a| systemd_quote(&a.to_string_lossy()))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut text = format!("{MARKER}\n");
+    for line in SYSTEMD_UNIT.lines() {
+        if line.starts_with("ExecStart=") {
+            text.push_str(&format!("ExecStart={exec}\n"));
+        } else {
+            text.push_str(line);
+            text.push('\n');
+        }
+    }
+    text
+}
+
+fn daemon_argv() -> Vec<OsString> {
+    let mut argv = pdfs_command();
+    argv.push("daemon".into());
+    argv
+}
+
+/// The script dinit, runit, s6 and `pdfs supervise` run.
+fn launch_script_path() -> PathBuf {
+    data_home().join("proton-drive-linux").join("daemon.sh")
+}
+
+fn ensure_launch_script() -> std::io::Result<()> {
+    write_ours(&launch_script_path(), &launch_script(), 0o755).map(|_| ())
+}
+
+/// The script that runs the daemon. Supervisors start it with a bare
+/// environment, so it fills in what the daemon needs from the session (the home
+/// directory, and the session bus for the keyring), rotates the log, and
+/// replaces itself with `pdfs daemon`.
+pub fn launch_script() -> String {
+    let log = log_path();
+    let exec = daemon_argv()
+        .iter()
+        .map(|a| shell_words::quote(&a.to_string_lossy()).into_owned())
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        r#"#!/bin/sh
+{MARKER}
+# Runs the Proton Drive for Linux daemon for dinit, runit, s6 or `pdfs supervise`.
+if [ -z "${{HOME:-}}" ]; then
+    HOME=$(getent passwd "$(id -u)" | cut -d: -f6)
+    export HOME
+fi
+if [ -z "${{XDG_RUNTIME_DIR:-}}" ] && [ -d "/run/user/$(id -u)" ]; then
+    XDG_RUNTIME_DIR="/run/user/$(id -u)"
+    export XDG_RUNTIME_DIR
+fi
+if [ -z "${{DBUS_SESSION_BUS_ADDRESS:-}}" ] && [ -S "${{XDG_RUNTIME_DIR:-/nonexistent}}/bus" ]; then
+    DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+    export DBUS_SESSION_BUS_ADDRESS
+fi
+log={log}
+mkdir -p "$(dirname "$log")"
+if [ -f "$log" ] && [ "$(wc -c < "$log")" -gt {LOG_ROTATE_BYTES} ]; then
+    mv -f "$log" "$log.old"
+fi
+exec {exec} >>"$log" 2>&1
+"#,
+        log = shell_words::quote(&log.to_string_lossy()),
+    )
+}
+
+fn dinit_service_path() -> PathBuf {
+    config_home().join("dinit.d").join(NAME)
+}
+
+fn dinit_service_text() -> String {
+    format!(
+        "{MARKER}
+# The Proton Drive for Linux daemon, which mounts ~/ProtonDrive. Its output
+# goes to {log}.
+type = process
+command = /bin/sh {script}
+restart = true
+restart-delay = {delay}
+restart-limit-count = 0
+smooth-recovery = true
+stop-timeout = {stop}
+",
+        log = log_path().display(),
+        script = dinit_quote(&launch_script_path().to_string_lossy()),
+        delay = RESTART_DELAY.as_secs(),
+        stop = STOP_TIMEOUT.as_secs(),
+    )
+}
+
+/// The waits-for.d directory of the user's dinit `boot` service, where a link
+/// starts a service on login.
+fn dinit_boot_dir() -> Option<PathBuf> {
+    let dirs = std::iter::once(config_home().join("dinit.d"))
+        .chain(DINIT_SYSTEM_DIRS.iter().map(PathBuf::from));
+    for dir in dirs {
+        let Ok(text) = std::fs::read_to_string(dir.join("boot")) else {
+            continue;
+        };
+        return waits_for_dir(&text).map(|d| dir.join(d));
+    }
+    None
+}
+
+/// The `waits-for.d` setting of a dinit service description.
+fn waits_for_dir(description: &str) -> Option<String> {
+    description.lines().find_map(|line| {
+        let line = line.split('#').next().unwrap_or("").trim();
+        let value = line.strip_prefix("waits-for.d")?.trim_start();
+        let value = value
+            .strip_prefix(':')
+            .or_else(|| value.strip_prefix('='))?
+            .trim();
+        let value = value.trim_matches('"');
+        (!value.is_empty()).then(|| value.to_string())
+    })
+}
+
+/// The service directory for runit and s6: a `run` script that starts the
+/// launch script. It is built under a dot name the scanners ignore and renamed
+/// into place, starting with a `down` file so it only runs when asked to.
+fn ensure_service_dir(manager: &Manager, scandir: &Path) -> std::io::Result<()> {
+    let service = scandir.join(NAME);
+    let run = format!(
+        "#!/bin/sh\n{MARKER}\nexec /bin/sh {} 2>&1\n",
+        shell_words::quote(&launch_script_path().to_string_lossy())
+    );
+    if service.is_dir() {
+        write_ours(&service.join("run"), &run, 0o755)?;
+        return Ok(());
+    }
+    let staging = scandir.join(format!(".{NAME}.new"));
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(&staging)?;
+    std::fs::write(staging.join("down"), b"")?;
+    write_ours(&staging.join("run"), &run, 0o755)?;
+    std::fs::rename(&staging, &service)?;
+    if let Manager::S6(_) = manager {
+        // s6-svscan only scans on its timer or when told to.
+        run_quiet("s6-svscanctl", &["-a"], Some(scandir));
+    }
+    Ok(())
+}
+
+/// Wait for runit or s6 to pick up a new service directory, so the control
+/// commands that follow have a supervisor to talk to. runsvdir scans every
+/// five seconds.
+fn wait_supervised(manager: &Manager, service: &Path) {
+    let ready = || match manager {
+        Manager::Runit(_) => service.join("supervise/ok").exists(),
+        Manager::S6(_) => run_quiet("s6-svok", &[], Some(service)),
+        _ => true,
+    };
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !ready() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+fn autostart_path() -> PathBuf {
+    config_home()
+        .join("autostart")
+        .join("io.narl.proton-drive-linux-daemon.desktop")
+}
+
+fn autostart_text() -> String {
+    let mut argv = pdfs_command();
+    argv.push("supervise".into());
+    let exec = argv
+        .iter()
+        .map(|a| desktop_quote(&a.to_string_lossy()))
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        "{MARKER}
+[Desktop Entry]
+Type=Application
+Name=Proton Drive for Linux (background service)
+Comment=Mounts Proton Drive and keeps it in sync
+Exec={exec}
+Icon=io.narl.proton-drive-linux
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+"
+    )
+}
+
+// ---------------------------------------------------------------- detection
+
+/// The control socket of the user's dinit, where `dinitctl --user` looks.
+fn dinit_socket() -> Option<PathBuf> {
+    let candidates = [
+        std::env::var_os("XDG_RUNTIME_DIR")
+            .filter(|d| !d.is_empty())
+            .map(|d| PathBuf::from(d).join("dinitctl")),
+        home().map(|h| h.join(".dinitctl")),
+    ];
+    candidates.into_iter().flatten().find(|p| {
+        use std::os::unix::fs::FileTypeExt as _;
+        p.metadata().is_ok_and(|m| m.file_type().is_socket())
+    })
+}
+
+/// The directory the user's runsvdir supervises.
+fn runit_dir() -> Option<PathBuf> {
+    let configured = [SERVICE_DIR_ENV, "SVDIR"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .find(|d| d.is_dir());
+    configured.or_else(|| {
+        own_processes("runsvdir")
+            .into_iter()
+            .find_map(|(pid, args)| {
+                // runsvdir [-P] dir [log]
+                let dir = args.iter().find(|a| !a.starts_with('-'))?;
+                resolve_against_cwd(pid, dir)
+            })
+    })
+}
+
+/// The scan directory of the user's s6-svscan.
+fn s6_scandir() -> Option<PathBuf> {
+    let configured = std::env::var_os(SERVICE_DIR_ENV)
+        .map(PathBuf::from)
+        .filter(|d| d.is_dir());
+    configured.or_else(|| {
+        own_processes("s6-svscan")
+            .into_iter()
+            .find_map(|(pid, args)| match s6_scandir_arg(&args) {
+                Some(dir) => resolve_against_cwd(pid, &dir),
+                // Without an argument, s6-svscan scans its working directory.
+                None => std::fs::read_link(format!("/proc/{pid}/cwd")).ok(),
+            })
+    })
+}
+
+/// The directory argument of an s6-svscan command line (without argv[0]).
+fn s6_scandir_arg(args: &[String]) -> Option<String> {
+    let mut dir = None;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            // Options whose value can be the next argument.
+            "-c" | "-C" | "-L" | "-t" | "-d" | "-X" => {
+                args.next();
+            }
+            a if a.starts_with('-') => {}
+            a => dir = Some(a.to_string()),
+        }
+    }
+    dir
+}
+
+fn resolve_against_cwd(pid: u32, dir: &str) -> Option<PathBuf> {
+    let path = Path::new(dir);
+    let path = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::fs::read_link(format!("/proc/{pid}/cwd"))
+            .ok()?
+            .join(path)
+    };
+    path.is_dir().then_some(path)
+}
+
+/// This user's processes named `name`, with their arguments after argv[0].
+fn own_processes(name: &str) -> Vec<(u32, Vec<String>)> {
+    use std::os::unix::fs::MetadataExt as _;
+    let uid = unsafe { libc::getuid() };
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for entry in entries.flatten() {
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|s| s.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        if !entry.metadata().is_ok_and(|m| m.uid() == uid) {
+            continue;
+        }
+        let Ok(cmdline) = std::fs::read(entry.path().join("cmdline")) else {
+            continue;
+        };
+        let mut argv = cmdline
+            .split(|b| *b == 0)
+            .filter(|a| !a.is_empty())
+            .map(|a| String::from_utf8_lossy(a).into_owned());
+        let Some(argv0) = argv.next() else { continue };
+        if Path::new(&argv0).file_name().is_some_and(|n| n == name) {
+            found.push((pid, argv.collect()));
+        }
+    }
+    found.sort();
+    found
+}
+
+// ------------------------------------------------------- builtin supervisor
+
+/// Lock file of the running `pdfs supervise`; holds its process id.
+fn supervisor_lock_path() -> PathBuf {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(cache_home);
+    dir.join("proton-drive-linux").join("supervise.lock")
+}
+
+/// Whether `pdfs supervise` runs: it holds an exclusive lock on its lock file
+/// for as long as it lives, which a stale process id cannot fake.
+fn builtin_running() -> bool {
+    let Ok(file) = std::fs::File::open(supervisor_lock_path()) else {
+        return false;
+    };
+    use std::os::fd::AsRawFd as _;
+    // Closing the file drops a lock this took.
+    (unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) }) != 0
+}
+
+fn builtin_start() -> bool {
+    if builtin_running() {
+        return true;
+    }
+    if let Err(e) = ensure_launch_script() {
+        tracing::warn!("cannot write the daemon's launch script: {e}");
+        return false;
+    }
+    let argv = pdfs_command();
+    let mut command = Command::new(&argv[0]);
+    command
+        .args(&argv[1..])
+        .arg("supervise")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // Its own session, so closing the terminal or the app that started it
+    // does not take it down.
+    unsafe {
+        command.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    match command.spawn() {
+        Ok(mut child) => {
+            // Reap it if it exits while this process still runs.
+            std::thread::spawn(move || child.wait());
+        }
+        Err(e) => {
+            tracing::warn!("cannot start pdfs supervise: {e}");
+            return false;
+        }
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        if builtin_running() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    tracing::warn!("pdfs supervise did not start");
+    false
+}
+
+fn builtin_stop() -> bool {
+    if !builtin_running() {
+        return true;
+    }
+    let pid = std::fs::read_to_string(supervisor_lock_path())
+        .ok()
+        .and_then(|s| s.trim().parse::<libc::pid_t>().ok());
+    let Some(pid) = pid.filter(|p| *p > 0) else {
+        tracing::warn!("pdfs supervise runs, but its lock file names no process");
+        return false;
+    };
+    unsafe { libc::kill(pid, libc::SIGTERM) };
+    let deadline = Instant::now() + STOP_TIMEOUT + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if !builtin_running() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    tracing::warn!(pid, "pdfs supervise did not stop");
+    false
+}
+
+static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn request_stop(_: libc::c_int) {
+    STOP_REQUESTED.store(true, Ordering::SeqCst);
+}
+
+/// Run the daemon and start it again whenever it exits, until SIGTERM, SIGINT
+/// or SIGHUP, which are passed on to it. This is `pdfs supervise`, the service
+/// manager for systems without one for user services (sysvinit, or none
+/// running for the user). Returns at once when another one runs.
+pub fn supervise() -> std::io::Result<()> {
+    use std::os::fd::AsRawFd as _;
+    let lock_path = supervisor_lock_path();
+    if let Some(dir) = lock_path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(&lock_path)?;
+    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        let mut pid = String::new();
+        let _ = lock.read_to_string(&mut pid);
+        eprintln!("pdfs supervise already runs (process {})", pid.trim());
+        return Ok(());
+    }
+    lock.set_len(0)?;
+    lock.rewind()?;
+    writeln!(lock, "{}", std::process::id())?;
+
+    for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+        unsafe {
+            libc::signal(
+                signal,
+                request_stop as extern "C" fn(libc::c_int) as libc::sighandler_t,
+            )
+        };
+    }
+    ensure_launch_script()?;
+    let script = launch_script_path();
+    while !STOP_REQUESTED.load(Ordering::SeqCst) {
+        let mut child = match Command::new("/bin/sh")
+            .arg(&script)
+            .stdin(Stdio::null())
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(e) => {
+                tracing::warn!("cannot start the daemon: {e}");
+                pause(RESTART_DELAY);
+                continue;
+            }
+        };
+        let status = loop {
+            if STOP_REQUESTED.load(Ordering::SeqCst) {
+                unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
+                let deadline = Instant::now() + STOP_TIMEOUT;
+                while Instant::now() < deadline {
+                    if child.try_wait()?.is_some() {
+                        return Ok(());
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                tracing::warn!("the daemon did not stop in time; killing it");
+                let _ = child.kill();
+                let _ = child.wait();
+                return Ok(());
+            }
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        };
+        tracing::warn!(%status, "the daemon exited; starting it again in {}s", RESTART_DELAY.as_secs());
+        pause(RESTART_DELAY);
+    }
+    Ok(())
+}
+
+/// Sleep, returning early when a stop is requested.
+fn pause(duration: Duration) {
+    let deadline = Instant::now() + duration;
+    while Instant::now() < deadline && !STOP_REQUESTED.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+// ----------------------------------------------------------------- helpers
+
+/// Calls for a named [`crate::config::instance`] do nothing, so a test
+/// account never touches the user's own daemon.
+fn skip() -> bool {
+    if crate::config::instance().is_some() {
+        tracing::debug!("not controlling the service for a named instance");
+        return true;
+    }
+    false
+}
+
+/// Run one `systemctl --user <args> proton-drive.service`, returning whether it
+/// succeeded. Failures are logged.
+fn systemctl(args: &[&str]) -> bool {
+    let mut full = vec!["--user"];
+    full.extend_from_slice(args);
+    full.push(SERVICE);
+    run_logged("systemctl", &full, None)
 }
 
 /// Like [`systemctl`] but treats a non-zero exit as a plain `false` answer
 /// rather than a failure to log. For query verbs (`is-active`, `is-failed`)
 /// where "no" is the normal, expected result.
 fn systemctl_query(args: &[&str]) -> bool {
-    if crate::config::instance().is_some() {
-        return false;
+    let mut full = vec!["--user"];
+    full.extend_from_slice(args);
+    full.push(SERVICE);
+    run_quiet("systemctl", &full, None)
+}
+
+fn dinitctl(args: &[&str]) -> bool {
+    let mut full = vec!["--user", "--quiet"];
+    full.extend_from_slice(args);
+    run_logged("dinitctl", &full, None)
+}
+
+fn dinitctl_query(args: &[&str]) -> bool {
+    let mut full = vec!["--user", "--quiet"];
+    full.extend_from_slice(args);
+    run_quiet("dinitctl", &full, None)
+}
+
+/// Hand the session's display and bus to the user's dinit, which services
+/// started from then on inherit; a dinit started before the desktop has none
+/// of them. The keyring may need them to show its unlock prompt.
+fn dinit_push_environment() {
+    let vars: Vec<String> = [
+        "DISPLAY",
+        "WAYLAND_DISPLAY",
+        "XAUTHORITY",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "XDG_CURRENT_DESKTOP",
+        "XDG_SESSION_TYPE",
+    ]
+    .iter()
+    .filter_map(|name| {
+        std::env::var(name)
+            .ok()
+            .filter(|v| !v.is_empty())
+            .map(|v| format!("{name}={v}"))
+    })
+    .collect();
+    if !vars.is_empty() {
+        let mut args = vec!["setenv"];
+        args.extend(vars.iter().map(String::as_str));
+        dinitctl_query(&args);
     }
-    Command::new("systemctl")
-        .arg("--user")
-        .args(args)
-        .arg(SERVICE)
+}
+
+fn run_logged(program: &str, args: &[&str], path: Option<&Path>) -> bool {
+    let ok = command(program, args, path)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+        .is_ok_and(|s| s.success());
+    if !ok {
+        tracing::warn!(program, args = ?args, path = ?path, "service command failed");
+    }
+    ok
 }
 
-/// Enable the service so it survives reboots/logins, and bring it up now.
-/// Called on successful login.
-///
-/// `restart` rather than `enable --now`: the unit may already be active but
-/// parked in the daemon's login-wait backoff (`pdfs daemon` sleeps between
-/// keyring checks). `--now` is a no-op on an active unit, so the daemon would
-/// keep sleeping and the mount would not appear until the next poll fired.
-/// Restarting makes the new session take effect immediately, and starts the
-/// unit when it is not running at all. `reenable` for the reason given on
-/// [`enable`].
-pub fn enable_start() -> bool {
-    let enabled = systemctl(&["reenable"]);
-    systemctl(&["restart"]) && enabled
+fn run_quiet(program: &str, args: &[&str], path: Option<&Path>) -> bool {
+    command(program, args, path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
-/// Stop the running mount without disabling it. Called by the tray's
-/// "Disconnect": the next login (or reboot) brings it back.
-pub fn stop() -> bool {
-    systemctl(&["stop"])
+fn output(program: &str, args: &[&str], path: Option<&Path>) -> Option<String> {
+    let out = command(program, args, path)
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// Restart the unit now. Used by a front-end "Retry" action when the mount has
-/// failed and the user wants to bring it back without re-logging-in.
-pub fn restart() -> bool {
-    systemctl(&["restart"])
+fn command(program: &str, args: &[&str], path: Option<&Path>) -> Command {
+    let mut command = Command::new(program);
+    command.args(args);
+    if let Some(path) = path {
+        command.arg(path);
+    }
+    command.stdin(Stdio::null());
+    command
 }
 
-/// Whether the unit currently reports `active` (running, or starting up).
-/// `systemctl is-active` exits 0 only while the unit is active, so a front-end
-/// can use this to tell "service still coming up" from "service is down".
-pub fn is_active() -> bool {
-    systemctl_query(&["is-active"])
+fn logged(result: std::io::Result<()>, what: &str) -> bool {
+    match result {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!("cannot {what}: {e}");
+            false
+        }
+    }
 }
 
-/// Whether the unit is in the `failed` state. `systemctl is-failed` exits 0
-/// only when the unit has failed, letting a front-end show an actionable error
-/// (with Retry) rather than an indefinite "connecting…" spinner.
-pub fn is_failed() -> bool {
-    systemctl_query(&["is-failed"])
+fn remove_if_exists(path: &Path) -> bool {
+    match std::fs::remove_file(path) {
+        Ok(()) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+        Err(e) => {
+            tracing::warn!(path = %path.display(), "cannot remove: {e}");
+            false
+        }
+    }
 }
 
-/// Whether the unit is enabled to start on login/boot. `systemctl is-enabled`
-/// exits 0 only for an enabled unit, so the Settings page can render the
-/// "Start on login" switch in its true state.
-pub fn is_enabled() -> bool {
-    systemctl_query(&["is-enabled"])
+#[derive(Debug, PartialEq, Eq)]
+enum Written {
+    Unchanged,
+    Updated,
+    /// The file exists without [`MARKER`]; it was left alone.
+    Foreign,
 }
 
-/// Enable the service so it auto-starts on future logins, without necessarily
-/// starting it now beyond what `enable` does. Used by the Settings "Start on
-/// login" switch; pairs with [`disable`](disable).
-///
-/// `reenable` rather than `enable`: older installs were enabled
-/// into `default.target.wants`, and a plain `enable` would add the new
-/// `graphical-session.target.wants` link while leaving the old one to start the
-/// unit too early. `reenable` drops every existing link and recreates them from
-/// the current `[Install]` section.
-pub fn enable() -> bool {
-    systemctl(&["reenable"])
+fn is_ours(text: &str) -> bool {
+    text.lines().any(|line| line == MARKER)
 }
 
-/// Disable auto-start without stopping the running mount. Used by the Settings
-/// "Start on login" switch turning off; the current session stays mounted.
-pub fn disable() -> bool {
-    systemctl(&["disable"])
+/// Write `text` to `path` (atomically, with `mode`) unless the file is there
+/// already with that text, or is someone else's.
+fn write_ours(path: &Path, text: &str, mode: u32) -> std::io::Result<Written> {
+    match std::fs::read(path) {
+        Ok(old) if old == text.as_bytes() => return Ok(Written::Unchanged),
+        Ok(old) if !is_ours(&String::from_utf8_lossy(&old)) => return Ok(Written::Foreign),
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let dir = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let tmp = dir.join(format!(
+        ".{}.tmp{}",
+        path.file_name()
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default(),
+        std::process::id()
+    ));
+    std::fs::write(&tmp, text)?;
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode))?;
+    std::fs::rename(&tmp, path)?;
+    Ok(Written::Updated)
 }
 
-/// Disable the service so it no longer auto-starts, and stop it now. Called on
-/// logout.
-pub fn disable_stop() -> bool {
-    systemctl(&["disable", "--now"])
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+}
+
+fn xdg(var: &str, fallback: &str) -> PathBuf {
+    std::env::var_os(var)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home().unwrap_or_else(|| PathBuf::from("/")).join(fallback))
+}
+
+fn config_home() -> PathBuf {
+    xdg("XDG_CONFIG_HOME", ".config")
+}
+
+fn data_home() -> PathBuf {
+    xdg("XDG_DATA_HOME", ".local/share")
+}
+
+fn state_home() -> PathBuf {
+    xdg("XDG_STATE_HOME", ".local/state")
+}
+
+fn cache_home() -> PathBuf {
+    xdg("XDG_CACHE_HOME", ".cache")
+}
+
+/// One `ExecStart=` argument: quoted, with systemd's specifiers and variables
+/// escaped.
+fn systemd_quote(arg: &str) -> String {
+    let escaped = arg
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('%', "%%")
+        .replace('$', "$$");
+    format!("\"{escaped}\"")
+}
+
+/// One argument of a dinit `command`: quoted, with variable substitution
+/// escaped.
+fn dinit_quote(arg: &str) -> String {
+    let escaped = arg
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('$', "$$");
+    format!("\"{escaped}\"")
+}
+
+/// One argument of a desktop entry's `Exec`: quoted per the Desktop Entry
+/// specification, then escaped as a string value, with field codes escaped.
+fn desktop_quote(arg: &str) -> String {
+    let mut quoted = String::from("\"");
+    for c in arg.chars() {
+        if matches!(c, '"' | '`' | '$' | '\\') {
+            quoted.push('\\');
+        }
+        quoted.push(c);
+    }
+    quoted.push('"');
+    quoted.replace('\\', "\\\\").replace('%', "%%")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn systemd_quoting_escapes_specifiers_and_variables() {
+        assert_eq!(
+            systemd_quote("/home/a b/x%y$z\"q"),
+            r#""/home/a b/x%%y$$z\"q""#
+        );
+    }
+
+    #[test]
+    fn dinit_quoting_escapes_variables() {
+        assert_eq!(dinit_quote("/a b/$HOME\\x"), r#""/a b/$$HOME\\x""#);
+    }
+
+    #[test]
+    fn desktop_quoting_follows_the_spec() {
+        assert_eq!(desktop_quote("/a b/c"), r#""/a b/c""#);
+        assert_eq!(desktop_quote("/x$y"), r#""/x\\$y""#);
+        assert_eq!(desktop_quote("100%"), r#""100%%""#);
+    }
+
+    #[test]
+    fn waits_for_dir_reads_both_separators() {
+        assert_eq!(
+            waits_for_dir("type = internal\nwaits-for.d: ./boot.d/\n").as_deref(),
+            Some("./boot.d/")
+        );
+        assert_eq!(
+            waits_for_dir("waits-for.d = \"boot.d\" # links\n").as_deref(),
+            Some("boot.d")
+        );
+        assert_eq!(waits_for_dir("type = internal\n"), None);
+    }
+
+    #[test]
+    fn s6_scandir_skips_option_values() {
+        let args = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
+        assert_eq!(
+            s6_scandir_arg(&args("-c 500 -t5000 /home/u/service")).as_deref(),
+            Some("/home/u/service")
+        );
+        assert_eq!(s6_scandir_arg(&args("-c 500")), None);
+    }
+
+    #[test]
+    fn systemd_unit_runs_the_command() {
+        let text = systemd_unit_text();
+        assert!(text.starts_with(MARKER));
+        assert_eq!(
+            text.lines().filter(|l| l.starts_with("ExecStart=")).count(),
+            1
+        );
+        assert!(
+            text.lines()
+                .any(|l| l.starts_with("ExecStart=") && l.ends_with(" \"daemon\""))
+        );
+    }
+
+    #[test]
+    fn write_ours_leaves_foreign_files_alone() {
+        let dir = std::env::temp_dir().join(format!("pdfs-service-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("unit");
+        assert_eq!(
+            write_ours(&path, &format!("{MARKER}\na\n"), 0o644).unwrap(),
+            Written::Updated
+        );
+        assert_eq!(
+            write_ours(&path, &format!("{MARKER}\na\n"), 0o644).unwrap(),
+            Written::Unchanged
+        );
+        assert_eq!(
+            write_ours(&path, &format!("{MARKER}\nb\n"), 0o644).unwrap(),
+            Written::Updated
+        );
+        std::fs::write(&path, "mine\n").unwrap();
+        assert_eq!(
+            write_ours(&path, &format!("{MARKER}\nc\n"), 0o644).unwrap(),
+            Written::Foreign
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "mine\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

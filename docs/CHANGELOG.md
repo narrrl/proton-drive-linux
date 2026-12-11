@@ -11,6 +11,14 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Added
+
+- **Runs without systemd.** The background service now runs under dinit (`dinit --user`), runit or
+  s6 when the session has one of them instead of systemd, and under the new `pdfs supervise`
+  everywhere else, sysvinit and OpenRC included. Sign-in, the tray's Connect and Disconnect, and
+  **Start on login** work the same under each. `pdfs service` starts, stops and reports on it;
+  [Service managers](INSTALL.md#service-managers) has the details.
+
 ### Changed
 
 - **The read path moves into `pdfs-vfs`.** Ranged reads of a revision, the block ring, the

@@ -234,6 +234,9 @@ fn main() -> glib::ExitCode {
         .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
         .build();
     app.connect_startup(|_| {
+        // Point a service written earlier at this copy, which an AppImage
+        // manager may have moved.
+        std::thread::spawn(service::refresh);
         load_resources("/de/nils/protondrivelinux/style.css");
         if let Ok(dirs) = AppDirs::new() {
             set_app_theme(dirs.load_config().app_theme());

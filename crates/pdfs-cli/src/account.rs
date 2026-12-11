@@ -171,7 +171,8 @@ pub(super) fn cmd_lock(forget: bool) -> Result<()> {
     // "locked" would otherwise suggest the mount stopped.
     if service::is_active() {
         println!(
-            "The running daemon keeps its keys until it restarts: `systemctl --user restart proton-drive`."
+            "The running daemon keeps its keys until it restarts: `{}`.",
+            service::manager().restart_hint()
         );
     }
     Ok(())

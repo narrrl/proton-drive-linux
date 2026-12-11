@@ -608,6 +608,9 @@ fn main() -> Result<()> {
     if let Err(e) = pdfs_core::config::restrict_socket(&tray_sock) {
         tracing::warn!(error = %e, "could not restrict tray socket permissions");
     }
+    // Point a service written earlier at this copy, which an AppImage manager
+    // may have moved.
+    std::thread::spawn(service::refresh);
 
     // The app asks the tray to leave through its socket, when the user hides
     // the icon from Preferences or stops Proton Drive, and to read its
