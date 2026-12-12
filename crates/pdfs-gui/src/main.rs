@@ -12,7 +12,6 @@
 
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -397,17 +396,13 @@ fn open_folder(mountpoint: &Path) {
 }
 
 /// Launch (or, since it's `SingleMainWindow`, raise) the desktop app with
-/// `args`. The app binary lives next to the tray binary; fall back to the bare
-/// name so a PATH install still works.
+/// `args`: the app next to the tray binary, the bare name for a PATH install,
+/// or through the AppImage the tray runs from (see [`service::program`]).
 fn open_manager(args: &[&str]) {
-    let exe = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.join("pdfs-app")))
-        .filter(|p| p.exists())
-        .unwrap_or_else(|| PathBuf::from("pdfs-app"));
-    match Command::new(&exe).args(args).spawn() {
+    let mut command = service::program("pdfs-app");
+    match command.args(args).spawn() {
         Ok(child) => pdfs_core::opener::reap(child),
-        Err(e) => tracing::error!("failed to launch {}: {e}", exe.display()),
+        Err(e) => tracing::error!("failed to launch {:?}: {e}", command.get_program()),
     }
 }
 

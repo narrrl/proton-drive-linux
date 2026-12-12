@@ -201,7 +201,7 @@ The app, the tray and `pdfs service` use whichever manager the session has, in t
 | Manager | Service | Start on login |
 |---|---|---|
 | systemd | `proton-drive.service` (from the package, else written to `~/.config/systemd/user`) | `systemctl --user enable` |
-| dinit (`dinit --user`, e.g. Artix with turnstile) | `~/.config/dinit.d/proton-drive` | a link in the `boot` service's `waits-for.d` directory |
+| dinit (`dinit --user`, e.g. Artix with turnstile) | `~/.config/dinit.d/proton-drive` | a link in the `boot` service's `waits-for.d` directory; without one, add `waits-for = proton-drive` to `boot` yourself |
 | runit (a `runsvdir` you run, or `$SVDIR`) | `<dir>/proton-drive` | no `down` file in that directory |
 | s6 (an `s6-svscan` you run) | `<scandir>/proton-drive` | no `down` file in that directory |
 | none of these (sysvinit, OpenRC, …) | `pdfs supervise`, which restarts the daemon when it exits | `~/.config/autostart/io.narl.proton-drive-linux-daemon.desktop` |
@@ -213,9 +213,12 @@ daemon's output goes to `~/.local/state/proton-drive-linux/daemon.log`.
 ```bash
 pdfs service status     # the manager in use, and whether the daemon runs
 pdfs service enable     # start it on login
-pdfs service restart    # start it now, or restart it
+pdfs service start      # start it now; a running daemon is left alone
+pdfs service restart    # restart it, or start it
 pdfs service stop
 ```
+
+A named instance (`PDFS_INSTANCE`) has no background service; run `pdfs daemon` for it by hand.
 
 The autostart entry `pdfs supervise` uses only runs in a desktop session. On a machine without one,
 start `pdfs supervise &` from your shell profile instead.

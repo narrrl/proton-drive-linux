@@ -150,7 +150,7 @@ fn emit_json(response: &CtlResponse) -> Result<bool> {
 /// `pdfs service` actions.
 #[derive(Subcommand)]
 enum ServiceAction {
-    /// Start the daemon now.
+    /// Start the daemon now; a running one is left alone.
     Start,
     /// Stop the daemon; the mount goes away.
     Stop,
@@ -1634,8 +1634,15 @@ mod unshare_tests {
 }
 
 fn cmd_service(action: ServiceAction) -> Result<()> {
+    if let Some(instance) = pdfs_core::config::instance() {
+        bail!(
+            "the background service is not controlled for the named instance `{instance}`; \
+             run `pdfs daemon` for it by hand"
+        );
+    }
     let ok = match action {
-        ServiceAction::Start | ServiceAction::Restart => service::restart(),
+        ServiceAction::Start => service::start(),
+        ServiceAction::Restart => service::restart(),
         ServiceAction::Stop => service::stop(),
         ServiceAction::Enable => service::enable(),
         ServiceAction::Disable => service::disable(),

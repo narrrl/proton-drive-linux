@@ -212,6 +212,22 @@ pub fn stop() -> bool {
     }
 }
 
+/// Start the service when it is not running; a running daemon is left alone,
+/// so its mount and transfers carry on. `pdfs service start`.
+pub fn start() -> bool {
+    if skip() {
+        return false;
+    }
+    match manager() {
+        Manager::Systemd => {
+            ensure_definition();
+            systemctl(&["start"])
+        }
+        _ if is_active() => true,
+        _ => restart(),
+    }
+}
+
 /// Restart the service now, or start it when it is not running. Used by a
 /// front-end "Retry" action when the mount has failed.
 pub fn restart() -> bool {
@@ -294,15 +310,27 @@ pub fn is_enabled() -> bool {
         Manager::Systemd => systemctl_query(&["is-enabled"]),
         Manager::Dinit => match dinit_boot_dir() {
             Some(dir) => dir.join(NAME).symlink_metadata().is_ok(),
-            None => false,
+            None => dinit_boot().is_some_and(|(_, text)| names_dependency(&text)),
         },
         Manager::Runit(dir) | Manager::S6(dir) => {
             let service = dir.join(NAME);
             service.join("run").exists() && !service.join("down").exists()
         }
-        Manager::Builtin => std::fs::read_to_string(autostart_path())
-            .is_ok_and(|text| !text.lines().any(|l| l.trim() == "Hidden=true")),
+        Manager::Builtin => {
+            std::fs::read_to_string(autostart_path()).is_ok_and(|text| !autostart_turned_off(&text))
+        }
     }
+}
+
+/// Whether a desktop entry in an autostart directory is switched off, which
+/// desktops do with either key.
+fn autostart_turned_off(entry: &str) -> bool {
+    entry.lines().any(|line| {
+        matches!(
+            line.trim(),
+            "Hidden=true" | "X-GNOME-Autostart-enabled=false"
+        )
+    })
 }
 
 /// Enable the service so it starts on future logins. Used by the Settings
@@ -330,9 +358,21 @@ pub fn enable() -> bool {
                     .and_then(|()| std::os::unix::fs::symlink(dinit_service_path(), &link));
                 logged(made, "link the dinit service into boot")
             }
-            // No boot service with a waits-for.d directory to link into: let
-            // dinitctl find where (it also starts the service).
-            None => dinitctl(&["enable", NAME]),
+            // No boot service with a waits-for.d directory to link into.
+            // dinitctl enables the service in the running dinit (and starts
+            // it), but cannot make that last past this login, so the answer is
+            // whether the boot service already names it.
+            None => {
+                dinitctl_query(&["enable", NAME]);
+                let enabled = is_enabled();
+                if !enabled {
+                    tracing::warn!(
+                        "dinit's boot service has no waits-for.d directory, so {NAME} cannot be \
+                         started on login from here; add `waits-for = {NAME}` to the boot service"
+                    );
+                }
+                enabled
+            }
         },
         Manager::Runit(dir) | Manager::S6(dir) => remove_if_exists(&dir.join(NAME).join("down")),
         Manager::Builtin => logged(
@@ -404,6 +444,9 @@ pub fn refresh() {
     if skip() {
         return;
     }
+    if let Err(e) = ensure_tray_autostart() {
+        tracing::warn!("cannot write the tray's autostart entry: {e}");
+    }
     let exists = match manager() {
         Manager::Systemd => config_home().join("systemd/user").join(SERVICE).exists(),
         Manager::Dinit => dinit_service_path().exists(),
@@ -425,14 +468,60 @@ pub fn log_path() -> PathBuf {
 /// AppImage itself (the files inside move with every run), otherwise the
 /// `pdfs` next to the running program, or `pdfs` from PATH.
 pub fn pdfs_command() -> Vec<OsString> {
-    if let Some(appimage) = std::env::var_os("APPIMAGE").filter(|p| Path::new(p).is_file()) {
-        return vec![appimage, "pdfs".into()];
+    program_argv("pdfs")
+}
+
+/// The AppImage this program runs from, if it runs from one. `APPIMAGE` alone
+/// does not say so: every process an AppImage starts inherits it (a terminal,
+/// an editor), so a `pdfs` from a package run in such a terminal would see the
+/// other AppImage's. It counts only when this program lies inside `APPDIR`, the
+/// AppImage's own mount.
+pub fn appimage() -> Option<PathBuf> {
+    appimage_of(
+        std::env::var_os("APPIMAGE").map(PathBuf::from),
+        std::env::var_os("APPDIR").map(PathBuf::from),
+        &std::env::current_exe().ok()?,
+    )
+}
+
+/// [`appimage`], given `APPIMAGE`, `APPDIR` and the running program.
+fn appimage_of(appimage: Option<PathBuf>, appdir: Option<PathBuf>, exe: &Path) -> Option<PathBuf> {
+    let appimage = appimage.filter(|p| p.is_file())?;
+    let appdir = appdir
+        .filter(|d| !d.as_os_str().is_empty())?
+        .canonicalize()
+        .ok()?;
+    let exe = exe.canonicalize().ok()?;
+    exe.starts_with(&appdir).then_some(appimage)
+}
+
+/// The command that runs the bundled program `name` (`pdfs`, `pdfs-app`,
+/// `pdfs-tray`), without its arguments: see [`pdfs_command`].
+fn program_argv(name: &str) -> Vec<OsString> {
+    if let Some(appimage) = appimage() {
+        return vec![appimage.into_os_string(), name.into()];
     }
     let sibling = std::env::current_exe()
         .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join("pdfs")))
+        .and_then(|exe| exe.parent().map(|dir| dir.join(name)))
         .filter(|p| p.is_file());
-    vec![sibling.map_or_else(|| "pdfs".into(), PathBuf::into_os_string)]
+    vec![sibling.map_or_else(|| name.into(), PathBuf::into_os_string)]
+}
+
+/// A command that starts the bundled program `name` (`pdfs-app`, `pdfs-tray`)
+/// as a process that may outlive this one. Inside an AppImage it goes through
+/// the AppImage, which mounts itself afresh, from `/`: the binaries and the
+/// working directory in this process's mount go away when the program that
+/// made the mount exits. Otherwise the `name` next to the running program, or
+/// `name` from PATH.
+pub fn program(name: &str) -> Command {
+    let argv = program_argv(name);
+    let mut command = Command::new(&argv[0]);
+    command.args(&argv[1..]);
+    if appimage().is_some() {
+        command.current_dir("/");
+    }
+    command
 }
 
 // ------------------------------------------------------------- definitions
@@ -457,9 +546,10 @@ fn ensure_definition() {
             ensure_launch_script().and_then(|()| ensure_service_dir(manager(), dir))
         }
         Manager::Builtin => ensure_launch_script().and_then(|()| {
-            // Keep an existing autostart entry pointing at the current path.
+            // Keep an existing autostart entry pointing at the current path,
+            // unless the desktop switched it off.
             let path = autostart_path();
-            if path.exists() {
+            if std::fs::read_to_string(&path).is_ok_and(|text| !autostart_turned_off(&text)) {
                 write_ours(&path, &autostart_text(), 0o644)?;
             }
             Ok(())
@@ -475,14 +565,28 @@ fn ensure_definition() {
 
 fn ensure_systemd_unit() -> std::io::Result<()> {
     let unit = config_home().join("systemd/user").join(SERVICE);
-    let data_unit = data_home().join("systemd/user").join(SERVICE);
-    if !unit.exists()
-        && (data_unit.exists()
-            || SYSTEMD_UNIT_DIRS
-                .iter()
-                .any(|d| Path::new(d).join(SERVICE).exists()))
-    {
-        // A package (or the user) installed the unit.
+    let installed = data_home().join("systemd/user").join(SERVICE).exists()
+        || SYSTEMD_UNIT_DIRS
+            .iter()
+            .any(|d| Path::new(d).join(SERVICE).exists());
+    let ours = match std::fs::read_to_string(&unit) {
+        Ok(text) if !is_ours(&text) => return Ok(()), // the user's own
+        Ok(_) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(e),
+    };
+    if installed {
+        // A package (or install.sh) installed the unit. One written here
+        // earlier, say by an AppImage, would keep overriding it: remove it, and
+        // move "start on login" over to the installed one.
+        if ours {
+            let enabled = systemctl_query(&["is-enabled"]);
+            std::fs::remove_file(&unit)?;
+            run_quiet("systemctl", &["--user", "daemon-reload"], None);
+            if enabled {
+                systemctl(&["reenable"]);
+            }
+        }
         return Ok(());
     }
     if write_ours(&unit, &systemd_unit_text(), 0o644)? == Written::Updated {
@@ -586,32 +690,52 @@ stop-timeout = {stop}
     )
 }
 
+/// The user's dinit `boot` service: the directory its description is in, and
+/// the description.
+fn dinit_boot() -> Option<(PathBuf, String)> {
+    std::iter::once(config_home().join("dinit.d"))
+        .chain(DINIT_SYSTEM_DIRS.iter().map(PathBuf::from))
+        .find_map(|dir| {
+            let text = std::fs::read_to_string(dir.join("boot")).ok()?;
+            Some((dir, text))
+        })
+}
+
 /// The waits-for.d directory of the user's dinit `boot` service, where a link
 /// starts a service on login.
 fn dinit_boot_dir() -> Option<PathBuf> {
-    let dirs = std::iter::once(config_home().join("dinit.d"))
-        .chain(DINIT_SYSTEM_DIRS.iter().map(PathBuf::from));
-    for dir in dirs {
-        let Ok(text) = std::fs::read_to_string(dir.join("boot")) else {
-            continue;
-        };
-        return waits_for_dir(&text).map(|d| dir.join(d));
-    }
-    None
+    let (dir, text) = dinit_boot()?;
+    waits_for_dir(&text).map(|d| dir.join(d))
+}
+
+/// The values of `key` in a dinit service description.
+fn dinit_setting<'a>(description: &'a str, key: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+    description.lines().filter_map(move |line| {
+        let line = line.split('#').next().unwrap_or("").trim();
+        let value = line.strip_prefix(key)?.trim_start();
+        let value = value
+            .strip_prefix(':')
+            .or_else(|| value.strip_prefix('='))?
+            .trim()
+            .trim_matches('"');
+        (!value.is_empty()).then_some(value)
+    })
 }
 
 /// The `waits-for.d` setting of a dinit service description.
 fn waits_for_dir(description: &str) -> Option<String> {
-    description.lines().find_map(|line| {
-        let line = line.split('#').next().unwrap_or("").trim();
-        let value = line.strip_prefix("waits-for.d")?.trim_start();
-        let value = value
-            .strip_prefix(':')
-            .or_else(|| value.strip_prefix('='))?
-            .trim();
-        let value = value.trim_matches('"');
-        (!value.is_empty()).then(|| value.to_string())
-    })
+    dinit_setting(description, "waits-for.d")
+        .next()
+        .map(str::to_string)
+}
+
+/// Whether a dinit service description starts [`NAME`] with it, without a
+/// `waits-for.d` directory: a `waits-for`, `depends-on` or `depends-ms` line
+/// the user wrote.
+fn names_dependency(description: &str) -> bool {
+    ["waits-for", "depends-on", "depends-ms"]
+        .iter()
+        .any(|key| dinit_setting(description, key).any(|v| v == NAME))
 }
 
 /// The service directory for runit and s6: a `run` script that starts the
@@ -675,6 +799,56 @@ fn autostart_text() -> String {
 Type=Application
 Name=Proton Drive for Linux (background service)
 Comment=Mounts Proton Drive and keeps it in sync
+Exec={exec}
+Icon=io.narl.proton-drive-linux
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+"
+    )
+}
+
+/// The tray's autostart entry, by the name packages install it under in
+/// `/etc/xdg/autostart`, which one in the user's directory overrides.
+const TRAY_AUTOSTART: &str = "io.narl.proton-drive-linux-tray.desktop";
+
+/// Start the tray on login when nothing installed an entry for it. Packages and
+/// the tarball install one system-wide; an AppImage installs nothing, so inside
+/// one an entry that starts the tray through the AppImage is written to the
+/// user's autostart directory, and refreshed when the AppImage moves. Outside
+/// one, an entry written earlier is removed once an installed one exists, which
+/// it would otherwise override. The tray reads whether the user hid it from
+/// its own settings, so the entry need not.
+fn ensure_tray_autostart() -> std::io::Result<()> {
+    let path = config_home().join("autostart").join(TRAY_AUTOSTART);
+    if appimage().is_none() {
+        let installed = config_dirs()
+            .iter()
+            .any(|d| d.join("autostart").join(TRAY_AUTOSTART).exists());
+        if installed && std::fs::read_to_string(&path).is_ok_and(|text| is_ours(&text)) {
+            std::fs::remove_file(&path)?;
+        }
+        return Ok(());
+    }
+    // An entry the desktop switched off stays off.
+    if std::fs::read_to_string(&path).is_ok_and(|text| autostart_turned_off(&text)) {
+        return Ok(());
+    }
+    write_ours(&path, &tray_autostart_text(), 0o644).map(|_| ())
+}
+
+fn tray_autostart_text() -> String {
+    let exec = program_argv("pdfs-tray")
+        .iter()
+        .map(|a| desktop_quote(&a.to_string_lossy()))
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        "{MARKER}
+[Desktop Entry]
+Type=Application
+Name=Proton Drive for Linux (Tray)
+Comment=Proton Drive status and quick actions (unofficial client)
 Exec={exec}
 Icon=io.narl.proton-drive-linux
 Terminal=false
@@ -833,6 +1007,10 @@ fn builtin_start() -> bool {
     command
         .args(&argv[1..])
         .arg("supervise")
+        // Not the caller's directory: inside an AppImage the app runs from its
+        // own mount, which the supervisor would hold busy, or lose when the app
+        // exits.
+        .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -1157,6 +1335,22 @@ fn xdg(var: &str, fallback: &str) -> PathBuf {
         .unwrap_or_else(|| home().unwrap_or_else(|| PathBuf::from("/")).join(fallback))
 }
 
+/// `$XDG_CONFIG_DIRS`, where packages install autostart entries.
+fn config_dirs() -> Vec<PathBuf> {
+    let dirs: Vec<PathBuf> = std::env::var_os("XDG_CONFIG_DIRS")
+        .map(|v| {
+            std::env::split_paths(&v)
+                .filter(|p| p.is_absolute())
+                .collect()
+        })
+        .unwrap_or_default();
+    if dirs.is_empty() {
+        vec![PathBuf::from("/etc/xdg")]
+    } else {
+        dirs
+    }
+}
+
 fn config_home() -> PathBuf {
     xdg("XDG_CONFIG_HOME", ".config")
 }
@@ -1253,6 +1447,75 @@ mod tests {
             Some("/home/u/service")
         );
         assert_eq!(s6_scandir_arg(&args("-c 500")), None);
+    }
+
+    #[test]
+    fn appimage_counts_only_for_a_program_inside_its_mount() {
+        let dir = std::env::temp_dir().join(format!("pdfs-appimage-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mount = dir.join("mount");
+        let other = dir.join("usr/bin");
+        std::fs::create_dir_all(mount.join("usr/bin")).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let image = dir.join("Proton.AppImage");
+        for f in [&image, &mount.join("usr/bin/pdfs"), &other.join("pdfs")] {
+            std::fs::write(f, b"").unwrap();
+        }
+        let inside = mount.join("usr/bin/pdfs");
+        assert_eq!(
+            appimage_of(Some(image.clone()), Some(mount.clone()), &inside),
+            Some(image.clone())
+        );
+        // A packaged pdfs run from a terminal some other AppImage started.
+        assert_eq!(
+            appimage_of(
+                Some(image.clone()),
+                Some(mount.clone()),
+                &other.join("pdfs")
+            ),
+            None
+        );
+        assert_eq!(appimage_of(Some(image.clone()), None, &inside), None);
+        assert_eq!(
+            appimage_of(Some(dir.join("gone.AppImage")), Some(mount), &inside),
+            None
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dinit_dependencies_are_read_from_the_boot_service() {
+        assert!(names_dependency(&format!(
+            "type = internal\nwaits-for = {NAME}\n"
+        )));
+        assert!(names_dependency(&format!(
+            "depends-ms: \"{NAME}\" # mount\n"
+        )));
+        assert!(!names_dependency(&format!("waits-for = {NAME}-other\n")));
+        assert!(!names_dependency(&format!("# waits-for = {NAME}\n")));
+        assert!(!names_dependency(&format!("waits-for.d = {NAME}\n")));
+    }
+
+    #[test]
+    fn autostart_is_off_by_either_key() {
+        assert!(!autostart_turned_off(
+            "[Desktop Entry]\nX-GNOME-Autostart-enabled=true\n"
+        ));
+        assert!(autostart_turned_off("[Desktop Entry]\nHidden=true\n"));
+        assert!(autostart_turned_off(
+            "[Desktop Entry]\nX-GNOME-Autostart-enabled=false\n"
+        ));
+    }
+
+    #[test]
+    fn tray_autostart_runs_the_tray() {
+        let text = tray_autostart_text();
+        assert!(text.starts_with(MARKER));
+        assert!(
+            text.lines()
+                .any(|l| l.starts_with("Exec=") && l.contains("pdfs-tray"))
+        );
+        assert!(!autostart_turned_off(&text));
     }
 
     #[test]
