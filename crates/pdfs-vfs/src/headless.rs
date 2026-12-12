@@ -29,7 +29,7 @@ use pdfs_store::db::{Db, LOCAL_VOLUME, OP_CREATE, OP_MKDIR, PARK_UNTIL, PendingO
 use proton_drive_rs::Node;
 use proton_drive_rs::proton_sdk::ids::{LinkId, NodeUid, VolumeId};
 
-use crate::files::{FileError, Files, FilesHost};
+use crate::files::{FileError, Files, FilesHost, LocalBase};
 use crate::ids::is_local_uid;
 use crate::namespace::{Namespace, NamespaceError, NamespaceHost, RenameFlags};
 use crate::nodes::local_node;
@@ -114,6 +114,7 @@ impl From<FileError<HostError>> for Failure {
             FileError::IsDirectory => Failure::IsDirectory,
             FileError::Denied => Failure::Denied,
             FileError::BadHandle => Failure::BadHandle,
+            FileError::Busy => Failure::Busy,
             FileError::NoSpace | FileError::QuotaExceeded => Failure::NoSpace,
             FileError::Unsupported => Failure::Unsupported,
             FileError::Io | FileError::Storage(_) => Failure::Io,
@@ -577,6 +578,23 @@ impl Headless {
         }
     }
 
+    /// Make the closed local file `source` the next content of the file at
+    /// `path`, as a platform that sees only whole files changing does
+    /// ([`Files::commit_whole_file`]). The base is the revision the tree has.
+    pub fn commit_whole_file(&self, path: &str, source: &Path) -> Result<(), Failure> {
+        let ino = self.resolve(path)?;
+        let base = {
+            let st = self.host.0.state.lock();
+            let node = &st.entries.get(&ino).ok_or(Failure::NotFound)?.node;
+            LocalBase {
+                mtime: node.modification_time,
+                size: pdfs_drive::node_size(node),
+                revision_id: pdfs_drive::node_revision_id(node),
+            }
+        };
+        Ok(self.files.commit_whole_file(ino, source, base)?)
+    }
+
     pub fn mkdir(&self, path: &str) -> Result<(), Failure> {
         let (parent, name) = self.split(path)?;
         if self.child(parent, name)?.is_some() {
@@ -627,4 +645,76 @@ impl Headless {
 fn components(path: &str) -> impl Iterator<Item = &str> {
     path.split('/')
         .filter(|name| !name.is_empty() && *name != ".")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Scratch(std::path::PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn scratch(name: &str) -> Scratch {
+        let dir = std::env::temp_dir().join(format!("pdfs-headless-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Scratch(dir)
+    }
+
+    /// A whole local file replaces the content, shorter or longer than before,
+    /// and a write open afterwards starts from it.
+    #[test]
+    fn a_whole_local_file_becomes_the_files_content() {
+        let dir = scratch("whole");
+        let headless = Headless::open(&dir.0.join("root")).unwrap();
+        let fd = headless.create("f.txt").unwrap();
+        headless.write(&fd, 0, b"the old content").unwrap();
+        headless.close(fd).unwrap();
+
+        let local = dir.0.join("local");
+        std::fs::write(&local, b"new").unwrap();
+        headless.commit_whole_file("f.txt", &local).unwrap();
+        assert_eq!(headless.read("f.txt").unwrap(), b"new");
+        // The local copy stays where it is.
+        assert_eq!(std::fs::read(&local).unwrap(), b"new");
+
+        std::fs::write(&local, b"newer and longer").unwrap();
+        headless.commit_whole_file("f.txt", &local).unwrap();
+        let fd = headless.open_write("f.txt").unwrap();
+        headless.write(&fd, 0, b"N").unwrap();
+        headless.close(fd).unwrap();
+        assert_eq!(headless.read("f.txt").unwrap(), b"Newer and longer");
+    }
+
+    /// A file a handle is writing is not replaced from outside it, and a
+    /// folder or a missing path is refused.
+    #[test]
+    fn a_whole_local_file_is_refused_while_a_handle_writes() {
+        let dir = scratch("busy");
+        let headless = Headless::open(&dir.0.join("root")).unwrap();
+        let local = dir.0.join("local");
+        std::fs::write(&local, b"outside").unwrap();
+        let fd = headless.create("f.txt").unwrap();
+        headless.write(&fd, 0, b"inside").unwrap();
+        assert_eq!(
+            headless.commit_whole_file("f.txt", &local),
+            Err(Failure::Busy)
+        );
+        headless.close(fd).unwrap();
+        assert_eq!(headless.read("f.txt").unwrap(), b"inside");
+
+        headless.mkdir("d").unwrap();
+        assert_eq!(
+            headless.commit_whole_file("d", &local),
+            Err(Failure::IsDirectory)
+        );
+        assert_eq!(
+            headless.commit_whole_file("nope", &local),
+            Err(Failure::NotFound)
+        );
+    }
 }
