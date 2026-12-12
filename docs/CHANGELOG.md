@@ -11,6 +11,27 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Changed
+
+- **The read path moves into `pdfs-vfs`.** Ranged reads of a revision, the block ring, the
+  block cache, read-ahead and the repair of a short block are a `pdfs-vfs` service now, so a
+  Windows adapter can read a range without a FUSE handle ([WINDOWS.md](WINDOWS.md) step 3).
+  Reads through the mount behave as before.
+- **Folder listings and exact file sizes move into `pdfs-vfs`.** What a folder lists, merged
+  with what the queue has not sent yet, and the exact plaintext size of each file are a
+  `pdfs-vfs` service now, so a Windows adapter can make placeholders from them
+  ([WINDOWS.md](WINDOWS.md) step 4). Listings through the mount behave as before.
+- **Remote changes come from a `pdfs-vfs` feed.** The Drive event cursor, the skipping of an
+  event seen twice and what each event means for the files shown are a `pdfs-vfs` service now,
+  so a Windows adapter can catch up after a restart from the same stored cursor
+  ([WINDOWS.md](WINDOWS.md) step 5). The mount applies remote changes as before.
+- **A whole local file becomes a revision.** `pdfs-vfs` takes a closed local file and the remote
+  revision it was made from and queues it as the file's next revision, with the same conflict
+  check and the same supersede of an edit still queued as a close through the mount. Cloud Files
+  sees only whole files changing on disk, so this is what a Windows adapter uploads local edits
+  through ([WINDOWS.md](WINDOWS.md), what `pdfs-vfs` still lacks, item 4). Nothing changes on
+  Linux.
+
 ## [4.3.1] — 2026-12-11
 
 Less CPU in the background.
@@ -50,18 +71,6 @@ Schema: **52**, unchanged.
   that differ only by case) get a reversible escape that leads back to the same item, or are
   left out and reported. The Windows client itself moves to its own repository,
   [proton-drive-windows](https://github.com/narrrl/proton-drive-windows).
-- **The read path moves into `pdfs-vfs`.** Ranged reads of a revision, the block ring, the
-  block cache, read-ahead and the repair of a short block are a `pdfs-vfs` service now, so a
-  Windows adapter can read a range without a FUSE handle ([WINDOWS.md](WINDOWS.md) step 3).
-  Reads through the mount behave as before.
-- **Folder listings and exact file sizes move into `pdfs-vfs`.** What a folder lists, merged
-  with what the queue has not sent yet, and the exact plaintext size of each file are a
-  `pdfs-vfs` service now, so a Windows adapter can make placeholders from them
-  ([WINDOWS.md](WINDOWS.md) step 4). Listings through the mount behave as before.
-- **Remote changes come from a `pdfs-vfs` feed.** The Drive event cursor, the skipping of an
-  event seen twice and what each event means for the files shown are a `pdfs-vfs` service now,
-  so a Windows adapter can catch up after a restart from the same stored cursor
-  ([WINDOWS.md](WINDOWS.md) step 5). The mount applies remote changes as before.
 
 ### Fixed
 

@@ -7,6 +7,7 @@
 //! [`FilesHost`].
 
 use std::fs::File;
+use std::path::Path;
 use std::sync::Arc;
 
 use pdfs_core::lockrank::Ranked;
@@ -44,6 +45,9 @@ pub enum FileError<E> {
     Denied,
     /// No file is open for writing under this handle.
     BadHandle,
+    /// A handle writes the file now, so a whole-file revision cannot be taken
+    /// from outside it.
+    Busy,
     /// The local disk is full. The service already asked the cache to free
     /// space.
     NoSpace,
@@ -59,6 +63,16 @@ pub enum FileError<E> {
     /// The host failed, with its own error: a read of the remote base, or
     /// queueing a closed file's revision.
     Host(E),
+}
+
+/// The remote revision a local copy of a file was made from: what a
+/// whole-file revision ([`Files::commit_whole_file`]) is checked against for a
+/// conflict.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalBase {
+    pub mtime: i64,
+    pub size: u64,
+    pub revision_id: Option<String>,
 }
 
 /// What the open-file service needs from the rest of the daemon.
@@ -480,6 +494,88 @@ impl<H: FilesHost> Files<H> {
         outcome
     }
 
+    /// Queue the closed local file `source` as the next revision of `ino`,
+    /// made from the remote revision `base`.
+    ///
+    /// For a platform that sees only whole files changing on disk, as Cloud
+    /// Files does, instead of writes arriving through a handle. The bytes are
+    /// copied (reflinked where the filesystem can) into a scratch file and go
+    /// through [`FilesHost::commit`] as a handle that wrote all of them, so the
+    /// queue, the supersede of a still-queued edit and the conflict check are
+    /// the ones a FUSE close takes. Nothing is read from Drive.
+    ///
+    /// `base` is the revision the local copy was hydrated from, not the one
+    /// the tree has now: a file changed on Drive since then is a conflict, and
+    /// the drain cuts a conflict copy instead of overwriting that change.
+    /// While an earlier edit is still queued, its baseline is inherited
+    /// instead (`WriteState::baseline`).
+    ///
+    /// `source` must not change while this runs; the caller holds it closed or
+    /// locked. It is left in place.
+    pub fn commit_whole_file(
+        &self,
+        ino: u64,
+        source: &Path,
+        base: LocalBase,
+    ) -> Result<(), FileError<H::Error>> {
+        let uid = {
+            let st = self.state();
+            match st.entries.get(&ino) {
+                Some(e) if !e.node.is_file() => return Err(FileError::IsDirectory),
+                Some(e) if !e.writable() => return Err(FileError::Denied),
+                Some(_) if st.open.is_busy(ino) => return Err(FileError::Busy),
+                Some(e) => e.uid.clone(),
+                None => return Err(FileError::NotFound),
+            }
+        };
+        let (file, path) = self.cache.create_scratch().map_err(|e| {
+            error!(%uid, error = %e, "create scratch file failed");
+            FileError::Io
+        })?;
+        let len = match ContentCache::clone_or_copy(source, &path) {
+            Ok(len) => len,
+            Err(e) => {
+                let _ = std::fs::remove_file(&path);
+                error!(%uid, source = %source.display(), error = %e,
+                    "copy local file into scratch failed");
+                return Err(match &e {
+                    pdfs_core::error::Error::Io(io) => self.sync_error(io),
+                    _ => FileError::Io,
+                });
+            }
+        };
+        let mut written = Intervals::default();
+        written.add(0, len);
+        let mut handle = WriteHandle {
+            ino,
+            uid: uid.clone(),
+            file: Arc::new(file),
+            path,
+            written,
+            len,
+            base_size: base.size,
+            base_mtime: base.mtime,
+            base_revision_id: base.revision_id,
+            dirty: true,
+            open_count: 0,
+            generation: 0,
+            barrier: Default::default(),
+        };
+        {
+            let mut st = self.state();
+            // A handle opened while the copy ran owns the file now; its own
+            // close commits what it writes over this.
+            if st.open.is_busy(ino) {
+                drop(st);
+                let _ = std::fs::remove_file(&handle.path);
+                return Err(FileError::Busy);
+            }
+            st.set_size(ino, len);
+        }
+        debug!(%uid, len, "queue a whole local file as a revision");
+        self.host.commit(&mut handle).map_err(FileError::Host)
+    }
+
     /// Retire what a closed handle leaves behind.
     fn retire(
         &self,
@@ -724,11 +820,16 @@ mod tests {
         }
     }
 
+    /// A committed handle's base, written ranges and bytes.
+    type Committed = (LocalBase, Vec<(u64, u64)>, Vec<u8>);
+
     /// A host with no network: no size settles and no gap can be filled. It
     /// records the revisions committed to it and the unlinked files dropped.
     #[derive(Default)]
     struct Offline {
         committed: parking_lot::Mutex<Vec<u64>>,
+        /// What each committed handle was based on and had written.
+        handles: parking_lot::Mutex<Vec<Committed>>,
         discarded: parking_lot::Mutex<Vec<NodeUid>>,
     }
 
@@ -757,6 +858,17 @@ mod tests {
 
         fn commit(&self, handle: &mut WriteHandle) -> Result<(), &'static str> {
             self.committed.lock().push(handle.len);
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut &*handle.file, &mut bytes).unwrap();
+            self.handles.lock().push((
+                LocalBase {
+                    mtime: handle.base_mtime,
+                    size: handle.base_size,
+                    revision_id: handle.base_revision_id.clone(),
+                },
+                handle.written.0.clone(),
+                bytes,
+            ));
             Ok(())
         }
 
@@ -1073,5 +1185,108 @@ mod tests {
             Err(FileError::Host("offline"))
         ));
         assert_eq!(fx.open_count(ino), 0);
+    }
+
+    /// A whole local file goes to the host as a handle that wrote all of it,
+    /// based on the revision the caller names rather than the tree's, and
+    /// the tree takes its size.
+    #[test]
+    fn a_whole_local_file_commits_on_the_base_it_was_made_from() {
+        let fx = Fixture::new();
+        let ino = fx.add("f", false);
+        let local = fx._dir.0.join("local");
+        std::fs::write(&local, b"edited offline").unwrap();
+        let base = LocalBase {
+            mtime: 7,
+            size: 3,
+            revision_id: Some("rev-7".into()),
+        };
+        fx.files
+            .commit_whole_file(ino, &local, base.clone())
+            .unwrap();
+        let handles = fx.files.host.handles.lock();
+        assert_eq!(handles.len(), 1);
+        assert_eq!(handles[0].0, base);
+        assert_eq!(handles[0].1, vec![(0, 14)]);
+        assert_eq!(handles[0].2, b"edited offline");
+        assert_eq!(fx.size(ino), 14);
+        assert_eq!(fx.open_count(ino), 0);
+        assert!(!fx.state().open.is_busy(ino));
+    }
+
+    /// Refused: a file a handle writes, a folder, a read-only node, a missing
+    /// node. None of them commits anything.
+    #[test]
+    fn a_whole_local_file_is_refused_where_it_cannot_be_the_next_revision() {
+        let fx = Fixture::new();
+        let file = fx.add("f", false);
+        let dir = fx.add("d", true);
+        let local = fx._dir.0.join("local");
+        std::fs::write(&local, b"x").unwrap();
+        let base = LocalBase {
+            mtime: 1,
+            size: 0,
+            revision_id: None,
+        };
+        let fh = fx.files.open(file, true).unwrap();
+        assert!(matches!(
+            fx.files.commit_whole_file(file, &local, base.clone()),
+            Err(FileError::Busy)
+        ));
+        assert!(fx.files.host.handles.lock().is_empty());
+        // The close commits what the handle held, which is its own revision.
+        fx.files.release(file, fh).unwrap();
+        let after_close = fx.files.host.handles.lock().len();
+        assert!(matches!(
+            fx.files.commit_whole_file(dir, &local, base.clone()),
+            Err(FileError::IsDirectory)
+        ));
+        fx.state().entries.get_mut(&file).unwrap().access = Access::Viewer;
+        assert!(matches!(
+            fx.files.commit_whole_file(file, &local, base.clone()),
+            Err(FileError::Denied)
+        ));
+        assert!(matches!(
+            fx.files.commit_whole_file(999_999, &local, base),
+            Err(FileError::NotFound)
+        ));
+        assert_eq!(fx.files.host.handles.lock().len(), after_close);
+    }
+
+    /// A local file that cannot be read leaves no scratch file behind.
+    #[test]
+    fn a_missing_local_file_fails_without_leaving_scratch() {
+        let fx = Fixture::new();
+        let ino = fx.add("f", false);
+        let scratch_dir = fx._dir.0.join("content");
+        let before = count_files(&scratch_dir);
+        let outcome = fx.files.commit_whole_file(
+            ino,
+            &fx._dir.0.join("missing"),
+            LocalBase {
+                mtime: 1,
+                size: 0,
+                revision_id: None,
+            },
+        );
+        assert!(matches!(outcome, Err(FileError::Io)));
+        assert_eq!(count_files(&scratch_dir), before);
+        assert!(fx.files.host.handles.lock().is_empty());
+    }
+
+    fn count_files(dir: &std::path::Path) -> usize {
+        let mut n = 0;
+        let mut stack = vec![dir.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            for entry in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else {
+                    n += 1;
+                }
+            }
+        }
+        n
     }
 }

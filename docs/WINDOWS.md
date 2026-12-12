@@ -86,6 +86,13 @@ Manager, which `proton-auth-rs` already supports.
 4. **A revision from a whole local file.** FUSE writes arrive as ranges through a handle.
    Cloud Files sees only a file that changed on disk. The queue needs an entry point that
    takes a closed local file and the revision it was based on.
+   **Done** (`files::Files::commit_whole_file` with a `files::LocalBase`). The file is copied
+   (reflinked where the filesystem can) into a scratch file and committed as a handle that
+   wrote every byte, through the same `FilesHost::commit` a FUSE close takes: no gap fill and
+   no read from Drive. The base is the revision the local copy was hydrated from, so a file
+   changed on Drive since then lands as a conflict copy; while an earlier edit is still queued,
+   its baseline is inherited. A file a handle writes at that moment is refused with
+   `FileError::Busy`.
 5. **A name policy per platform.** Drive allows names that Windows refuses: `CON`, `NUL`,
    `COM1`, trailing dots or spaces, `<>:"/\|?*`, and two names that differ only by case. Each
    such remote item needs a defined outcome: shown under an escaped name that maps back to the
@@ -110,7 +117,7 @@ Each step ends with tests that pass on Linux and on the Windows CI runner.
 | 3 (done) | The read side into `pdfs-vfs`: a `Reads` service behind a port, used by the FUSE adapter unchanged | The FUSE simulation suite and acceptance cases stay green. A headless test reads ranges across block boundaries |
 | 4 (done) | Listings and sizes into `pdfs-vfs` | Same as 3, plus a headless listing of a folder with a pending create |
 | 5 (done) | Change facts with a cursor, consumed by FUSE as invalidations | Headless test: a stored cursor replays the same facts after restart; a lost cursor leads to a rebuild |
-| 6 (prototype in [proton-drive-windows#1](https://github.com/narrrl/proton-drive-windows/pull/1)) | `pdfs-cfapi` prototype: register a sync root, serve `FETCH_PLACEHOLDERS` and `FETCH_DATA` from the fake Drive | A Windows integration test lists and hydrates a file. Cancel a fetch mid-way |
+| 6 (done, [proton-drive-windows#1](https://github.com/narrrl/proton-drive-windows/pull/1)) | `pdfs-cfapi` prototype: register a sync root, serve `FETCH_PLACEHOLDERS` and `FETCH_DATA` from the fake Drive | A Windows integration test lists and hydrates a file. Cancel a fetch mid-way |
 | 7 | Deletes, renames and local edits through the namespace service and the queue | The conformance scenarios run through a Cloud Files adapter, with the differences Windows needs written down per scenario |
 | 8 | Daemon host on Windows: service lifecycle, named-pipe control, Credential Manager, installer | Sign in, browse, open, edit and go offline on a real Windows machine |
 

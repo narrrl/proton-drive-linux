@@ -366,6 +366,7 @@ fn file_errno(error: pdfs_vfs::files::FileError<Errno>) -> Errno {
         FileError::IsDirectory => Errno::EISDIR,
         FileError::Denied => Errno::EACCES,
         FileError::BadHandle => Errno::EBADF,
+        FileError::Busy => Errno::EBUSY,
         FileError::NoSpace => Errno::ENOSPC,
         FileError::QuotaExceeded => Errno::EDQUOT,
         FileError::Io => Errno::EIO,
