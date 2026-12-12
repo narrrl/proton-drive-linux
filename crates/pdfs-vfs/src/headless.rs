@@ -163,10 +163,32 @@ struct Inner {
 }
 
 /// The host of the headless adapter: offline, with the real store.
+///
+/// Creates are queued in the store as the daemon queues them offline. A
+/// file's committed content is kept in memory instead of being uploaded, and
+/// a trash or a rename only changes the tree. Another adapter's tests (the
+/// Cloud Files adapter in proton-drive-windows) serve [`Files`] and
+/// [`Namespace`] with it over a tree of their own.
 #[derive(Clone)]
-struct LocalHost(Arc<Inner>);
+pub struct LocalHost(Arc<Inner>);
 
 impl LocalHost {
+    /// A host over `state`, with `db` and `cache` as its store.
+    pub fn new(state: Arc<Ranked<State>>, db: Arc<Db>, cache: Arc<ContentCache>) -> Self {
+        LocalHost(Arc::new(Inner {
+            state,
+            db,
+            cache,
+            content: Mutex::default(),
+        }))
+    }
+
+    /// What the last commit of `uid` holds: the content its next revision
+    /// would upload. `None` before any commit, and after a trash.
+    pub fn committed(&self, uid: &NodeUid) -> Option<Vec<u8>> {
+        self.0.content.lock().get(uid).cloned()
+    }
+
     fn state(&self) -> StateGuard<'_> {
         StateGuard::new(self.0.state.lock(), &self.0.db)
     }
@@ -442,12 +464,7 @@ impl Headless {
             st.children.insert(ino, Vec::new());
             ino
         };
-        let host = LocalHost(Arc::new(Inner {
-            state: state.clone(),
-            db: db.clone(),
-            cache: cache.clone(),
-            content: Mutex::default(),
-        }));
+        let host = LocalHost::new(state.clone(), db.clone(), cache.clone());
         let writes = WriteState::default();
         Ok(Headless {
             files: Files::new(
