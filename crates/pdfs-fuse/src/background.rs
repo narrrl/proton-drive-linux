@@ -4,6 +4,7 @@ use super::*;
 use crate::shutdown::Shutdown;
 use pdfs_core::error::session_revoked;
 use pdfs_sync::root::{Doubt, RootInput};
+use pdfs_vfs::changes::{Changes, Fact};
 
 /// Drop `uid` from one mount's tree and tell that mount's kernel session the
 /// entry is gone. Shared by the trash and delete paths, which differ only in
@@ -161,82 +162,28 @@ fn apply_event(core: &Core, event: &DriveEvent, dirty: &mut DirtyParents) -> pdf
         Ok(folders) => dirty.synced.extend(folders),
         Err(e) => apply_result = apply_result.and(Err(e)),
     }
-    match event {
-        DriveEvent::NodeUpdated {
-            node_uid,
-            parent_node_uid,
-            is_trashed,
-            ..
-        } => {
-            // A node we owe an upload for is *ahead* of the remote, not behind
-            // it: this event is almost always the echo of our own empty-file
-            // create, and re-fetching would replace the size and mtime of the
-            // write we just accepted with the stale revision's — making a file
-            // that was copied in seconds ago read as empty until its upload
-            // lands.
-            //
-            // A write that has already drained is the same story one step later:
-            // the drain brought the tree level with the revision it sealed, so
-            // the feed's report of that revision has nothing to add, and acting
-            // on it evicts the very bytes we uploaded. Claimed unconditionally,
-            // even for a trash, so an echo we no longer care about does not
-            // linger to suppress a later foreign change.
-            let echo = core.take_self_change(node_uid);
-            let ours = !*is_trashed && (echo || core.writes.is_queued(node_uid));
-            if ours {
-                debug!(uid = %node_uid, "ignoring remote event for a node with a queued write");
-            }
-            // A file kept offline keeps its copy through a change, and the
-            // keeper replaces it once this batch's listings are read again.
-            // The copy is checked against the revision's `(mtime, size)`, so
-            // no read takes it for a newer revision. Evicted, it was gone until
-            // something read the file, which then downloaded it (B282). A
-            // node new in, or moved into, a kept folder is fetched by checking
-            // that folder.
-            let kept = match !*is_trashed && !ours {
-                true => kept_by_pin(core, node_uid, parent_node_uid.as_ref()),
-                false => None,
-            };
-            let mut had_node = false;
-            core.for_each_mount(|st, notify| {
-                if *is_trashed {
-                    // Trashing makes a node vanish from its parent listing.
-                    had_node |= forget_and_notify(st, notify, node_uid);
-                } else if !ours && let Some(&ino) = st.by_uid.get(node_uid) {
-                    // Known node changed: drop its cached attrs/data (and
-                    // listing if it is a directory) so the next access
-                    // re-fetches. Its content blob may now be stale too.
-                    had_node = true;
-                    st.invalidate_listing(ino);
-                    notify.inval_inode(ino);
-                }
-            });
-            // Once, not once per mount: the content cache is per-daemon.
-            if had_node && kept.is_none() {
-                core.cache.evict(node_uid);
-            }
-            if let Some(kept) = kept {
-                dirty.kept.insert(kept);
-            }
-            // A create, rename or move-in shows up as a change to the parent
-            // listing too, which is recorded for the end of the batch rather
-            // than acted on here — see [`DirtyParents`].
-            if let Some(parent_uid) = parent_node_uid {
-                match ours {
-                    true => dirty
-                        .ours
-                        .entry(parent_uid.clone())
-                        .or_default()
-                        .insert(node_uid.clone()),
-                    false => dirty.foreign.insert(parent_uid.clone()),
-                };
-            }
+    // What the kernel and the caches have to drop, from the fact the event
+    // reports (`pdfs_vfs::changes`).
+    match Fact::of(event) {
+        Some(Fact::Bound { uid, parent }) => {
+            apply_update(core, dirty, &uid, parent.as_ref(), false);
         }
-        DriveEvent::NodeDeleted { node_uid, .. } => {
-            core.cache.evict(node_uid);
+        Some(Fact::Unbound {
+            uid,
+            parent,
+            trashed: true,
+        }) => {
+            apply_update(core, dirty, &uid, parent.as_ref(), true);
+        }
+        Some(Fact::Unbound {
+            uid: node_uid,
+            trashed: false,
+            ..
+        }) => {
+            core.cache.evict(&node_uid);
             if !foreign_delete {
                 core.for_each_mount(|st, notify| {
-                    forget_and_notify(st, notify, node_uid);
+                    forget_and_notify(st, notify, &node_uid);
                 });
             }
         }
@@ -244,9 +191,7 @@ fn apply_event(core: &Core, event: &DriveEvent, dirty: &mut DirtyParents) -> pdf
         // shared roots untrustworthy. Keep owned/device trees unchanged, but
         // fail every known shared subtree closed until a root refresh carries a
         // current membership role.
-        DriveEvent::ContinuityLost { .. }
-        | DriveEvent::ScopeAccessLost { .. }
-        | DriveEvent::SharedWithMeUpdated { .. } => {
+        Some(Fact::Rebuild) => {
             warn!("event access continuity lost; downgrading shared trees and resyncing lazily");
             // Changes went by unseen, kept files among them (B282).
             core.recheck_all_pins();
@@ -259,63 +204,83 @@ fn apply_event(core: &Core, event: &DriveEvent, dirty: &mut DirtyParents) -> pdf
                 }
             });
         }
-        // No substantive local change; the cursor advance is handled by the
-        // caller persisting the event id.
-        DriveEvent::CursorAdvanced { .. } => {}
+        // Moves only the cursor, which the caller stores.
+        None => {}
     }
     apply_result
 }
 
-fn acknowledge_applied_event(
-    db: &Db,
-    event: &DriveEvent,
-    applied: pdfs_core::Result<()>,
-) -> pdfs_core::Result<DriveEventId> {
-    applied?;
-    let id = event.id().clone();
-    db.set_event_cursor(id.as_str())?;
-    Ok(id)
-}
-
-/// How many applied node-update ids [`RecentEvents`] remembers. Far more than a
-/// replay can reach back: one comes from a batch whose last event was not its
-/// newest, so it repeats at most what that batch held.
-const RECENT_EVENTS: usize = 4096;
-
-/// The node updates applied lately, by event id, so one that comes round again
-/// is skipped rather than applied twice.
-///
-/// The feed can deliver the same event twice in a batch, and a batch whose
-/// events come out of order leaves the cursor short of its newest event, so the
-/// next poll replays what lay past it. An update applied twice is not harmless:
-/// the first copy of our own change claims the echo [`Core::note_self_change`]
-/// recorded, and the second, unclaimed, reads as someone else's edit and evicts
-/// the bytes a partial write is about to gap-fill from (docs/BUGS.md B123).
-///
-/// Only node updates: a delete is idempotent, and a continuity loss names the
-/// cursor it lost, which is an id already applied.
-#[derive(Default)]
-struct RecentEvents {
-    ids: HashSet<DriveEventId>,
-    order: VecDeque<DriveEventId>,
-}
-
-impl RecentEvents {
-    /// Record `event` as applied, reporting whether it was already.
-    fn repeat(&mut self, event: &DriveEvent) -> bool {
-        let DriveEvent::NodeUpdated { id, .. } = event else {
-            return false;
+/// Apply a node that changed on Drive, or went to its trash, to the caches and
+/// every mount, recording its folder for the end of the batch.
+fn apply_update(
+    core: &Core,
+    dirty: &mut DirtyParents,
+    node_uid: &NodeUid,
+    parent_node_uid: Option<&NodeUid>,
+    is_trashed: bool,
+) {
+    // A node we owe an upload for is *ahead* of the remote, not behind
+    // it: this event is almost always the echo of our own empty-file
+    // create, and re-fetching would replace the size and mtime of the
+    // write we just accepted with the stale revision's — making a file
+    // that was copied in seconds ago read as empty until its upload
+    // lands.
+    //
+    // A write that has already drained is the same story one step later:
+    // the drain brought the tree level with the revision it sealed, so
+    // the feed's report of that revision has nothing to add, and acting
+    // on it evicts the very bytes we uploaded. Claimed unconditionally,
+    // even for a trash, so an echo we no longer care about does not
+    // linger to suppress a later foreign change.
+    let echo = core.take_self_change(node_uid);
+    let ours = !is_trashed && (echo || core.writes.is_queued(node_uid));
+    if ours {
+        debug!(uid = %node_uid, "ignoring remote event for a node with a queued write");
+    }
+    // A file kept offline keeps its copy through a change, and the
+    // keeper replaces it once this batch's listings are read again.
+    // The copy is checked against the revision's `(mtime, size)`, so
+    // no read takes it for a newer revision. Evicted, it was gone until
+    // something read the file, which then downloaded it (B282). A
+    // node new in, or moved into, a kept folder is fetched by checking
+    // that folder.
+    let kept = match !is_trashed && !ours {
+        true => kept_by_pin(core, node_uid, parent_node_uid),
+        false => None,
+    };
+    let mut had_node = false;
+    core.for_each_mount(|st, notify| {
+        if is_trashed {
+            // Trashing makes a node vanish from its parent listing.
+            had_node |= forget_and_notify(st, notify, node_uid);
+        } else if !ours && let Some(&ino) = st.by_uid.get(node_uid) {
+            // Known node changed: drop its cached attrs/data (and
+            // listing if it is a directory) so the next access
+            // re-fetches. Its content blob may now be stale too.
+            had_node = true;
+            st.invalidate_listing(ino);
+            notify.inval_inode(ino);
+        }
+    });
+    // Once, not once per mount: the content cache is per-daemon.
+    if had_node && kept.is_none() {
+        core.cache.evict(node_uid);
+    }
+    if let Some(kept) = kept {
+        dirty.kept.insert(kept);
+    }
+    // A create, rename or move-in shows up as a change to the parent
+    // listing too, which is recorded for the end of the batch rather
+    // than acted on here — see [`DirtyParents`].
+    if let Some(parent_uid) = parent_node_uid {
+        match ours {
+            true => dirty
+                .ours
+                .entry(parent_uid.clone())
+                .or_default()
+                .insert(node_uid.clone()),
+            false => dirty.foreign.insert(parent_uid.clone()),
         };
-        if !self.ids.insert(id.clone()) {
-            return true;
-        }
-        self.order.push_back(id.clone());
-        if self.order.len() > RECENT_EVENTS
-            && let Some(old) = self.order.pop_front()
-        {
-            self.ids.remove(&old);
-        }
-        false
     }
 }
 
@@ -433,73 +398,70 @@ pub(super) async fn run_event_sync(
     core: Core,
 ) {
     let db = core.db.clone();
-    let mut cursor: Option<DriveEventId> = match db.get_event_cursor() {
-        // Resume: pick up exactly where the last run left off.
-        Ok(Some(saved)) => Some(DriveEventId::from(saved)),
-        // First mount: a `None` cursor yields a single `CursorAdvanced` at the
-        // server head; persist it so the next restart resumes instead of
-        // reseeding (which would skip everything that changed offline).
-        // Seeding needs the network, and this task also runs on mounts that
-        // started offline — so retry rather than giving up,
-        // which used to disable live sync for the life of the daemon.
-        Ok(None) => {
-            // Nothing says what changed before this cursor, so a persisted SDK
-            // entity cache from an earlier run cannot be trusted: drop it rather
-            // than serve metadata no event will ever invalidate.
-            if let Some(cache) = pdfs_core::sdkcache::SdkCache::opened()
-                && let Err(e) = cache.clear_now()
-            {
-                warn!(error = %e, "clearing the persisted SDK entity cache failed");
-            }
-            let mut delay = ONLINE_PROBE_MIN;
-            loop {
-                match client.enumerate_events(&scope, None).await {
-                    Ok(events) => {
-                        let head = events.last().map(|e| e.id().clone());
-                        // No walk of Drive saved before can say what
-                        // changed before this cursor either.
-                        if let Err(e) = db.sync_walks_clear_all() {
-                            warn!(error = %e, ?delay, "dropping the saved walks of Drive failed; retrying");
-                            tokio::time::sleep(delay).await;
-                            delay = (delay * 2).min(ONLINE_PROBE_MAX);
-                            continue;
-                        }
-                        let Some(c) = &head else {
-                            break None;
-                        };
-                        if let Err(e) = db.set_event_cursor(c.as_str()) {
-                            warn!(error = %e, ?delay, "persist seed cursor failed; retrying");
-                            tokio::time::sleep(delay).await;
-                            delay = (delay * 2).min(ONLINE_PROBE_MAX);
-                            continue;
-                        }
-                        break Some(c.clone());
-                    }
-                    // Refused for good: retrying would be refused the same way
-                    // for the life of the daemon. The next login restarts it.
-                    Err(e) if session_revoked(&e) => {
-                        core.mark_session_expired("seed event cursor", &e);
-                        return;
-                    }
-                    Err(e) => {
-                        warn!(error = %e, ?delay, "seed event cursor failed; retrying");
-                        tokio::time::sleep(delay).await;
-                        delay = (delay * 2).min(ONLINE_PROBE_MAX);
-                    }
-                }
-            }
-        }
+    let mut changes = match Changes::open(client, db.clone(), scope) {
+        Ok(changes) => changes,
         Err(e) => {
             error!(error = %e, "read persisted cursor failed; live sync disabled");
             return;
         }
     };
-    info!(?cursor, "event sync started");
+    // Resume: pick up exactly where the last run left off. Without a cursor,
+    // seed one at the server head and persist it, so the next restart resumes
+    // instead of reseeding (which would skip everything that changed offline).
+    // Seeding needs the network, and this task also runs on mounts that
+    // started offline, so retry rather than give up, which used to disable
+    // live sync for the life of the daemon.
+    if changes.needs_rebuild() {
+        // Nothing says what changed before this cursor, so a persisted SDK
+        // entity cache from an earlier run cannot be trusted: drop it rather
+        // than serve metadata no event will ever invalidate.
+        if let Some(cache) = pdfs_core::sdkcache::SdkCache::opened()
+            && let Err(e) = cache.clear_now()
+        {
+            warn!(error = %e, "clearing the persisted SDK entity cache failed");
+        }
+        let mut delay = ONLINE_PROBE_MIN;
+        loop {
+            match changes.head().await {
+                Ok(head) => {
+                    // No walk of Drive saved before can say what changed
+                    // before this cursor either.
+                    if let Err(e) = db.sync_walks_clear_all() {
+                        warn!(error = %e, ?delay, "dropping the saved walks of Drive failed; retrying");
+                        tokio::time::sleep(delay).await;
+                        delay = (delay * 2).min(ONLINE_PROBE_MAX);
+                        continue;
+                    }
+                    let Some(head) = head else {
+                        break;
+                    };
+                    if let Err(e) = changes.adopt(head) {
+                        warn!(error = %e, ?delay, "persist seed cursor failed; retrying");
+                        tokio::time::sleep(delay).await;
+                        delay = (delay * 2).min(ONLINE_PROBE_MAX);
+                        continue;
+                    }
+                    break;
+                }
+                // Refused for good: retrying would be refused the same way
+                // for the life of the daemon. The next login restarts it.
+                Err(e) if session_revoked(&e) => {
+                    core.mark_session_expired("seed event cursor", &e);
+                    return;
+                }
+                Err(e) => {
+                    warn!(error = %e, ?delay, "seed event cursor failed; retrying");
+                    tokio::time::sleep(delay).await;
+                    delay = (delay * 2).min(ONLINE_PROBE_MAX);
+                }
+            }
+        }
+    }
+    info!(cursor = ?changes.cursor(), "event sync started");
 
-    let mut recent = RecentEvents::default();
     loop {
         core.next_poll(POLL_INTERVAL).await;
-        let events = match link::bounded(client.enumerate_events(&scope, cursor.as_ref())).await {
+        let events = match link::bounded(changes.poll()).await {
             Ok(events) => events,
             Err(e) if core.lost_link(&e, "poll events") => continue,
             Err(e) => {
@@ -521,37 +483,27 @@ pub(super) async fn run_event_sync(
         let mut dirty = DirtyParents::default();
         let mut whole = true;
         for event in &events {
-            if recent.repeat(event) {
+            if changes.is_repeat(event) {
                 debug!(id = %event.id().as_str(), "skipping an event already applied");
-                cursor = Some(event.id().clone());
                 continue;
             }
             // Converge the SDK's own caches (folder keys, entity cache) on the
-            // server before applying the event to our tree. Without this, a node
-            // re-keyed/moved by another client keeps a stale key in the SDK for
-            // the life of the daemon (SDK plan #9). `apply_event` only touches
-            // our FUSE state, so nothing else does this.
-            if let Err(e) = client.invalidate_caches_for_event(event).await {
+            // server before applying the event to our tree (SDK plan #9).
+            // `apply_event` only touches our FUSE state, so nothing else does
+            // this.
+            if let Err(e) = changes.converge(event).await {
                 warn!(error = %e, "sdk cache invalidation for event failed; retaining cursor for retry");
                 whole = false;
                 break;
             }
-            let applied = match acknowledge_applied_event(
-                &db,
-                event,
-                apply_event(&core, event, &mut dirty),
-            ) {
-                Ok(applied) => applied,
-                Err(e) => {
-                    warn!(error = %e, "event application or acknowledgment failed; retaining prior cursor for retry");
-                    whole = false;
-                    break;
-                }
-            };
             // Advance only after this exact event is durably acknowledged. If a
             // later event fails, polling resumes from here and replays nothing
             // that was not already made visible locally.
-            cursor = Some(applied);
+            if let Err(e) = changes.acknowledge(event, apply_event(&core, event, &mut dirty)) {
+                warn!(error = %e, "event application or acknowledgment failed; retaining prior cursor for retry");
+                whole = false;
+                break;
+            }
         }
         flush_dirty_parents(&core, &dirty);
         for uid in &dirty.kept {
@@ -859,43 +811,6 @@ mod tests {
     }
 
     #[test]
-    fn a_node_update_seen_again_is_skipped_but_other_events_are_not() {
-        let update = |id: &str| DriveEvent::NodeUpdated {
-            id: DriveEventId::from(id),
-            node_uid: uid("file"),
-            parent_node_uid: None,
-            is_trashed: false,
-            is_shared: false,
-        };
-        let mut recent = RecentEvents::default();
-        assert!(!recent.repeat(&update("e1")));
-        assert!(!recent.repeat(&update("e2")));
-        assert!(recent.repeat(&update("e1")), "a duplicate or replay");
-        let lost = DriveEvent::ContinuityLost {
-            id: DriveEventId::from("e2"),
-        };
-        assert!(!recent.repeat(&lost), "names the cursor, which was applied");
-    }
-
-    #[test]
-    fn recent_events_forget_the_oldest_past_their_bound() {
-        let update = |n: usize| DriveEvent::NodeUpdated {
-            id: DriveEventId::from(format!("e{n}")),
-            node_uid: uid("file"),
-            parent_node_uid: None,
-            is_trashed: false,
-            is_shared: false,
-        };
-        let mut recent = RecentEvents::default();
-        for n in 0..=RECENT_EVENTS {
-            assert!(!recent.repeat(&update(n)));
-        }
-        assert_eq!(recent.ids.len(), RECENT_EVENTS);
-        assert!(!recent.repeat(&update(0)), "the oldest was forgotten");
-        assert!(recent.repeat(&update(RECENT_EVENTS)));
-    }
-
-    #[test]
     fn foreign_delete_invalidates_an_earlier_refresh_generation() {
         let own_volume = VolumeId::from("own");
         let event = DriveEvent::NodeDeleted {
@@ -965,7 +880,7 @@ mod tests {
         let denied = Cell::new(false);
 
         let applied = apply_foreign_delete(&db, &deleted.uid, |_| denied.set(true));
-        let acknowledged = acknowledge_applied_event(&db, &event, applied).unwrap();
+        let acknowledged = pdfs_vfs::changes::acknowledge(&db, &event, applied).unwrap();
 
         assert!(denied.get());
         assert_eq!(acknowledged.as_str(), "foreign-delete-success");
@@ -1025,7 +940,7 @@ mod tests {
             denied.get(),
             "resident state must fail closed on DB failure"
         );
-        assert!(acknowledge_applied_event(&db, &event, applied).is_err());
+        assert!(pdfs_vfs::changes::acknowledge(&db, &event, applied).is_err());
         assert_eq!(
             db.get_event_cursor().unwrap().as_deref(),
             Some("prior-event")
@@ -1070,7 +985,7 @@ mod tests {
         });
         assert!(applied.is_err());
         assert!(denied.get(), "resident state must fail closed immediately");
-        assert!(acknowledge_applied_event(&db, &event, applied).is_err());
+        assert!(pdfs_vfs::changes::acknowledge(&db, &event, applied).is_err());
         assert!(
             db.get_event_cursor().unwrap().is_none(),
             "failed downgrade must leave the event unacknowledged"
@@ -1100,7 +1015,7 @@ mod tests {
         assert_eq!(resident.borrow().get(&root), Some(&Access::Viewer));
         assert_eq!(db.share_access(&root).unwrap(), Some(Access::Viewer));
 
-        let acknowledged = acknowledge_applied_event(&db, &event, applied).unwrap();
+        let acknowledged = pdfs_vfs::changes::acknowledge(&db, &event, applied).unwrap();
         assert_eq!(acknowledged.as_str(), "event-missing-row");
         assert_eq!(
             db.get_event_cursor().unwrap().as_deref(),
@@ -1135,7 +1050,7 @@ mod tests {
             denied_all.get(),
             "all resident shared roots must fail closed immediately"
         );
-        assert!(acknowledge_applied_event(&db, &event, applied).is_err());
+        assert!(pdfs_vfs::changes::acknowledge(&db, &event, applied).is_err());
         assert!(db.get_event_cursor().unwrap().is_none());
     }
 
