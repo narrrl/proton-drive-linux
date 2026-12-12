@@ -65,7 +65,8 @@ Manager, which `proton-auth-rs` already supports.
    `ReadError::Offline` (no link, no answer in time, or the system going to sleep) or
    `ReadError::Failed`, so Cloud Files can tell the OS the network is unavailable. FUSE maps
    both to `EIO`, as before. Reads through an open write handle and the gap fill of a closing
-   file still live in `pdfs-fuse`; step 7 needs the gap fill for local edits.
+   file still live in `pdfs-fuse`. Cloud Files needs neither: a local edit is committed whole
+   (gap 4), from a file Windows hydrated in full before the write.
 2. **Listings and sizes behind a port.** `ensure_children` and `sizes.rs` are in `pdfs-fuse`.
    `FETCH_PLACEHOLDERS` needs the same listing, with exact plaintext sizes: a placeholder's size
    is what Explorer shows and what the OS asks the provider to fill.
@@ -105,6 +106,11 @@ Manager, which `proton-auth-rs` already supports.
    name; the others get `‛~` and eight hex digits from their uid before the extension. A name
    that is still too long is left out and reported. NFC and NFD spellings stay two names, as
    neither NTFS nor ext4 normalizes.
+6. **The upload queue and its drain.** `files::FilesHost::commit` and the namespace host hand
+   their work to the queue, but the queue, the drain that uploads it and the retry rules still
+   live in `pdfs-fuse`. Until they move into `pdfs-vfs` behind a port, the Cloud Files adapter
+   is tested on `headless::LocalHost`, which records commits in the store and uploads nothing.
+   This has to land before step 8.
 
 ## Steps
 
@@ -118,7 +124,8 @@ Each step ends with tests that pass on Linux and on the Windows CI runner.
 | 4 (done) | Listings and sizes into `pdfs-vfs` | Same as 3, plus a headless listing of a folder with a pending create |
 | 5 (done) | Change facts with a cursor, consumed by FUSE as invalidations | Headless test: a stored cursor replays the same facts after restart; a lost cursor leads to a rebuild |
 | 6 (done, [proton-drive-windows#1](https://github.com/narrrl/proton-drive-windows/pull/1)) | `pdfs-cfapi` prototype: register a sync root, serve `FETCH_PLACEHOLDERS` and `FETCH_DATA` from the fake Drive | A Windows integration test lists and hydrates a file. Cancel a fetch mid-way |
-| 7 | Deletes, renames and local edits through the namespace service and the queue | The conformance scenarios run through a Cloud Files adapter, with the differences Windows needs written down per scenario |
+| 7 (done, [proton-drive-windows#2](https://github.com/narrrl/proton-drive-windows/pull/2)) | Deletes, renames and local edits through the namespace service and the queue | The conformance scenarios run through a Cloud Files adapter, with the differences Windows needs written down per scenario |
+| 7½ | The queue and drain into `pdfs-vfs` behind a port (gap 6) | The FUSE simulation suite stays green; the Cloud Files tests upload to the fake Drive instead of `LocalHost` |
 | 8 | Daemon host on Windows: service lifecycle, named-pipe control, Credential Manager, installer | Sign in, browse, open, edit and go offline on a real Windows machine |
 
 ## Findings so far
@@ -152,3 +159,23 @@ Each step ends with tests that pass on Linux and on the Windows CI runner.
 - **Wine is not Windows.** Wine passes Unix paths such as `/dev/full` through to the host, so a
   test that passed under Wine failed on the Windows runner. The CI job on `windows-2025` is the
   reference.
+- **Windows reports no write.** A provider hears of a delete or rename before it happens
+  (`NOTIFY_DELETE`, `NOTIFY_RENAME`) and can refuse it, but an edit of a hydrated file or a new
+  item only shows on disk. `pdfs-cfapi` watches the root with `ReadDirectoryChangesW` and
+  settles each path once it has been quiet for 500 ms: a write takes a placeholder out of
+  sync, and a new item is no placeholder at all. A file its writer still holds fails to open
+  with a sharing violation and is tried again later.
+- **Change records name paths as the folder was opened.** The runner's temp folder is
+  `C:\Users\RUNNER~1\...`; joining change records to that short name put every path outside the
+  canonical root. The watch joins them to the canonical path.
+- **Where Windows answers the conformance scenarios differently.** All ten scenarios run
+  through a sync root. Seven pass as on FUSE, the unlinked open file included. Three differ
+  only in the error, because Win32 has no code for it: `mkdir` below a file gives
+  `ERROR_PATH_NOT_FOUND` (FUSE: `ENOTDIR`), a folder moved into itself and `DeleteFile` on a
+  folder give `ERROR_ACCESS_DENIED` (FUSE: `EINVAL`, `EISDIR`).
+- **`FETCH_DATA` offers an optional range.** Windows names the range a reader waits for and a
+  larger one it would take, often up to the end of the file. Serving up to 8 MiB of it after
+  the required range saves a sequential reader most of its callbacks.
+- **After a restart the tree is empty.** With full population Windows does not list a folder
+  again, so the adapter knows no placeholder and refuses every change as unknown. Step 8 has to
+  rebuild the tree from the database before it connects.
