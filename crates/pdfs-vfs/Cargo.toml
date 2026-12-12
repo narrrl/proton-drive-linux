@@ -18,7 +18,12 @@ pdfs-core.workspace = true
 pdfs-drive.workspace = true
 pdfs-store.workspace = true
 proton-drive-rs.workspace = true
+proton-media-rs.workspace = true
 libc.workspace = true
 parking_lot.workspace = true
 tracing.workspace = true
+tokio.workspace = true
 
+
+[dev-dependencies]
+pdfs-drive = { workspace = true, features = ["sim"] }

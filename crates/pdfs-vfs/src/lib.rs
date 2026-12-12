@@ -15,7 +15,8 @@
 //! and the local name of a Drive item on Linux and on Windows
 //! ([`names`]); which nodes a folder lists ([`nodes`]); and two services
 //! behind host ports: the open files from open to close ([`files`]), and
-//! create, mkdir, unlink, rmdir and rename ([`namespace`]).
+//! create, mkdir, unlink, rmdir and rename ([`namespace`]); and the read
+//! path, bytes of one revision from the caches or from Drive ([`reads`]).
 //!
 //! A second adapter, [`headless`], serves the same services by path with no
 //! kernel and no Drive. The scenarios in `conformance` (with the
@@ -32,5 +33,6 @@ pub mod namespace;
 pub mod nodes;
 pub mod open;
 pub mod pio;
+pub mod reads;
 pub mod tree;
 pub mod writes;

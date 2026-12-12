@@ -865,7 +865,7 @@ node once, then asks the service.
 
 What is left in `Core` is the mounted-files side: the tree and its per-mount state, reads,
 queued writes and the drain, listings and sizes, path requests, and the registry of on-demand
-mounts. Step 5 turns that into the `pdfs-vfs` service. `Core` also implements the services'
+mounts. Step 5 turns that into the `pdfs-vfs` service; reads have moved already. `Core` also implements the services'
 host ports and builds each service on demand, which moves to `pdfs-daemon` once the services no
 longer need the tree.
 
@@ -882,6 +882,16 @@ handle counts its changes in a generation, and an fsync holds the handle's barri
 it to writing its sidecar, so overlapping fsyncs record in order (B301). What the service needs
 from Drive and the upload queue goes through `files::FilesHost`, which `Core` implements; the
 FUSE callbacks keep the inode translation, the choice of thread and the reply.
+
+The read service, `reads::Reads`, serves bytes `[a, b)` of one revision of a file: from a
+queued write, the whole-file blob of a pinned file, the in-memory block ring, the on-disk block
+cache, and Drive last, fetching only the blocks the range overlaps. It keeps open revision
+readers, decrypted blocks, block fetches in flight, whole-file repairs and the read-ahead
+detector in `reads::ReadState`, which every mount of the daemon shares. Whether Drive answers,
+whether the system is going to sleep and where a created file landed go through
+`reads::ReadsHost`, which `Core` implements. Reads through an open write handle, and filling a
+closing file's gaps from its base, stay in `pdfs-fuse` and call the service. A Cloud Files
+adapter needs only the service: it asks for ranges the OS has not hydrated, with no handle.
 
 The namespace service, `namespace::Namespace`, serves create, mkdir, unlink, rmdir and rename: whether a
 new node is made on Drive at once or queued, the parked create of a transient name, the POSIX

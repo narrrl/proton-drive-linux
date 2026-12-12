@@ -3885,6 +3885,8 @@ dependencies = [
  "pdfs-drive",
  "pdfs-store",
  "proton-drive-rs",
+ "proton-media-rs",
+ "tokio",
  "tracing",
 ]
 

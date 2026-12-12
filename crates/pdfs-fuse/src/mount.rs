@@ -582,7 +582,7 @@ pub(crate) fn mount_with(
         primary_root_uid: root.uid.clone(),
         state: state.clone(),
         cache,
-        reads: super::reads::ReadState::new(),
+        reads: pdfs_vfs::reads::ReadState::default(),
         workers: Arc::new(Workers::new(FUSE_WORKERS)?),
         db,
         link: Arc::new(link::Link::starting(online, start == Start::SessionExpired)),
