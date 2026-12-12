@@ -54,6 +54,10 @@ Schema: **52**, unchanged.
   block cache, read-ahead and the repair of a short block are a `pdfs-vfs` service now, so a
   Windows adapter can read a range without a FUSE handle ([WINDOWS.md](WINDOWS.md) step 3).
   Reads through the mount behave as before.
+- **Folder listings and exact file sizes move into `pdfs-vfs`.** What a folder lists, merged
+  with what the queue has not sent yet, and the exact plaintext size of each file are a
+  `pdfs-vfs` service now, so a Windows adapter can make placeholders from them
+  ([WINDOWS.md](WINDOWS.md) step 4). Listings through the mount behave as before.
 
 ### Fixed
 

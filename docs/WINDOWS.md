@@ -69,6 +69,11 @@ Manager, which `proton-auth-rs` already supports.
 2. **Listings and sizes behind a port.** `ensure_children` and `sizes.rs` are in `pdfs-fuse`.
    `FETCH_PLACEHOLDERS` needs the same listing, with exact plaintext sizes: a placeholder's size
    is what Explorer shows and what the OS asks the provider to fill.
+   **Done** (`listings::Listings` behind `listings::ListingsHost`). `Listings::fetch_exact`
+   returns a folder's children with the queue laid over and every file's exact size, and
+   reports a lost link as `ListError::Offline` so the adapter can fall back on
+   `Listings::known`. Interning into inodes, the per-folder single flight and the `stat`s
+   parked on a size upgrade stay in `pdfs-fuse`; Cloud Files needs none of them.
 3. **Changes as facts with a cursor.** The event feed today invalidates kernel caches. A
    Cloud Files adapter needs "binding removed", "binding added" and "content version changed"
    facts, and a cursor it can store, so it can catch up after a restart. If the cursor is lost,
@@ -98,7 +103,7 @@ Each step ends with tests that pass on Linux and on the Windows CI runner.
 | 1 (done) | `pdfs-core`, `pdfs-store`, `pdfs-drive` and `pdfs-vfs` build for Windows. Linux-only parts (kernel keyring, `flock`, reflink copy, Unix modes, control socket client) are gated with honest fallbacks | `cargo test -p pdfs-vfs` passes on `windows-2025` in CI; all tests pass under Wine locally |
 | 2 (done) | Name policy in `pdfs-vfs::names`: a `Platform` with Linux and Windows rules, and a reversible escape for names Windows cannot hold | Fixtures for reserved names, trailing dot or space, case-only pairs, NFC/NFD pairs and the 255-unit limit. The escape round-trips to the same uid |
 | 3 (done) | The read side into `pdfs-vfs`: a `Reads` service behind a port, used by the FUSE adapter unchanged | The FUSE simulation suite and acceptance cases stay green. A headless test reads ranges across block boundaries |
-| 4 | Listings and sizes into `pdfs-vfs` | Same as 3, plus a headless listing of a folder with a pending create |
+| 4 (done) | Listings and sizes into `pdfs-vfs` | Same as 3, plus a headless listing of a folder with a pending create |
 | 5 | Change facts with a cursor, consumed by FUSE as invalidations | Headless test: a stored cursor replays the same facts after restart; a lost cursor leads to a rebuild |
 | 6 | `pdfs-cfapi` prototype: register a sync root, serve `FETCH_PLACEHOLDERS` and `FETCH_DATA` from the fake Drive | A Windows integration test lists and hydrates a file. Cancel a fetch mid-way |
 | 7 | Deletes, renames and local edits through the namespace service and the queue | The conformance scenarios run through a Cloud Files adapter, with the differences Windows needs written down per scenario |
