@@ -9,7 +9,7 @@ impl Core {
     /// from the drain once the remote has actually accepted the change and the
     /// tree has been brought level with it. See [`writes::WriteState`].
     pub(crate) fn note_self_change(&self, uid: &NodeUid) {
-        self.writes.note_echo(uid, now_millis());
+        self.drainer().note_self_change(uid);
     }
 
     /// Claim one outstanding echo for `uid`, reporting whether this event is one

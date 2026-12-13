@@ -142,7 +142,6 @@ mod albums;
 pub(crate) mod redate;
 pub(crate) mod takeout;
 pub(crate) use albums::AlbumOutcome;
-pub(crate) use takeout::sha1_of;
 mod thumbs;
 mod timeline;
 mod trash;

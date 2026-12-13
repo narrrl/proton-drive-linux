@@ -27,9 +27,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use parking_lot::{Condvar, Mutex};
+use parking_lot::Mutex;
 
-use pdfs_core::batch;
 use pdfs_core::control::{ActivityKind, SyncIssue, TransferDirection};
 use pdfs_store::cache::{Baseline, StagedWrite};
 use pdfs_store::db::{
@@ -41,7 +40,6 @@ use proton_drive_rs::{Node, NodeKind};
 use tracing::{debug, error, info, warn};
 
 use super::link::{self, is_network_error};
-use super::photos::sha1_of;
 use super::transfers::CountingReader;
 use super::{
     Core, DRAIN_BACKOFF_MAX, DRAIN_BACKOFF_MIN, DRAIN_IDLE_POLL, DRAIN_REVISION_DEBOUNCE,
@@ -49,7 +47,7 @@ use super::{
     is_already_exists, is_gone, is_local_uid_str, media_type_for, node_revision_id, node_size,
     now_millis, now_secs, parse_node_uid,
 };
-use pdfs_vfs::drain::DrainHost;
+use pdfs_vfs::drain::{Drain, DrainHost, adoptable, holds_bytes, staged_sha1};
 use pdfs_vfs::open::{Intervals, PendingRevision};
 use proton_drive_rs::proton_sdk::api::ResponseCode;
 use proton_drive_rs::proton_sdk::error::ProtonError;
@@ -60,72 +58,7 @@ mod rename;
 mod revision;
 mod trash;
 
-/// The drain's own bookkeeping, shared by its workers and by every mount of
-/// the daemon: the wake-up for idle workers, the creates and uploads on the
-/// wire, and what a landed one left behind until the tree catches up.
-#[derive(Clone)]
-pub(crate) struct DrainState {
-    /// Nudges the drain workers: set true and notify to have them re-examine
-    /// the queue instead of waiting out their backoff.
-    pub(crate) drain_wake: Arc<(Mutex<bool>, Condvar)>,
-    /// The folder and name each create on the wire was sent with, by op id.
-    /// Drive holds that name until the create lands and a rename or trash
-    /// queued behind it frees it again.
-    pub(crate) creating: Arc<Mutex<HashMap<i64, (NodeUid, String)>>>,
-    /// Creates that landed but could not be read back, by the uid Drive gave
-    /// them, with the placeholder's. The drain adopts one before it sends
-    /// anything else for it.
-    pub(crate) unadopted: Arc<Mutex<HashMap<NodeUid, NodeUid>>>,
-    /// The SHA-1 of the last revision this daemon uploaded to a file and could
-    /// not read back, so its revision id is not known (`docs/BUGS.md` B157).
-    pub(crate) sealed_unread: Arc<Mutex<HashMap<NodeUid, String>>>,
-    /// The node an upload has just put on Drive, from when the drain lets go
-    /// of its blob until the tree has the node (`docs/BUGS.md` B170).
-    pub(crate) landed: Arc<Mutex<HashMap<NodeUid, Node>>>,
-    /// A landed create's placeholder stamp, by the uid Drive gave it, with the
-    /// revision the create sealed. A write released while the create landed
-    /// can be based on the placeholder: a local mtime and no revision id. Its
-    /// bytes are the ones the create sent, so the drain reads that base as the
-    /// sealed revision ([`placeholder_base`]). Dropped once a later upload of
-    /// the file lands.
-    pub(crate) placeholders: Arc<Mutex<HashMap<NodeUid, Baseline>>>,
-    /// How long this node's last upload actually took, in milliseconds, with
-    /// the time it was measured for eviction. Feeds
-    /// [`Core::revision_debounce`]: a file that takes 30 seconds to send needs
-    /// a grace period on that scale, or every save supersedes an upload that
-    /// was already on the wire. Bounded by [`UPLOAD_TIME_MEMORY`].
-    pub(crate) upload_times: Arc<Mutex<HashMap<String, (u64, i64)>>>,
-    /// Cancellation flags for uploads currently on the wire, keyed by node.
-    ///
-    /// Set when a newer revision of the same file is queued: the bytes in
-    /// flight have just been superseded, and the only thing finishing them
-    /// achieves is spending the user's uplink on a revision the next op
-    /// replaces. Read by the upload's own reader ([`CountingReader`]), which is
-    /// the one thing the SDK calls often enough to notice.
-    pub(crate) upload_cancel: Arc<Mutex<HashMap<NodeUid, Arc<AtomicBool>>>>,
-    /// Uploads whose op is retired but whose bytes the content cache has not
-    /// adopted yet, because the revision just sealed is still being read back.
-    /// The status counts them as pending, so an empty queue means every file
-    /// written through the mount reads without the network (`docs/BUGS.md`
-    /// B119).
-    pub(crate) landing_uploads: Arc<AtomicU64>,
-}
-
-impl DrainState {
-    pub(crate) fn new() -> Self {
-        Self {
-            drain_wake: Arc::new((Mutex::new(false), Condvar::new())),
-            creating: Arc::new(Mutex::new(HashMap::new())),
-            unadopted: Arc::new(Mutex::new(HashMap::new())),
-            sealed_unread: Arc::new(Mutex::new(HashMap::new())),
-            landed: Arc::new(Mutex::new(HashMap::new())),
-            placeholders: Arc::new(Mutex::new(HashMap::new())),
-            upload_times: Arc::new(Mutex::new(HashMap::new())),
-            upload_cancel: Arc::new(Mutex::new(HashMap::new())),
-            landing_uploads: Arc::new(AtomicU64::new(0)),
-        }
-    }
-}
+pub(crate) use pdfs_vfs::drain::DrainState;
 
 #[derive(Debug)]
 struct TrashedMove(String);
@@ -707,9 +640,7 @@ impl Core {
     /// Hand a claimed op back to the queue, logging rather than propagating —
     /// there is no caller left to propagate to, and the drain must not stop.
     fn release_claim(&self, op: &PendingOp) {
-        if let Err(error) = self.db.release_op_claim(op.id) {
-            error!(uid = %op.uid, %error, "releasing a drain claim failed");
-        }
+        self.drainer().release_claim(op);
     }
 
     /// Block until there is plausibly something to do: a new op, a reconnect, or
@@ -783,12 +714,7 @@ impl Core {
     /// is disarmed, letting a gap-fill read from a revision that no longer
     /// describes the file.
     pub(crate) fn release_pending(&self, uid: &NodeUid, blob: &Path) {
-        let mut pending = self.writes.pending.lock();
-        if let Some(current) = pending.get(uid)
-            && current.path == blob
-        {
-            pending.remove(uid);
-        }
+        self.drainer().release_pending(uid, blob);
     }
 
     /// Whether a folder a queued op targets has stopped being a place a node can
@@ -848,6 +774,21 @@ impl Core {
     /// host without FUSE implements too.
     fn host(&self) -> &impl DrainHost {
         self
+    }
+
+    /// The parts of the daemon the drain works on, with this daemon as its
+    /// host: what the ops moved into `pdfs-vfs` run on.
+    pub(crate) fn drainer(&self) -> Drain<'_, Core> {
+        Drain {
+            host: self,
+            drive: &*self.drive,
+            db: &self.db,
+            cache: &self.cache,
+            tree: &self.state,
+            writes: &self.writes,
+            reads: &self.reads,
+            state: &self.drain,
+        }
     }
 
     /// Run `apply` against the tree, then tell every view about the access
@@ -1090,40 +1031,6 @@ fn drain_backoff(attempts: i64, held: bool, seed: i64) -> Duration {
 /// the name it wants. Two files swapping names each wait for the other, so the
 /// wait has to end; a conflict name ends it.
 const NAME_HOLD_ATTEMPTS: i64 = 4;
-
-/// How much older than its op's first send a remote node may be and still be
-/// the one an unanswered call made. The node is made during that call, so it
-/// is at most one call's deadline older; the rest is clock skew between this
-/// machine and Proton.
-const ADOPT_WINDOW_MS: i64 = 2 * 60 * 1000;
-
-/// Whether `twin`, found holding the name a queued create wants, is the node an
-/// earlier, unanswered attempt at that create made: the same kind, created no
-/// earlier than around when the op was first sent (`first_sent_ms`), and for a file still empty, as the mount's
-/// create leaves it, or holding exactly bytes the op uploaded, whose SHA-1 is
-/// one of `sent`.
-fn adoptable(is_dir: bool, twin: &Node, first_sent_ms: i64, sent: &[String]) -> bool {
-    if twin.creation_time.saturating_mul(1000) < first_sent_ms - ADOPT_WINDOW_MS {
-        return false;
-    }
-    match &twin.kind {
-        NodeKind::Folder => is_dir,
-        NodeKind::File { claimed_size, .. } => {
-            !is_dir && (*claimed_size == Some(0) || sent.iter().any(|sha| holds_bytes(twin, sha)))
-        }
-    }
-}
-
-/// Whether `node` is a file whose content has SHA-1 `sha`.
-fn holds_bytes(node: &Node, sha: &str) -> bool {
-    matches!(&node.kind, NodeKind::File { content_sha1: Some(have), .. }
-        if have.eq_ignore_ascii_case(sha))
-}
-
-/// The lowercase-hex SHA-1 of a staged blob, as Drive reports a file's.
-fn staged_sha1(blob: &Path) -> Result<String, Box<dyn std::error::Error>> {
-    Ok(sha1_of(&mut File::open(blob)?)?)
-}
 
 /// What share of the cache budget an unpinned upload may take and still be kept
 /// as cached content once it lands: a sixteenth, 320 MiB of the default 5 GiB.
