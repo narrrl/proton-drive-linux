@@ -83,6 +83,30 @@ pub enum WriteAuthority {
     Unknown,
 }
 
+/// Whether `uid` may be written: the access the store records for it, and
+/// every access `live` shows it with in a view, must all allow it. A node the
+/// store does not have is [`WriteAuthority::Unknown`]; a lookup that fails is
+/// a refusal.
+pub fn write_authority_of(
+    db: &pdfs_store::db::Db,
+    uid: &NodeUid,
+    live: &[pdfs_core::Access],
+) -> WriteAuthority {
+    let persisted = match db.effective_node_access(uid) {
+        Ok(Some(access)) => access,
+        Ok(None) => return WriteAuthority::Unknown,
+        Err(error) => {
+            error!(%uid, %error, "db effective access lookup failed");
+            return WriteAuthority::Denied;
+        }
+    };
+    if persisted.writable() && live.iter().all(|access| access.writable()) {
+        WriteAuthority::Writable
+    } else {
+        WriteAuthority::Denied
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DrainDisposition {
     Applied,

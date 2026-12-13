@@ -35,7 +35,7 @@ use crate::reads::ReadState;
 use crate::tree::{State, StateGuard};
 use crate::writes::WriteState;
 
-pub use queue::WriteAuthority;
+pub use queue::{WriteAuthority, write_authority_of};
 
 pub mod commit;
 pub mod create;
