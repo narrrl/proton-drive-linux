@@ -111,6 +111,11 @@ Manager, which `proton-auth-rs` already supports.
    live in `pdfs-fuse`. Until they move into `pdfs-vfs` behind a port, the Cloud Files adapter
    is tested on `headless::LocalHost`, which records commits in the store and uploads nothing.
    This has to land before step 8.
+   **Started.** `drain::DrainHost` is the port: the link (`block_on_*`, `is_online`,
+   `lost_link`), the pause, the activity log, views to tell of access changes and removed
+   entries, thumbnails, and recovery when the queue is idle. The drain in `pdfs-fuse` reaches the
+   daemon only through it or through Core methods a test lists, which move with the op that needs
+   them.
 
 ## Steps
 

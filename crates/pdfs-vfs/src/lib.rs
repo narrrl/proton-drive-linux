@@ -28,6 +28,7 @@
 pub mod changes;
 #[cfg(any(test, feature = "test-support"))]
 pub mod conformance;
+pub mod drain;
 pub mod files;
 pub mod headless;
 pub mod ids;

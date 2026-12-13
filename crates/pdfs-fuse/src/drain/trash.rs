@@ -21,6 +21,7 @@ impl Core {
                 Some(twin) => {
                     self.withdraw_landed(&twin);
                     match self
+                        .host()
                         .block_on_bounded(self.drive.trash_nodes(std::slice::from_ref(&twin)))
                         .and_then(batch::into_unit)
                     {
@@ -37,6 +38,7 @@ impl Core {
             return Ok(());
         }
         match self
+            .host()
             .block_on_bounded(self.drive.trash_nodes(std::slice::from_ref(&uid)))
             .and_then(batch::into_unit)
         {
@@ -63,7 +65,8 @@ impl Core {
         }
         self.drain.placeholders.lock().remove(&uid);
         self.invalidate_trash();
-        self.log_activity(ActivityKind::Trash, &name, "trashed", true);
+        self.host()
+            .log_activity(ActivityKind::Trash, &name, "trashed", true);
         info!(%uid, name, "pending trash landed");
         Ok(())
     }
@@ -76,11 +79,10 @@ impl Core {
     /// it was refused with EACCES (`docs/BUGS.md` B303).
     fn withdraw_landed(&self, uid: &NodeUid) {
         self.writes.hide(uid);
-        self.for_each_mount(|st, notify| {
-            if let Some((parent, name)) = st.forget_or_unlink(uid) {
-                notify.inval_entry(parent, name);
-            }
-        });
+        let gone = self.state().forget_or_unlink(uid);
+        if let Some((parent, name)) = gone {
+            self.host().entry_gone(parent, &name);
+        }
     }
 
     /// Remove a trash op that landed, and the blob of a create it withdrew.
@@ -136,13 +138,17 @@ impl Core {
         parent: &NodeUid,
         name: &str,
     ) -> Result<Option<NodeUid>, Box<dyn std::error::Error>> {
-        let uids =
-            match self.block_on_bounded(self.drive.enumerate_folder_children_node_uids(parent)) {
-                Ok(uids) => uids,
-                Err(e) if is_gone(&e) => return Ok(None),
-                Err(e) => return Err(e.into()),
-            };
-        let children = self.block_on_bounded(self.drive.enumerate_nodes_light(&uids))?;
+        let uids = match self
+            .host()
+            .block_on_bounded(self.drive.enumerate_folder_children_node_uids(parent))
+        {
+            Ok(uids) => uids,
+            Err(e) if is_gone(&e) => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let children = self
+            .host()
+            .block_on_bounded(self.drive.enumerate_nodes_light(&uids))?;
         // As for a create's own twin (`Core::adoptable_twin`): a node this
         // mount trashed is not one, and a node in the tree was answered for.
         // A file of the user's renamed to the name the create was sent under
@@ -168,6 +174,7 @@ impl Core {
             // it: what was queued inside waited for its uid.
             NodeKind::Folder => {
                 let inside = self
+                    .host()
                     .block_on_bounded(self.drive.enumerate_folder_children_node_uids(&twin.uid))?;
                 if !inside.is_empty() {
                     return Ok(None);
