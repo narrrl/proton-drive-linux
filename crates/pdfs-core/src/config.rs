@@ -793,10 +793,12 @@ impl AppDirs {
 
     /// Persistent state: inode map / cache index DB lives here.
     pub fn state_dir(&self) -> PathBuf {
-        // `state_dir` is Linux-only in `directories`; fall back to data dir.
+        // `state_dir` is Linux-only in `directories`. Elsewhere the local
+        // data dir: on Windows the plain one roams with the profile, and a
+        // store that roams is copied at every sign-in and out.
         self.dirs
             .state_dir()
-            .unwrap_or_else(|| self.dirs.data_dir())
+            .unwrap_or_else(|| self.dirs.data_local_dir())
             .to_path_buf()
     }
 
