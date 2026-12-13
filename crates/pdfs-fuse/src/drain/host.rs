@@ -8,6 +8,7 @@ use pdfs_core::control::ActivityKind;
 use pdfs_vfs::drain::DrainHost;
 use proton_drive_rs::Thumbnail;
 use proton_drive_rs::proton_sdk::error::ProtonError;
+use proton_drive_rs::proton_sdk::ids::NodeUid;
 
 use crate::Core;
 
@@ -71,5 +72,22 @@ impl DrainHost for Core {
         if online {
             self.recovery().settle_replaces();
         }
+    }
+
+    fn rename_remote(&self, uid: &NodeUid, name: &str) -> Result<(), ProtonError> {
+        Core::rename_remote(self, uid, name)
+    }
+
+    fn move_rename_remote(
+        &self,
+        uid: &NodeUid,
+        parent: &NodeUid,
+        target_name: Option<&str>,
+    ) -> Result<(), ProtonError> {
+        Core::move_rename_remote(self, uid, parent, target_name)
+    }
+
+    fn conflict_name(&self, name: &str, stamp: i64) -> String {
+        pdfs_sync::naming::conflict_name(name, stamp)
     }
 }

@@ -250,38 +250,15 @@ impl Core {
         Ok(())
     }
 
-    /// Whether `name` is held on Drive by a change of ours that is to free it:
-    /// a queued trash, a queued rename away from it, or another create on the
-    /// wire that was sent with it in `parent`, which a rename or trash follows
-    /// (`Db::finish_create`). The op that wants the name waits for it rather
-    /// than land under a conflict name.
-    ///
-    /// A trash is waited for as long as it takes. The rest only for
-    /// [`NAME_HOLD_ATTEMPTS`]: two files swapping names each hold the name the
-    /// other wants.
+    /// Whether `name` is held on Drive by a change of ours that is to free it
+    /// ([`Drain::name_is_held`]).
     pub(crate) fn name_is_held(
         &self,
         op: &PendingOp,
         parent: Option<&NodeUid>,
         name: &str,
     ) -> Result<bool, Box<dyn std::error::Error>> {
-        let parent_uid = parent.map(NodeUid::to_string);
-        if self
-            .db
-            .has_pending_trash_named(name, parent_uid.as_deref())?
-        {
-            return Ok(true);
-        }
-        if op.attempts >= NAME_HOLD_ATTEMPTS {
-            return Ok(false);
-        }
-        let creating = self
-            .drain
-            .creating
-            .lock()
-            .iter()
-            .any(|(id, (p, n))| *id != op.id && Some(p) == parent && n == name);
-        Ok(creating || self.db.has_pending_move_from(name)?)
+        self.drainer().name_is_held(op, parent, name)
     }
 
     /// Whether a create other than `op` is on the wire under `name`, in any

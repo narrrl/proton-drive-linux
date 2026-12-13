@@ -20,7 +20,7 @@
 //! are kept as a conflict copy rather than discarded — see
 //! [`Core::revision_conflict`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -59,21 +59,9 @@ mod revision;
 mod trash;
 
 pub(crate) use pdfs_vfs::drain::DrainState;
-
-#[derive(Debug)]
-struct TrashedMove(String);
-
-impl std::fmt::Display for TrashedMove {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "‘{}’ is in Proton Drive Trash. Restore it before retrying this move.",
-            self.0
-        )
-    }
-}
-
-impl std::error::Error for TrashedMove {}
+#[cfg(test)]
+use pdfs_vfs::drain::rename::trashed_move_folder;
+use pdfs_vfs::drain::{NameHeld, TrashedMove, held_by_queued_change};
 
 const DRAIN_ACCESS_RECHECK: Duration = Duration::from_secs(5);
 
@@ -875,43 +863,6 @@ fn is_own_self_supersede(complete: bool, remote_rev: Option<&str>, own_rev: Opti
     complete && remote_rev.is_some() && remote_rev == own_rev
 }
 
-/// Whether Drive has `node` neither where its queued rename found it nor where
-/// the rename takes it (`parent`, `name`), so someone else moved or renamed it
-/// in between. Unknown on a row without the original name.
-fn moved_elsewhere(meta: &RenameMeta, node: &Node, parent: &NodeUid, name: &str) -> bool {
-    let Some(original_name) = meta.original_name.as_deref() else {
-        return false;
-    };
-    let at = |parent: &str, name: &str| {
-        node.parent_uid.as_ref().map(ToString::to_string).as_deref() == Some(parent)
-            && node.name == name
-    };
-    !at(&meta.original_parent_uid, original_name) && !at(&parent.to_string(), name)
-}
-
-/// A child can have a normal metadata record even when an ancestor is trashed.
-/// Check both live parent chains before interpreting a refused move as an
-/// access problem. Shared ancestors only need to be fetched once.
-fn trashed_move_folder<'a>(
-    parents: impl IntoIterator<Item = &'a NodeUid>,
-    mut fetch: impl FnMut(&NodeUid) -> Option<Node>,
-) -> Option<String> {
-    let mut seen = HashSet::new();
-    for parent in parents {
-        let mut next = Some(parent.clone());
-        while let Some(uid) = next.take()
-            && seen.insert(uid.clone())
-            && let Some(node) = fetch(&uid)
-        {
-            if node.trashed {
-                return Some(node.name);
-            }
-            next = node.parent_uid;
-        }
-    }
-    None
-}
-
 /// The answer from Drive somewhere in `e`'s chain, if it got that far.
 fn proton_error<'e>(e: &'e (dyn std::error::Error + 'static)) -> Option<&'e ProtonError> {
     std::iter::successors(Some(e), |e| e.source()).find_map(|e| e.downcast_ref::<ProtonError>())
@@ -981,28 +932,6 @@ fn park_verdict(created_at: i64, now: i64, open: bool, listed: bool) -> ParkVerd
     }
 }
 
-/// The retryable error for an op whose name a change of ours has yet to free
-/// ([`Core::name_is_held`]).
-fn held_by_queued_change(name: &str) -> Box<dyn std::error::Error> {
-    Box::new(NameHeld(name.to_string()))
-}
-
-/// An op waits for a queued change of ours to free the name it wants.
-#[derive(Debug)]
-struct NameHeld(String);
-
-impl std::fmt::Display for NameHeld {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{} is still held by a node whose trash or rename is queued",
-            self.0
-        )
-    }
-}
-
-impl std::error::Error for NameHeld {}
-
 /// Whether a failed attempt only waited for a name ([`NameHeld`]).
 fn waits_for_name(e: &(dyn std::error::Error + 'static)) -> bool {
     std::iter::successors(Some(e), |e| e.source()).any(|e| e.is::<NameHeld>())
@@ -1026,11 +955,6 @@ fn drain_backoff(attempts: i64, held: bool, seed: i64) -> Duration {
     let spread = (seed.wrapping_mul(0x9E37_79B9).wrapping_add(attempts) as u64 % 21) as u32;
     base + base * spread / 100
 }
-
-/// How many attempts an op waits for a rename or a create on the wire to free
-/// the name it wants. Two files swapping names each wait for the other, so the
-/// wait has to end; a conflict name ends it.
-const NAME_HOLD_ATTEMPTS: i64 = 4;
 
 /// What share of the cache budget an unpinned upload may take and still be kept
 /// as cached content once it lands: a sixteenth, 320 MiB of the default 5 GiB.
