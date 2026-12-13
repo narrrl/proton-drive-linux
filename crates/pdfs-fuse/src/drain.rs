@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -32,8 +32,7 @@ use parking_lot::Mutex;
 use pdfs_core::control::{ActivityKind, SyncIssue, TransferDirection};
 use pdfs_store::cache::{Baseline, StagedWrite};
 use pdfs_store::db::{
-    CreateLanding, CreateRetired, OP_CREATE, OP_MKDIR, OP_RENAME, OP_REVISION, OP_TRASH,
-    PARK_EXPIRY_MS, PendingOp, RenameMeta,
+    OP_CREATE, OP_MKDIR, OP_RENAME, OP_REVISION, OP_TRASH, PARK_EXPIRY_MS, PendingOp, RenameMeta,
 };
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 use proton_drive_rs::{Node, NodeKind};
@@ -44,11 +43,13 @@ use super::transfers::CountingReader;
 use super::{
     Core, DRAIN_BACKOFF_MAX, DRAIN_BACKOFF_MIN, DRAIN_IDLE_POLL, DRAIN_REVISION_DEBOUNCE,
     DRAIN_REVISION_DEBOUNCE_MAX, UPLOAD_TIME_MEMORY, WriteAuthority, conflict_name,
-    is_already_exists, is_gone, is_local_uid_str, media_type_for, node_revision_id, node_size,
-    now_millis, now_secs, parse_node_uid,
+    is_local_uid_str, media_type_for, node_revision_id, node_size, now_millis, now_secs,
+    parse_node_uid,
 };
-use pdfs_vfs::drain::{Drain, DrainHost, adoptable, holds_bytes, staged_sha1};
-use pdfs_vfs::open::{Intervals, PendingRevision};
+use pdfs_vfs::drain::{
+    Drain, DrainHost, LandingUpload, keeps_landed_upload, placed_in, staged_sha1,
+};
+use pdfs_vfs::open::Intervals;
 use proton_drive_rs::proton_sdk::api::ResponseCode;
 use proton_drive_rs::proton_sdk::error::ProtonError;
 
@@ -61,7 +62,7 @@ mod trash;
 pub(crate) use pdfs_vfs::drain::DrainState;
 #[cfg(test)]
 use pdfs_vfs::drain::rename::trashed_move_folder;
-use pdfs_vfs::drain::{NameHeld, TrashedMove, held_by_queued_change};
+use pdfs_vfs::drain::{NameHeld, TrashedMove};
 
 const DRAIN_ACCESS_RECHECK: Duration = Duration::from_secs(5);
 
@@ -126,23 +127,6 @@ impl Drop for UploadCancel {
     }
 }
 
-/// One upload counted in [`Core::landing_uploads`] from its op's retirement
-/// until its bytes are cached, and uncounted when dropped, early return or not.
-struct LandingUpload(Arc<AtomicU64>);
-
-impl LandingUpload {
-    fn begin(count: &Arc<AtomicU64>) -> Self {
-        count.fetch_add(1, Ordering::SeqCst);
-        Self(count.clone())
-    }
-}
-
-impl Drop for LandingUpload {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
 /// The debounce arithmetic of [`Core::revision_debounce`], without the map:
 /// the last measured upload time for this node, bounded on both sides.
 ///
@@ -161,19 +145,6 @@ enum DrainDisposition {
     /// An authority this op needs is missing from the local tree, so no access
     /// answer exists for it yet. Carries the uid to ask the remote about.
     AuthorityUnknown(NodeUid),
-}
-
-/// The node an earlier attempt at a create made before a rename moved the op
-/// (`docs/BUGS.md` B184).
-struct EarlierTwin {
-    /// The folder the attempt was sent to.
-    parent: NodeUid,
-    /// The name it was sent under.
-    name: String,
-    /// The node it made.
-    twin: NodeUid,
-    /// Whether the node holds the op's blob already.
-    holds_blob: bool,
 }
 
 /// Why an op went back on the clock without consuming an attempt. Only affects
@@ -705,17 +676,6 @@ impl Core {
         self.drainer().release_pending(uid, blob);
     }
 
-    /// Whether a folder a queued op targets has stopped being a place a node can
-    /// go. A failure to ask is not an answer: only a definite "trashed" or "not
-    /// there" counts, so a network fault leaves the op to retry normally.
-    pub(crate) fn parent_is_gone(&self, parent: &NodeUid) -> bool {
-        match self.fetch_node_remote(parent) {
-            Ok(Some(node)) => node.trashed,
-            Ok(None) => true,
-            Err(_) => false,
-        }
-    }
-
     /// A node's parent uid and name, as the tree currently has them.
     pub(crate) fn node_place(&self, uid: &NodeUid) -> Option<(NodeUid, String)> {
         {
@@ -776,6 +736,7 @@ impl Core {
             writes: &self.writes,
             reads: &self.reads,
             state: &self.drain,
+            transfers: &self.transfers,
         }
     }
 
@@ -956,20 +917,6 @@ fn drain_backoff(attempts: i64, held: bool, seed: i64) -> Duration {
     base + base * spread / 100
 }
 
-/// What share of the cache budget an unpinned upload may take and still be kept
-/// as cached content once it lands: a sixteenth, 320 MiB of the default 5 GiB.
-/// A larger file would push out much of what the user read lately, for bytes
-/// they may never read back.
-const LANDED_KEEP_SHARE: u64 = 16;
-
-/// Whether an upload of `len` bytes that just landed stays as the file's cached
-/// content. A pinned file always does, and so does any file when the budget is
-/// unlimited (`0`).
-fn keeps_landed_upload(pinned: bool, len: u64, budget: u64) -> bool {
-    pinned || budget == 0 || len <= budget / LANDED_KEEP_SHARE
-}
-
-/// Where `st` has `uid`: its name and parent.
 /// Sleep on the drain's `wake` for up to `timeout`, unless a wake-up came
 /// since a worker last took one, or the mount is `stopping`.
 ///
@@ -1008,20 +955,17 @@ fn idle_wait(claiming: bool, earliest_due: Option<i64>, now: i64) -> Duration {
     }
 }
 
-fn placed_in(st: &crate::state::State, uid: &NodeUid) -> Option<(String, Option<NodeUid>)> {
-    let entry = st.by_uid.get(uid).and_then(|ino| st.entries.get(ino))?;
-    Some((entry.node.name.clone(), entry.node.parent_uid.clone()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use pdfs_core::Access;
     use pdfs_store::db::Db;
+    use pdfs_vfs::drain::{adoptable, held_by_queued_change, holds_bytes};
     use pdfs_vfs::open::WriteHandle;
     use proton_drive_rs::NodeKind;
     use proton_drive_rs::proton_sdk::ids::{LinkId, VolumeId};
     use std::cell::Cell;
+    use std::sync::atomic::AtomicU64;
 
     #[test]
     fn a_drain_worker_that_missed_the_stop_wake_up_does_not_sleep() {

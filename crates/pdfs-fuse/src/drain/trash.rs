@@ -18,18 +18,4 @@ impl Core {
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.drainer().retire_trash_op(op, uid)
     }
-
-    /// Trash the node a create made after its file was deleted. See
-    /// [`Drain::trash_withdrawn_create`].
-    pub(crate) fn trash_withdrawn_create(
-        &self,
-        op: &PendingOp,
-        trash: i64,
-        local: &NodeUid,
-        real: &NodeUid,
-        name: &str,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        self.drainer()
-            .trash_withdrawn_create(op, trash, local, real, name)
-    }
 }
