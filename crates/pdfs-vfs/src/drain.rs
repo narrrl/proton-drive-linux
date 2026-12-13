@@ -1,11 +1,11 @@
 //! The drain's port: what sending queued changes to Drive needs from the
 //! daemon it runs in, and the ops that have moved here.
 //!
-//! The drain (the workers that take `pending_op` rows and make the creates,
-//! uploads, renames and trashes they record) moves here from `pdfs-fuse` one
-//! op at a time; trashes ([`trash`]), renames ([`rename`]), creates
-//! ([`create`]) and revisions ([`revision`]) are here. Everything it needs that is
-//! not the store, the cache, Drive or the tree goes through [`DrainHost`], so
+//! The drain is the workers that take `pending_op` rows and make the creates,
+//! uploads, renames and trashes they record. Its worker loop ([`queue`]) and
+//! every op it runs, trashes ([`trash`]), renames ([`rename`]), creates
+//! ([`create`]) and revisions ([`revision`]), are here. Everything it needs that
+//! is not the store, the cache, Drive or the tree goes through [`DrainHost`], so
 //! a Cloud Files host can run the same drain with its own link state, its own
 //! views and no kernel. See `docs/WINDOWS.md`, gap 6.
 
@@ -34,7 +34,10 @@ use crate::reads::ReadState;
 use crate::tree::{State, StateGuard};
 use crate::writes::WriteState;
 
+pub use queue::WriteAuthority;
+
 pub mod create;
+pub mod queue;
 pub mod rename;
 pub mod revision;
 pub mod trash;
@@ -138,6 +141,18 @@ pub trait DrainHost {
     /// A queued write landed as a conflict copy: tell whoever shows the
     /// files and their conflicts.
     fn conflict_copy_kept(&self);
+
+    /// Whether the host is stopping: a worker finishes the op it has and
+    /// claims no other.
+    fn is_stopping(&self) -> bool;
+
+    /// Whether `uid` may be written, as every authority the host knows of
+    /// agrees: the stored tree and the access each view shows.
+    fn write_authority(&self, uid: &NodeUid) -> WriteAuthority;
+
+    /// Drop every queued op for `uid` and its staged bytes: the node was
+    /// deleted before any of them was sent.
+    fn discard_queued_ops(&self, uid: &NodeUid) -> Result<(), Box<dyn std::error::Error>>;
 }
 
 /// The drain's own bookkeeping, shared by its workers and by every view of

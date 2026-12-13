@@ -1,7 +1,11 @@
-//! Draining a revision: the op runs in `pdfs-vfs`
+//! What the write path asks of the revision drain, which runs in `pdfs-vfs`
 //! ([`pdfs_vfs::drain::revision`]).
 
-use super::*;
+use std::time::Duration;
+
+use proton_drive_rs::proton_sdk::ids::NodeUid;
+
+use crate::Core;
 
 impl Core {
     /// How long a freshly queued revision of `uid` should wait before a worker
@@ -14,11 +18,5 @@ impl Core {
     /// ([`Drain::cancel_upload`]).
     pub(crate) fn cancel_upload(&self, uid: &NodeUid) {
         self.drainer().cancel_upload(uid);
-    }
-
-    /// Upload a staged revision of a file the server already knows about
-    /// ([`Drain::drain_revision`]).
-    pub(crate) fn drain_revision(&self, op: &PendingOp) -> Result<(), Box<dyn std::error::Error>> {
-        self.drainer().drain_revision(op)
     }
 }
