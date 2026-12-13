@@ -135,4 +135,16 @@ impl DrainHost for Core {
     fn write_authority(&self, uid: &NodeUid) -> WriteAuthority {
         self.uid_write_authority(uid)
     }
+
+    fn fill_gaps_cached(
+        &self,
+        uid: &NodeUid,
+        file: &File,
+        len: u64,
+        base_mtime: i64,
+        base_size: u64,
+        written: &mut Intervals,
+    ) {
+        Core::fill_gaps_cached(self, uid, file, len, base_mtime, base_size, written);
+    }
 }

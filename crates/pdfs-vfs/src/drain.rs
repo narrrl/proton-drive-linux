@@ -2,7 +2,8 @@
 //! daemon it runs in, and the ops that have moved here.
 //!
 //! The drain is the workers that take `pending_op` rows and make the creates,
-//! uploads, renames and trashes they record. Its worker loop ([`queue`]) and
+//! uploads, renames and trashes they record. What a view writes is queued
+//! here ([`commit`], [`enqueue`]); the worker loop ([`queue`]) and
 //! every op it runs, trashes ([`trash`]), renames ([`rename`]), creates
 //! ([`create`]) and revisions ([`revision`]), are here. Everything it needs that
 //! is not the store, the cache, Drive or the tree goes through [`DrainHost`], so
@@ -36,6 +37,7 @@ use crate::writes::WriteState;
 
 pub use queue::WriteAuthority;
 
+pub mod commit;
 pub mod create;
 pub mod enqueue;
 pub mod queue;
@@ -142,6 +144,21 @@ pub trait DrainHost {
     /// A queued write landed as a conflict copy: tell whoever shows the
     /// files and their conflicts.
     fn conflict_copy_kept(&self);
+
+    /// Fill what [`DrainHost::fill_gaps`] would in the staged `file`, but only
+    /// from bytes already on this machine, and within a budget the host
+    /// sets; add what got filled to `written`. A write is being released, so
+    /// nothing here may wait on the network: the drain fills the rest.
+    #[allow(clippy::too_many_arguments)]
+    fn fill_gaps_cached(
+        &self,
+        uid: &NodeUid,
+        file: &File,
+        len: u64,
+        base_mtime: i64,
+        base_size: u64,
+        written: &mut crate::open::Intervals,
+    );
 
     /// Whether the host is stopping: a worker finishes the op it has and
     /// claims no other.
