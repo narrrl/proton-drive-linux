@@ -498,13 +498,11 @@ impl Core {
         Ok(())
     }
 
-    /// Invent a node under `parent_uid` and queue the op that will make it real.
-    /// Returns the node to intern, exactly as the online
-    /// path returns the one the server minted.
+    /// Invent a node under `parent_uid` and queue the op that will make it
+    /// real ([`Drain::queue_local_node_authorized`]), once the parent is
+    /// writable.
     ///
-    /// The parent may itself be a placeholder — `mkdir -p` offline, or `cp -r` of
-    /// a tree. That is fine: the op records the parent it was made under by local
-    /// id, and is not sent until the parent's row has the uid it landed as.
+    /// [`Drain::queue_local_node_authorized`]: pdfs_vfs::drain::Drain::queue_local_node_authorized
     pub(super) fn queue_local_node(
         &self,
         parent_uid: &NodeUid,
@@ -513,45 +511,9 @@ impl Core {
         hold: bool,
     ) -> Result<Node, Errno> {
         self.require_uid_writable(parent_uid)?;
-        // The row the tree would give it anyway, now: the node goes by its
-        // local id until it lands.
-        let lid = self
-            .db
-            .add_local_row(&parent_uid.to_string(), name, is_dir, now_secs())
-            .map_err(|e| {
-                error!(%parent_uid, name, error = %e, "giving a local node its row failed");
-                Errno::EIO
-            })?;
-        let uid = local_node_uid(lid);
-        let node = local_node(uid.clone(), parent_uid.clone(), name.to_string(), is_dir);
-        let op = PendingOp {
-            id: 0,
-            kind: if is_dir { OP_MKDIR } else { OP_CREATE }.to_string(),
-            uid: uid.to_string(),
-            parent_uid: Some(parent_uid.to_string()),
-            name: Some(name.to_string()),
-            blob_path: None,
-            meta_json: None,
-            created_at: now_millis(),
-            attempts: 0,
-            last_error: None,
-            // Parked when the name is transient: its bytes ride on this create
-            // (via `attach_blob_to_create`) and must not upload until a rename to
-            // the finished name un-parks it (docs/BUGS.md B70).
-            next_attempt_at: if hold { PARK_UNTIL } else { 0 },
-        };
-        self.db.enqueue_op(&op).map_err(|e| {
-            error!(%parent_uid, name, error = %e, "queueing local node failed");
-            Errno::EIO
-        })?;
-        debug!(%uid, %parent_uid, name, is_dir, "created node offline; queued");
-        // A folder is due now; without this the workers slept through it to
-        // the idle poll (B160). A file is not: its bytes ride on the create, and
-        // its release wakes the drain, with bytes or without (B192).
-        if is_dir {
-            self.wake_drain();
-        }
-        Ok(node)
+        self.drainer()
+            .queue_local_node_authorized(parent_uid, name, is_dir, hold)
+            .map_err(|_| Errno::EIO)
     }
 
     /// Queue giving a node a new parent and/or name, and apply it to the tree

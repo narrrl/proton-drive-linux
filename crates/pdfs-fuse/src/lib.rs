@@ -67,12 +67,14 @@ use pdfs_core::syncignore::is_transient_name;
 use pdfs_core::{Access, CoreError, CoreResult, access_for, perm_bits};
 use pdfs_store::cache::{BLOCK_SIZE, Baseline, ContentCache, StagedWrite};
 use pdfs_store::db::{
-    Db, LOCAL_VOLUME, OP_CREATE, OP_MKDIR, OP_RENAME, OP_REVISION, OP_TRASH, PARK_UNTIL, PendingOp,
-    PublishedSharedRoot, StoredNode, StoredSyncFolder, StoredTrash,
+    Db, OP_CREATE, OP_MKDIR, OP_RENAME, OP_REVISION, OP_TRASH, PendingOp, PublishedSharedRoot,
+    StoredNode, StoredSyncFolder, StoredTrash,
 };
 use proton_drive_rs::proton_sdk::api::ResponseCode;
 use proton_drive_rs::proton_sdk::error::ProtonError;
-use proton_drive_rs::proton_sdk::ids::{DriveEventId, LinkId, NodeUid, ShareId, VolumeId};
+#[cfg(test)]
+use proton_drive_rs::proton_sdk::ids::LinkId;
+use proton_drive_rs::proton_sdk::ids::{DriveEventId, NodeUid, ShareId, VolumeId};
 use proton_drive_rs::{
     AvailableNameTarget, DriveEvent, DriveEventScopeId, MemberRole, Node, NodeKind, NodeMoveItem,
     ProtonDriveClient, ProtonPhotosClient, SharedWithMeItem, ThumbnailType, TrashedNode,
@@ -315,7 +317,9 @@ const LOCAL_INDEX_CHECK: Duration = Duration::from_secs(60);
 
 use pdfs_vfs::ids::{ORPHAN_INO, ROOT_INO};
 
-use pdfs_vfs::nodes::{is_unrevised, local_node, node_visible};
+use pdfs_vfs::nodes::{is_unrevised, node_visible};
+#[cfg(test)]
+use pdfs_vfs::{ids::local_node_uid, nodes::local_node};
 
 /// Convert one kernel pathname component into the UTF-8 name accepted by Drive.
 fn fuse_name(name: &OsStr) -> Result<String, Errno> {
@@ -1847,14 +1851,6 @@ fn now_millis() -> i64 {
 /// SDK has no `FromStr`, and neither id contains a `~`.
 fn parse_node_uid(s: &str) -> Option<NodeUid> {
     parse_uid(s)
-}
-
-/// The uid a node made on this machine goes by until it lands, so it can be
-/// interned, listed and written to before the server has ever heard of it:
-/// its row's local id, as [`pdfs_store::db::local_uid`]
-/// has it.
-fn local_node_uid(lid: i64) -> NodeUid {
-    NodeUid::new(VolumeId::from(LOCAL_VOLUME), LinkId::from(lid.to_string()))
 }
 
 #[cfg(test)]
@@ -3446,7 +3442,7 @@ mod tests {
         assert_before(truncate, "require_uid_writable", "create_scratch");
 
         for (signature, first_side_effect) in [
-            ("fn queue_local_node(", "add_local_row"),
+            ("fn queue_local_node(", "queue_local_node_authorized"),
             ("fn queue_rename(", "queue_rename_authorized"),
             ("fn queue_trash(", "queue_trash_authorized"),
         ] {

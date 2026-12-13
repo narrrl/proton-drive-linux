@@ -1,4 +1,4 @@
-//! Queueing renames and trashes, and taking queued ops back again: the half
+//! Queueing creates, renames and trashes, and taking queued ops back again: the half
 //! of the queue a view's requests feed, which the drain then empties.
 //!
 //! What a view checks first (that the nodes are writable) stays with the
@@ -7,15 +7,80 @@
 
 use std::path::Path;
 
-use pdfs_store::db::{OP_RENAME, PendingOp, RenameMeta};
+use pdfs_store::db::{OP_CREATE, OP_MKDIR, OP_RENAME, PARK_UNTIL, PendingOp, RenameMeta};
+use proton_drive_rs::Node;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 use tracing::{debug, error};
 
 use super::{Drain, DrainHost, now_millis};
+use crate::ids::local_node_uid;
+use crate::nodes::local_node;
 
 type DrainResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 impl<H: DrainHost> Drain<'_, H> {
+    /// Invent a node named `name` under `parent_uid` and queue the op that
+    /// will make it real. Returns the node to intern, exactly as the online
+    /// path returns the one the server minted. The caller checked that
+    /// `parent_uid` is writable.
+    ///
+    /// The parent may itself be a placeholder — `mkdir -p` offline, or `cp -r` of
+    /// a tree. That is fine: the op records the parent it was made under by local
+    /// id, and is not sent until the parent's row has the uid it landed as.
+    ///
+    /// `hold` parks the create: its name is transient, its bytes ride on this
+    /// create (via `attach_blob_to_create`), and they must not upload until a
+    /// rename to the finished name un-parks it (docs/BUGS.md B70).
+    pub fn queue_local_node_authorized(
+        &self,
+        parent_uid: &NodeUid,
+        name: &str,
+        is_dir: bool,
+        hold: bool,
+    ) -> DrainResult<Node> {
+        // The row the tree would give it anyway, now: the node goes by its
+        // local id until it lands.
+        let lid = self
+            .db
+            .add_local_row(
+                &parent_uid.to_string(),
+                name,
+                is_dir,
+                pdfs_core::timestamp::now_secs(),
+            )
+            .map_err(|e| {
+                error!(%parent_uid, name, error = %e, "giving a local node its row failed");
+                e
+            })?;
+        let uid = local_node_uid(lid);
+        let node = local_node(uid.clone(), parent_uid.clone(), name.to_string(), is_dir);
+        let op = PendingOp {
+            id: 0,
+            kind: if is_dir { OP_MKDIR } else { OP_CREATE }.to_string(),
+            uid: uid.to_string(),
+            parent_uid: Some(parent_uid.to_string()),
+            name: Some(name.to_string()),
+            blob_path: None,
+            meta_json: None,
+            created_at: now_millis(),
+            attempts: 0,
+            last_error: None,
+            next_attempt_at: if hold { PARK_UNTIL } else { 0 },
+        };
+        self.db.enqueue_op(&op).map_err(|e| {
+            error!(%parent_uid, name, error = %e, "queueing local node failed");
+            e
+        })?;
+        debug!(%uid, %parent_uid, name, is_dir, "created node offline; queued");
+        // A folder is due now; without this the workers slept through it to
+        // the idle poll (B160). A file is not: its bytes ride on the create, and
+        // its release wakes the drain, with bytes or without (B192).
+        if is_dir {
+            self.wake();
+        }
+        Ok(node)
+    }
+
     /// Queue giving `uid` (tree inode `ino`) the name `new_name` in
     /// `new_parent_uid` (tree inode `new_parent_ino`), and apply it to the
     /// tree now. Its access was checked by the caller, immediately before
