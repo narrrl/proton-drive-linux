@@ -49,11 +49,13 @@ use super::{
     is_already_exists, is_gone, is_local_uid_str, media_type_for, node_revision_id, node_size,
     now_millis, now_secs, parse_node_uid,
 };
+use pdfs_vfs::drain::DrainHost;
 use pdfs_vfs::open::{Intervals, PendingRevision};
 use proton_drive_rs::proton_sdk::api::ResponseCode;
 use proton_drive_rs::proton_sdk::error::ProtonError;
 
 mod create;
+mod host;
 mod rename;
 mod revision;
 mod trash;
@@ -402,8 +404,8 @@ impl Core {
             // the wire, so trashing its folder kept it as a trash; claimed
             // only to be handed back, it was kept although nothing had sent
             // it (`docs/BUGS.md` B178).
-            let online = self.is_online();
-            let paused = self.sync_paused();
+            let online = self.host().is_online();
+            let paused = self.host().sync_paused();
             // One row, chosen and *claimed* by the database. Reading the whole
             // queue to pick one op made a long queue quadratic to drain, and
             // held the shared connection — and so every FUSE metadata call —
@@ -428,11 +430,7 @@ impl Core {
                         // touches get written (`ContentCache::flush_touches`).
                         // Cheap and a no-op when empty.
                         self.cache.flush_touches();
-                        self.recovery().recover_fsynced_writes();
-                        // One a stop cut off that waited for Drive.
-                        if online {
-                            self.recovery().settle_replaces();
-                        }
+                        self.host().idle_recovery(online);
                         // Parked rows are invisible to `claim_next_due_op`, so
                         // an idle queue is exactly when a park that has outlived
                         // its writer has to be noticed.
@@ -511,7 +509,7 @@ impl Core {
                 // met had no probe to see the link return, and the op sat out
                 // its backoff long after (`docs/BUGS.md` B189).
                 if let Some(proton) = proton_error(e.as_ref()) {
-                    self.lost_link(proton, "drain");
+                    self.host().lost_link(proton, "drain");
                 }
                 // A failure to reach Drive says nothing about an earlier refusal,
                 // so it keeps the issue that refusal recorded.
@@ -762,7 +760,7 @@ impl Core {
     /// it has been parked, and the rename that finishes it has not happened yet.
     fn uid_is_open(&self, uid: &NodeUid) -> bool {
         let mut open = false;
-        self.for_each_state(|st| {
+        self.drain_state(|st| {
             if open {
                 return;
             }
@@ -846,6 +844,23 @@ impl Core {
     /// `None` only for a [`Core::fork_state`] sibling that has not interned its
     /// root yet, which is not where the drain runs; the drain must not panic
     /// over it regardless, since that would stop the queue for good.
+    /// The daemon as the drain sees it: only through [`DrainHost`], which a
+    /// host without FUSE implements too.
+    fn host(&self) -> &impl DrainHost {
+        self
+    }
+
+    /// Run `apply` against the tree, then tell every view about the access
+    /// changes it made.
+    fn drain_state(&self, apply: impl FnOnce(&mut crate::state::State)) {
+        let changed = {
+            let mut state = self.state();
+            apply(&mut state);
+            state.take_access_changes()
+        };
+        self.host().access_changed(&changed);
+    }
+
     pub(crate) fn root_uid(&self) -> Option<NodeUid> {
         let root = self.root_ino();
         self.state().entries.get(&root).map(|e| e.uid.clone())

@@ -135,7 +135,7 @@ impl Core {
             warn!(%local, wanted, name, "name is taken remotely; creating under a conflict name");
             real = self.create_drained_node(op, &parent, &name);
             if real.is_ok() {
-                self.log_activity(
+                self.host().log_activity(
                     ActivityKind::Upload,
                     &wanted,
                     format!("name was taken remotely; created as {name}"),
@@ -165,7 +165,7 @@ impl Core {
             }
             home = root;
             if real.is_ok() {
-                self.log_activity(
+                self.host().log_activity(
                     ActivityKind::Upload,
                     &wanted,
                     format!("its folder was trashed remotely; created in the root as {name}"),
@@ -244,7 +244,8 @@ impl Core {
             info!(%local, %real, name, "a write landed during the create; queued it as a revision");
             self.wake_drain();
         }
-        self.log_activity(ActivityKind::Upload, &name, "created", true);
+        self.host()
+            .log_activity(ActivityKind::Upload, &name, "created", true);
         info!(%local, %real, name, kind = %op.kind, "pending create landed");
         Ok(())
     }
@@ -352,8 +353,12 @@ impl Core {
         if racing {
             return Ok(None);
         }
-        let uids = self.block_on_bounded(self.drive.enumerate_folder_children_node_uids(parent))?;
-        let children = self.block_on_bounded(self.drive.enumerate_nodes_light(&uids))?;
+        let uids = self
+            .host()
+            .block_on_bounded(self.drive.enumerate_folder_children_node_uids(parent))?;
+        let children = self
+            .host()
+            .block_on_bounded(self.drive.enumerate_nodes_light(&uids))?;
         // A node this mount trashed is not one an unanswered create made, even
         // while its trash is on the wire or a listing still shows it. Taking a
         // folder removed and made again put the new one's contents into the
@@ -438,7 +443,7 @@ impl Core {
         self.db
             .note_create_target(op.id, &parent.to_string(), name, now_millis())?;
         match op.kind == OP_MKDIR {
-            true => Ok(self.block_on_bounded(self.drive.create_folder(
+            true => Ok(self.host().block_on_bounded(self.drive.create_folder(
                 parent,
                 name,
                 Some(now_secs()),
@@ -456,7 +461,7 @@ impl Core {
         name: &str,
     ) -> Result<NodeUid, Box<dyn std::error::Error>> {
         let Some(blob) = op.blob_path.as_deref() else {
-            return Ok(self.block_on_bounded(self.drive.upload_file(
+            return Ok(self.host().block_on_bounded(self.drive.upload_file(
                 parent,
                 name,
                 media_type_for(name),
@@ -475,12 +480,12 @@ impl Core {
         // a newer blob by the time it is retried (`Core::adoptable_twin`).
         let sha = staged_sha1(Path::new(blob))?;
         self.db.note_create_sent(op.id, &sha)?;
-        let thumbnails = self.photos().upload_thumbnails(Path::new(blob), name);
+        let thumbnails = self.host().thumbnails(Path::new(blob), name);
         let guard = self
             .transfers
             .begin(name, op.uid.clone(), TransferDirection::Upload, meta.len);
         let reader = CountingReader::new(File::open(blob)?, &guard);
-        let uid = self.block_on_within(
+        let uid = self.host().block_on_within(
             link::upload_deadline(meta.len, self.transfers.upload_cap()),
             self.drive.upload_file_from(
                 parent,
@@ -545,7 +550,7 @@ impl Core {
         {
             self.cache_created(op, local, real, blob);
         }
-        self.for_each_state(|st| {
+        self.drain_state(|st| {
             if let Some(ino) = st.by_uid.remove(local) {
                 st.by_uid.insert(real.clone(), ino);
                 // The node too: the next write of it upserts the row by the
@@ -597,7 +602,7 @@ impl Core {
             return;
         };
         let mut mtime = None;
-        self.for_each_state(|st| {
+        self.drain_state(|st| {
             if let Some(entry) = st.by_uid.get(local).and_then(|ino| st.entries.get(ino)) {
                 mtime = Some(entry.node.modification_time);
             }
@@ -667,7 +672,7 @@ impl Core {
         // The rows and queued ops already follow the node: `retire_create`
         // moved its row to the real uid, and ops find it by local id.
 
-        self.for_each_state(|st| {
+        self.drain_state(|st| {
             if let Some(ino) = st.by_uid.remove(local) {
                 st.by_uid.insert(real.clone(), ino);
             }
