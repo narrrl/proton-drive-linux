@@ -1231,19 +1231,7 @@ impl Core {
 pub(crate) use pdfs_vfs::drain::WriteAuthority;
 
 fn uid_write_authority(db: &Db, uid: &NodeUid, live_access: &[Access]) -> WriteAuthority {
-    let persisted = match db.effective_node_access(uid) {
-        Ok(Some(access)) => access,
-        Ok(None) => return WriteAuthority::Unknown,
-        Err(error) => {
-            error!(%uid, %error, "db effective access lookup failed");
-            return WriteAuthority::Denied;
-        }
-    };
-    if persisted.writable() && live_access.iter().all(|access| access.writable()) {
-        WriteAuthority::Writable
-    } else {
-        WriteAuthority::Denied
-    }
+    pdfs_vfs::drain::write_authority_of(db, uid, live_access)
 }
 
 /// Move `uid` to `name` in `new_parent` within one mount, for a rename or move

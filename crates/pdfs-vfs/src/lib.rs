@@ -39,5 +39,6 @@ pub mod nodes;
 pub mod open;
 pub mod pio;
 pub mod reads;
+pub mod standalone;
 pub mod tree;
 pub mod writes;
