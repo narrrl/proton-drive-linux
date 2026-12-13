@@ -3,8 +3,8 @@
 //!
 //! The drain (the workers that take `pending_op` rows and make the creates,
 //! uploads, renames and trashes they record) moves here from `pdfs-fuse` one
-//! op at a time; trashes ([`trash`]), renames ([`rename`]) and creates ([`create`]) are
-//! here. Everything it needs that is
+//! op at a time; trashes ([`trash`]), renames ([`rename`]), creates
+//! ([`create`]) and revisions ([`revision`]) are here. Everything it needs that is
 //! not the store, the cache, Drive or the tree goes through [`DrainHost`], so
 //! a Cloud Files host can run the same drain with its own link state, its own
 //! views and no kernel. See `docs/WINDOWS.md`, gap 6.
@@ -36,6 +36,7 @@ use crate::writes::WriteState;
 
 pub mod create;
 pub mod rename;
+pub mod revision;
 pub mod trash;
 
 /// What the drain needs from the daemon it runs in.
@@ -119,6 +120,24 @@ pub trait DrainHost {
     /// How long an upload of `len` bytes may take before the link counts as
     /// down, under the host's upload cap.
     fn upload_limit(&self, len: u64) -> Duration;
+
+    /// Fill the bytes of the staged `file` that `written` does not cover from
+    /// Drive's revision `base_mtime`/`base_size` of `uid`, after sizing it to
+    /// `len`: what a partial write needs before it can be sent.
+    #[allow(clippy::too_many_arguments)]
+    fn fill_gaps(
+        &self,
+        uid: &NodeUid,
+        file: &File,
+        len: u64,
+        base_mtime: i64,
+        base_size: u64,
+        written: &crate::open::Intervals,
+    ) -> Result<(), Box<dyn std::error::Error>>;
+
+    /// A queued write landed as a conflict copy: tell whoever shows the
+    /// files and their conflicts.
+    fn conflict_copy_kept(&self);
 }
 
 /// The drain's own bookkeeping, shared by its workers and by every view of

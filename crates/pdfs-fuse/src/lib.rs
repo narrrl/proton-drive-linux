@@ -93,8 +93,10 @@ use pdfs_drive as drive;
 pub(crate) use pdfs_drive::{media_type_for, node_content_sha1, parse_uid, remote_name_is_safe};
 use pdfs_drive::{node_revision_id, node_size};
 #[cfg(test)]
+use pdfs_sync::naming::conflict_name;
+use pdfs_sync::naming::this_hostname;
+#[cfg(test)]
 use pdfs_sync::naming::{conflict_label, conflict_label_of, conflict_name_as};
-use pdfs_sync::naming::{conflict_name, this_hostname};
 mod echoes;
 pub(crate) use pdfs_vfs::writes;
 mod events;
@@ -204,31 +206,6 @@ const DRAIN_IDLE_POLL: Duration = Duration::from_secs(30);
 /// How long the mount waits before asking again for a node it has just created
 /// when Drive does not list it yet (`Core::fetch_minted_node`).
 const MINTED_READ_BACK_DELAYS: [Duration; 2] = [Duration::from_millis(250), Duration::from_secs(1)];
-/// Grace period before a queued revision becomes eligible for draining.
-///
-/// Tools like aria2c preallocate a file (truncate to target size) and then write
-/// the real content, sometimes across separate open/close cycles. Without a
-/// grace period the first close drains immediately, uploading the preallocated
-/// (mostly-zero) content; the second close then finds its baseline stale and
-/// creates a conflict copy of itself. Holding the op for a short window gives
-/// the follow-up write time to supersede it.
-const DRAIN_REVISION_DEBOUNCE: Duration = Duration::from_secs(2);
-/// Ceiling on the *adaptive* part of that grace period.
-///
-/// The fixed 2 seconds is enough for a preallocate-then-write tool, and wrong
-/// for a file that takes half a minute to upload: an editor saving every ten
-/// seconds queues a write, watches it start uploading, and supersedes it — each
-/// save uploading bytes that the next one replaces, and never catching up.
-/// Widening the debounce toward how long this node's last upload actually took
-/// makes the supersede happen in the queue, where it is free, instead of on the
-/// wire. Bounded so a file on a slow link still reaches Drive in a minute rather
-/// than deferring indefinitely, and so a one-off stall cannot park a node.
-const DRAIN_REVISION_DEBOUNCE_MAX: Duration = Duration::from_secs(60);
-/// How many nodes' measured upload times to remember for that. Bounds a map
-/// that would otherwise grow with every file ever written; the debounce falls
-/// back to [`DRAIN_REVISION_DEBOUNCE`] for anything evicted, which is the
-/// behaviour a node that has never been uploaded gets anyway.
-const UPLOAD_TIME_MEMORY: usize = 512;
 /// Threads draining the pending-op queue.
 ///
 /// One meant a single 10 GiB upload blocked every queued rename, trash and
@@ -3382,20 +3359,17 @@ mod tests {
         include_str!("drain.rs"),
     );
 
+    /// The revision drain, which runs in `pdfs-vfs`.
+    const VFS_REVISION_SOURCE: &str = include_str!("../../pdfs-vfs/src/drain/revision.rs");
+
     /// Core methods the drain still calls directly. Each moves into
     /// `pdfs-vfs` with the op that needs it, or behind
     /// [`pdfs_vfs::drain::DrainHost`]; the list only shrinks
     /// (`docs/WINDOWS.md`, gap 6).
     const DRAIN_STILL_ON_CORE: &[&str] = &[
         "discard_queued_ops",
-        "errno_error",
-        "evict_reader",
         "fetch_node_remote",
-        "fill_gaps",
-        "note_self_change",
-        "pending_blob",
         "root_ino",
-        "stamp_pending_sizes",
         "state",
         "uid_write_authority",
         "wake_drain",
@@ -3949,7 +3923,7 @@ mod tests {
 
         // A drain worker that claimed the op before it was withdrawn checks
         // again before any byte leaves.
-        let drain = function_source(DRAIN_SOURCE, "pub(crate) fn drain_revision(");
+        let drain = function_source(VFS_REVISION_SOURCE, "pub fn drain_revision(");
         let upload = &drain[drain.find("begin_cancellable_upload").unwrap()..];
         assert_before(upload, "self.db.op_exists(op.id)", "File::open(&blob)");
     }
@@ -3981,10 +3955,10 @@ mod tests {
 
     #[test]
     fn a_landed_upload_stays_pending_until_its_bytes_are_cached() {
-        let drain = function_source(DRAIN_SOURCE, "pub(crate) fn drain_revision(");
+        let drain = function_source(VFS_REVISION_SOURCE, "pub fn drain_revision(");
         assert_before(
             drain,
-            "let _landing = LandingUpload::begin(&self.drain.landing_uploads)",
+            "let _landing = LandingUpload::begin(&self.state.landing_uploads)",
             "self.db.delete_op(op.id)",
         );
         assert_before(drain, "self.db.delete_op(op.id)", ".store_file(&uid,");

@@ -18,40 +18,37 @@
 //!
 //! When the remote has moved on underneath a queued revision, the losing bytes
 //! are kept as a conflict copy rather than discarded — see
-//! [`Core::revision_conflict`].
+//! [`pdfs_vfs::drain::Drain::revision_conflict`].
 
-use std::collections::HashMap;
-use std::fs::File;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use parking_lot::Mutex;
 
-use pdfs_core::control::{ActivityKind, SyncIssue, TransferDirection};
-use pdfs_store::cache::{Baseline, StagedWrite};
+use pdfs_core::control::SyncIssue;
 use pdfs_store::db::{
     OP_CREATE, OP_MKDIR, OP_RENAME, OP_REVISION, OP_TRASH, PARK_EXPIRY_MS, PendingOp, RenameMeta,
 };
 use proton_drive_rs::proton_sdk::ids::NodeUid;
-use proton_drive_rs::{Node, NodeKind};
 use tracing::{debug, error, info, warn};
 
-use super::link::{self, is_network_error};
-use super::transfers::CountingReader;
+use super::link::is_network_error;
 use super::{
-    Core, DRAIN_BACKOFF_MAX, DRAIN_BACKOFF_MIN, DRAIN_IDLE_POLL, DRAIN_REVISION_DEBOUNCE,
-    DRAIN_REVISION_DEBOUNCE_MAX, UPLOAD_TIME_MEMORY, WriteAuthority, conflict_name,
-    is_local_uid_str, media_type_for, node_revision_id, node_size, now_millis, now_secs,
-    parse_node_uid,
+    Core, DRAIN_BACKOFF_MAX, DRAIN_BACKOFF_MIN, DRAIN_IDLE_POLL, WriteAuthority, is_local_uid_str,
+    now_millis, parse_node_uid,
 };
-use pdfs_vfs::drain::{
-    Drain, DrainHost, LandingUpload, keeps_landed_upload, placed_in, staged_sha1,
-};
-use pdfs_vfs::open::Intervals;
+use pdfs_vfs::drain::{Drain, DrainHost};
 use proton_drive_rs::proton_sdk::api::ResponseCode;
 use proton_drive_rs::proton_sdk::error::ProtonError;
+#[cfg(test)]
+use {
+    pdfs_store::cache::Baseline,
+    pdfs_vfs::drain::{LandingUpload, keeps_landed_upload},
+    proton_drive_rs::Node,
+    std::fs::File,
+    std::sync::Arc,
+    std::sync::atomic::Ordering,
+    std::time::Instant,
+};
 
 mod create;
 mod host;
@@ -92,51 +89,6 @@ const DRAIN_ACCESS_RECHECK: Duration = Duration::from_secs(5);
 /// [`Db::effective_node_access`]: pdfs_store::db::Db::effective_node_access
 /// [`FAILING_ATTEMPTS`]: pdfs_store::db::FAILING_ATTEMPTS
 const DRAIN_ACCESS_DEFER_LIMIT: Duration = Duration::from_secs(300);
-
-/// A registered cancellation flag for one in-flight upload, deregistered when
-/// dropped. See [`Core::begin_cancellable_upload`].
-struct UploadCancel {
-    registry: Arc<Mutex<HashMap<NodeUid, Arc<AtomicBool>>>>,
-    uid: NodeUid,
-    flag: Arc<AtomicBool>,
-}
-
-impl UploadCancel {
-    /// Whether this upload was told to stop. Distinguishes an upload we
-    /// abandoned on purpose from one the network broke.
-    fn cancelled(&self) -> bool {
-        self.flag.load(Ordering::Relaxed)
-    }
-
-    fn flag(&self) -> Arc<AtomicBool> {
-        self.flag.clone()
-    }
-}
-
-impl Drop for UploadCancel {
-    fn drop(&mut self) {
-        let mut registry = self.registry.lock();
-        // By identity: a supersede racing this upload's last bytes may already
-        // have registered the next one under the same uid.
-        if registry
-            .get(&self.uid)
-            .is_some_and(|current| Arc::ptr_eq(current, &self.flag))
-        {
-            registry.remove(&self.uid);
-        }
-    }
-}
-
-/// The debounce arithmetic of [`Core::revision_debounce`], without the map:
-/// the last measured upload time for this node, bounded on both sides.
-///
-/// A node nobody has uploaded yet gets the fixed grace period, which is the
-/// same answer the fixed debounce always gave.
-fn adaptive_debounce(measured: Option<Duration>) -> Duration {
-    measured
-        .unwrap_or(DRAIN_REVISION_DEBOUNCE)
-        .clamp(DRAIN_REVISION_DEBOUNCE, DRAIN_REVISION_DEBOUNCE_MAX)
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum DrainDisposition {
@@ -663,61 +615,6 @@ impl Core {
         open
     }
 
-    /// Drop `uid`'s pending entry, but only while it still names `blob`.
-    ///
-    /// A supersede can replace the entry while the op that owned it is in
-    /// flight, so an unconditional `remove` retires a *newer* write's staged
-    /// blob: reads fall back to a stale remote, the next `remote_baseline` forks
-    /// a spurious `(sync-conflict)` copy of bytes that were never in conflict,
-    /// and the incomplete-write interlock — which keys off the pending entry —
-    /// is disarmed, letting a gap-fill read from a revision that no longer
-    /// describes the file.
-    pub(crate) fn release_pending(&self, uid: &NodeUid, blob: &Path) {
-        self.drainer().release_pending(uid, blob);
-    }
-
-    /// A node's parent uid and name, as the tree currently has them.
-    pub(crate) fn node_place(&self, uid: &NodeUid) -> Option<(NodeUid, String)> {
-        {
-            let st = self.state();
-            if let Some(entry) = st.by_uid.get(uid).and_then(|ino| st.entries.get(ino))
-                && let Some(parent) = entry.node.parent_uid.clone()
-            {
-                return Some((parent, entry.node.name.clone()));
-            }
-        }
-        // The in-memory tree only holds what has been walked to since the daemon
-        // started, and the drain routinely runs before anything has walked to
-        // this file — after a restart, or for a write that arrived by path. The
-        // DB knows it anyway. Without this fallback a conflict copy was named
-        // after the node's *uid* and dumped in the root, which is how a file
-        // called `G88km…==~c2do…== (sync-conflict 1784429627)` appears at the
-        // top of someone's Drive.
-        let node = self.db.node_by_uid(&uid.to_string()).ok().flatten()?;
-        Some((node.parent_uid.clone()?, node.name.clone()))
-    }
-
-    /// The name to show a user for `uid`, for a transfer entry or an activity
-    /// log line.
-    ///
-    /// Falls back to something short and human rather than to the uid: a uid is
-    /// 130 characters of base64 that identifies the file to us and to nobody
-    /// else, and it has ended up in both the activity log and on real files in
-    /// the Drive root. The link prefix keeps it traceable without pretending to
-    /// be a name.
-    pub(crate) fn node_name(&self, uid: &NodeUid) -> String {
-        self.node_place(uid).map(|(_, n)| n).unwrap_or_else(|| {
-            let short: String = uid.link_id.to_string().chars().take(8).collect();
-            format!("recovered-{short}")
-        })
-    }
-
-    /// The uid of the My Files root, which every node in the mount descends
-    /// from — the last resort for placing a file whose own parent is unknown.
-    ///
-    /// `None` only for a [`Core::fork_state`] sibling that has not interned its
-    /// root yet, which is not where the drain runs; the drain must not panic
-    /// over it regardless, since that would stop the queue for good.
     /// The daemon as the drain sees it: only through [`DrainHost`], which a
     /// host without FUSE implements too.
     fn host(&self) -> &impl DrainHost {
@@ -751,77 +648,16 @@ impl Core {
         self.host().access_changed(&changed);
     }
 
+    /// The uid of the My Files root, which every node in the mount descends
+    /// from — the last resort for placing a file whose own parent is unknown.
+    ///
+    /// `None` only for a [`Core::fork_state`] sibling that has not interned its
+    /// root yet, which is not where the drain runs; the drain must not panic
+    /// over it regardless, since that would stop the queue for good.
     pub(crate) fn root_uid(&self) -> Option<NodeUid> {
         let root = self.root_ino();
         self.state().entries.get(&root).map(|e| e.uid.clone())
     }
-}
-
-/// Whether the remote `node` moved on from the revision a queued write was
-/// `base`d on — the reason string when it did, `None` when the write can still be
-/// applied. Pure so it is testable without a live remote (the trashed/gone checks
-/// stay in [`Core::revision_conflict`], which does the fetch).
-///
-/// The revision id is the authoritative identity: it advances iff a *new* revision
-/// was sealed. When both sides carry one, it alone decides — the server re-stamps
-/// the *same* revision's mtime, and reading that drift as a change is exactly what
-/// diverted a write into a conflict copy of its own base (B16/B25). Only when
-/// there is no id to compare (an old sidecar, or a surface that omits it) does it
-/// fall back to the observable `(mtime, size)` tuple.
-fn revision_changed(base: &Baseline, node: &Node) -> Option<String> {
-    if let (Some(base_rev), Some(remote_rev)) = (&base.revision_id, node_revision_id(node)) {
-        return (*base_rev != remote_rev).then(|| {
-            format!(
-                "the remote revision changed under the queued write \
-                 (based on revision {base_rev}, remote now at {remote_rev})"
-            )
-        });
-    }
-    let (mtime, size) = (node.modification_time, node_size(node));
-    (mtime != base.mtime || size != base.size).then(|| {
-        format!(
-            "the remote revision changed under the queued write \
-             (expected {} bytes at mtime {}, found {size} at {mtime})",
-            base.size, base.mtime
-        )
-    })
-}
-
-/// `base` as the revision it was made against, for [`revision_changed`].
-///
-/// A base with no revision id whose stamp is a landed create's placeholder
-/// (`placeholder`) was taken from that placeholder by a write released while
-/// the create landed: the release had taken its handle out of the tree, so the
-/// rebase onto the landed node missed it, and it queued after the queued writes
-/// were rebased. The placeholder's bytes are the ones the create sent, so the
-/// base is the revision the create sealed. Compared by its local mtime instead,
-/// the write was a conflict copy of the file's own create whenever the server
-/// stamped the create a second later than the placeholder.
-fn placeholder_base(base: &Baseline, placeholder: Option<&Baseline>) -> Baseline {
-    match placeholder {
-        Some(created)
-            if base.revision_id.is_none()
-                && created.mtime == base.mtime
-                && created.size == base.size =>
-        {
-            created.clone()
-        }
-        _ => base.clone(),
-    }
-}
-
-/// Whether a queued write that found the remote moved on ([`revision_changed`]
-/// fired) is nonetheless a single-writer self-supersede rather than a foreign
-/// conflict — the remote sits at a revision this daemon sealed itself, so
-/// chaining onto it is safe and forking would be wrong (B70 layer B).
-///
-/// `remote_rev` is the id the remote currently holds, `own_rev` this node's
-/// latest own-sealed id. Requires a `complete` blob: an incomplete one's gaps
-/// still refer to the stale base, so it must take the non-destructive
-/// conflict-copy path instead of overwriting. A `None` remote id never matches
-/// (there is nothing to prove it was ours), so absence falls through to a fork.
-fn is_own_self_supersede(complete: bool, remote_rev: Option<&str>, own_rev: Option<&str>) -> bool {
-    complete && remote_rev.is_some() && remote_rev == own_rev
 }
 
 /// The answer from Drive somewhere in `e`'s chain, if it got that far.
@@ -960,6 +796,7 @@ mod tests {
     use super::*;
     use pdfs_core::Access;
     use pdfs_store::db::Db;
+    use pdfs_vfs::drain::revision::{is_own_self_supersede, placeholder_base, revision_changed};
     use pdfs_vfs::drain::{adoptable, held_by_queued_change, holds_bytes};
     use pdfs_vfs::open::WriteHandle;
     use proton_drive_rs::NodeKind;
@@ -1722,6 +1559,9 @@ mod tests {
 #[cfg(test)]
 mod debounce_tests {
     use super::*;
+    use pdfs_vfs::drain::revision::{
+        DRAIN_REVISION_DEBOUNCE, DRAIN_REVISION_DEBOUNCE_MAX, adaptive_debounce,
+    };
 
     #[test]
     fn a_node_never_uploaded_keeps_the_fixed_grace_period() {

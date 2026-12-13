@@ -1,11 +1,13 @@
 //! The daemon as the drain's host ([`DrainHost`]).
 
+use std::fs::File;
 use std::future::Future;
 use std::path::Path;
 use std::time::Duration;
 
 use pdfs_core::control::ActivityKind;
 use pdfs_vfs::drain::DrainHost;
+use pdfs_vfs::open::Intervals;
 use proton_drive_rs::proton_sdk::error::ProtonError;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 use proton_drive_rs::{Node, Thumbnail};
@@ -101,5 +103,25 @@ impl DrainHost for Core {
 
     fn upload_limit(&self, len: u64) -> Duration {
         crate::link::upload_deadline(len, self.transfers.upload_cap())
+    }
+
+    fn fill_gaps(
+        &self,
+        uid: &NodeUid,
+        file: &File,
+        len: u64,
+        base_mtime: i64,
+        base_size: u64,
+        written: &Intervals,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        Core::fill_gaps(self, uid, file, len, base_mtime, base_size, written)
+            .map_err(|e| self.errno_error(e, "gap-fill from base failed").into())
+    }
+
+    fn conflict_copy_kept(&self) {
+        self.events.publish(&[
+            pdfs_core::control::Topic::Files,
+            pdfs_core::control::Topic::Conflicts,
+        ]);
     }
 }
