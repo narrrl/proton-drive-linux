@@ -110,13 +110,18 @@ struct RecentEvents {
 }
 
 impl RecentEvents {
-    /// Record `event` as applied, reporting whether it was already.
-    fn repeat(&mut self, event: &DriveEvent) -> bool {
+    /// Whether `event` was applied already.
+    fn contains(&self, event: &DriveEvent) -> bool {
+        matches!(event, DriveEvent::NodeUpdated { id, .. } if self.ids.contains(id))
+    }
+
+    /// Record `event` as applied.
+    fn record(&mut self, event: &DriveEvent) {
         let DriveEvent::NodeUpdated { id, .. } = event else {
-            return false;
+            return;
         };
         if !self.ids.insert(id.clone()) {
-            return true;
+            return;
         }
         self.order.push_back(id.clone());
         if self.order.len() > RECENT_EVENTS
@@ -124,7 +129,6 @@ impl RecentEvents {
         {
             self.ids.remove(&old);
         }
-        false
     }
 }
 
@@ -216,11 +220,12 @@ impl Changes {
         async move { drive.invalidate_caches_for_event(event).await }
     }
 
-    /// Whether `event` was applied already, so the adapter skips it. Records
-    /// it otherwise. A repeat moves the cursor in memory only: the stored one
-    /// already covers it.
+    /// Whether `event` was applied already, so the adapter skips it. Only an
+    /// acknowledged event counts: one whose apply failed is offered again by
+    /// the next poll, and is no repeat then. A repeat moves the cursor in
+    /// memory only: the stored one already covers it.
     pub fn is_repeat(&mut self, event: &DriveEvent) -> bool {
-        let repeat = self.recent.repeat(event);
+        let repeat = self.recent.contains(event);
         if repeat {
             self.cursor = Some(event.id().clone());
         }
@@ -234,6 +239,7 @@ impl Changes {
         applied: pdfs_core::Result<()>,
     ) -> pdfs_core::Result<DriveEventId> {
         let id = acknowledge(&self.db, event, applied)?;
+        self.recent.record(event);
         self.cursor = Some(id.clone());
         Ok(id)
     }
@@ -410,12 +416,31 @@ mod tests {
         assert_eq!(batch[0].1, Some(Fact::Rebuild));
     }
 
+    /// An event whose apply failed comes back with the next poll, and has to
+    /// be applied then: skipped as a repeat, its change was lost and the
+    /// cursor moved past it with the next event.
+    #[test]
+    fn a_failed_event_is_no_repeat_when_it_comes_back() {
+        let f = Fixture::new();
+        let mut changes = f.start();
+        let event = update("e1");
+        assert!(!changes.is_repeat(&event));
+        let failed = Err(pdfs_core::Error::Other("not applied".into()));
+        assert!(changes.acknowledge(&event, failed).is_err());
+        assert!(!changes.is_repeat(&event), "offered again, applied again");
+        changes.acknowledge(&event, Ok(())).unwrap();
+        assert!(changes.is_repeat(&event));
+    }
+
     #[test]
     fn a_node_update_seen_again_is_skipped_but_other_events_are_not() {
         let f = Fixture::new();
         let mut changes = f.start();
-        assert!(!changes.is_repeat(&update("e1")));
-        assert!(!changes.is_repeat(&update("e2")));
+        for id in ["e1", "e2"] {
+            let event = update(id);
+            assert!(!changes.is_repeat(&event));
+            changes.acknowledge(&event, Ok(())).unwrap();
+        }
         assert!(changes.is_repeat(&update("e1")), "a duplicate or replay");
         assert_eq!(changes.cursor().map(|c| c.as_str()), Some("e1"));
         let lost = DriveEvent::ContinuityLost {
@@ -432,11 +457,12 @@ mod tests {
         let update = |n: usize| update(&format!("e{n}"));
         let mut recent = RecentEvents::default();
         for n in 0..=RECENT_EVENTS {
-            assert!(!recent.repeat(&update(n)));
+            assert!(!recent.contains(&update(n)));
+            recent.record(&update(n));
         }
         assert_eq!(recent.ids.len(), RECENT_EVENTS);
-        assert!(!recent.repeat(&update(0)), "the oldest was forgotten");
-        assert!(recent.repeat(&update(RECENT_EVENTS)));
+        assert!(!recent.contains(&update(0)), "the oldest was forgotten");
+        assert!(recent.contains(&update(RECENT_EVENTS)));
     }
 
     #[test]
