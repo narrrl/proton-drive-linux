@@ -591,7 +591,7 @@ impl<H: DrainHost> Drain<'_, H> {
     ///
     /// * The node is gone from the tree — the file was deleted while its create
     ///   was parked, so the create is no longer wanted. The op and its blob go,
-    ///   which is what [`DrainHost::discard_queued_ops`] would have done had the
+    ///   which is what [`Drain::discard_queued_ops`] would have done had the
     ///   delete path reached it.
     /// * The node is still there and has been parked past
     ///   [`PARK_EXPIRY_MS`] with nothing holding it open — the park has outlived
@@ -627,7 +627,7 @@ impl<H: DrainHost> Drain<'_, H> {
             match park_verdict(op.created_at, now, self.is_open_anywhere(&uid), listed) {
                 ParkVerdict::Keep => continue,
                 ParkVerdict::Drop => {
-                    if let Err(error) = self.host.discard_queued_ops(&uid) {
+                    if let Err(error) = self.discard_queued_ops(&uid) {
                         warn!(%uid, name, ?error, "dropping a deleted transient's parked create failed");
                         continue;
                     }

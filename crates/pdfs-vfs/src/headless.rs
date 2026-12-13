@@ -25,7 +25,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use pdfs_core::lockrank::{Rank, Ranked};
 use pdfs_store::cache::ContentCache;
-use pdfs_store::db::{Db, LOCAL_VOLUME, OP_CREATE, OP_MKDIR, PARK_UNTIL, PendingOp};
+use pdfs_store::db::{Db, OP_CREATE, OP_MKDIR, PARK_UNTIL, PendingOp};
 use proton_drive_rs::Node;
 use proton_drive_rs::proton_sdk::ids::{LinkId, NodeUid, VolumeId};
 
@@ -335,7 +335,7 @@ impl NamespaceHost for LocalHost {
             .db
             .add_local_row(&parent_uid.to_string(), name, folder, now)
             .map_err(|_| HostError::Io)?;
-        let uid = NodeUid::new(VolumeId::from(LOCAL_VOLUME), LinkId::from(lid.to_string()));
+        let uid = crate::ids::local_node_uid(lid);
         let op = PendingOp {
             id: 0,
             kind: if folder { OP_MKDIR } else { OP_CREATE }.to_string(),

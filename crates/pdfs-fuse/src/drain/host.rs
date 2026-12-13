@@ -136,8 +136,15 @@ impl DrainHost for Core {
         self.uid_write_authority(uid)
     }
 
-    fn discard_queued_ops(&self, uid: &NodeUid) -> Result<(), Box<dyn std::error::Error>> {
-        Core::discard_queued_ops(self, uid)
-            .map_err(|e| self.errno_error(e, "discard queued ops").into())
+    fn fill_gaps_cached(
+        &self,
+        uid: &NodeUid,
+        file: &File,
+        len: u64,
+        base_mtime: i64,
+        base_size: u64,
+        written: &mut Intervals,
+    ) {
+        Core::fill_gaps_cached(self, uid, file, len, base_mtime, base_size, written);
     }
 }

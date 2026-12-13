@@ -1,7 +1,8 @@
 //! Inode numbers the tree reserves, and the volume of nodes that only exist
 //! here.
 
-use proton_drive_rs::proton_sdk::ids::NodeUid;
+use pdfs_store::db::LOCAL_VOLUME;
+use proton_drive_rs::proton_sdk::ids::{LinkId, NodeUid, VolumeId};
 
 /// The root inode of every session. Each session calls its own root 1.
 pub const ROOT_INO: u64 = 1;
@@ -23,5 +24,12 @@ pub fn is_virtual_uid(uid: &NodeUid) -> bool {
 /// Whether this node exists only on this machine, so far. Such a uid is
 /// meaningless to the API and must never be sent to it.
 pub fn is_local_uid(uid: &NodeUid) -> bool {
-    uid.volume_id.as_str() == pdfs_store::db::LOCAL_VOLUME
+    uid.volume_id.as_str() == LOCAL_VOLUME
+}
+
+/// The uid a node made on this machine goes by until it lands, so it can be
+/// interned, listed and written to before the server has ever heard of it:
+/// its row's local id, as [`pdfs_store::db::local_uid`] has it.
+pub fn local_node_uid(lid: i64) -> NodeUid {
+    NodeUid::new(VolumeId::from(LOCAL_VOLUME), LinkId::from(lid.to_string()))
 }

@@ -65,14 +65,16 @@ use pdfs_core::localindex;
 use pdfs_core::search::relevance_score;
 use pdfs_core::syncignore::is_transient_name;
 use pdfs_core::{Access, CoreError, CoreResult, access_for, perm_bits};
-use pdfs_store::cache::{BLOCK_SIZE, Baseline, ContentCache, StagedWrite};
+use pdfs_store::cache::{BLOCK_SIZE, ContentCache, StagedWrite};
 use pdfs_store::db::{
-    Db, LOCAL_VOLUME, OP_CREATE, OP_MKDIR, OP_RENAME, OP_REVISION, OP_TRASH, PARK_UNTIL, PendingOp,
-    PublishedSharedRoot, RenameMeta, StoredNode, StoredSyncFolder, StoredTrash,
+    Db, OP_CREATE, OP_MKDIR, OP_RENAME, OP_REVISION, OP_TRASH, PendingOp, PublishedSharedRoot,
+    StoredNode, StoredSyncFolder, StoredTrash,
 };
 use proton_drive_rs::proton_sdk::api::ResponseCode;
 use proton_drive_rs::proton_sdk::error::ProtonError;
-use proton_drive_rs::proton_sdk::ids::{DriveEventId, LinkId, NodeUid, ShareId, VolumeId};
+#[cfg(test)]
+use proton_drive_rs::proton_sdk::ids::LinkId;
+use proton_drive_rs::proton_sdk::ids::{DriveEventId, NodeUid, ShareId, VolumeId};
 use proton_drive_rs::{
     AvailableNameTarget, DriveEvent, DriveEventScopeId, MemberRole, Node, NodeKind, NodeMoveItem,
     ProtonDriveClient, ProtonPhotosClient, SharedWithMeItem, ThumbnailType, TrashedNode,
@@ -150,9 +152,9 @@ pub use mount::{MountOptions, MountOutcome, mount};
 use mount::{
     SecondaryInsertRejection, SecondaryMount, clear_stale_mount, fuse_connection_id, spawn_session,
 };
-use pdfs_vfs::open::{
-    Intervals, PendingRevision, WriteHandle, copy_pending_for_truncate, merge_over_pending,
-};
+#[cfg(test)]
+use pdfs_vfs::open::copy_pending_for_truncate;
+use pdfs_vfs::open::{Intervals, PendingRevision, WriteHandle};
 use reads::STREAM_BYPASS_MIN;
 use state::{Entry, State, StateGuard};
 pub use systemd::{
@@ -315,7 +317,9 @@ const LOCAL_INDEX_CHECK: Duration = Duration::from_secs(60);
 
 use pdfs_vfs::ids::{ORPHAN_INO, ROOT_INO};
 
-use pdfs_vfs::nodes::{is_unrevised, local_node, node_visible};
+use pdfs_vfs::nodes::{is_unrevised, node_visible};
+#[cfg(test)]
+use pdfs_vfs::{ids::local_node_uid, nodes::local_node};
 
 /// Convert one kernel pathname component into the UTF-8 name accepted by Drive.
 fn fuse_name(name: &OsStr) -> Result<String, Errno> {
@@ -1440,20 +1444,6 @@ fn require_node_parent_access(
     require(parent_uid)
 }
 
-fn preserve_on_access_denied(
-    access: Result<(), Errno>,
-    accepted_bytes: bool,
-    preserve: impl FnOnce(),
-) -> Result<(), Errno> {
-    if let Err(error) = access {
-        if error.code() == libc::EACCES && accepted_bytes {
-            preserve();
-        }
-        return Err(error);
-    }
-    Ok(())
-}
-
 fn release_must_retain_queued_trash(db: &Db, uid: &NodeUid) -> pdfs_core::Result<bool> {
     db.has_pending_op(&uid.to_string(), OP_TRASH)
 }
@@ -1849,14 +1839,6 @@ fn parse_node_uid(s: &str) -> Option<NodeUid> {
     parse_uid(s)
 }
 
-/// The uid a node made on this machine goes by until it lands, so it can be
-/// interned, listed and written to before the server has ever heard of it:
-/// its row's local id, as [`pdfs_store::db::local_uid`]
-/// has it.
-fn local_node_uid(lid: i64) -> NodeUid {
-    NodeUid::new(VolumeId::from(LOCAL_VOLUME), LinkId::from(lid.to_string()))
-}
-
 #[cfg(test)]
 use pdfs_vfs::drain::is_local_uid_str;
 use pdfs_vfs::ids::is_local_uid;
@@ -2107,11 +2089,10 @@ mod tests {
         SharedWithMeItem, StateRegistry, VirtualRootPlan, accepted_share_provenance,
         conflict_label, conflict_label_of, conflict_name, conflict_name_as,
         copy_pending_for_truncate, fuse_name, is_stale_mount, node_visible, off_the_runtime,
-        orphan_past_retention, prepare_shared_roots, preserve_on_access_denied,
-        publish_virtual_root_in_listing, reconcile_virtual_root_in_listing,
-        release_can_discard_unlinked, release_must_retain_queued_trash, require_node_parent_access,
-        require_rename_access, resolve_anywhere_with, shared_with_me_uid, uid_write_authority,
-        virtual_node,
+        orphan_past_retention, prepare_shared_roots, publish_virtual_root_in_listing,
+        reconcile_virtual_root_in_listing, release_can_discard_unlinked,
+        release_must_retain_queued_trash, require_node_parent_access, require_rename_access,
+        resolve_anywhere_with, shared_with_me_uid, uid_write_authority, virtual_node,
     };
     use super::{Db, WriteAuthority};
     use std::time::Duration;
@@ -2272,15 +2253,16 @@ mod tests {
 
     /// The collapse [`Core::require_uid_writable`] performs, without a `Core`:
     /// every non-writable authority is one `EACCES` on the syscall path.
-    fn require_uid_access(db: &Db, uid: &NodeUid, live: &[Access]) -> Result<(), Errno> {
+    fn require_uid_access(db: &Db, uid: &NodeUid, live: &[Access]) -> Result<(), QueueError> {
         match uid_write_authority(db, uid, live) {
             WriteAuthority::Writable => Ok(()),
-            WriteAuthority::Denied | WriteAuthority::Unknown => Err(Errno::EACCES),
+            WriteAuthority::Denied | WriteAuthority::Unknown => Err(QueueError::NotWritable),
         }
     }
     use crate::filesystem::access_allowed;
     use pdfs_store::cache::{Baseline, StagedWrite};
     use pdfs_store::db::{OP_REVISION, OP_TRASH, PendingOp};
+    use pdfs_vfs::drain::commit::{QueueError, preserve_on_access_denied};
 
     fn session_flag(live: bool) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
         std::sync::Arc::new(std::sync::atomic::AtomicBool::new(live))
@@ -3179,7 +3161,7 @@ mod tests {
             true,
             || preserved.set(true),
         );
-        assert_eq!(result.unwrap_err().code(), libc::EACCES);
+        assert_eq!(result.unwrap_err(), QueueError::NotWritable);
         assert!(preserved.get(), "accepted bytes must enter recovery");
         assert_eq!(db.pending_ops().unwrap().len(), before);
 
@@ -3193,13 +3175,13 @@ mod tests {
         // The same fail-closed rule applies before hydration and to a stale UID.
         db.set_share_access(&uid, Access::Viewer).unwrap();
         assert_eq!(
-            require_uid_access(&db, &uid, &[]).unwrap_err().code(),
-            libc::EACCES
+            require_uid_access(&db, &uid, &[]).unwrap_err(),
+            QueueError::NotWritable
         );
         let stale = NodeUid::new(VolumeId::from("vol"), LinkId::from("stale"));
         assert_eq!(
-            require_uid_access(&db, &stale, &[]).unwrap_err().code(),
-            libc::EACCES
+            require_uid_access(&db, &stale, &[]).unwrap_err(),
+            QueueError::NotWritable
         );
         // Same refusal on the syscall path, but a distinguishable one
         // underneath: the drain asks the remote about `Unknown` rather than
@@ -3227,19 +3209,15 @@ mod tests {
 
         db.set_share_access(&uid, Access::Viewer).unwrap();
         assert_eq!(
-            require_uid_access(&db, &uid, &[Access::Editor])
-                .unwrap_err()
-                .code(),
-            libc::EACCES,
+            require_uid_access(&db, &uid, &[Access::Editor]).unwrap_err(),
+            QueueError::NotWritable,
             "a persisted downgrade must beat stale writable live state"
         );
 
         db.set_share_access(&uid, Access::Editor).unwrap();
         assert_eq!(
-            require_uid_access(&db, &uid, &[Access::Viewer])
-                .unwrap_err()
-                .code(),
-            libc::EACCES,
+            require_uid_access(&db, &uid, &[Access::Viewer]).unwrap_err(),
+            QueueError::NotWritable,
             "a live downgrade must beat restored writable persisted state"
         );
         assert!(require_uid_access(&db, &uid, &[Access::Editor]).is_ok());
@@ -3319,10 +3297,8 @@ mod tests {
         let virtual_ino = state.intern(root, virtual_node);
         let uid = state.entries[&virtual_ino].uid.clone();
         assert_eq!(
-            require_uid_access(&state.db, &uid, &[Access::Viewer])
-                .unwrap_err()
-                .code(),
-            libc::EACCES
+            require_uid_access(&state.db, &uid, &[Access::Viewer]).unwrap_err(),
+            QueueError::NotWritable
         );
     }
 
@@ -3332,6 +3308,12 @@ mod tests {
 
     /// The revision drain, which runs in `pdfs-vfs`.
     const VFS_REVISION_SOURCE: &str = include_str!("../../pdfs-vfs/src/drain/revision.rs");
+
+    /// Queueing what a view wrote, in `pdfs-vfs`.
+    const VFS_COMMIT_SOURCE: &str = include_str!("../../pdfs-vfs/src/drain/commit.rs");
+
+    /// Queueing renames and trashes, and withdrawing queued ops, in `pdfs-vfs`.
+    const VFS_ENQUEUE_SOURCE: &str = include_str!("../../pdfs-vfs/src/drain/enqueue.rs");
 
     /// The drain's worker loop, which runs in `pdfs-vfs`.
     const VFS_QUEUE_SOURCE: &str = include_str!("../../pdfs-vfs/src/drain/queue.rs");
@@ -3426,11 +3408,11 @@ mod tests {
     fn production_queue_guards_precede_mutating_work() {
         let source = CORE_SOURCE;
 
-        let revision = function_source(source, "fn queue_revision(");
+        let revision = function_source(VFS_COMMIT_SOURCE, "pub fn queue_revision(");
         assert_before(revision, "if !h.dirty", "preserve_on_access_denied");
         assert_before(revision, "preserve_on_access_denied", "fill_gaps");
 
-        let staged = function_source(source, "fn enqueue_staged_write(");
+        let staged = function_source(VFS_COMMIT_SOURCE, "pub fn enqueue_staged_write(");
         assert_before(staged, "preserve_on_access_denied", "self.writes.queued(");
         assert_before(
             staged,
@@ -3438,32 +3420,33 @@ mod tests {
             "self.cache.stage_write",
         );
 
-        let truncate = function_source(source, "fn queue_truncate(");
+        let truncate = function_source(VFS_COMMIT_SOURCE, "pub fn queue_truncate(");
         assert_before(truncate, "require_uid_writable", "self.writes.queued(");
         assert_before(truncate, "require_uid_writable", "create_scratch");
 
         for (signature, first_side_effect) in [
-            ("fn queue_local_node(", "add_local_row"),
+            ("fn queue_local_node(", "queue_local_node_authorized"),
             ("fn queue_rename(", "queue_rename_authorized"),
-            ("fn queue_trash(", "replace_ops_with_trash"),
+            ("fn queue_trash(", "queue_trash_authorized"),
         ] {
             let function = function_source(source, signature);
             assert_before(function, "require_uid_writable", first_side_effect);
         }
-        let trash = function_source(source, "fn queue_trash(");
+        let trash = function_source(VFS_ENQUEUE_SOURCE, "pub fn queue_trash_authorized(");
         assert_before(trash, "replace_ops_with_trash", "release_dropped_ops");
 
         // §5, parallel drain: every path that unlinks a staged blob or hands
         // the same node's work to another worker has to stop the upload that
         // may be reading those bytes *first*. Late is a superseded revision on
         // the wire, or two workers deciding whether the file exists.
+        let staged = function_source(VFS_COMMIT_SOURCE, "pub fn enqueue_staged_write(");
+        assert_before(staged, "cancel_upload", "attach_blob_to_create");
         for (signature, mutation) in [
-            ("fn enqueue_staged_write(", "attach_blob_to_create"),
-            ("fn queue_trash(", "replace_ops_with_trash"),
-            ("fn discard_queued_ops(", "delete_ops_for_uid"),
-            ("fn withdraw_queued_ops(", "delete_ops_for_uid"),
+            ("pub fn queue_trash_authorized(", "replace_ops_with_trash"),
+            ("pub fn discard_queued_ops(", "delete_ops_for_uid"),
+            ("pub fn withdraw_queued_ops(", "delete_ops_for_uid"),
         ] {
-            let function = function_source(source, signature);
+            let function = function_source(VFS_ENQUEUE_SOURCE, signature);
             assert_before(function, "cancel_upload", mutation);
         }
 
@@ -3569,7 +3552,7 @@ mod tests {
         // file for one unlinked before it was created and dropped the write
         // (B176). The landing removes the op and moves the row at once, so a
         // missing op is checked against the row.
-        let revision = function_source(CORE_SOURCE, "fn queue_revision(");
+        let revision = function_source(VFS_COMMIT_SOURCE, "pub fn queue_revision(");
         assert_before(
             revision,
             "self.db.has_create_op(",
@@ -3848,7 +3831,7 @@ mod tests {
     fn a_trashed_open_node_sends_nothing_more() {
         // Trashing a file under an open handle withdraws its queued upload at
         // once; the bytes the handle reads go with the last close.
-        let withdraw = function_source(CORE_SOURCE, "fn withdraw_queued_ops(");
+        let withdraw = function_source(VFS_ENQUEUE_SOURCE, "pub fn withdraw_queued_ops(");
         assert_before(withdraw, "self.pending_blob(uid)", "release_dropped_below");
         assert!(!withdraw.contains("self.writes.pending.lock().remove(uid)"));
 

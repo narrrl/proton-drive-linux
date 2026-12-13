@@ -216,20 +216,14 @@ impl Core {
     /// which no row has any more, and its write was refused as if access had
     /// changed. The inode is the row's local id, which finds it either way.
     pub(crate) fn follow_landed_create(&self, h: &mut WriteHandle) {
-        if !is_local_uid(&h.uid) {
-            return;
-        }
-        if let Some(real) = self.landed_row_uid(h.ino) {
-            debug!(local = %h.uid, %real, "write handle closed as its create landed");
-            h.uid = real;
-        }
+        self.drainer().follow_landed_create(h);
     }
 
     /// The uid Drive gave the node at `ino`, once its create has landed, or
     /// `None` while it is still queued. Read from the row, which has it before
     /// the tree does.
     pub(crate) fn landed_row_uid(&self, ino: u64) -> Option<NodeUid> {
-        state::ino_lid(ino).and_then(|lid| self.landed_lid_uid(lid))
+        self.drainer().landed_row_uid(ino)
     }
 
     /// [`Core::landed_row_uid`] for a node known by its stand-in `uid`.
@@ -238,11 +232,6 @@ impl Core {
     }
 
     pub(super) fn landed_lid_uid(&self, lid: i64) -> Option<NodeUid> {
-        self.db
-            .uid_of_lid(lid)
-            .ok()
-            .flatten()
-            .and_then(|uid| parse_node_uid(&uid))
-            .filter(|uid| !is_local_uid(uid))
+        self.drainer().landed_lid_uid(lid)
     }
 }
