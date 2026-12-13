@@ -808,7 +808,13 @@ mod tests {
     }
 
     fn handle(len: u64, base_size: u64) -> WriteHandle {
-        let path = std::env::temp_dir().join(format!("pdfs-handle-test-{}", std::process::id()));
+        // A path of its own per handle: on Windows a removed file that is
+        // still open keeps its name until closed, so a second test creating
+        // the same name meanwhile is refused with "Access is denied".
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("pdfs-handle-test-{}-{n}", std::process::id()));
         let file = File::create(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         WriteHandle {
