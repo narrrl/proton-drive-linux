@@ -84,7 +84,7 @@ impl Core {
                             warn!(%uid, name, alt, "destination already holds that name; using a conflict name");
                             try_move(Some(&alt))?;
                             self.adopt_drained_name(&uid, &alt);
-                            self.log_activity(
+                            self.host().log_activity(
                                 ActivityKind::Rename,
                                 &name,
                                 format!("destination already had that name; moved as {alt}"),
@@ -115,7 +115,7 @@ impl Core {
                         Err(e) if is_gone(e.as_ref()) => node.name.clone(),
                         Err(e) => return Err(e),
                     };
-                    self.log_activity(
+                    self.host().log_activity(
                         ActivityKind::Rename,
                         &landed,
                         "destination folder no longer exists; the file was left in place"
@@ -170,7 +170,7 @@ impl Core {
                 warn!(%uid, name, alt, "rename target name is taken; using a conflict name");
                 self.rename_remote(uid, &alt)?;
                 self.adopt_drained_name(uid, &alt);
-                self.log_activity(
+                self.host().log_activity(
                     ActivityKind::Rename,
                     name,
                     format!("name was taken remotely; renamed to {alt}"),
@@ -186,7 +186,7 @@ impl Core {
     /// it away from the one the user asked for. Best effort: the event sync
     /// would correct the tree anyway, but not before the user has looked at it.
     pub(crate) fn adopt_drained_name(&self, uid: &NodeUid, name: &str) {
-        self.for_each_state(|st| {
+        self.drain_state(|st| {
             let Some(&ino) = st.by_uid.get(uid) else {
                 return;
             };

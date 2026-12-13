@@ -234,12 +234,12 @@ impl Core {
         }
 
         let alt = conflict_name(&name, now_secs());
-        let thumbnails = self.photos().upload_thumbnails(blob, &alt);
+        let thumbnails = self.host().thumbnails(blob, &alt);
         let guard =
             self.transfers
                 .begin(&alt, meta.uid.clone(), TransferDirection::Upload, meta.len);
         let reader = CountingReader::new(File::open(blob)?, &guard);
-        self.block_on_within(
+        self.host().block_on_within(
             link::upload_deadline(meta.len, self.transfers.upload_cap()),
             self.drive.upload_file_from(
                 &parent,
@@ -264,12 +264,12 @@ impl Core {
         self.cache.evict(uid);
         self.evict_reader(uid);
         // The conflict copy is a node the tree has never seen.
-        self.for_each_state(|st| {
+        self.drain_state(|st| {
             if let Some(&ino) = st.by_uid.get(&parent) {
                 st.invalidate_listing(ino);
             }
         });
-        self.log_activity(
+        self.host().log_activity(
             ActivityKind::Upload,
             &name,
             format!("{reason}; local changes uploaded as {alt}"),
@@ -304,7 +304,7 @@ impl Core {
         self.release_pending(uid, blob);
         self.cache.evict(uid);
         self.evict_reader(uid);
-        self.log_activity(
+        self.host().log_activity(
             ActivityKind::Upload,
             name,
             format!("{reason}; local changes kept at {}", blob.display()),
@@ -379,7 +379,7 @@ impl Core {
         }
 
         let name = self.node_name(&uid);
-        let thumbnails = self.photos().upload_thumbnails(&blob, &name);
+        let thumbnails = self.host().thumbnails(&blob, &name);
         let guard =
             self.transfers
                 .begin(&name, meta.uid.clone(), TransferDirection::Upload, meta.len);
@@ -395,7 +395,7 @@ impl Core {
         }
         let reader = CountingReader::new(File::open(&blob)?, &guard).with_cancel(cancel.flag());
         let started = Instant::now();
-        let sent = self.block_on_within(
+        let sent = self.host().block_on_within(
             link::upload_deadline(meta.len, self.transfers.upload_cap()),
             self.drive
                 .upload_new_revision_from(&uid, reader, meta.len as i64, thumbnails, None),
@@ -447,7 +447,8 @@ impl Core {
             }
         });
         self.cache.discard_staged(&blob);
-        self.log_activity(ActivityKind::Upload, &name, "uploaded", true);
+        self.host()
+            .log_activity(ActivityKind::Upload, &name, "uploaded", true);
         // Both times, so a slow drain shows whether the upload itself or the
         // checks and gap-fill around it are where the time goes.
         info!(
@@ -538,7 +539,7 @@ impl Core {
                 // No newer write took over, so the tree's stamp is this upload's.
                 if self.pending_blob(uid).as_deref() == Some(blob) {
                     let mut stamp = None;
-                    self.for_each_state(|st| {
+                    self.drain_state(|st| {
                         if let Some(entry) = st.by_uid.get(uid).and_then(|ino| st.entries.get(ino))
                         {
                             stamp = Some((entry.node.modification_time, node_size(&entry.node)));
@@ -633,7 +634,7 @@ impl Core {
         let mut landed = [node.clone()];
         self.stamp_pending_sizes(&mut landed);
         let [node] = landed;
-        self.for_each_state(|st| {
+        self.drain_state(|st| {
             let moved = placed_in(st, uid) != before;
             let Some(entry) = st.by_uid.get(uid).and_then(|ino| st.entries.get(ino)) else {
                 return;
@@ -656,7 +657,7 @@ impl Core {
     /// Rebase every write handle open on `uid` onto `node`, a revision this
     /// daemon has just put there itself (`WriteHandle::rebase_onto`).
     pub(crate) fn rebase_open_writes(&self, uid: &NodeUid, node: &Node) {
-        self.for_each_state(|st| {
+        self.drain_state(|st| {
             for aw in st.open.writers_mut() {
                 if aw.uid == *uid {
                     aw.rebase_onto(node);

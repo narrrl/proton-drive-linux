@@ -3394,6 +3394,77 @@ mod tests {
         include_str!("drain.rs"),
     );
 
+    /// Core methods the drain still calls directly. Each moves into
+    /// `pdfs-vfs` with the op that needs it, or behind
+    /// [`pdfs_vfs::drain::DrainHost`]; the list only shrinks
+    /// (`docs/WINDOWS.md`, gap 6).
+    const DRAIN_STILL_ON_CORE: &[&str] = &[
+        "discard_queued_ops",
+        "errno_error",
+        "evict_reader",
+        "fetch_node_remote",
+        "fill_gaps",
+        "invalidate_trash",
+        "is_open_anywhere",
+        "move_rename_remote",
+        "note_self_change",
+        "pending_blob",
+        "read_back",
+        "rename_remote",
+        "root_ino",
+        "stamp_pending_sizes",
+        "state",
+        "uid_write_authority",
+        "wake_drain",
+    ];
+
+    /// Every `self.name(` call in `source`, across line breaks.
+    fn self_calls(source: &str) -> std::collections::BTreeSet<&str> {
+        let mut calls = std::collections::BTreeSet::new();
+        let mut rest = source;
+        while let Some(at) = rest.find("self") {
+            let after = rest[at + 4..].trim_start();
+            rest = &rest[at + 4..];
+            let Some(after) = after.strip_prefix('.') else {
+                continue;
+            };
+            let after = after.trim_start();
+            let end = after
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(after.len());
+            if end > 0 && after[end..].starts_with('(') {
+                calls.insert(&after[..end]);
+            }
+        }
+        calls
+    }
+
+    #[test]
+    fn the_drain_reaches_the_daemon_only_through_its_port() {
+        let own = |name: &str| {
+            DRAIN_SOURCE.contains(&format!("fn {name}("))
+                || DRAIN_SOURCE.contains(&format!("fn {name}<"))
+        };
+        let calls = self_calls(DRAIN_SOURCE);
+        let outside: Vec<&str> = calls
+            .iter()
+            .copied()
+            .filter(|name| *name != "host" && !own(name) && !DRAIN_STILL_ON_CORE.contains(name))
+            .collect();
+        assert!(
+            outside.is_empty(),
+            "the drain calls Core directly: {outside:?}; go through DrainHost (`self.host()`)"
+        );
+        let moved: Vec<&&str> = DRAIN_STILL_ON_CORE
+            .iter()
+            .filter(|name| !calls.contains(**name) || own(name))
+            .collect();
+        assert!(
+            moved.is_empty(),
+            "no longer called on Core by the drain, take out of DRAIN_STILL_ON_CORE: {moved:?}"
+        );
+    }
+
     /// `Core`'s source: `lib.rs` and the modules its methods were split into.
     const CORE_SOURCE: &str = concat!(
         include_str!("activity.rs"),

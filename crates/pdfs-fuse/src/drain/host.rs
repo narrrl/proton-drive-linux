@@ -1,0 +1,75 @@
+//! The daemon as the drain's host ([`DrainHost`]).
+
+use std::future::Future;
+use std::path::Path;
+use std::time::Duration;
+
+use pdfs_core::control::ActivityKind;
+use pdfs_vfs::drain::DrainHost;
+use proton_drive_rs::Thumbnail;
+use proton_drive_rs::proton_sdk::error::ProtonError;
+
+use crate::Core;
+
+impl DrainHost for Core {
+    fn block_on_bounded<T>(
+        &self,
+        call: impl Future<Output = Result<T, ProtonError>>,
+    ) -> Result<T, ProtonError> {
+        Core::block_on_bounded(self, call)
+    }
+
+    fn block_on_within<T>(
+        &self,
+        limit: Duration,
+        call: impl Future<Output = Result<T, ProtonError>>,
+    ) -> Result<T, ProtonError> {
+        Core::block_on_within(self, limit, call)
+    }
+
+    fn is_online(&self) -> bool {
+        Core::is_online(self)
+    }
+
+    fn lost_link(&self, error: &ProtonError, what: &str) -> bool {
+        Core::lost_link(self, error, what)
+    }
+
+    fn sync_paused(&self) -> bool {
+        Core::sync_paused(self)
+    }
+
+    fn log_activity(
+        &self,
+        kind: ActivityKind,
+        target: impl Into<String>,
+        detail: impl std::fmt::Display,
+        ok: bool,
+    ) {
+        Core::log_activity(self, kind, target, detail, ok);
+    }
+
+    fn access_changed(&self, inos: &[u64]) {
+        self.notify_access_changes(inos);
+    }
+
+    fn entry_gone(&self, parent: u64, name: &str) {
+        let mut batch = crate::NotifyBatch::default();
+        batch.inval_entry(parent, name.to_owned());
+        for mount in self.states.live() {
+            batch.flush(mount.notifier.get());
+        }
+    }
+
+    fn thumbnails(&self, blob: &Path, name: &str) -> Vec<Thumbnail> {
+        self.photos().upload_thumbnails(blob, name)
+    }
+
+    fn idle_recovery(&self, online: bool) {
+        self.recovery().recover_fsynced_writes();
+        // One a stop cut off that waited for Drive.
+        if online {
+            self.recovery().settle_replaces();
+        }
+    }
+}
