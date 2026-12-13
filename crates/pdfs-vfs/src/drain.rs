@@ -37,6 +37,7 @@ use crate::writes::WriteState;
 pub use queue::WriteAuthority;
 
 pub mod create;
+pub mod enqueue;
 pub mod queue;
 pub mod rename;
 pub mod revision;
@@ -149,10 +150,6 @@ pub trait DrainHost {
     /// Whether `uid` may be written, as every authority the host knows of
     /// agrees: the stored tree and the access each view shows.
     fn write_authority(&self, uid: &NodeUid) -> WriteAuthority;
-
-    /// Drop every queued op for `uid` and its staged bytes: the node was
-    /// deleted before any of them was sent.
-    fn discard_queued_ops(&self, uid: &NodeUid) -> Result<(), Box<dyn std::error::Error>>;
 }
 
 /// The drain's own bookkeeping, shared by its workers and by every view of

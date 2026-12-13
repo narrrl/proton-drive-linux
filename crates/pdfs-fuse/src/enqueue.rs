@@ -555,16 +555,10 @@ impl Core {
     }
 
     /// Queue giving a node a new parent and/or name, and apply it to the tree
-    /// now.
+    /// now ([`Drain::queue_rename_authorized`]), once the node and both
+    /// parents are writable.
     ///
-    /// The op records the desired end state rather than the step, so it both
-    /// supersedes any earlier queued rename and lets the drain skip whichever
-    /// half the remote already agrees with.
-    ///
-    /// `new_parent_uid` may be a placeholder — moving a file into a folder
-    /// created offline — which is why this cannot simply be the online call with
-    /// a retry around it: the API would 404 on a `local~` parent. The op waits
-    /// for that folder's drain to rewrite it, exactly as a queued create does.
+    /// [`Drain::queue_rename_authorized`]: pdfs_vfs::drain::Drain::queue_rename_authorized
     pub(super) fn queue_rename(
         &self,
         ino: u64,
@@ -599,13 +593,16 @@ impl Core {
         new_parent_uid: &NodeUid,
         new_name: &str,
     ) -> Result<(), Errno> {
-        self.enqueue_rename(ino, uid, old_parent_uid, new_parent_uid, new_name)?;
-        self.state
-            .lock()
-            .rename_in_place(ino, new_parent_ino, new_parent_uid, new_name);
-        self.wake_drain();
-        debug!(%uid, %new_parent_uid, new_name, "renamed offline; queued");
-        Ok(())
+        self.drainer()
+            .queue_rename_authorized(
+                ino,
+                uid,
+                old_parent_uid,
+                new_parent_ino,
+                new_parent_uid,
+                new_name,
+            )
+            .map_err(|_| Errno::EIO)
     }
 
     /// Record the queued rename op, and nothing else: the caller moves the node
@@ -618,48 +615,9 @@ impl Core {
         new_parent_uid: &NodeUid,
         new_name: &str,
     ) -> Result<(), Errno> {
-        // A rename that replaces a queued one keeps where the node started.
-        let meta = match self.db.pending_op_meta(&uid.to_string(), OP_RENAME) {
-            Ok(Some(json)) => serde_json::from_str::<RenameMeta>(&json).map_err(|error| {
-                error!(%uid, %error, "queued rename authority metadata is invalid");
-                Errno::EIO
-            })?,
-            Ok(None) => RenameMeta {
-                original_parent_uid: old_parent_uid.to_string(),
-                original_name: self
-                    .state
-                    .lock()
-                    .entries
-                    .get(&ino)
-                    .map(|entry| entry.node.name.clone()),
-            },
-            Err(error) => {
-                error!(%uid, %error, "reading queued rename authority failed");
-                return Err(Errno::EIO);
-            }
-        };
-        let meta_json = serde_json::to_string(&meta).map_err(|error| {
-            error!(%uid, %error, "serializing queued rename authority failed");
-            Errno::EIO
-        })?;
-        let op = PendingOp {
-            id: 0,
-            kind: OP_RENAME.to_string(),
-            uid: uid.to_string(),
-            parent_uid: Some(new_parent_uid.to_string()),
-            name: Some(new_name.to_string()),
-            blob_path: None,
-            meta_json: Some(meta_json),
-            created_at: now_millis(),
-            attempts: 0,
-            last_error: None,
-            next_attempt_at: 0,
-        };
-        self.db.enqueue_op(&op).map_err(|e| {
-            error!(%uid, new_name, error = %e, "queueing rename failed");
-            Errno::EIO
-        })?;
-        Ok(())
+        self.drainer()
+            .enqueue_rename(ino, uid, old_parent_uid, new_parent_uid, new_name)
+            .map_err(|_| Errno::EIO)
     }
 
     pub(super) fn has_pending_moves_out_of(&self, uid: &NodeUid) -> Result<bool, Errno> {
@@ -672,136 +630,38 @@ impl Core {
     }
 
     /// Queue trashing a node the server knows about, and drop it from the tree
-    /// now.
+    /// now ([`Drain::queue_trash_authorized`]), once it is writable.
     ///
-    /// Anything else queued for this node is discarded first: the user has said
-    /// the file should not exist, so uploading bytes to it or renaming it are
-    /// both work towards an outcome nobody wants any more. That does throw away
-    /// staged bytes that never landed — which is precisely what deleting an
-    /// un-uploaded file means, and the alternative (upload it, then trash it) is
-    /// worse in every way.
-    ///
-    /// A file still open keeps the bytes its handle reads, the queued ones and
-    /// the cached ones, as when the trash is sent at once: a partial write
-    /// fills its gaps from them, offline too (`docs/BUGS.md` B186). The final
-    /// close or the trash landing, whichever comes last, lets go of them.
-    ///
-    /// `open` is whether the caller found the file open. A create that landed
-    /// under a delete is trashed by its real uid before the tree has it, so
-    /// asking the tree alone took an open file for closed (`docs/BUGS.md`
-    /// B257).
+    /// [`Drain::queue_trash_authorized`]: pdfs_vfs::drain::Drain::queue_trash_authorized
     pub(super) fn queue_trash(&self, uid: &NodeUid, name: &str, open: bool) -> Result<(), Errno> {
         self.require_uid_writable(uid)?;
-        // The bytes below are about to be discarded, and a drain worker may be
-        // reading them onto the wire right now. Stop it first: with several
-        // workers the trash op this queues can be claimed while that upload is
-        // still running, and the two would race to decide whether the file
-        // exists.
-        self.cancel_upload(uid);
-        let (_, blobs) = self
-            .db
-            .replace_ops_with_trash(&uid.to_string(), name, now_millis())
-            .map_err(|e| {
-                error!(%uid, error = %e, "queueing trash failed");
-                Errno::EIO
-            })?;
-        let open_now = open || self.is_open_anywhere(uid);
-        if open_now {
-            let read_from = self.pending_blob(uid);
-            self.release_dropped_below(
-                blobs
-                    .into_iter()
-                    .filter(|blob| read_from.as_deref() != Some(Path::new(blob)))
-                    .collect(),
-            );
-        } else {
-            self.release_dropped_ops(uid, blobs);
-        }
-        self.writes.hide(uid);
-        // Withdrawn from the tree, which every mount serves from, so no other
-        // mount goes on serving a file the user just trashed (`docs/BUGS.md`
-        // B74).
-        self.for_each_state(|st| {
-            st.unlink_mem(uid);
-        });
-        if !open_now {
-            self.cache.evict(uid);
-            self.evict_reader(uid);
-        }
-        self.wake_drain();
-        debug!(%uid, name, "trashed offline; queued");
-        Ok(())
+        self.drainer()
+            .queue_trash_authorized(uid, name, open)
+            .map_err(|_| Errno::EIO)
     }
 
     /// Drop every op queued against a node, and the staged bytes they own.
     pub(super) fn discard_queued_ops(&self, uid: &NodeUid) -> Result<(), Errno> {
-        // Same reason as `queue_trash`: an upload may be reading the very blobs
-        // this is about to unlink.
-        self.cancel_upload(uid);
-        let blobs = self.db.delete_ops_for_uid(&uid.to_string()).map_err(|e| {
-            error!(%uid, error = %e, "dropping queued ops failed");
-            Errno::EIO
-        })?;
-        self.release_dropped_ops(uid, blobs);
-        Ok(())
+        self.drainer()
+            .discard_queued_ops(uid)
+            .map_err(|_| Errno::EIO)
     }
 
     /// Drop every op queued against a node that just left the namespace while
-    /// a handle still has it open, but keep the bytes that handle reads.
+    /// a handle still has it open, but keep the bytes that handle reads
+    /// ([`Drain::withdraw_queued_ops`]).
     ///
-    /// The ops cannot wait for the final close: the node is already trashed, and
-    /// a revision the drain sends in the meantime lands on it after the trash —
-    /// an editor's save loop then found the name it was renaming onto still
-    /// taken (`docs/BUGS.md` B106). The pending entry and its staged blob are
-    /// what the open handle reads, so they stay until the final close drops
-    /// them.
+    /// [`Drain::withdraw_queued_ops`]: pdfs_vfs::drain::Drain::withdraw_queued_ops
     pub(super) fn withdraw_queued_ops(&self, uid: &NodeUid) -> Result<(), Errno> {
-        self.cancel_upload(uid);
-        let blobs = self.db.delete_ops_for_uid(&uid.to_string()).map_err(|e| {
-            error!(%uid, error = %e, "withdrawing queued ops failed");
-            Errno::EIO
-        })?;
-        let read_from = self.pending_blob(uid);
-        let blobs = blobs
-            .into_iter()
-            .filter(|blob| read_from.as_deref() != Some(Path::new(blob)))
-            .collect();
-        self.release_dropped_below(blobs);
-        Ok(())
+        self.drainer()
+            .withdraw_queued_ops(uid)
+            .map_err(|_| Errno::EIO)
     }
 
     /// Let go of what the ops just dropped for `uid` held: their pending
     /// entries, any upload still reading their bytes, and the bytes.
-    ///
-    /// Removing a folder also drops the queued revisions of the files below it
-    /// (`docs/BUGS.md` B102), so the entries to forget are found by blob, not
-    /// only by `uid`.
     pub(super) fn release_dropped_ops(&self, uid: &NodeUid, blobs: Vec<String>) {
-        self.writes.pending.lock().remove(uid);
-        self.release_dropped_below(blobs);
-    }
-
-    /// [`Core::release_dropped_ops`] without touching the node's own pending
-    /// entry.
-    pub(super) fn release_dropped_below(&self, blobs: Vec<String>) {
-        let below: Vec<NodeUid> = {
-            let mut pending = self.writes.pending.lock();
-            let below: Vec<NodeUid> = pending
-                .iter()
-                .filter(|(_, p)| blobs.iter().any(|b| p.path == Path::new(b)))
-                .map(|(k, _)| k.clone())
-                .collect();
-            for k in &below {
-                pending.remove(k);
-            }
-            below
-        };
-        for k in &below {
-            self.cancel_upload(k);
-        }
-        for blob in blobs {
-            self.cache.discard_staged(Path::new(&blob));
-        }
+        self.drainer().release_dropped_ops(uid, blobs);
     }
 
     /// Keep a write we cannot safely queue, so the bytes are recoverable even

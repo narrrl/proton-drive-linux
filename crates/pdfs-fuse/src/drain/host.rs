@@ -135,9 +135,4 @@ impl DrainHost for Core {
     fn write_authority(&self, uid: &NodeUid) -> WriteAuthority {
         self.uid_write_authority(uid)
     }
-
-    fn discard_queued_ops(&self, uid: &NodeUid) -> Result<(), Box<dyn std::error::Error>> {
-        Core::discard_queued_ops(self, uid)
-            .map_err(|e| self.errno_error(e, "discard queued ops").into())
-    }
 }

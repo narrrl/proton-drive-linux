@@ -68,7 +68,7 @@ use pdfs_core::{Access, CoreError, CoreResult, access_for, perm_bits};
 use pdfs_store::cache::{BLOCK_SIZE, Baseline, ContentCache, StagedWrite};
 use pdfs_store::db::{
     Db, LOCAL_VOLUME, OP_CREATE, OP_MKDIR, OP_RENAME, OP_REVISION, OP_TRASH, PARK_UNTIL, PendingOp,
-    PublishedSharedRoot, RenameMeta, StoredNode, StoredSyncFolder, StoredTrash,
+    PublishedSharedRoot, StoredNode, StoredSyncFolder, StoredTrash,
 };
 use proton_drive_rs::proton_sdk::api::ResponseCode;
 use proton_drive_rs::proton_sdk::error::ProtonError;
@@ -3333,6 +3333,9 @@ mod tests {
     /// The revision drain, which runs in `pdfs-vfs`.
     const VFS_REVISION_SOURCE: &str = include_str!("../../pdfs-vfs/src/drain/revision.rs");
 
+    /// Queueing renames and trashes, and withdrawing queued ops, in `pdfs-vfs`.
+    const VFS_ENQUEUE_SOURCE: &str = include_str!("../../pdfs-vfs/src/drain/enqueue.rs");
+
     /// The drain's worker loop, which runs in `pdfs-vfs`.
     const VFS_QUEUE_SOURCE: &str = include_str!("../../pdfs-vfs/src/drain/queue.rs");
 
@@ -3445,25 +3448,26 @@ mod tests {
         for (signature, first_side_effect) in [
             ("fn queue_local_node(", "add_local_row"),
             ("fn queue_rename(", "queue_rename_authorized"),
-            ("fn queue_trash(", "replace_ops_with_trash"),
+            ("fn queue_trash(", "queue_trash_authorized"),
         ] {
             let function = function_source(source, signature);
             assert_before(function, "require_uid_writable", first_side_effect);
         }
-        let trash = function_source(source, "fn queue_trash(");
+        let trash = function_source(VFS_ENQUEUE_SOURCE, "pub fn queue_trash_authorized(");
         assert_before(trash, "replace_ops_with_trash", "release_dropped_ops");
 
         // §5, parallel drain: every path that unlinks a staged blob or hands
         // the same node's work to another worker has to stop the upload that
         // may be reading those bytes *first*. Late is a superseded revision on
         // the wire, or two workers deciding whether the file exists.
+        let staged = function_source(source, "fn enqueue_staged_write(");
+        assert_before(staged, "cancel_upload", "attach_blob_to_create");
         for (signature, mutation) in [
-            ("fn enqueue_staged_write(", "attach_blob_to_create"),
-            ("fn queue_trash(", "replace_ops_with_trash"),
-            ("fn discard_queued_ops(", "delete_ops_for_uid"),
-            ("fn withdraw_queued_ops(", "delete_ops_for_uid"),
+            ("pub fn queue_trash_authorized(", "replace_ops_with_trash"),
+            ("pub fn discard_queued_ops(", "delete_ops_for_uid"),
+            ("pub fn withdraw_queued_ops(", "delete_ops_for_uid"),
         ] {
-            let function = function_source(source, signature);
+            let function = function_source(VFS_ENQUEUE_SOURCE, signature);
             assert_before(function, "cancel_upload", mutation);
         }
 
@@ -3848,7 +3852,7 @@ mod tests {
     fn a_trashed_open_node_sends_nothing_more() {
         // Trashing a file under an open handle withdraws its queued upload at
         // once; the bytes the handle reads go with the last close.
-        let withdraw = function_source(CORE_SOURCE, "fn withdraw_queued_ops(");
+        let withdraw = function_source(VFS_ENQUEUE_SOURCE, "pub fn withdraw_queued_ops(");
         assert_before(withdraw, "self.pending_blob(uid)", "release_dropped_below");
         assert!(!withdraw.contains("self.writes.pending.lock().remove(uid)"));
 
