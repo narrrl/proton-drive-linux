@@ -110,6 +110,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B313](#b313--a-change-on-drive-whose-apply-failed-was-skipped-when-it-came-back) | A change on Drive whose apply failed was skipped when it came back |
 | [B312](#b312--every-rescan-of-the-home-folder-rewrites-the-whole-local-index) | Every rescan of the home folder rewrites the whole local index |
 | [B311](#b311--suspend-fails-over-and-over-while-a-read-waits-on-the-network) | Suspend fails over and over while a read waits on the network |
 | [B306](#b306--a-change-made-as-its-nodes-create-lands-is-refused-with-permission-denied) | A change made as its node's create lands is refused with "Permission denied" |
@@ -414,6 +415,27 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B313 — A change on Drive whose apply failed was skipped when it came back
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-13, while writing the Cloud Files adapter's change follower in
+proton-drive-windows: a test whose first apply failed saw nothing on the next poll.
+**Where:** `Changes::is_repeat` and `Changes::acknowledge` in `crates/pdfs-vfs/src/changes.rs`;
+the event loop in `crates/pdfs-fuse/src/background.rs`
+
+**Repro:** A node update whose SDK cache convergence or apply fails. The loop keeps the stored
+cursor and breaks, and the next poll offers the event again. It is skipped as already applied,
+the next event's acknowledgement moves the cursor past it, and the mount never shows the change
+until something else touches the node or a rebuild relists its folder.
+
+**Cause:** `is_repeat` recorded an event as applied when it was first asked, before the adapter
+had applied it. A failure afterwards left it recorded.
+
+**Fix:** `is_repeat` only asks. `acknowledge` records the event once it is stored as applied, so
+an event that failed is no repeat when it comes back, and a duplicate of an applied one still is.
+
+**Verified:** `a_failed_event_is_no_repeat_when_it_comes_back` in `pdfs-vfs` (2026-12-13).
 
 ### B312 — Every rescan of the home folder rewrites the whole local index
 
