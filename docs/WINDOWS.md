@@ -121,7 +121,10 @@ Manager, which `proton-auth-rs` already supports.
    view asks is queued there too (`drain::commit`, `drain::enqueue`). `standalone::DriveHost`
    is a host with no daemon: it queues every change and runs drain workers against a Drive
    whose link the caller sets, so the Cloud Files adapter's tests can upload to the fake
-   Drive. Left: switching those tests from `headless::LocalHost` to it.
+   Drive. The Cloud Files tests run on it
+   ([proton-drive-windows#3](https://github.com/narrrl/proton-drive-windows/pull/3)). A new
+   item's placeholder keeps the stand-in uid its create was queued under; once the create lands,
+   the adapter finds the node through the store's row for that stand-in.
 
 ## Steps
 
@@ -136,8 +139,20 @@ Each step ends with tests that pass on Linux and on the Windows CI runner.
 | 5 (done) | Change facts with a cursor, consumed by FUSE as invalidations | Headless test: a stored cursor replays the same facts after restart; a lost cursor leads to a rebuild |
 | 6 (done, [proton-drive-windows#1](https://github.com/narrrl/proton-drive-windows/pull/1)) | `pdfs-cfapi` prototype: register a sync root, serve `FETCH_PLACEHOLDERS` and `FETCH_DATA` from the fake Drive | A Windows integration test lists and hydrates a file. Cancel a fetch mid-way |
 | 7 (done, [proton-drive-windows#2](https://github.com/narrrl/proton-drive-windows/pull/2)) | Deletes, renames and local edits through the namespace service and the queue | The conformance scenarios run through a Cloud Files adapter, with the differences Windows needs written down per scenario |
-| 7½ (drain moved; Cloud Files tests left) | The queue and drain into `pdfs-vfs` behind a port (gap 6) | The FUSE simulation suite stays green; the Cloud Files tests upload to the fake Drive instead of `LocalHost` |
+| 7½ (done, [proton-drive-windows#3](https://github.com/narrrl/proton-drive-windows/pull/3)) | The queue and drain into `pdfs-vfs` behind a port (gap 6) | The FUSE simulation suite stays green; the Cloud Files tests upload to the fake Drive instead of `LocalHost` |
 | 8 | Daemon host on Windows: service lifecycle, named-pipe control, Credential Manager, installer | Sign in, browse, open, edit and go offline on a real Windows machine |
+
+Step 8 lands in proton-drive-windows in these parts, each tested on the `windows-2025` runner
+against the fake Drive before the next:
+
+| Part | What | Proof |
+|---|---|---|
+| 8a | Remote changes into placeholders: the change facts (`changes::Changes`) become new placeholders, `CfUpdatePlaceholder` for a new name, place or revision, dehydration of a file whose revision changed, and removal of trashed items. A placeholder still on a stand-in identity gets the landed node's. Our own uploads come back as events and change nothing | A file made, edited, renamed, moved and trashed on the fake Drive shows in the sync root as Explorer would see it. An edit made in the root and uploaded is not dehydrated by its own echo |
+| 8b | Pin state: "Always keep on this device" hydrates and pins, "Free up space" dehydrates and unpins, through `CfSetPinState` and the cache's pins | Pin and unpin from another process; the file is hydrated and freed as asked |
+| 8c | The host process: one per signed-in user, started at sign-in, a single instance, logs under `%LOCALAPPDATA%`. Sign-in through `proton-auth-rs` with the session in the Credential Manager, the real Drive client, link state that goes offline and back | Starts against the fake Drive in CI and serves the root; a lost link pauses the drain and a returned one resumes it. Sign-in with a real account by hand |
+| 8d | Control over a named pipe: the control protocol of `pdfs-core` over a pipe in place of the Unix socket, and the `pdfs` CLI on Windows (`status`, `pause`, `resume`, `pin`, `logout`) | The CLI talks to the host in CI |
+| 8e | Installer: MSIX or MSI, signing, the Start menu entry and uninstall that unregisters the sync root. MSIX needs a signing certificate for every install; the choice is open | Install, sign in, uninstall on the runner leaves no sync root behind |
+| 8f | Acceptance on a real machine, and the open NTFS question under Findings | Sign in, browse, open, edit and go offline on a real Windows machine |
 
 ## Findings so far
 
