@@ -3,7 +3,8 @@
 //!
 //! The drain (the workers that take `pending_op` rows and make the creates,
 //! uploads, renames and trashes they record) moves here from `pdfs-fuse` one
-//! op at a time; trashes ([`trash`]) and renames ([`rename`]) are here. Everything it needs that is
+//! op at a time; trashes ([`trash`]), renames ([`rename`]) and creates ([`create`]) are
+//! here. Everything it needs that is
 //! not the store, the cache, Drive or the tree goes through [`DrainHost`], so
 //! a Cloud Files host can run the same drain with its own link state, its own
 //! views and no kernel. See `docs/WINDOWS.md`, gap 6.
@@ -13,12 +14,13 @@ use std::fs::File;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use parking_lot::{Condvar, Mutex};
 use pdfs_core::control::ActivityKind;
 use pdfs_core::lockrank::Ranked;
+use pdfs_core::transfers::TransferRegistry;
 use pdfs_drive::DriveApi;
 use pdfs_store::cache::{Baseline, ContentCache};
 use pdfs_store::db::{Db, PendingOp};
@@ -32,6 +34,7 @@ use crate::reads::ReadState;
 use crate::tree::{State, StateGuard};
 use crate::writes::WriteState;
 
+pub mod create;
 pub mod rename;
 pub mod trash;
 
@@ -104,6 +107,18 @@ pub trait DrainHost {
     /// The name to fall back on when Drive already has `name`, stamped with
     /// `stamp` (seconds) and this machine's label.
     fn conflict_name(&self, name: &str, stamp: i64) -> String;
+
+    /// Read back `uid`, a node Drive has just made, asking again for a moment
+    /// while Drive does not list it yet.
+    fn read_back(&self, uid: &NodeUid) -> Result<Node, Box<dyn std::error::Error>>;
+
+    /// The uid of the root folder the host shows, once known: where a create
+    /// whose folder is gone lands instead.
+    fn root_uid(&self) -> Option<NodeUid>;
+
+    /// How long an upload of `len` bytes may take before the link counts as
+    /// down, under the host's upload cap.
+    fn upload_limit(&self, len: u64) -> Duration;
 }
 
 /// The drain's own bookkeeping, shared by its workers and by every view of
@@ -176,13 +191,14 @@ impl Default for DrainState {
 /// The parts of the daemon the drain works on, and its host, for one call.
 pub struct Drain<'a, H> {
     pub host: &'a H,
-    pub drive: &'a dyn DriveApi,
+    pub drive: &'a (dyn DriveApi + 'static),
     pub db: &'a Arc<Db>,
     pub cache: &'a ContentCache,
     pub tree: &'a Ranked<State>,
     pub writes: &'a WriteState,
     pub reads: &'a ReadState,
     pub state: &'a DrainState,
+    pub transfers: &'a Arc<TransferRegistry>,
 }
 
 /// The `db.state` key holding when the trash listing was last synced.
@@ -401,6 +417,55 @@ impl std::fmt::Display for TrashedMove {
 }
 
 impl std::error::Error for TrashedMove {}
+
+/// One upload counted in [`DrainState::landing_uploads`] from its op's retirement
+/// until its bytes are cached, and uncounted when dropped, early return or not.
+pub struct LandingUpload(Arc<AtomicU64>);
+
+impl LandingUpload {
+    pub fn begin(count: &Arc<AtomicU64>) -> Self {
+        count.fetch_add(1, Ordering::SeqCst);
+        Self(count.clone())
+    }
+}
+
+impl Drop for LandingUpload {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// The node an earlier attempt at a create made before a rename moved the op
+/// (`docs/BUGS.md` B184).
+pub struct EarlierTwin {
+    /// The folder the attempt was sent to.
+    pub parent: NodeUid,
+    /// The name it was sent under.
+    pub name: String,
+    /// The node it made.
+    pub twin: NodeUid,
+    /// Whether the node holds the op's blob already.
+    pub holds_blob: bool,
+}
+
+/// What share of the cache budget an unpinned upload may take and still be kept
+/// as cached content once it lands: a sixteenth, 320 MiB of the default 5 GiB.
+/// A larger file would push out much of what the user read lately, for bytes
+/// they may never read back.
+pub const LANDED_KEEP_SHARE: u64 = 16;
+
+/// Whether an upload of `len` bytes that just landed stays as the file's cached
+/// content. A pinned file always does, and so does any file when the budget is
+/// unlimited (`0`).
+pub fn keeps_landed_upload(pinned: bool, len: u64, budget: u64) -> bool {
+    pinned || budget == 0 || len <= budget / LANDED_KEEP_SHARE
+}
+
+/// Where `st` has `uid`: its name and parent.
+pub fn placed_in(st: &State, uid: &NodeUid) -> Option<(String, Option<NodeUid>)> {
+    let entry = st.by_uid.get(uid).and_then(|ino| st.entries.get(ino))?;
+    Some((entry.node.name.clone(), entry.node.parent_uid.clone()))
+}
 
 /// How much older than its op's first send a remote node may be and still be
 /// the one an unanswered call made. The node is made during that call, so it

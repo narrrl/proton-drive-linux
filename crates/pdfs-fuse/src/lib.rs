@@ -325,7 +325,6 @@ const PHOTOS_AVAILABLE: &str = "photos_available";
 const ALBUMS_SYNCED_MS: &str = "albums_synced_ms";
 const ALBUM_SYNCED_PREFIX: &str = "album_synced_ms:";
 use pdfs_vfs::drain::TRASH_SYNCED_MS;
-use pdfs_vfs::drain::is_already_exists;
 /// Set when a trash refresh finishes and cleared when one starts, so it is only
 /// present while the stored listing is the whole trash as of some moment. A node
 /// that a refresh finds and that listing lacks went to the trash since then; one
@@ -3395,7 +3394,6 @@ mod tests {
         "fill_gaps",
         "note_self_change",
         "pending_blob",
-        "read_back",
         "root_ino",
         "stamp_pending_sizes",
         "state",

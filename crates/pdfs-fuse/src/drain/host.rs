@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use pdfs_core::control::ActivityKind;
 use pdfs_vfs::drain::DrainHost;
-use proton_drive_rs::Thumbnail;
 use proton_drive_rs::proton_sdk::error::ProtonError;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
+use proton_drive_rs::{Node, Thumbnail};
 
 use crate::Core;
 
@@ -89,5 +89,17 @@ impl DrainHost for Core {
 
     fn conflict_name(&self, name: &str, stamp: i64) -> String {
         pdfs_sync::naming::conflict_name(name, stamp)
+    }
+
+    fn read_back(&self, uid: &NodeUid) -> Result<Node, Box<dyn std::error::Error>> {
+        Core::read_back(self, uid).map_err(|e| self.errno_error(e, "fetch node").into())
+    }
+
+    fn root_uid(&self) -> Option<NodeUid> {
+        Core::root_uid(self)
+    }
+
+    fn upload_limit(&self, len: u64) -> Duration {
+        crate::link::upload_deadline(len, self.transfers.upload_cap())
     }
 }

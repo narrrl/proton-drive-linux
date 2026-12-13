@@ -654,60 +654,15 @@ impl Core {
         placed_in(&self.state(), uid)
     }
 
-    /// Rebase every write handle open on `uid` onto `node`, a revision this
-    /// daemon has just put there itself (`WriteHandle::rebase_onto`).
+    /// Rebase every write handle open on `uid` onto `node`
+    /// ([`Drain::rebase_open_writes`]).
     pub(crate) fn rebase_open_writes(&self, uid: &NodeUid, node: &Node) {
-        self.drain_state(|st| {
-            for aw in st.open.writers_mut() {
-                if aw.uid == *uid {
-                    aw.rebase_onto(node);
-                    debug!(%uid, mtime = aw.base_mtime, size = aw.base_size,
-                           "rebased open write handle onto the revision just landed");
-                }
-            }
-        });
+        self.drainer().rebase_open_writes(uid, node);
     }
 
-    /// Point a still-queued write at the revision this upload just sealed, and
-    /// report whether there was one.
-    ///
-    /// The revision we sent *is* the base the queued write will be applied over,
-    /// but nothing else says so. [`Core::remote_baseline`] carries a baseline
-    /// across a supersede because the op it inherits from "is the last one that
-    /// actually observed the remote" — true only until that op drains. Once it
-    /// has, the inherited baseline names a revision we replaced ourselves, and
-    /// [`Core::revision_conflict`] reads that as another device having moved the
-    /// file. It is a self-conflict, and it is expensive: the whole staged blob
-    /// is re-uploaded as a second file.
-    ///
-    /// Both copies of the sidecar are updated — the in-memory one the next
-    /// `release` inherits from, and the persisted one the drain reloads after a
-    /// restart. Best effort on the DB half; the in-memory half is what the
-    /// immediate next write reads.
+    /// Point a still-queued write at the revision this upload just sealed
+    /// ([`Drain::rebaseline_pending`]).
     pub(crate) fn rebaseline_pending(&self, uid: &NodeUid, sealed: &Node) -> bool {
-        let base = Baseline {
-            mtime: sealed.modification_time,
-            size: node_size(sealed),
-            hash: None,
-            revision_id: node_revision_id(sealed),
-        };
-        let mut pending = self.writes.pending.lock();
-        let Some(p) = pending.get_mut(uid) else {
-            return false;
-        };
-        p.meta.based_on = Some(base.clone());
-        match serde_json::to_string(&p.meta) {
-            Ok(json) => {
-                if let Err(e) = self.db.update_op_meta(&uid.to_string(), OP_REVISION, &json) {
-                    warn!(%uid, error = %e,
-                          "restamping a queued write's baseline failed; \
-                           it may land as a conflict copy of itself");
-                }
-            }
-            Err(e) => warn!(%uid, error = %e, "serializing a restamped sidecar failed"),
-        }
-        debug!(%uid, mtime = base.mtime, size = base.size,
-               "queued write rebaselined onto the revision just uploaded");
-        true
+        self.drainer().rebaseline_pending(uid, sealed)
     }
 }
