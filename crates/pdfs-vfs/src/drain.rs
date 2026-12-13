@@ -3,7 +3,7 @@
 //!
 //! The drain (the workers that take `pending_op` rows and make the creates,
 //! uploads, renames and trashes they record) moves here from `pdfs-fuse` one
-//! op at a time; trashes are here ([`trash`]). Everything it needs that is
+//! op at a time; trashes ([`trash`]) and renames ([`rename`]) are here. Everything it needs that is
 //! not the store, the cache, Drive or the tree goes through [`DrainHost`], so
 //! a Cloud Files host can run the same drain with its own link state, its own
 //! views and no kernel. See `docs/WINDOWS.md`, gap 6.
@@ -32,6 +32,7 @@ use crate::reads::ReadState;
 use crate::tree::{State, StateGuard};
 use crate::writes::WriteState;
 
+pub mod rename;
 pub mod trash;
 
 /// What the drain needs from the daemon it runs in.
@@ -86,6 +87,23 @@ pub trait DrainHost {
     /// The queue is idle: settle what an unclean stop left behind. `online`
     /// says whether work that needs Drive can be done now.
     fn idle_recovery(&self, online: bool);
+
+    /// Rename `uid` on Drive, riding out a stale name hash and dropping any
+    /// copy of the node the host's SDK still holds.
+    fn rename_remote(&self, uid: &NodeUid, name: &str) -> Result<(), ProtonError>;
+
+    /// Move `uid` into `parent` on Drive, renaming it to `target_name` on the
+    /// way when one is given, in one request, like [`DrainHost::rename_remote`].
+    fn move_rename_remote(
+        &self,
+        uid: &NodeUid,
+        parent: &NodeUid,
+        target_name: Option<&str>,
+    ) -> Result<(), ProtonError>;
+
+    /// The name to fall back on when Drive already has `name`, stamped with
+    /// `stamp` (seconds) and this machine's label.
+    fn conflict_name(&self, name: &str, stamp: i64) -> String;
 }
 
 /// The drain's own bookkeeping, shared by its workers and by every view of
@@ -263,6 +281,40 @@ impl<H: DrainHost> Drain<'_, H> {
         sent
     }
 
+    /// Whether `name` is held on Drive by a change of ours that is to free it:
+    /// a queued trash, a queued rename away from it, or another create on the
+    /// wire that was sent with it in `parent`, which a rename or trash follows
+    /// (`Db::finish_create`). The op that wants the name waits for it rather
+    /// than land under a conflict name.
+    ///
+    /// A trash is waited for as long as it takes. The rest only for
+    /// [`NAME_HOLD_ATTEMPTS`]: two files swapping names each hold the name the
+    /// other wants.
+    pub fn name_is_held(
+        &self,
+        op: &PendingOp,
+        parent: Option<&NodeUid>,
+        name: &str,
+    ) -> Result<bool, Box<dyn std::error::Error>> {
+        let parent_uid = parent.map(NodeUid::to_string);
+        if self
+            .db
+            .has_pending_trash_named(name, parent_uid.as_deref())?
+        {
+            return Ok(true);
+        }
+        if op.attempts >= NAME_HOLD_ATTEMPTS {
+            return Ok(false);
+        }
+        let creating = self
+            .state
+            .creating
+            .lock()
+            .iter()
+            .any(|(id, (p, n))| *id != op.id && Some(p) == parent && n == name);
+        Ok(creating || self.db.has_pending_move_from(name)?)
+    }
+
     /// When a queued create was first sent, or when it was queued if never.
     pub fn first_sent(&self, op: &PendingOp) -> i64 {
         match self.db.create_first_sent(op.id) {
@@ -288,6 +340,67 @@ fn api_code(e: &(dyn std::error::Error + 'static)) -> Option<ResponseCode> {
 pub fn is_gone(e: &(dyn std::error::Error + 'static)) -> bool {
     api_code(e) == Some(ResponseCode::DoesNotExist)
 }
+
+/// Whether a call failed because the name it asked for is already in use.
+///
+/// The queue makes this reachable in a way the synchronous path never was: a
+/// mutation queued while offline is applied against a server that may have
+/// gained a file of that name in the meantime.
+pub fn is_already_exists(e: &(dyn std::error::Error + 'static)) -> bool {
+    api_code(e) == Some(ResponseCode::AlreadyExists)
+}
+
+/// Whether Drive refused a call for want of access to the node or a folder.
+pub fn is_access_refused(e: &(dyn std::error::Error + 'static)) -> bool {
+    matches!(
+        api_code(e),
+        Some(ResponseCode::Forbidden | ResponseCode::NotEnoughPermissions)
+    )
+}
+
+/// How many attempts an op waits for a rename or a create on the wire to free
+/// the name it wants. Two files swapping names each wait for the other, so the
+/// wait has to end; a conflict name ends it.
+pub const NAME_HOLD_ATTEMPTS: i64 = 4;
+
+/// The retryable error for an op whose name a change of ours has yet to free
+/// ([`Drain::name_is_held`]).
+pub fn held_by_queued_change(name: &str) -> Box<dyn std::error::Error> {
+    Box::new(NameHeld(name.to_string()))
+}
+
+/// An op waits for a queued change of ours to free the name it wants.
+#[derive(Debug)]
+pub struct NameHeld(pub String);
+
+impl std::fmt::Display for NameHeld {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} is still held by a node whose trash or rename is queued",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for NameHeld {}
+
+/// A move refused because the node, or a folder on either side of it, is in
+/// the trash: the user has to restore it first.
+#[derive(Debug)]
+pub struct TrashedMove(pub String);
+
+impl std::fmt::Display for TrashedMove {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "‘{}’ is in Proton Drive Trash. Restore it before retrying this move.",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for TrashedMove {}
 
 /// How much older than its op's first send a remote node may be and still be
 /// the one an unanswered call made. The node is made during that call, so it

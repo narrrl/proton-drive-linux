@@ -325,6 +325,7 @@ const PHOTOS_AVAILABLE: &str = "photos_available";
 const ALBUMS_SYNCED_MS: &str = "albums_synced_ms";
 const ALBUM_SYNCED_PREFIX: &str = "album_synced_ms:";
 use pdfs_vfs::drain::TRASH_SYNCED_MS;
+use pdfs_vfs::drain::is_already_exists;
 /// Set when a trash refresh finishes and cleared when one starts, so it is only
 /// present while the stored listing is the whole trash as of some moment. A node
 /// that a refresh finds and that listing lacks went to the trash since then; one
@@ -1958,15 +1959,6 @@ fn retry_out_of_date(
     }
 }
 
-/// Whether a call failed because the name it asked for is already in use.
-///
-/// The queue makes this reachable in a way the synchronous path never was: a
-/// mutation queued while offline is applied against a server that may have
-/// gained a file of that name in the meantime.
-fn is_already_exists(e: &(dyn std::error::Error + 'static)) -> bool {
-    api_code(e) == Some(ResponseCode::AlreadyExists)
-}
-
 /// Whether a call failed because the node it addressed is not there.
 /// The error for a folder Drive created but did not hand back, where there is
 /// no queue to adopt it later. Saying it was created keeps the caller from
@@ -3401,11 +3393,9 @@ mod tests {
         "evict_reader",
         "fetch_node_remote",
         "fill_gaps",
-        "move_rename_remote",
         "note_self_change",
         "pending_blob",
         "read_back",
-        "rename_remote",
         "root_ino",
         "stamp_pending_sizes",
         "state",
