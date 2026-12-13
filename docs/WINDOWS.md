@@ -111,11 +111,14 @@ Manager, which `proton-auth-rs` already supports.
    live in `pdfs-fuse`. Until they move into `pdfs-vfs` behind a port, the Cloud Files adapter
    is tested on `headless::LocalHost`, which records commits in the store and uploads nothing.
    This has to land before step 8.
-   **Started.** `drain::DrainHost` is the port: the link (`block_on_*`, `is_online`,
-   `lost_link`), the pause, the activity log, views to tell of access changes and removed
-   entries, thumbnails, and recovery when the queue is idle. The drain in `pdfs-fuse` reaches the
-   daemon only through it or through Core methods a test lists, which move with the op that needs
-   them.
+   **Moved.** The drain runs in `pdfs-vfs`: the worker loop, the access deferral and the park
+   sweep (`drain::queue`), and every op it sends (`drain::trash`, `rename`, `create`,
+   `revision`). `drain::DrainHost` is the port: the link (`block_on_*`, `is_online`,
+   `lost_link`), the pause and the stop, the activity log, views to tell of access changes and
+   removed entries, write authority, thumbnails, the remote rename calls, gap fills, and
+   recovery when the queue is idle. `pdfs-fuse` only builds a `Drain` over its `Core` and
+   implements the port; a test keeps it from calling `Core` from the drain directly. Left: a
+   host for the Cloud Files adapter, so its tests upload to the fake Drive.
 
 ## Steps
 
@@ -130,7 +133,7 @@ Each step ends with tests that pass on Linux and on the Windows CI runner.
 | 5 (done) | Change facts with a cursor, consumed by FUSE as invalidations | Headless test: a stored cursor replays the same facts after restart; a lost cursor leads to a rebuild |
 | 6 (done, [proton-drive-windows#1](https://github.com/narrrl/proton-drive-windows/pull/1)) | `pdfs-cfapi` prototype: register a sync root, serve `FETCH_PLACEHOLDERS` and `FETCH_DATA` from the fake Drive | A Windows integration test lists and hydrates a file. Cancel a fetch mid-way |
 | 7 (done, [proton-drive-windows#2](https://github.com/narrrl/proton-drive-windows/pull/2)) | Deletes, renames and local edits through the namespace service and the queue | The conformance scenarios run through a Cloud Files adapter, with the differences Windows needs written down per scenario |
-| 7½ | The queue and drain into `pdfs-vfs` behind a port (gap 6) | The FUSE simulation suite stays green; the Cloud Files tests upload to the fake Drive instead of `LocalHost` |
+| 7½ (drain moved; Cloud Files host left) | The queue and drain into `pdfs-vfs` behind a port (gap 6) | The FUSE simulation suite stays green; the Cloud Files tests upload to the fake Drive instead of `LocalHost` |
 | 8 | Daemon host on Windows: service lifecycle, named-pipe control, Credential Manager, installer | Sign in, browse, open, edit and go offline on a real Windows machine |
 
 ## Findings so far

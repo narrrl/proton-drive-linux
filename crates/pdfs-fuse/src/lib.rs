@@ -195,14 +195,6 @@ const MAX_NAME_LEN: u32 = 255;
 
 /// How often the background task polls the remote event cursor.
 const POLL_INTERVAL: Duration = pdfs_sync::EVENT_POLL_INTERVAL;
-/// Retry backoff for a queued upload, doubling per attempt between these. The
-/// floor is short because the common failure is a brief network blip; the
-/// ceiling keeps a persistently failing op from spinning.
-use pdfs_vfs::drain::{DRAIN_BACKOFF_MAX, DRAIN_BACKOFF_MIN};
-/// How long the drain worker sleeps when it has nothing due. It is woken
-/// directly on a new write or a reconnect, so this only bounds how late a
-/// backoff can fire.
-const DRAIN_IDLE_POLL: Duration = Duration::from_secs(30);
 /// How long the mount waits before asking again for a node it has just created
 /// when Drive does not list it yet (`Core::fetch_minted_node`).
 const MINTED_READ_BACK_DELAYS: [Duration; 2] = [Duration::from_millis(250), Duration::from_secs(1)];
@@ -1232,19 +1224,7 @@ impl Core {
     }
 }
 
-/// Whether a node may be written, as agreed by every authority that has an
-/// opinion — or the fact that none of them does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum WriteAuthority {
-    /// The persisted tree and every resident mount agree: writable.
-    Writable,
-    /// At least one authority refuses it, or could not be consulted. Fails
-    /// closed, so a lookup error lands here.
-    Denied,
-    /// The node is not in the local tree, so there is no authority to consult.
-    /// Not the same as a refusal, and callers that can ask the remote should.
-    Unknown,
-}
+pub(crate) use pdfs_vfs::drain::WriteAuthority;
 
 fn uid_write_authority(db: &Db, uid: &NodeUid, live_access: &[Access]) -> WriteAuthority {
     let persisted = match db.effective_node_access(uid) {
@@ -1877,13 +1857,9 @@ fn local_node_uid(lid: i64) -> NodeUid {
     NodeUid::new(VolumeId::from(LOCAL_VOLUME), LinkId::from(lid.to_string()))
 }
 
+#[cfg(test)]
+use pdfs_vfs::drain::is_local_uid_str;
 use pdfs_vfs::ids::is_local_uid;
-
-/// [`is_local_uid`] for a uid in its persisted `Display` form.
-fn is_local_uid_str(s: &str) -> bool {
-    s.split_once('~')
-        .is_some_and(|(vol, _)| vol == LOCAL_VOLUME)
-}
 
 /// The API's response code for a failed call, when it failed *at* the API.
 ///
@@ -3351,29 +3327,14 @@ mod tests {
     }
 
     /// The drain's source: `drain.rs` and the modules it was split into.
-    const DRAIN_SOURCE: &str = concat!(
-        include_str!("drain/create.rs"),
-        include_str!("drain/rename.rs"),
-        include_str!("drain/revision.rs"),
-        include_str!("drain/trash.rs"),
-        include_str!("drain.rs"),
-    );
+    const DRAIN_SOURCE: &str =
+        concat!(include_str!("drain/revision.rs"), include_str!("drain.rs"),);
 
     /// The revision drain, which runs in `pdfs-vfs`.
     const VFS_REVISION_SOURCE: &str = include_str!("../../pdfs-vfs/src/drain/revision.rs");
 
-    /// Core methods the drain still calls directly. Each moves into
-    /// `pdfs-vfs` with the op that needs it, or behind
-    /// [`pdfs_vfs::drain::DrainHost`]; the list only shrinks
-    /// (`docs/WINDOWS.md`, gap 6).
-    const DRAIN_STILL_ON_CORE: &[&str] = &[
-        "discard_queued_ops",
-        "fetch_node_remote",
-        "root_ino",
-        "state",
-        "uid_write_authority",
-        "wake_drain",
-    ];
+    /// The drain's worker loop, which runs in `pdfs-vfs`.
+    const VFS_QUEUE_SOURCE: &str = include_str!("../../pdfs-vfs/src/drain/queue.rs");
 
     /// Every `self.name(` call in `source`, across line breaks.
     fn self_calls(source: &str) -> std::collections::BTreeSet<&str> {
@@ -3406,19 +3367,11 @@ mod tests {
         let outside: Vec<&str> = calls
             .iter()
             .copied()
-            .filter(|name| *name != "host" && !own(name) && !DRAIN_STILL_ON_CORE.contains(name))
+            .filter(|name| *name != "host" && !own(name))
             .collect();
         assert!(
             outside.is_empty(),
-            "the drain calls Core directly: {outside:?}; go through DrainHost (`self.host()`)"
-        );
-        let moved: Vec<&&str> = DRAIN_STILL_ON_CORE
-            .iter()
-            .filter(|name| !calls.contains(**name) || own(name))
-            .collect();
-        assert!(
-            moved.is_empty(),
-            "no longer called on Core by the drain, take out of DRAIN_STILL_ON_CORE: {moved:?}"
+            "the drain calls Core directly: {outside:?}; run it in pdfs-vfs, through DrainHost"
         );
     }
 
@@ -3947,7 +3900,7 @@ mod tests {
     fn a_paused_drain_claims_nothing() {
         // A claimed create counts as sent, so trashing its folder kept it as
         // a trash, although the paused worker only handed it back (B178).
-        let worker: String = function_source(DRAIN_SOURCE, "pub(crate) fn run_pending_drain(")
+        let worker: String = function_source(VFS_QUEUE_SOURCE, "pub fn run_pending_drain(")
             .split_whitespace()
             .collect();
         assert!(worker.contains("(online&&!paused).then(||self.db.claim_next_due_op(now))"));

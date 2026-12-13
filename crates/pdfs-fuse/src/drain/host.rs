@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use pdfs_core::control::ActivityKind;
-use pdfs_vfs::drain::DrainHost;
+use pdfs_vfs::drain::{DrainHost, WriteAuthority};
 use pdfs_vfs::open::Intervals;
 use proton_drive_rs::proton_sdk::error::ProtonError;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
@@ -98,7 +98,10 @@ impl DrainHost for Core {
     }
 
     fn root_uid(&self) -> Option<NodeUid> {
-        Core::root_uid(self)
+        // `None` only for a `Core::fork_state` sibling that has not interned
+        // its root yet, which is not where the drain runs.
+        let root = self.root_ino();
+        self.state().entries.get(&root).map(|e| e.uid.clone())
     }
 
     fn upload_limit(&self, len: u64) -> Duration {
@@ -123,5 +126,18 @@ impl DrainHost for Core {
             pdfs_core::control::Topic::Files,
             pdfs_core::control::Topic::Conflicts,
         ]);
+    }
+
+    fn is_stopping(&self) -> bool {
+        self.shutdown.is_stopping()
+    }
+
+    fn write_authority(&self, uid: &NodeUid) -> WriteAuthority {
+        self.uid_write_authority(uid)
+    }
+
+    fn discard_queued_ops(&self, uid: &NodeUid) -> Result<(), Box<dyn std::error::Error>> {
+        Core::discard_queued_ops(self, uid)
+            .map_err(|e| self.errno_error(e, "discard queued ops").into())
     }
 }
