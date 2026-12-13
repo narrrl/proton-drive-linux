@@ -1,5 +1,5 @@
 //! The client side of the control socket: send one request, or follow the
-//! daemon's events. Unix only for now; the Windows host needs a named pipe.
+//! daemon's events, over the Unix socket. Windows has `pipe.rs`.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;

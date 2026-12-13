@@ -824,8 +824,17 @@ impl AppDirs {
     }
 
     /// Unix domain socket the mount daemon listens on for CLI control commands.
+    #[cfg(not(windows))]
     pub fn control_socket(&self) -> PathBuf {
         self.state_dir().join("control.sock")
+    }
+
+    /// The named pipe the Windows host listens on for control commands. Pipes
+    /// share one namespace across the machine, so the name carries the user.
+    #[cfg(windows)]
+    pub fn control_socket(&self) -> PathBuf {
+        let user = std::env::var("USERNAME").unwrap_or_default();
+        PathBuf::from(format!(r"\\.\pipe\io.narl.{}.{user}", app_dir_name()))
     }
 
     /// The Google Photos import's last run: its archives and how it ended, so

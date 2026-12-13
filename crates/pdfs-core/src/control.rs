@@ -11,9 +11,13 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(unix)]
 mod client;
+#[cfg(windows)]
+mod pipe;
 pub use crate::mounts::{MountAccess, MountKind, MountMode, MountSpec};
 #[cfg(unix)]
 pub use client::{Subscription, follow, send, send_with_timeout, subscribe};
+#[cfg(windows)]
+pub use pipe::{send, send_with_timeout};
 
 /// One pin, as carried over the control socket and listed in `status`.
 #[derive(Serialize, Deserialize, Clone, Debug)]
