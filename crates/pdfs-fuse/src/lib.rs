@@ -196,8 +196,7 @@ const POLL_INTERVAL: Duration = pdfs_sync::EVENT_POLL_INTERVAL;
 /// Retry backoff for a queued upload, doubling per attempt between these. The
 /// floor is short because the common failure is a brief network blip; the
 /// ceiling keeps a persistently failing op from spinning.
-const DRAIN_BACKOFF_MIN: Duration = Duration::from_secs(2);
-const DRAIN_BACKOFF_MAX: Duration = Duration::from_secs(300);
+use pdfs_vfs::drain::{DRAIN_BACKOFF_MAX, DRAIN_BACKOFF_MIN};
 /// How long the drain worker sleeps when it has nothing due. It is woken
 /// directly on a new write or a reconnect, so this only bounds how late a
 /// backoff can fire.
@@ -325,7 +324,7 @@ const PHOTOS_AVAILABLE: &str = "photos_available";
 /// their own endpoints, and an album is only fetched when it is opened.
 const ALBUMS_SYNCED_MS: &str = "albums_synced_ms";
 const ALBUM_SYNCED_PREFIX: &str = "album_synced_ms:";
-const TRASH_SYNCED_MS: &str = "trash_synced_ms";
+use pdfs_vfs::drain::TRASH_SYNCED_MS;
 /// Set when a trash refresh finishes and cleared when one starts, so it is only
 /// present while the stored listing is the whole trash as of some moment. A node
 /// that a refresh finds and that listing lacks went to the trash since then; one
@@ -1621,14 +1620,12 @@ impl Core {
     /// swaps the map entry to point at it, so an unchanged path means the base a
     /// caller sampled earlier is still the base now (`docs/BUGS.md` B32).
     fn pending_blob(&self, uid: &NodeUid) -> Option<PathBuf> {
-        self.writes.queued(uid).map(|queued| queued.path)
+        self.drainer().pending_blob(uid)
     }
 
     /// Nudge the drain worker to re-examine the queue now.
     fn wake_drain(&self) {
-        let (lock, cv) = &*self.drain.drain_wake;
-        *lock.lock() = true;
-        cv.notify_all();
+        self.drainer().wake();
     }
 
     /// Download a whole file into `out`, registering the transfer so
@@ -3404,8 +3401,6 @@ mod tests {
         "evict_reader",
         "fetch_node_remote",
         "fill_gaps",
-        "invalidate_trash",
-        "is_open_anywhere",
         "move_rename_remote",
         "note_self_change",
         "pending_blob",

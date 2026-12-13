@@ -1,20 +1,38 @@
 //! The drain's port: what sending queued changes to Drive needs from the
-//! daemon it runs in.
+//! daemon it runs in, and the ops that have moved here.
 //!
-//! The drain itself (the workers that take `pending_op` rows and make the
-//! creates, uploads, renames and trashes they record) still lives in
-//! `pdfs-fuse`, and moves here one op at a time. Everything it needs that is
+//! The drain (the workers that take `pending_op` rows and make the creates,
+//! uploads, renames and trashes they record) moves here from `pdfs-fuse` one
+//! op at a time; trashes are here ([`trash`]). Everything it needs that is
 //! not the store, the cache, Drive or the tree goes through [`DrainHost`], so
 //! a Cloud Files host can run the same drain with its own link state, its own
 //! views and no kernel. See `docs/WINDOWS.md`, gap 6.
 
+use std::collections::HashMap;
+use std::fs::File;
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::time::Duration;
 
+use parking_lot::{Condvar, Mutex};
 use pdfs_core::control::ActivityKind;
-use proton_drive_rs::Thumbnail;
+use pdfs_core::lockrank::Ranked;
+use pdfs_drive::DriveApi;
+use pdfs_store::cache::{Baseline, ContentCache};
+use pdfs_store::db::{Db, PendingOp};
+use proton_drive_rs::proton_sdk::api::ResponseCode;
 use proton_drive_rs::proton_sdk::error::ProtonError;
+use proton_drive_rs::proton_sdk::ids::NodeUid;
+use proton_drive_rs::{Node, NodeKind, Thumbnail};
+use tracing::{error, warn};
+
+use crate::reads::ReadState;
+use crate::tree::{State, StateGuard};
+use crate::writes::WriteState;
+
+pub mod trash;
 
 /// What the drain needs from the daemon it runs in.
 pub trait DrainHost {
@@ -68,4 +86,262 @@ pub trait DrainHost {
     /// The queue is idle: settle what an unclean stop left behind. `online`
     /// says whether work that needs Drive can be done now.
     fn idle_recovery(&self, online: bool);
+}
+
+/// The drain's own bookkeeping, shared by its workers and by every view of
+/// the daemon: the wake-up for idle workers, the creates and uploads on the
+/// wire, and what a landed one left behind until the tree catches up.
+#[derive(Clone)]
+pub struct DrainState {
+    /// Nudges the drain workers: set true and notify to have them re-examine
+    /// the queue instead of waiting out their backoff.
+    pub drain_wake: Arc<(Mutex<bool>, Condvar)>,
+    /// The folder and name each create on the wire was sent with, by op id.
+    /// Drive holds that name until the create lands and a rename or trash
+    /// queued behind it frees it again.
+    pub creating: Arc<Mutex<HashMap<i64, (NodeUid, String)>>>,
+    /// Creates that landed but could not be read back, by the uid Drive gave
+    /// them, with the placeholder's. The drain adopts one before it sends
+    /// anything else for it.
+    pub unadopted: Arc<Mutex<HashMap<NodeUid, NodeUid>>>,
+    /// The SHA-1 of the last revision this daemon uploaded to a file and could
+    /// not read back, so its revision id is not known (`docs/BUGS.md` B157).
+    pub sealed_unread: Arc<Mutex<HashMap<NodeUid, String>>>,
+    /// The node an upload has just put on Drive, from when the drain lets go
+    /// of its blob until the tree has the node (`docs/BUGS.md` B170).
+    pub landed: Arc<Mutex<HashMap<NodeUid, Node>>>,
+    /// A landed create's placeholder stamp, by the uid Drive gave it, with the
+    /// revision the create sealed. A write released while the create landed
+    /// can be based on the placeholder: a local mtime and no revision id. Its
+    /// bytes are the ones the create sent, so the drain reads that base as the
+    /// sealed revision (`placeholder_base` in `pdfs-fuse`). Dropped once a
+    /// later upload of the file lands.
+    pub placeholders: Arc<Mutex<HashMap<NodeUid, Baseline>>>,
+    /// How long this node's last upload actually took, in milliseconds, with
+    /// the time it was measured for eviction. Feeds the revision debounce: a
+    /// file that takes 30 seconds to send needs a grace period on that scale,
+    /// or every save supersedes an upload that was already on the wire.
+    /// Bounded by `UPLOAD_TIME_MEMORY` in `pdfs-fuse`.
+    pub upload_times: Arc<Mutex<HashMap<String, (u64, i64)>>>,
+    /// Cancellation flags for uploads currently on the wire, keyed by node.
+    ///
+    /// Set when a newer revision of the same file is queued: the bytes in
+    /// flight have just been superseded, and the only thing finishing them
+    /// achieves is spending the user's uplink on a revision the next op
+    /// replaces. Read by the upload's own reader, which is the one thing the
+    /// SDK calls often enough to notice.
+    pub upload_cancel: Arc<Mutex<HashMap<NodeUid, Arc<AtomicBool>>>>,
+    /// Uploads whose op is retired but whose bytes the content cache has not
+    /// adopted yet, because the revision just sealed is still being read back.
+    /// The status counts them as pending, so an empty queue means every file
+    /// written through the mount reads without the network (`docs/BUGS.md`
+    /// B119).
+    pub landing_uploads: Arc<AtomicU64>,
+}
+
+impl Default for DrainState {
+    fn default() -> Self {
+        Self {
+            drain_wake: Arc::new((Mutex::new(false), Condvar::new())),
+            creating: Arc::new(Mutex::new(HashMap::new())),
+            unadopted: Arc::new(Mutex::new(HashMap::new())),
+            sealed_unread: Arc::new(Mutex::new(HashMap::new())),
+            landed: Arc::new(Mutex::new(HashMap::new())),
+            placeholders: Arc::new(Mutex::new(HashMap::new())),
+            upload_times: Arc::new(Mutex::new(HashMap::new())),
+            upload_cancel: Arc::new(Mutex::new(HashMap::new())),
+            landing_uploads: Arc::new(AtomicU64::new(0)),
+        }
+    }
+}
+
+/// The parts of the daemon the drain works on, and its host, for one call.
+pub struct Drain<'a, H> {
+    pub host: &'a H,
+    pub drive: &'a dyn DriveApi,
+    pub db: &'a Arc<Db>,
+    pub cache: &'a ContentCache,
+    pub tree: &'a Ranked<State>,
+    pub writes: &'a WriteState,
+    pub reads: &'a ReadState,
+    pub state: &'a DrainState,
+}
+
+/// The `db.state` key holding when the trash listing was last synced.
+/// Clearing it has the next listing fetch the trash again.
+pub const TRASH_SYNCED_MS: &str = "trash_synced_ms";
+
+impl<H: DrainHost> Drain<'_, H> {
+    /// The tree, locked.
+    pub fn tree(&self) -> StateGuard<'_> {
+        StateGuard::new(self.tree.lock(), self.db)
+    }
+
+    /// Run `apply` against the tree, then tell every view about the access
+    /// changes it made.
+    pub fn with_tree<T>(&self, apply: impl FnOnce(&mut State) -> T) -> T {
+        let (out, changed) = {
+            let mut st = self.tree();
+            let out = apply(&mut st);
+            (out, st.take_access_changes())
+        };
+        self.host.access_changed(&changed);
+        out
+    }
+
+    /// Have idle workers look at the queue again.
+    pub fn wake(&self) {
+        let (lock, cv) = &*self.state.drain_wake;
+        *lock.lock() = true;
+        cv.notify_all();
+    }
+
+    /// Let another worker claim `op` again.
+    pub fn release_claim(&self, op: &PendingOp) {
+        if let Err(error) = self.db.release_op_claim(op.id) {
+            error!(uid = %op.uid, %error, "releasing a drain claim failed");
+        }
+    }
+
+    /// Forget the queued revision of `uid` if it is still the one staged at
+    /// `blob`.
+    pub fn release_pending(&self, uid: &NodeUid, blob: &Path) {
+        let mut pending = self.writes.pending.lock();
+        if let Some(current) = pending.get(uid)
+            && current.path == blob
+        {
+            pending.remove(uid);
+        }
+    }
+
+    /// Where the queued revision of `uid` is staged, if one is queued.
+    pub fn pending_blob(&self, uid: &NodeUid) -> Option<PathBuf> {
+        self.writes.queued(uid).map(|queued| queued.path)
+    }
+
+    /// Whether a handle on any view has `uid` open.
+    pub fn is_open_anywhere(&self, uid: &NodeUid) -> bool {
+        self.with_tree(|st| {
+            st.by_uid
+                .get(uid)
+                .and_then(|ino| st.entries.get(ino))
+                .is_some_and(|entry| entry.open_count > 0)
+        })
+    }
+
+    /// `uid` as Drive has it now, or `None` when Drive no longer knows it.
+    pub fn fetch_node_remote(&self, uid: &NodeUid) -> Result<Option<Node>, ProtonError> {
+        match self
+            .host
+            .block_on_bounded(self.drive.enumerate_nodes(std::slice::from_ref(uid)))
+        {
+            Ok(nodes) => Ok(nodes.into_iter().next()),
+            // An unknown uid is reported either as an empty result or as an
+            // outright refusal, depending on the endpoint.
+            Err(e) if is_gone(&e) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Remember that the next remote event for `uid` is this daemon's own.
+    pub fn note_self_change(&self, uid: &NodeUid) {
+        self.writes.note_echo(uid, now_millis());
+    }
+
+    /// Have the next trash listing fetched again.
+    pub fn invalidate_trash(&self) {
+        let _ = self.db.clear_state(TRASH_SYNCED_MS);
+    }
+
+    /// The SHA-1 of every body a queued create sent, and of `current`.
+    pub fn create_sent_digests(&self, id: i64, current: Option<String>) -> Vec<String> {
+        let mut sent = self.db.create_sent(id).unwrap_or_else(|e| {
+            warn!(id, error = %e, "reading what a queued create sent failed");
+            Vec::new()
+        });
+        sent.extend(current);
+        sent
+    }
+
+    /// When a queued create was first sent, or when it was queued if never.
+    pub fn first_sent(&self, op: &PendingOp) -> i64 {
+        match self.db.create_first_sent(op.id) {
+            Ok(Some(at)) => at.max(op.created_at),
+            Ok(None) => op.created_at,
+            Err(e) => {
+                warn!(id = op.id, error = %e, "reading when a queued create was sent failed");
+                op.created_at
+            }
+        }
+    }
+}
+
+/// The API's response code for a failed call, when it failed at the API.
+fn api_code(e: &(dyn std::error::Error + 'static)) -> Option<ResponseCode> {
+    match e.downcast_ref::<ProtonError>() {
+        Some(ProtonError::Api(api)) => Some(api.code),
+        _ => None,
+    }
+}
+
+/// Whether a call failed because Drive does not know the node.
+pub fn is_gone(e: &(dyn std::error::Error + 'static)) -> bool {
+    api_code(e) == Some(ResponseCode::DoesNotExist)
+}
+
+/// How much older than its op's first send a remote node may be and still be
+/// the one an unanswered call made. The node is made during that call, so it
+/// is at most one call's deadline older; the rest is clock skew between this
+/// machine and Proton.
+pub const ADOPT_WINDOW_MS: i64 = 2 * 60 * 1000;
+
+/// Whether `twin`, found holding the name a queued create wants, is the node
+/// an earlier, unanswered attempt at that create made: the same kind,
+/// created no earlier than around when the op was first sent
+/// (`first_sent_ms`), and for a file still empty, as the mount's create
+/// leaves it, or holding exactly bytes the op uploaded, whose SHA-1 is one of
+/// `sent`.
+pub fn adoptable(is_dir: bool, twin: &Node, first_sent_ms: i64, sent: &[String]) -> bool {
+    if twin.creation_time.saturating_mul(1000) < first_sent_ms - ADOPT_WINDOW_MS {
+        return false;
+    }
+    match &twin.kind {
+        NodeKind::Folder => is_dir,
+        NodeKind::File { claimed_size, .. } => {
+            !is_dir && (*claimed_size == Some(0) || sent.iter().any(|sha| holds_bytes(twin, sha)))
+        }
+    }
+}
+
+/// Whether `node` is a file whose content has SHA-1 `sha`.
+pub fn holds_bytes(node: &Node, sha: &str) -> bool {
+    matches!(&node.kind, NodeKind::File { content_sha1: Some(have), .. }
+        if have.eq_ignore_ascii_case(sha))
+}
+
+/// The lowercase-hex SHA-1 of a staged blob, as Drive reports a file's.
+pub fn staged_sha1(blob: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    Ok(pdfs_drive::digest::sha1_of(&mut File::open(blob)?)?)
+}
+
+/// Retry backoff for a queued op, doubling per attempt between these. The
+/// floor is short because the common failure is a brief network blip; the
+/// ceiling keeps a persistently failing op from spinning.
+pub const DRAIN_BACKOFF_MIN: Duration = Duration::from_secs(2);
+pub const DRAIN_BACKOFF_MAX: Duration = Duration::from_secs(300);
+
+/// Whether a uid in its persisted `Display` form is one only this machine
+/// knows ([`crate::ids::is_local_uid`]).
+pub fn is_local_uid_str(s: &str) -> bool {
+    s.split_once('~')
+        .is_some_and(|(vol, _)| vol == pdfs_store::db::LOCAL_VOLUME)
+}
+
+/// Current wall-clock time as epoch milliseconds, the resolution `pending_op`
+/// timestamps and backoff deadlines are kept in.
+pub fn now_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }

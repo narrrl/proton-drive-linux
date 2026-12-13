@@ -587,7 +587,7 @@ pub(crate) fn mount_with(
         db,
         link: Arc::new(link::Link::starting(online, start == Start::SessionExpired)),
         pause,
-        drain: super::drain::DrainState::new(),
+        drain: super::drain::DrainState::default(),
         pin_work: Arc::new(Mutex::new(Default::default())),
         sizes: super::sizes::SizeState::new(),
         trash_jobs: super::trash::TrashState::new(),

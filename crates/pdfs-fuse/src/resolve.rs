@@ -205,13 +205,7 @@ impl Core {
     /// resolving a conflict turns on *why* a call failed, and "the node is not
     /// there" (`Ok(None)`) is a different outcome from "we could not ask".
     pub(super) fn fetch_node_remote(&self, uid: &NodeUid) -> Result<Option<Node>, ProtonError> {
-        match self.block_on_bounded(self.drive.enumerate_nodes(std::slice::from_ref(uid))) {
-            Ok(nodes) => Ok(nodes.into_iter().next()),
-            // An unknown uid is reported either as an empty result or as an
-            // outright refusal, depending on the endpoint.
-            Err(e) if is_gone(&e) => Ok(None),
-            Err(e) => Err(e),
-        }
+        self.drainer().fetch_node_remote(uid)
     }
 
     /// Point a handle closed while its file's create landed at the uid Drive

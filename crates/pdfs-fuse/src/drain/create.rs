@@ -405,12 +405,7 @@ impl Core {
     /// `current`, those of the blob it holds now, and those each earlier
     /// attempt uploaded.
     pub(crate) fn create_sent_digests(&self, id: i64, current: Option<String>) -> Vec<String> {
-        let mut sent = self.db.create_sent(id).unwrap_or_else(|e| {
-            warn!(id, error = %e, "reading what a queued create sent failed");
-            Vec::new()
-        });
-        sent.extend(current);
-        sent
+        self.drainer().create_sent_digests(id, current)
     }
 
     /// When create `op` first went out, which is the earliest a node its lost
@@ -419,14 +414,7 @@ impl Core {
     /// it take a node another device made in the meantime. Ops sent before the
     /// time was recorded fall back to when they were queued.
     pub(crate) fn first_sent(&self, op: &PendingOp) -> i64 {
-        match self.db.create_first_sent(op.id) {
-            Ok(Some(at)) => at.max(op.created_at),
-            Ok(None) => op.created_at,
-            Err(e) => {
-                warn!(id = op.id, error = %e, "reading when a queued create was sent failed");
-                op.created_at
-            }
-        }
+        self.drainer().first_sent(op)
     }
 
     /// Make one queued `create`/`mkdir` real under a given name, and hand back

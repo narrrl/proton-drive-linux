@@ -719,15 +719,7 @@ impl Core {
 
     /// Whether any mount holds an open handle on `uid`.
     pub(super) fn is_open_anywhere(&self, uid: &NodeUid) -> bool {
-        let mut open = false;
-        self.for_each_state(|st| {
-            open |= st
-                .by_uid
-                .get(uid)
-                .and_then(|ino| st.entries.get(ino))
-                .is_some_and(|entry| entry.open_count > 0);
-        });
-        open
+        self.drainer().is_open_anywhere(uid)
     }
 
     /// Put back the node [`Core::remove_replaced`] trashed, after the rename it
