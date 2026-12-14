@@ -107,6 +107,24 @@ impl Filesystem for ProtonFs {
         st.forget_lookup(ino.0, nlookup);
     }
 
+    /// Decline `FUSE_STATX`, as fuser's default does, without its warning.
+    ///
+    /// The refusal is permanent for the connection: the kernel then answers
+    /// `statx(2)` from [`getattr`](Self::getattr), which carries everything
+    /// this filesystem knows. fuser logged the refusal as a WARN, six times on
+    /// every start, burying the warnings that matter.
+    fn statx(
+        &self,
+        _req: &Request,
+        _ino: INodeNo,
+        _fh: Option<FileHandle>,
+        _flags: u32,
+        _mask: fuser::StatxMask,
+        reply: fuser::ReplyStatx,
+    ) {
+        reply.error(Errno::ENOSYS);
+    }
+
     fn getattr(&self, _req: &Request, ino: INodeNo, _fh: Option<FileHandle>, reply: ReplyAttr) {
         let ino = self.tree(ino);
         let (attr, provisional_in) = {
