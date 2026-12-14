@@ -101,16 +101,7 @@ pub fn scan(
         // one at a time, and more threads only took more of the machine at
         // once for a scan that runs in the background (B312).
         .threads(WALK_THREADS)
-        .filter_entry(move |entry| {
-            let path = entry.path();
-            if excludes.iter().any(|e| path.starts_with(e)) {
-                return false;
-            }
-            if matches!(entry.file_name().to_str(), Some(name) if SKIP_DIRS.contains(&name)) {
-                return false;
-            }
-            !is_skipped_path(path)
-        });
+        .filter_entry(move |entry| passes_filters(entry.path(), &excludes));
 
     let state = parking_lot::Mutex::new(SinkState {
         buf: Vec::with_capacity(BATCH),
@@ -169,6 +160,41 @@ impl<F: FnMut(Vec<LocalEntry>)> SinkState<F> {
     }
 }
 
+/// Whether [`scan`] would index `path`, judged by its own name and position
+/// only: not hidden, not one of the [`SKIP_DIRS`] names, not under `excludes`,
+/// not one of the [`SKIP_PATH_SUFFIXES`] caches.
+///
+/// The ancestors are not checked. The walker never descends past one that
+/// fails, so a caller asking about a path in a directory it got from a scan
+/// already knows they pass.
+pub fn is_indexable(path: &Path, excludes: &[PathBuf]) -> bool {
+    let hidden = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_none_or(|name| name.starts_with('.'));
+    !hidden && passes_filters(path, excludes)
+}
+
+/// The walker's own filter, less the hidden-file check `ignore` does itself.
+fn passes_filters(path: &Path, excludes: &[PathBuf]) -> bool {
+    if excludes.iter().any(|e| path.starts_with(e)) {
+        return false;
+    }
+    if matches!(path.file_name().and_then(|n| n.to_str()), Some(name) if SKIP_DIRS.contains(&name))
+    {
+        return false;
+    }
+    !is_skipped_path(path)
+}
+
+/// Stat one path the way [`scan`] would index it, without following a final
+/// symlink. `None` when it is gone or its path is not UTF-8.
+pub fn entry_at(path: &Path) -> Option<LocalEntry> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    let name = path.file_name()?.to_str()?.to_string();
+    Some(local_entry(path.to_str()?.to_string(), name, &meta))
+}
+
 /// Whether `path` is (or is inside) one of the [`SKIP_PATH_SUFFIXES`] caches.
 /// Matched on the path's own components so a directory merely *named* `mod`
 /// keeps being indexed.
@@ -187,19 +213,23 @@ fn to_entry(entry: &ignore::DirEntry) -> Option<LocalEntry> {
     let path = entry.path().to_str()?.to_string();
     let name = entry.file_name().to_str()?.to_string();
     let meta = entry.metadata().ok()?;
+    Some(local_entry(path, name, &meta))
+}
+
+fn local_entry(path: String, name: String, meta: &std::fs::Metadata) -> LocalEntry {
     let is_dir = meta.is_dir();
     let mtime = meta
         .modified()
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_secs() as i64);
-    Some(LocalEntry {
+    LocalEntry {
         path,
         name,
         is_dir,
         size: if is_dir { 0 } else { meta.len() as i64 },
         mtime,
-    })
+    }
 }
 
 /// The paths a scan should never descend into: the Drive mountpoint (walking it
@@ -374,5 +404,20 @@ tmpfs /run/user/1000 tmpfs rw 0 0
         );
         assert_eq!(unescape_mount_field("/a\\134b"), "/a\\b");
         assert_eq!(unescape_mount_field("/plain/path"), "/plain/path");
+    }
+
+    #[test]
+    fn is_indexable_matches_the_walkers_filter() {
+        let excludes = [PathBuf::from("/home/u/ProtonDrive")];
+        assert!(is_indexable(Path::new("/home/u/docs/a.txt"), &excludes));
+        assert!(!is_indexable(Path::new("/home/u/.cache"), &excludes));
+        assert!(!is_indexable(Path::new("/home/u/src/target"), &excludes));
+        assert!(!is_indexable(Path::new("/home/u/go/pkg/mod"), &excludes));
+        assert!(!is_indexable(Path::new("/home/u/ProtonDrive"), &excludes));
+        assert!(!is_indexable(Path::new("/home/u/ProtonDrive/a"), &excludes));
+        assert!(is_indexable(
+            Path::new("/home/u/ProtonDriveNotes"),
+            &excludes
+        ));
     }
 }

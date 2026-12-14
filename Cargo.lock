@@ -3784,6 +3784,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "image",
+ "inotify",
  "libc",
  "lofty",
  "notify",

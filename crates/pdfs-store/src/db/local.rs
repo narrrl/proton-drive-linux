@@ -101,7 +101,7 @@ impl Db {
     ) -> Result<()> {
         let mut rest = entries;
         while !rest.is_empty() {
-            let written = self.local_upsert_slice(generation, rest, slice)?;
+            let written = self.local_upsert_slice(generation, rest, slice, true)?;
             rest = &rest[written..];
         }
         Ok(())
@@ -109,12 +109,14 @@ impl Db {
 
     /// Write the first entries of `entries` in one transaction, until they are
     /// all written or `slice` has passed. How many it wrote; at least one, so a
-    /// batch always moves on.
+    /// batch always moves on. `track_seen` notes each row in `temp.local_seen`
+    /// for the scan in progress; a change seen by the watcher is not part of one.
     fn local_upsert_slice(
         &self,
         generation: i64,
         entries: &[LocalEntry],
         slice: Duration,
+        track_seen: bool,
     ) -> Result<usize> {
         let started = Instant::now();
         let mut written = 0;
@@ -134,8 +136,14 @@ impl Db {
             )?;
             let mut index =
                 tx.prepare_cached("INSERT INTO local_fts (rowid, name, path) VALUES (?1, ?2, ?3)")?;
-            let mut seen =
-                tx.prepare_cached("INSERT OR IGNORE INTO temp.local_seen (id) VALUES (?1)")?;
+            let mut seen = tx.prepare_cached(if track_seen {
+                "INSERT OR IGNORE INTO temp.local_seen (id) VALUES (?1)"
+            } else {
+                // Not run. `temp.local_seen` exists only once a scan has
+                // begun on this connection, so a watcher write before the
+                // first scan must not name it.
+                "SELECT ?1"
+            })?;
             for e in entries {
                 let is_dir = e.is_dir as i64;
                 let found = existing
@@ -169,7 +177,9 @@ impl Db {
                         id
                     }
                 };
-                seen.execute(params![id])?;
+                if track_seen {
+                    seen.execute(params![id])?;
+                }
                 written += 1;
                 if started.elapsed() >= slice {
                     break;
@@ -178,6 +188,61 @@ impl Db {
         }
         tx.commit()?;
         Ok(written)
+    }
+
+    /// Write entries the home-folder watcher saw change, outside any scan: new
+    /// paths are added to the search index, changed ones updated in place.
+    pub fn local_apply(&self, entries: &[LocalEntry]) -> Result<()> {
+        let generation: i64 = self
+            .read()?
+            .query_row(
+                "SELECT value FROM sync_state WHERE key = 'local_scan_gen'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        let mut rest = entries;
+        while !rest.is_empty() {
+            let written = self.local_upsert_slice(generation, rest, LOCAL_SLICE, false)?;
+            rest = &rest[written..];
+        }
+        Ok(())
+    }
+
+    /// Drop `path` and everything below it from the index, as the watcher does
+    /// for a file or folder that was deleted or moved away. How many rows went.
+    ///
+    /// Below it is the key range `path/` up to `path0`, `'0'` being the byte
+    /// after `'/'`: a range the path index answers, which a `LIKE` pattern
+    /// would not, and one no `%` or `_` in a file name can widen.
+    pub fn local_remove_tree(&self, path: &str) -> Result<usize> {
+        let below = format!("{path}/");
+        let past = format!("{path}0");
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "INSERT INTO local_fts (local_fts, rowid, name, path)
+             SELECT 'delete', id, name, path FROM local_files
+              WHERE path = ?1 OR (path >= ?2 AND path < ?3)",
+            params![path, below, past],
+        )?;
+        let removed = tx.execute(
+            "DELETE FROM local_files WHERE path = ?1 OR (path >= ?2 AND path < ?3)",
+            params![path, below, past],
+        )?;
+        tx.commit()?;
+        Ok(removed)
+    }
+
+    /// Every indexed folder, so a daemon that starts on a fresh index can watch
+    /// them without walking the home folder again.
+    pub fn local_dirs(&self) -> Result<Vec<String>> {
+        let conn = self.read()?;
+        let mut stmt = conn.prepare("SELECT path FROM local_files WHERE is_dir = 1")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     /// Close scan generation `generation`: drop every row this scan did not

@@ -108,6 +108,7 @@ mod inhibit;
 mod keeper;
 mod link;
 mod listing;
+mod localwatch;
 mod session;
 pub use filesystem::ProtonFs;
 mod maintenance;
@@ -307,13 +308,25 @@ const SHARED_WITH_ME_SYNCED_MS: &str = "shared_with_me_synced_ms";
 const SHARED_FOLDER_SYNCED_PREFIX: &str = "shared_folder_synced_ms:";
 
 /// How stale the local-file index may get before the background scanner rebuilds
-/// it. A rescan is a full walk of `$HOME`, so this trades index freshness against
-/// disk churn; the scanner also always rebuilds once per daemon start when the
-/// index is older than this.
+/// it, when the home folder is not watched: inotify is unavailable, the folders
+/// outnumber the watches, or the kernel dropped events. A rescan is a full walk
+/// of `$HOME`, so this trades index freshness against disk churn; the scanner
+/// also always rebuilds once per daemon start when the index is older than this.
 const LOCAL_INDEX_TTL: Duration = Duration::from_secs(15 * 60);
 
-/// How often the scanner thread wakes to check whether the index went stale.
+/// How often the home folder is scanned in full while every folder in it is
+/// watched. The watch misses what changes in a folder between its listing and
+/// its watch, and anything on a filesystem inotify does not see; this catches
+/// that once a day.
+const LOCAL_INDEX_BACKSTOP: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// How often the scanner thread wakes to check whether the index went stale,
+/// when nothing is watched.
 const LOCAL_INDEX_CHECK: Duration = Duration::from_secs(60);
+
+/// How often the scanner thread reads the folder events the kernel queued.
+/// Also the debounce: a burst of writes inside one tick is one restat.
+const LOCAL_WATCH_TICK: Duration = Duration::from_secs(2);
 
 use pdfs_vfs::ids::{ORPHAN_INO, ROOT_INO};
 

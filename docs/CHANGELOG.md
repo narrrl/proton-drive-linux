@@ -24,6 +24,11 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Changed
 
+- **The home folder is watched, not rescanned.** Search's "This computer" results stay current
+  by watching each indexed folder with inotify, so a new, moved or deleted file shows up within
+  seconds. The full walk of the home folder, 14 to 17 s of CPU every 15 minutes on a home of
+  267,000 entries, now runs once a day. It falls back to every 15 minutes when the folders
+  outnumber a quarter of the user's inotify limit or the kernel drops events.
 - **The read path moves into `pdfs-vfs`.** Ranged reads of a revision, the block ring, the
   block cache, read-ahead and the repair of a short block are a `pdfs-vfs` service now, so a
   Windows adapter can read a range without a FUSE handle ([WINDOWS.md](WINDOWS.md) step 3).

@@ -8697,3 +8697,40 @@ fn an_effect_intent_is_kept_until_it_is_settled_or_its_folder_changes() {
     db.sync_folder_set_mode(id, "ondemand").unwrap();
     assert!(db.sync_intents(Some(id)).unwrap().is_empty());
 }
+
+/// What the home-folder watcher writes lands in the search index like a scan
+/// would put it there, before any scan has run, and a later full scan neither
+/// duplicates nor prunes it.
+#[test]
+fn a_watched_change_is_searchable_and_survives_the_next_scan() {
+    let db = Db::open_in_memory().unwrap();
+    db.local_apply(&[local("/home/u/notes.md", "notes.md", false)])
+        .unwrap();
+    assert_eq!(db.search_local("notes", 10).unwrap().len(), 1);
+
+    let g = db.local_begin_scan().unwrap();
+    db.local_upsert_batch(g, &[local("/home/u/notes.md", "notes.md", false)])
+        .unwrap();
+    assert_eq!(db.local_finish_scan(g, 1).unwrap(), 1);
+    assert_eq!(db.search_local("notes", 10).unwrap().len(), 1);
+}
+
+/// Removing a folder takes everything below it and nothing beside it, even a
+/// sibling whose name starts with the folder's.
+#[test]
+fn removing_a_local_tree_takes_only_that_tree() {
+    let db = Db::open_in_memory().unwrap();
+    db.local_apply(&[
+        local("/home/u/docs", "docs", true),
+        local("/home/u/docs/a.txt", "a.txt", false),
+        local("/home/u/docs/sub/b.txt", "b.txt", false),
+        local("/home/u/docs-old/c.txt", "c.txt", false),
+        local("/home/u/docs.txt", "docs.txt", false),
+    ])
+    .unwrap();
+    assert_eq!(db.local_remove_tree("/home/u/docs").unwrap(), 3);
+    assert!(db.search_local("a.txt", 10).unwrap().is_empty());
+    assert_eq!(db.search_local("c.txt", 10).unwrap().len(), 1);
+    assert_eq!(db.search_local("docs.txt", 10).unwrap().len(), 1);
+    assert_eq!(db.local_dirs().unwrap(), Vec::<String>::new());
+}

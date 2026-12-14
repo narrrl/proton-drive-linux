@@ -43,6 +43,9 @@ base64.workspace = true
 image.workspace = true
 lofty.workspace = true
 notify = "9"
+# Already linked through notify; used directly for the home-folder watcher,
+# which needs to choose its own event mask.
+inotify = { version = "0.11", default-features = false }
 parking_lot.workspace = true
 
 [dev-dependencies]
