@@ -18,7 +18,7 @@
 //! copy whose sibling has no recorded SHA-1 is treated as divergent — the sweep
 //! never removes a file it cannot prove is a duplicate.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
@@ -69,6 +69,10 @@ const CONFLICT_SWEEP_INTERVAL: Duration = Duration::from_secs(300);
 /// fresh mount does at startup (hydrate, recover, initial enumeration).
 const CONFLICT_SWEEP_WARMUP: Duration = Duration::from_secs(30);
 
+/// What every conflict copy's name holds. The database is asked for names
+/// with it, so only a likely copy is parsed.
+pub(crate) const CONFLICT_MARKER: &str = " (sync-conflict ";
+
 /// Strip a ` (sync-conflict <label> <stamp>)` (optionally `-<n>`) marker from
 /// `name`, returning the original file name it was a copy of. The label names
 /// the computer that made the copy (B251); copies made before it have the bare
@@ -76,9 +80,8 @@ const CONFLICT_SWEEP_WARMUP: Duration = Duration::from_secs(30);
 /// `conflict_name` / `conflict_path_with_suffix` formats, so the two halves of
 /// the product agree on what a conflict is.
 pub(crate) fn conflict_base_name(name: &str) -> Option<String> {
-    const MARKER: &str = " (sync-conflict ";
-    let start = name.find(MARKER)?;
-    let after = start + MARKER.len();
+    let start = name.find(CONFLICT_MARKER)?;
+    let after = start + CONFLICT_MARKER.len();
     let close_rel = name[after..].find(')')?;
     let close = after + close_rel;
     let inner = &name[after..close];
@@ -217,59 +220,41 @@ impl Sweeper {
             return;
         }
         loop {
-            self.sweep_once();
+            pdfs_sched::jobs::JOBS.run("conflict-sweep", || self.sweep_once());
             if !self.shutdown.sleep(CONFLICT_SWEEP_INTERVAL) {
                 return;
             }
         }
     }
 
-    /// One sweep pass over every node the daemon currently knows.
+    /// One sweep pass over every conflict copy the daemon knows.
     fn sweep_once(&self) {
-        let stored = match self.db.load_all() {
-            Ok(s) => s,
+        let copies = match self.db.live_files_named_with(CONFLICT_MARKER) {
+            Ok(copies) => copies,
             Err(e) => {
                 warn!(error = ?e, "conflict sweep: load nodes failed");
                 return;
             }
         };
-        let nodes: Vec<_> = stored
-            .into_iter()
-            .map(|stored| stored.node)
-            .filter(|node| self.host.is_own_or_virtual(&node.uid))
-            .collect();
-
-        // Index live (non-trashed) files by (parent, name) for sibling lookup.
-        let mut by_parent_name: HashMap<(String, &str), &_> = HashMap::new();
-        for node in &nodes {
-            if node.trashed || node.is_folder() {
-                continue;
-            }
-            let parent = node
-                .parent_uid
-                .as_ref()
-                .map(|u| u.to_string())
-                .unwrap_or_default();
-            by_parent_name.insert((parent, node.name.as_str()), node);
-        }
 
         let listed = self.host.conflict_locator();
         let online = self.host.is_online();
-        for node in &nodes {
-            if node.trashed || node.is_folder() {
+        for node in &copies {
+            if node.trashed || node.is_folder() || !self.host.is_own_or_virtual(&node.uid) {
                 continue;
             }
             let Some(base) = conflict_base_name(&node.name) else {
                 continue;
             };
-            let parent = node
-                .parent_uid
-                .as_ref()
-                .map(|u| u.to_string())
-                .unwrap_or_default();
-            let sibling = by_parent_name.get(&(parent, base.as_str())).copied();
+            let sibling = match self.original_of(node, &base) {
+                Ok(sibling) => sibling,
+                Err(e) => {
+                    warn!(error = ?e, uid = %node.uid, "conflict sweep: sibling lookup failed");
+                    continue;
+                }
+            };
 
-            match decide(node, sibling, &base, self.state.sweep_mode) {
+            match decide(node, sibling.as_ref(), &base, self.state.sweep_mode) {
                 SweepAction::Remove => {
                     // Only while online — the remote trash is the point. Offline,
                     // it waits for a later pass.
@@ -289,6 +274,23 @@ impl Sweeper {
                 }
             }
         }
+    }
+
+    /// The live file named `base` beside the conflict copy `node`, if there is
+    /// one this daemon shows.
+    fn original_of(
+        &self,
+        node: &proton_drive_rs::Node,
+        base: &str,
+    ) -> pdfs_core::Result<Option<proton_drive_rs::Node>> {
+        let Some(parent) = node.parent_uid.as_ref() else {
+            return Ok(None);
+        };
+        Ok(self
+            .db
+            .live_files_named(parent, base)?
+            .into_iter()
+            .find(|sibling| !sibling.is_folder() && self.host.is_own_or_virtual(&sibling.uid)))
     }
 
     /// Trash a conflict copy proven identical to its live sibling, and unhook it

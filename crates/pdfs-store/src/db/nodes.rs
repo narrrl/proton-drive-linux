@@ -573,6 +573,45 @@ impl Db {
         Ok(out)
     }
 
+    /// Live files whose name holds `fragment`, matched case-sensitively.
+    ///
+    /// The conflict sweep and the conflict listing look for `" (sync-conflict "`
+    /// names this way. They loaded every node and parsed its JSON to find
+    /// them: 60 MiB for a drive of 59,000 nodes, every five minutes, to find
+    /// none on most drives. The name column is read for each row and only a
+    /// match is parsed.
+    pub fn live_files_named_with(&self, fragment: &str) -> Result<Vec<Node>> {
+        let conn = self.read()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {NODE_NOW} FROM nodes n LEFT JOIN nodes p ON p.lid = n.parent_lid
+              WHERE instr(n.name, ?1) > 0 AND n.is_dir = 0 AND n.trashed = 0
+                AND n.node_json IS NOT NULL"
+        ))?;
+        let rows = stmt.query_map([fragment], |row| row.get::<_, String>(0))?;
+        let mut nodes = Vec::new();
+        for row in rows {
+            nodes.push(serde_json::from_str(&row?)?);
+        }
+        Ok(nodes)
+    }
+
+    /// The live files named exactly `name` directly in `parent`.
+    pub fn live_files_named(&self, parent: &NodeUid, name: &str) -> Result<Vec<Node>> {
+        let conn = self.read()?;
+        let (key, parent) = parent_key(&conn, &parent.to_string())?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {NODE_NOW} FROM nodes n LEFT JOIN nodes p ON p.lid = n.parent_lid
+              WHERE n.{key} = ?1 AND n.name = ?2 AND n.is_dir = 0 AND n.trashed = 0
+                AND n.node_json IS NOT NULL"
+        ))?;
+        let rows = stmt.query_map(params![parent, name], |row| row.get::<_, String>(0))?;
+        let mut nodes = Vec::new();
+        for row in rows {
+            nodes.push(serde_json::from_str(&row?)?);
+        }
+        Ok(nodes)
+    }
+
     /// Load one persisted node back by uid. Used to recover the My Files root
     /// when the API is unreachable, so the mount can still serve the cached tree.
     pub fn node_by_uid(&self, uid: &str) -> Result<Option<Node>> {

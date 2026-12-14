@@ -13,14 +13,15 @@
 //! diagnostic that blocks on the hang it is diagnosing reports nothing at
 //! exactly the moment it matters.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use pdfs_core::control::{
-    AdmissionLoad, Diagnostics, DriveCallStat, EffectIntent, EffectReport, FuseJobStat,
-    InflightRequest, ServiceState, UploadPathStat, WorkerState,
+    AdmissionLoad, BackgroundJob, Diagnostics, DriveCallStat, EffectIntent, EffectReport,
+    FuseJobStat, InflightRequest, ServiceState, ThreadCpu, UploadPathStat, WorkerState,
 };
 
 use pdfs_core::lifecycle::ServiceBoard;
@@ -114,6 +115,104 @@ pub(crate) fn rss_bytes() -> u64 {
         return 0;
     };
     parse_vm_rss(&status)
+}
+
+/// Resident memory split into heap (`RssAnon`) and file mappings
+/// (`RssFile`), in bytes; zero when `/proc` did not answer. The database is
+/// memory-mapped, so its pages count as resident without being memory the
+/// daemon allocated: only the first part says whether the heap grows.
+pub(crate) fn rss_split() -> (u64, u64) {
+    let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
+        return (0, 0);
+    };
+    (
+        status_kib(&status, "RssAnon:"),
+        status_kib(&status, "RssFile:"),
+    )
+}
+
+/// A `kB` line of a `/proc/<pid>/status`, in bytes; zero when it is missing.
+fn status_kib(status: &str, key: &str) -> u64 {
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix(key))
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|kb| kb.parse::<u64>().ok())
+        .map_or(0, |kb| kb.saturating_mul(1024))
+}
+
+/// CPU time this process has used since it started, user and system, or
+/// `None` when `/proc` did not answer. Threads that have ended still count.
+pub(crate) fn cpu_time() -> Option<Duration> {
+    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+    // SAFETY: sysconf takes a plain integer and reads a constant.
+    let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    parse_cpu_ticks(&stat).map(|t| Duration::from_secs_f64(t as f64 / ticks.max(1) as f64))
+}
+
+/// CPU time of every live thread of this process, grouped by thread name
+/// with a pool's trailing number dropped, the busiest first.
+pub(crate) fn thread_cpu() -> Vec<ThreadCpu> {
+    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
+        return Vec::new();
+    };
+    // SAFETY: sysconf takes a plain integer and reads a constant.
+    let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64;
+    let mut by_name: HashMap<String, (u32, u64)> = HashMap::new();
+    for task in tasks.flatten() {
+        let Ok(stat) = std::fs::read_to_string(task.path().join("stat")) else {
+            continue; // ended since the listing
+        };
+        let (Some(name), Some(cpu)) = (thread_name(&stat), parse_cpu_ticks(&stat)) else {
+            continue;
+        };
+        let slot = by_name.entry(pool_name(name).to_owned()).or_default();
+        slot.0 += 1;
+        slot.1 += cpu;
+    }
+    let mut threads: Vec<ThreadCpu> = by_name
+        .into_iter()
+        .map(|(name, (threads, cpu))| ThreadCpu {
+            name,
+            threads,
+            cpu_ms: cpu * 1000 / ticks,
+        })
+        .collect();
+    threads.sort_by(|a, b| b.cpu_ms.cmp(&a.cpu_ms).then_with(|| a.name.cmp(&b.name)));
+    threads
+}
+
+/// The command name of a `/proc/<pid>/task/<tid>/stat` line: what is between
+/// the first `(` and the last `)`.
+fn thread_name(stat: &str) -> Option<&str> {
+    stat.get(stat.find('(')? + 1..stat.rfind(')')?)
+}
+
+/// A thread name with a pool's index taken off: `pdfs-drain-11` is
+/// `pdfs-drain`, `pdfs-fuse-meta-` (cut short by the kernel) stays as it is.
+fn pool_name(name: &str) -> &str {
+    match name.rsplit_once('-') {
+        Some((pool, index))
+            if !pool.is_empty()
+                && !index.is_empty()
+                && index.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            pool
+        }
+        _ => name,
+    }
+}
+
+/// `utime + stime` of a `/proc/<pid>/stat` line, in clock ticks. The fields
+/// are counted after the command name, which is in parentheses and may hold
+/// spaces of its own.
+fn parse_cpu_ticks(stat: &str) -> Option<u64> {
+    let rest = &stat[stat.rfind(')')? + 1..];
+    let mut fields = rest.split_whitespace();
+    // After the name: state is field 3, utime field 14 and stime field 15.
+    let utime: u64 = fields.nth(11)?.parse().ok()?;
+    let stime: u64 = fields.next()?.parse().ok()?;
+    Some(utime + stime)
 }
 
 /// The `VmRSS` line of a `/proc/<pid>/status`, in bytes.
@@ -244,6 +343,19 @@ impl Core {
                     longest_queued_ms: millis(stat.longest_queued),
                     served_ms: millis(stat.served),
                     longest_served_ms: millis(stat.longest_served),
+                })
+                .collect(),
+            thread_cpu: thread_cpu(),
+            background_jobs: pdfs_sched::jobs::JOBS
+                .report()
+                .into_iter()
+                .map(|job| BackgroundJob {
+                    name: job.name.to_owned(),
+                    runs: job.runs,
+                    cpu_ms: millis(job.cpu),
+                    wall_ms: millis(job.wall),
+                    longest_ms: millis(job.longest_wall),
+                    last_secs_ago: job.since_last.map(|ago| ago.as_secs()),
                 })
                 .collect(),
         }
@@ -425,6 +537,41 @@ mod tests {
             2048 * 1024
         );
         assert_eq!(parse_vm_rss("VmPeak:\t 100 kB\n"), 0);
+    }
+
+    #[test]
+    fn rss_splits_into_heap_and_files() {
+        let status = "VmRSS:\t 300 kB\nRssAnon:\t 200 kB\nRssFile:\t 100 kB\n";
+        assert_eq!(status_kib(status, "RssAnon:"), 200 * 1024);
+        assert_eq!(status_kib(status, "RssFile:"), 100 * 1024);
+        assert_eq!(status_kib(status, "RssShmem:"), 0);
+        assert!(rss_split().0 > 0);
+    }
+
+    #[test]
+    fn threads_of_one_pool_share_a_name() {
+        assert_eq!(pool_name("pdfs-drain-11"), "pdfs-drain");
+        assert_eq!(pool_name("tokio-rt-worker"), "tokio-rt-worker");
+        assert_eq!(pool_name("pdfs-fuse-meta-"), "pdfs-fuse-meta-");
+        assert_eq!(pool_name("fuser-0"), "fuser");
+        assert_eq!(pool_name("pdfs"), "pdfs");
+        assert_eq!(thread_name("12 (pdfs drain) S 1"), Some("pdfs drain"));
+    }
+
+    #[test]
+    fn this_process_reports_its_threads() {
+        let threads = thread_cpu();
+        assert!(threads.iter().map(|t| t.threads).sum::<u32>() >= 1);
+    }
+
+    #[test]
+    fn cpu_ticks_are_read_past_a_name_with_spaces() {
+        // pid (comm) state ppid pgrp session tty tpgid flags minflt cminflt
+        // majflt cmajflt utime stime ...
+        let stat = "42 (pdfs (x) y) S 1 42 42 0 -1 4194560 10 0 0 0 250 50 0 0 20 0 9";
+        assert_eq!(parse_cpu_ticks(stat), Some(300));
+        assert_eq!(parse_cpu_ticks("42 (pdfs) S 1"), None);
+        assert!(cpu_time().is_some());
     }
 
     #[test]

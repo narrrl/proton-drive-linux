@@ -8697,3 +8697,93 @@ fn an_effect_intent_is_kept_until_it_is_settled_or_its_folder_changes() {
     db.sync_folder_set_mode(id, "ondemand").unwrap();
     assert!(db.sync_intents(Some(id)).unwrap().is_empty());
 }
+
+/// What the home-folder watcher writes lands in the search index like a scan
+/// would put it there, before any scan has run, and a later full scan neither
+/// duplicates nor prunes it.
+#[test]
+fn a_watched_change_is_searchable_and_survives_the_next_scan() {
+    let db = Db::open_in_memory().unwrap();
+    db.local_apply(&[local("/home/u/notes.md", "notes.md", false)])
+        .unwrap();
+    assert_eq!(db.search_local("notes", 10).unwrap().len(), 1);
+
+    let g = db.local_begin_scan().unwrap();
+    db.local_upsert_batch(g, &[local("/home/u/notes.md", "notes.md", false)])
+        .unwrap();
+    assert_eq!(db.local_finish_scan(g, 1).unwrap(), 1);
+    assert_eq!(db.search_local("notes", 10).unwrap().len(), 1);
+}
+
+/// Removing a folder takes everything below it and nothing beside it, even a
+/// sibling whose name starts with the folder's.
+#[test]
+fn removing_a_local_tree_takes_only_that_tree() {
+    let db = Db::open_in_memory().unwrap();
+    db.local_apply(&[
+        local("/home/u/docs", "docs", true),
+        local("/home/u/docs/a.txt", "a.txt", false),
+        local("/home/u/docs/sub/b.txt", "b.txt", false),
+        local("/home/u/docs-old/c.txt", "c.txt", false),
+        local("/home/u/docs.txt", "docs.txt", false),
+    ])
+    .unwrap();
+    assert_eq!(db.local_remove_tree("/home/u/docs").unwrap(), 3);
+    assert!(db.search_local("a.txt", 10).unwrap().is_empty());
+    assert_eq!(db.search_local("c.txt", 10).unwrap().len(), 1);
+    assert_eq!(db.search_local("docs.txt", 10).unwrap().len(), 1);
+    assert_eq!(db.local_dirs().unwrap(), Vec::<String>::new());
+}
+
+/// The conflict sweep's two queries: names holding the marker, then the
+/// original beside each. Trashed files and folders are neither.
+#[test]
+fn conflict_copies_and_their_originals_are_found_by_name() {
+    let db = Db::open_in_memory().unwrap();
+    let copy = "a (sync-conflict pc 20261214).txt";
+    let mut trashed = file("t", "root", "b (sync-conflict pc 20261214).txt", 1);
+    trashed.trashed = true;
+    db.upsert_nodes(&[
+        folder("root", None, "My Files"),
+        folder("other", Some("root"), "Other"),
+        file("a", "root", "a.txt", 1),
+        file("copy", "root", copy, 1),
+        file("elsewhere", "other", "a.txt", 1),
+        trashed,
+        folder("dir", Some("root"), "d (sync-conflict pc 20261214)"),
+    ])
+    .unwrap();
+
+    let copies = db.live_files_named_with(" (sync-conflict ").unwrap();
+    let names: Vec<&str> = copies.iter().map(|n| n.name.as_str()).collect();
+    assert_eq!(names, [copy]);
+
+    let originals = db.live_files_named(&uid("root"), "a.txt").unwrap();
+    assert_eq!(originals.len(), 1);
+    assert_eq!(originals[0].uid, uid("a"));
+    assert!(
+        db.live_files_named(&uid("root"), "A.txt")
+            .unwrap()
+            .is_empty()
+    );
+}
+
+/// The change count moves with a write that changes a row, and stays put for
+/// reads and for a write that matched nothing, such as an idle drain's claim.
+#[test]
+fn the_change_count_moves_only_when_a_row_changes() {
+    let db = Db::open_in_memory().unwrap();
+    let start = db.changes();
+    db.pending_op_counts().unwrap();
+    assert!(db.claim_next_due_op(i64::MAX / 2).unwrap().is_none());
+    assert_eq!(
+        db.changes(),
+        start,
+        "a read or an empty claim is not a change"
+    );
+    db.set_state_i64("probe", 1).unwrap();
+    let after = db.changes();
+    assert!(after > start, "a written row is a change");
+    db.state_i64("probe").unwrap();
+    assert_eq!(db.changes(), after);
+}

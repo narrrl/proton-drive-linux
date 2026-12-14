@@ -58,6 +58,8 @@ pub(crate) fn run(core: Core, control_socket: PathBuf) {
     }
 
     let mut last_rss = Instant::now();
+    // CPU time at the last sample, to report the share used since then.
+    let mut last_cpu = super::diagnostics::cpu_time();
     // `None` until the first probe, which runs on the first tick: startup has
     // already used up much of the watchdog's time (`docs/BUGS.md` B279).
     let mut last_ping: Option<Instant> = None;
@@ -69,13 +71,24 @@ pub(crate) fn run(core: Core, control_socket: PathBuf) {
     let mut ended = HashSet::new();
 
     while core.shutdown.sleep(TICK) {
-        let report = core.diagnostics();
+        let report = pdfs_sched::jobs::JOBS.run("supervisor-check", || core.diagnostics());
         let stalled = report_stalls(&report, last_completed) | report_ended(&report, &mut ended);
         last_completed = (report.meta_completed, report.transfer_completed);
 
         if last_rss.elapsed() >= RSS_EVERY {
+            // The share of one core used since the last sample, so a journal
+            // read weeks later says what an idle daemon costs, and when it
+            // was not idle.
+            let cpu = super::diagnostics::cpu_time();
+            let cpu_percent = cpu_share(last_cpu, cpu, last_rss.elapsed());
+            last_cpu = cpu;
+            let (rss_anon_bytes, rss_file_bytes) = super::diagnostics::rss_split();
             info!(
                 rss_bytes = report.rss_bytes,
+                rss_anon_bytes,
+                rss_file_bytes,
+                cpu_secs = cpu.map_or(0, |c| c.as_secs()),
+                cpu_percent,
                 pending_ops = ?report.pending_ops,
                 meta_queued = report.meta_queued,
                 transfer_queued = report.transfer_queued,
@@ -108,6 +121,19 @@ pub(crate) fn run(core: Core, control_socket: PathBuf) {
             last_ping = Some(Instant::now());
         }
     }
+}
+
+/// The CPU used between two readings as a percentage of one core over
+/// `elapsed`, rounded to a tenth; `0.0` when either reading is missing.
+fn cpu_share(before: Option<Duration>, after: Option<Duration>, elapsed: Duration) -> f64 {
+    let (Some(before), Some(after)) = (before, after) else {
+        return 0.0;
+    };
+    if elapsed.is_zero() {
+        return 0.0;
+    }
+    let share = after.saturating_sub(before).as_secs_f64() / elapsed.as_secs_f64() * 100.0;
+    (share * 10.0).round() / 10.0
 }
 
 /// WARN about anything that has not moved for [`STALL_AFTER`]. Returns whether
@@ -229,6 +255,15 @@ fn probe(control_socket: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cpu_share_is_a_percentage_of_one_core() {
+        let s = Duration::from_secs;
+        assert_eq!(cpu_share(Some(s(10)), Some(s(13)), s(60)), 5.0);
+        assert_eq!(cpu_share(Some(s(0)), Some(s(120)), s(60)), 200.0);
+        assert_eq!(cpu_share(None, Some(s(13)), s(60)), 0.0);
+        assert_eq!(cpu_share(Some(s(1)), Some(s(2)), Duration::ZERO), 0.0);
+    }
     use pdfs_core::control::{
         Diagnostics, InflightRequest, ServiceState, SyncEngineState, WorkerState,
     };

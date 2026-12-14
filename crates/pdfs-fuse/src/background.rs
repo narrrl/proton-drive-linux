@@ -1,8 +1,10 @@
 //! Remote-event invalidation and local-index background workers.
 
+use super::localwatch::{self, LocalWatch};
 use super::*;
 use crate::shutdown::Shutdown;
 use pdfs_core::error::session_revoked;
+use pdfs_sched::jobs::JOBS;
 use pdfs_sync::root::{Doubt, RootInput};
 use pdfs_vfs::changes::{Changes, Fact};
 
@@ -590,6 +592,7 @@ pub(super) async fn run_photos_event_sync(core: Core) {
             cursor = Some(head);
             if !plan.is_empty() {
                 core.events.publish(&[Topic::Photos]);
+                core.wake_gallery_refresh();
             }
         }
         if core.db.photos_need_work().unwrap_or(true) {
@@ -677,8 +680,14 @@ fn classify_photo_events(
 }
 
 /// Keep the local-file index fresh for the launcher prompt's "This computer"
-/// results. Rebuilds the index whenever it is older than [`LOCAL_INDEX_TTL`],
-/// then sleeps; runs on its own thread for the life of the daemon.
+/// results; runs on its own thread for the life of the daemon.
+///
+/// Every folder a scan indexes is watched (see [`super::localwatch`]), and
+/// between scans the thread applies what the kernel reports every
+/// [`LOCAL_WATCH_TICK`]. A full scan runs when the index is older than
+/// [`LOCAL_INDEX_BACKSTOP`], or [`LOCAL_INDEX_TTL`] while some folders go
+/// unwatched or events were lost. Without inotify at all it falls back to the
+/// scan every [`LOCAL_INDEX_TTL`] it always did.
 ///
 /// The walk is the one part of the daemon that touches the wider filesystem, so
 /// it is deliberately kept off every hot path: it never runs on a FUSE or
@@ -691,24 +700,142 @@ pub(super) fn run_local_index(
     mountpoint: PathBuf,
     shutdown: Arc<Shutdown>,
 ) {
-    loop {
-        let age = db.local_indexed_at().ok().flatten();
-        let stale =
-            age.is_none_or(|at| now_secs().saturating_sub(at) >= LOCAL_INDEX_TTL.as_secs() as i64);
-        if stale {
-            scan_local_once(&db, &indexing, &transfers, &mountpoint);
+    let mut watch = match LocalWatch::new() {
+        Ok(watch) => Some(watch),
+        Err(e) => {
+            warn!(error = %e, "local index: cannot watch the home folder; rescanning on a timer");
+            None
         }
+    };
+    let mut scanned_at = db.local_indexed_at().ok().flatten();
+    let mut primed = false;
+    let mut lost_events = false;
+    loop {
+        let watching = !lost_events && watch.as_ref().is_some_and(|w| w.complete());
+        let ttl = if watching {
+            LOCAL_INDEX_BACKSTOP
+        } else {
+            LOCAL_INDEX_TTL
+        };
+        let stale =
+            scanned_at.is_none_or(|at| now_secs().saturating_sub(at) >= ttl.as_secs() as i64);
+        if stale {
+            if let Some(watch) = watch.as_mut() {
+                watch.reset_incomplete();
+            }
+            primed = true;
+            // The walk runs on the walker's own threads: its CPU time is
+            // theirs, and the job counts its wall time.
+            let scanned = JOBS.run("home-scan", || {
+                scan_local_once(&db, &indexing, &transfers, &mountpoint, watch.as_mut())
+            });
+            match scanned {
+                Some(at) => {
+                    scanned_at = Some(at);
+                    lost_events = false;
+                }
+                // Try again in a while, not at the next tick.
+                None => {
+                    scanned_at = Some(now_secs());
+                    lost_events = true;
+                }
+            }
+        } else if let Some(watch) = watch.as_mut() {
+            if !primed {
+                JOBS.run("home-watch-setup", || {
+                    prime_local_watch(&db, watch, &mountpoint)
+                });
+                primed = true;
+            }
+            let changes = watch.drain();
+            if watch.take_overflow() {
+                warn!("local index: the kernel dropped folder events; rescanning");
+                lost_events = true;
+            }
+            if !changes.is_empty()
+                && let Some(scope) = LocalScope::resolve(&mountpoint)
+                && let Err(e) = JOBS.run("home-watch", || {
+                    localwatch::apply(&db, watch, changes, &scope.excludes)
+                })
+            {
+                warn!(error = %e, "local index: applying folder events failed; rescanning");
+                lost_events = true;
+            }
+        }
+        let tick = if watch.is_some() {
+            LOCAL_WATCH_TICK
+        } else {
+            LOCAL_INDEX_CHECK
+        };
         // Interruptible, so teardown joins this thread instead of leaving it to
         // keep rewriting the index for a mount that is gone (`docs/BUGS.md` B44).
-        if !shutdown.sleep(LOCAL_INDEX_CHECK) {
+        if !shutdown.sleep(tick) {
             return;
         }
     }
 }
 
-/// Walk `$HOME` once and replace the local-file index with what it finds.
-/// Batches stream straight into SQLite, so peak memory is one batch — not the
-/// whole home directory.
+/// Where a scan looks: the home folder, and what in it never to index.
+struct LocalScope {
+    home: PathBuf,
+    excludes: Vec<PathBuf>,
+}
+
+impl LocalScope {
+    /// Resolved per scan rather than once at startup: mounts come and go, and a
+    /// mount that appeared since the daemon started is exactly the one most
+    /// likely to be a half-alive network filesystem (see `nested_mount_points`).
+    fn resolve(mountpoint: &Path) -> Option<Self> {
+        let dirs = match AppDirs::new() {
+            Ok(d) => d,
+            Err(e) => {
+                warn!(error = %e, "local index: cannot resolve app dirs");
+                return None;
+            }
+        };
+        let Some(home) = dirs.home_dir() else {
+            warn!("local index: cannot resolve home directory");
+            return None;
+        };
+        let mut excludes =
+            localindex::default_excludes(mountpoint, &dirs.state_dir(), &dirs.cache_dir());
+        excludes.extend(localindex::nested_mount_points(&home));
+        Some(Self { home, excludes })
+    }
+}
+
+/// Watch the folders an index from an earlier run holds, so a daemon that
+/// starts on a fresh index sees changes without walking the home folder.
+/// Folders gone since are skipped by the kernel; anything that changed while
+/// no daemon ran is found by the next full scan.
+fn prime_local_watch(db: &Db, watch: &mut LocalWatch, mountpoint: &Path) {
+    let Some(scope) = LocalScope::resolve(mountpoint) else {
+        return;
+    };
+    let dirs = match db.local_dirs() {
+        Ok(dirs) => dirs,
+        Err(e) => {
+            warn!(error = %e, "local index: cannot list indexed folders");
+            return;
+        }
+    };
+    watch.watch(&scope.home);
+    for dir in dirs {
+        let dir = Path::new(&dir);
+        if !scope.excludes.iter().any(|e| dir.starts_with(e)) {
+            watch.watch(dir);
+        }
+    }
+    info!(
+        folders = watch.watched(),
+        "local index: watching the home folder"
+    );
+}
+
+/// Walk `$HOME` once and replace the local-file index with what it finds,
+/// watching each folder it passes. Batches stream straight into SQLite, so
+/// peak memory is one batch — not the whole home directory. When the scan
+/// finished, as epoch seconds.
 ///
 /// Reports itself as a job: the first scan after a fresh install walks the whole
 /// home directory, and `indexing` alone only tells the launcher prompt to say
@@ -718,32 +845,17 @@ fn scan_local_once(
     indexing: &AtomicBool,
     transfers: &Arc<TransferRegistry>,
     mountpoint: &Path,
-) {
-    let dirs = match AppDirs::new() {
-        Ok(d) => d,
-        Err(e) => {
-            warn!(error = %e, "local index: cannot resolve app dirs");
-            return;
-        }
-    };
-    let Some(home) = dirs.home_dir() else {
-        warn!("local index: cannot resolve home directory");
-        return;
-    };
+    mut watch: Option<&mut LocalWatch>,
+) -> Option<i64> {
+    let LocalScope { home, excludes } = LocalScope::resolve(mountpoint)?;
     let generation = match db.local_begin_scan() {
         Ok(g) => g,
         Err(e) => {
             warn!(error = %e, "local index: cannot open scan generation");
-            return;
+            return None;
         }
     };
 
-    let mut excludes =
-        localindex::default_excludes(mountpoint, &dirs.state_dir(), &dirs.cache_dir());
-    // Resolved per scan rather than once at startup: mounts come and go, and a
-    // mount that appeared since the daemon started is exactly the one most
-    // likely to be a half-alive network filesystem (see `nested_mount_points`).
-    excludes.extend(localindex::nested_mount_points(&home));
     indexing.store(true, Ordering::Relaxed);
     let started = Instant::now();
 
@@ -751,8 +863,18 @@ fn scan_local_once(
     // has seen and stays indeterminate.
     let job = transfers.begin_background_job("Indexing this computer");
     job.detail("Scanning your files");
+    if let Some(watch) = watch.as_mut() {
+        watch.watch(&home);
+    }
     let mut failed = false;
     let walked = localindex::scan(&[home], &excludes, |batch| {
+        // A folder is watched once listed: a change in it between the two is
+        // left to the next full scan.
+        if let Some(watch) = watch.as_mut() {
+            for dir in batch.iter().filter(|e| e.is_dir) {
+                watch.watch(Path::new(&dir.path));
+            }
+        }
         if let Err(e) = db.local_upsert_batch(generation, &batch) {
             warn!(error = %e, "local index: batch write failed");
             failed = true;
@@ -763,21 +885,29 @@ fn scan_local_once(
     // a path it never reached, or one whose batch failed to write, is not a
     // path that is gone (`docs/BUGS.md` B217).
     job.detail("Building the search index");
+    let finished_at = now_secs();
     let finished = if failed || walked >= localindex::MAX_ENTRIES {
-        db.local_finish_partial_scan(now_secs())
+        db.local_finish_partial_scan(finished_at)
     } else {
-        db.local_finish_scan(generation, now_secs())
+        db.local_finish_scan(generation, finished_at)
     };
-    match finished {
-        Ok(indexed) => info!(
-            walked,
-            indexed,
-            elapsed_ms = started.elapsed().as_millis() as u64,
-            "local index rebuilt"
-        ),
-        Err(e) => warn!(error = %e, "local index: finish failed"),
-    }
     indexing.store(false, Ordering::Relaxed);
+    match finished {
+        Ok(indexed) => {
+            info!(
+                walked,
+                indexed,
+                watched = watch.as_ref().map(|w| w.watched()),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "local index rebuilt"
+            );
+            Some(finished_at)
+        }
+        Err(e) => {
+            warn!(error = %e, "local index: finish failed");
+            None
+        }
+    }
 }
 
 #[cfg(test)]

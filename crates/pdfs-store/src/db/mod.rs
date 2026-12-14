@@ -330,6 +330,14 @@ impl Db {
         self.conn.sites()
     }
 
+    /// Rows inserted, updated or deleted since this handle opened. Only grows,
+    /// so a caller that polls something read from the database can skip the
+    /// read while the number stays the same. A write whose statements matched
+    /// nothing does not count: the drain's idle claims leave it alone.
+    pub fn changes(&self) -> u64 {
+        self.conn.changes()
+    }
+
     /// A connection for a `SELECT`-only method.
     ///
     /// Reads see the last committed state, which is the same thing they saw

@@ -18,12 +18,29 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   everywhere else, sysvinit and OpenRC included. Sign-in, the tray's Connect and Disconnect, and
   **Start on login** work the same under each. `pdfs service` starts, stops and reports on it;
   [Service managers](INSTALL.md#service-managers) has the details.
+- **CPU time by thread in `pdfs diagnostics`.** The report lists how much CPU each of the
+  daemon's threads used since start, a pool's threads counted together, so a busy daemon shows
+  which part of it is busy. The resource sample in the journal now carries the daemon's CPU use
+  and splits its memory into heap and mapped files.
+- **Background jobs in `pdfs diagnostics`.** Each periodic job (the conflict sweep, the
+  home-folder scan and watch, the pin keeper, the supervisor's check, the status re-read, the
+  shutdown inhibitor's count) reports how often it ran, its CPU and wall time, its longest pass
+  and when it last ran. The shutdown inhibitor also counts the queue again only after a write.
 - **AppImage.** Each release ships `proton-drive-linux-*-x86_64.AppImage` and its Axion
   counterpart, with embedded update information, so Gear Lever and Haul install and update them.
   The tray starts on login from the AppImage too. They need glibc 2.41 or newer.
 
 ### Changed
 
+- **The home folder is watched, not rescanned.** Search's "This computer" results stay current
+  by watching each indexed folder with inotify, so a new, moved or deleted file shows up within
+  seconds. The full walk of the home folder, 14 to 17 s of CPU every 15 minutes on a home of
+  267,000 entries, now runs once a day. It falls back to every 15 minutes when the folders
+  outnumber a quarter of the user's inotify limit or the kernel drops events.
+- **An open window costs no database reads while nothing changes.** With the app or the tray
+  subscribed, the daemon read the queue counts, pins, synced folders and sync issues every second
+  to see whether to send an update. It now reads them again only after a write changed a row, and
+  still follows transfers, sync progress and the online state every time.
 - **The read path moves into `pdfs-vfs`.** Ranged reads of a revision, the block ring, the
   block cache, read-ahead and the repair of a short block are a `pdfs-vfs` service now, so a
   Windows adapter can read a range without a FUSE handle ([WINDOWS.md](WINDOWS.md) step 3).

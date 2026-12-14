@@ -317,7 +317,39 @@ pub(super) fn effect_line(intent: &pdfs_core::control::EffectIntent) -> String {
     line
 }
 
-/// A wait, in ms below a second, where most admission waits fall.
+/// How many lines of [`Diagnostics::thread_cpu`](pdfs_core::control::Diagnostics)
+/// `pdfs diagnostics` prints: the busiest threads say where the CPU went.
+const THREADS_SHOWN: usize = 12;
+
+pub(super) fn thread_cpu_line(thread: &pdfs_core::control::ThreadCpu) -> String {
+    let count = if thread.threads > 1 {
+        format!(" ({} threads)", thread.threads)
+    } else {
+        String::new()
+    };
+    format!(
+        "{:<20} {:>9.1} s{count}",
+        thread.name,
+        thread.cpu_ms as f64 / 1000.0
+    )
+}
+
+/// One line of [`Diagnostics::background_jobs`](pdfs_core::control::Diagnostics).
+pub(super) fn background_job_line(job: &pdfs_core::control::BackgroundJob) -> String {
+    let last = job
+        .last_secs_ago
+        .map(|secs| format!(", last {secs} s ago"))
+        .unwrap_or_default();
+    format!(
+        "{:<20} {:>9.1} s CPU, {} runs, {} in all, {} at most{last}",
+        job.name,
+        job.cpu_ms as f64 / 1000.0,
+        job.runs,
+        wait_ms(job.wall_ms),
+        wait_ms(job.longest_ms),
+    )
+}
+
 /// How many lines of [`Diagnostics::db_writer`](pdfs_core::control::Diagnostics)
 /// `pdfs diagnostics` prints; `--json` has them all.
 const DB_WRITER_SHOWN: usize = 12;
@@ -340,6 +372,7 @@ pub(super) fn db_writer_line(site: &pdfs_core::control::DbWriterSite) -> String 
     line
 }
 
+/// A wait, in ms below a second, where most admission waits fall.
 fn wait_ms(ms: u64) -> String {
     if ms < 1000 {
         format!("{ms}ms")
@@ -451,6 +484,18 @@ pub(super) fn cmd_diagnostics() -> Result<()> {
                         wait_ms(job.queued_ms),
                         wait_ms(job.longest_queued_ms),
                     );
+                }
+            }
+            if !d.thread_cpu.is_empty() {
+                println!("CPU time since start, by thread:");
+                for thread in d.thread_cpu.iter().take(THREADS_SHOWN) {
+                    println!("  {}", thread_cpu_line(thread));
+                }
+            }
+            if !d.background_jobs.is_empty() {
+                println!("background jobs since start, by CPU time:");
+                for job in &d.background_jobs {
+                    println!("  {}", background_job_line(job));
                 }
             }
             if !d.db_writer.is_empty() {

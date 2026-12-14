@@ -540,6 +540,86 @@ mod tests {
         assert!(uploads.count >= 1);
     }
 
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn statfs_reports_the_quota_and_asks_drive_once() {
+        // `df` and every free-space preflight call statfs, often many times a
+        // second; one answer from Drive serves them all, and a full answer
+        // of zeroes would read as a full disk.
+        use std::os::unix::ffi::OsStrExt as _;
+        let drive = FakeDrive::new();
+        drive.set_quota(1 << 30);
+        let daemon =
+            Daemon::start(&scratch("statfs-quota"), drive.client(1, Faults::lan())).unwrap();
+        let path = std::ffi::CString::new(daemon.mountpoint.as_os_str().as_bytes()).unwrap();
+        for _ in 0..20 {
+            let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+            assert_eq!(unsafe { libc::statvfs(path.as_ptr(), &mut st) }, 0);
+            let total = st.f_blocks as u64 * st.f_frsize as u64;
+            assert_eq!(total, 1 << 30, "the mount reports the account quota");
+            assert!(st.f_bavail > 0);
+        }
+        assert_eq!(drive_calls(&daemon, "quota"), 1);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn an_idle_daemon_only_polls_for_events() {
+        // A timer that calls Drive while nothing happens costs every user CPU,
+        // battery and requests all day; the gallery's once-a-minute sync did.
+        // Once the mount has settled, only the event feeds may be polled, and
+        // the events they bring (here the echo of the upload) handled. The
+        // quota is left out: the desktop may call statfs on any new mount.
+        // The wait is over a minute, so a once-a-minute timer shows up.
+        let drive = FakeDrive::new();
+        let daemon = Daemon::start(&scratch("idle-calls"), drive.client(1, Faults::lan())).unwrap();
+        std::fs::write(daemon.mountpoint.join("a.txt"), b"a").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || drive
+            .tree()
+            .contains_key("a.txt")));
+        std::thread::sleep(Duration::from_secs(5));
+        let before = all_drive_calls(&daemon);
+        std::thread::sleep(Duration::from_secs(65));
+        let after = all_drive_calls(&daemon);
+        let grew: Vec<_> = after
+            .iter()
+            .filter(|(call, count)| before.get(*call) != Some(count))
+            .map(|(call, count)| format!("{call}: {} -> {count}", before.get(call).unwrap_or(&0)))
+            .filter(|line| {
+                !["enumerate_events", "invalidate_caches_for_event", "quota:"]
+                    .iter()
+                    .any(|allowed| line.starts_with(allowed))
+            })
+            .collect();
+        assert!(grew.is_empty(), "an idle daemon called Drive: {grew:?}");
+    }
+
+    /// Every call the daemon has made to Drive, with its count.
+    fn all_drive_calls(daemon: &Daemon) -> BTreeMap<String, u64> {
+        let Ok(Response::Diagnostics { diagnostics }) = daemon.request(&Request::Diagnostics)
+        else {
+            panic!("no diagnostics");
+        };
+        diagnostics
+            .drive_calls
+            .iter()
+            .map(|stat| (stat.call.clone(), stat.count))
+            .collect()
+    }
+
+    /// How often the daemon has made the call `name` to Drive.
+    fn drive_calls(daemon: &Daemon, name: &str) -> u64 {
+        let Ok(Response::Diagnostics { diagnostics }) = daemon.request(&Request::Diagnostics)
+        else {
+            panic!("no diagnostics");
+        };
+        diagnostics
+            .drive_calls
+            .iter()
+            .find(|stat| stat.call == name)
+            .map_or(0, |stat| stat.count)
+    }
+
     /// How often the daemon has asked Drive for the children of a folder.
     fn children_listed(daemon: &Daemon) -> u64 {
         let Ok(Response::Diagnostics { diagnostics }) = daemon.request(&Request::Diagnostics)
