@@ -11,6 +11,13 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+## [4.4.0] — 2026-12-14
+
+Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:
+the home folder is watched instead of rescanned. Search and the launcher show fewer stray results.
+
+Schema: **52**, unchanged.
+
 ### Added
 
 - **Runs without systemd.** The background service now runs under dinit (`dinit --user`), runit or
