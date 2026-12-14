@@ -24,6 +24,8 @@ pub mod profile;
 pub mod sdkcache;
 pub mod search;
 pub mod server;
+// Drives Unix service managers (and `pdfs supervise`); Linux front-ends only.
+#[cfg(unix)]
 pub mod service;
 pub mod shell;
 pub mod shutdown;

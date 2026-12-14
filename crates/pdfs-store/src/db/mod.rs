@@ -507,7 +507,7 @@ fn acquire_single_writer_lock(path: &Path) -> Result<Option<File>> {
         if std::time::Instant::now() >= deadline {
             return Err(Error::Other(format!(
                 "another Proton Drive daemon is already using {} — \
-                 stop it first (`systemctl --user stop proton-drive.service`)",
+                 stop it first (`pdfs service stop`)",
                 path.display()
             )));
         }
