@@ -1443,23 +1443,33 @@ fn install_window_actions(ui: &Rc<Ui>, window: &adw::ApplicationWindow) {
     let win = window.clone();
     let ui_about = ui.clone();
     about.connect_activate(move |_, _| {
+        // The Axion build is released from its own repository and says so,
+        // so a report about it does not land on the Proton client's tracker.
+        #[cfg(not(feature = "axion"))]
+        let (name, website) = (
+            gettext("Proton Drive for Linux"),
+            "https://proton-drive.narl.io",
+        );
+        #[cfg(feature = "axion")]
+        let (name, website) = (
+            String::from("Axion Drive for Linux"),
+            "https://github.com/narrrl/axion-drive-linux",
+        );
+        let repo = format!("https://github.com/{}", pdfs_core::update::RELEASE_REPO);
         let dialog = adw::AboutDialog::builder()
-            .application_name(gettext("Proton Drive for Linux"))
+            .application_name(name)
             .application_icon("io.narl.proton-drive-linux")
             .version(env!("CARGO_PKG_VERSION"))
             .developer_name("Nils Pukropp")
-            .website("https://proton-drive.narl.io")
-            .issue_url("https://github.com/narrrl/proton-drive-linux/issues")
+            .website(website)
+            .issue_url(format!("{repo}/issues"))
             .copyright("© 2026 Nils Pukropp (contact@narl.io)")
             .license_type(gtk4::License::MitX11)
             .comments(gettext("Files-on-demand Proton Drive for the Linux desktop.\n\nUnofficial client — not affiliated with, endorsed by, or supported by Proton AG."))
             .debug_info(debug_info(&ui_about))
             .debug_info_filename("proton-drive-linux-debug.txt")
             .build();
-        dialog.add_link(
-            &gettext("Source Code"),
-            "https://github.com/narrrl/proton-drive-linux",
-        );
+        dialog.add_link(&gettext("Source Code"), &repo);
         dialog.add_link(
             &gettext("Proton Terms of Service"),
             "https://proton.me/legal/terms",

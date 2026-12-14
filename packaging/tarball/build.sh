@@ -6,7 +6,8 @@
 # usage: packaging/tarball/build.sh <binary dir> <version> <output dir> [package]
 #   e.g. packaging/tarball/build.sh target/release 3.8.0 dist
 # <package> names the tarball: proton-drive-linux (the default), or
-# axion-drive-linux for the build with `--features pdfs-cli/axion,pdfs-gui/axion`.
+# axion-drive-linux for the build with `--features pdfs-cli/axion,pdfs-gui/axion`
+# (released from narrrl/axion-drive-linux).
 # Writes <output dir>/<package>-<version>-x86_64.tar.gz and prints its path.
 set -euo pipefail
 

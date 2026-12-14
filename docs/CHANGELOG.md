@@ -33,12 +33,17 @@ Schema: **52**, unchanged.
   home-folder scan and watch, the pin keeper, the supervisor's check, the status re-read, the
   shutdown inhibitor's count) reports how often it ran, its CPU and wall time, its longest pass
   and when it last ran. The shutdown inhibitor also counts the queue again only after a write.
-- **AppImage.** Each release ships `proton-drive-linux-*-x86_64.AppImage` and its Axion
-  counterpart, with embedded update information, so Gear Lever and Haul install and update them.
-  The tray starts on login from the AppImage too. They need glibc 2.41 or newer.
+- **AppImage.** Each release ships `proton-drive-linux-*-x86_64.AppImage`, with embedded update
+  information, so Gear Lever and Haul install and update it. The tray starts on login from the
+  AppImage too. It needs glibc 2.41 or newer.
 
 ### Changed
 
+- **The Axion build has its own repository.** `axion-drive-linux` packages (`.tar.gz`, `.deb`,
+  `.rpm`, AppImage and the AUR's `axion-drive-linux-bin`) are released from
+  [narrrl/axion-drive-linux](https://github.com/narrrl/axion-drive-linux), not from this
+  repository's releases. Its update check and About dialog point there. The code stays here,
+  behind the `axion` feature.
 - **The home folder is watched, not rescanned.** Search's "This computer" results stay current
   by watching each indexed folder with inotify, so a new, moved or deleted file shows up within
   seconds. The full walk of the home folder, 14 to 17 s of CPU every 15 minutes on a home of

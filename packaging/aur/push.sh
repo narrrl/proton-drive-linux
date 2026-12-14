@@ -9,7 +9,7 @@ cd "$(dirname "$(readlink -f "$0")")"
 
 packages=("$@")
 if [[ ${#packages[@]} -eq 0 ]]; then
-  packages=(proton-drive-for-linux proton-drive-for-linux-git proton-drive-for-linux-bin axion-drive-linux-bin)
+  packages=(proton-drive-for-linux proton-drive-for-linux-git proton-drive-for-linux-bin)
 fi
 
 workdir="$(mktemp -d)"

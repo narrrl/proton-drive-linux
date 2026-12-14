@@ -5,7 +5,8 @@
 #   e.g. packaging/deb/build.sh target/release 4.2.0 .
 # <package> is proton-drive-linux (the default) or axion-drive-linux, the
 # build with `--features pdfs-cli/axion,pdfs-gui/axion`. Both install the
-# same files, so the Axion package conflicts with the Proton one.
+# same files, so the Axion package conflicts with the Proton one. The Axion
+# package is released from narrrl/axion-drive-linux.
 # Writes <output dir>/<package>_<version>_amd64.deb and prints its path.
 set -euo pipefail
 
