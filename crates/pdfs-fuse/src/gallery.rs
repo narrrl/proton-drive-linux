@@ -26,6 +26,17 @@ use tokio::sync::{Mutex, Notify, OnceCell};
 
 use super::{Core, NodeUid, parse_uid};
 
+/// How long a visibility check answers listings before they check again.
+const VISIBILITY_FRESH: Duration = Duration::from_secs(60);
+
+/// How often the visibility is checked while nobody asks for it and the photo
+/// event feed reports nothing. Each check syncs the gallery configuration
+/// with Drive and reads every hidden album, which on a large library cost
+/// about 3 s of CPU: once a minute, that was a daemon idling at 5 to 10% of
+/// a core. An album hidden on another device reaches a listing within
+/// [`VISIBILITY_FRESH`] all the same, because listings check for themselves.
+const GALLERY_POLL: Duration = Duration::from_secs(600);
+
 pub(super) struct Gallery {
     root: PathBuf,
     session: ProtonApiSession,
@@ -153,12 +164,7 @@ impl Gallery {
         let mut checked = self.checked.lock().await;
         if !force
             && let Some(instant) = *checked
-            && instant.elapsed()
-                < if self.snapshot().is_some() {
-                    Duration::from_secs(60)
-                } else {
-                    Duration::from_secs(5)
-                }
+            && instant.elapsed() < self.fresh_for()
         {
             return self.snapshot().ok_or_else(visibility_loading);
         }
@@ -193,6 +199,16 @@ impl Gallery {
             return Ok(visibility);
         }
         result
+    }
+
+    /// How long a visibility check stands before the next one: a minute
+    /// once there is an answer, a few seconds while there is none yet.
+    fn fresh_for(&self) -> Duration {
+        if self.snapshot().is_some() {
+            VISIBILITY_FRESH
+        } else {
+            Duration::from_secs(5)
+        }
     }
 
     fn snapshot(&self) -> Option<Arc<Visibility>> {
@@ -385,13 +401,27 @@ impl Gallery {
         Ok(())
     }
 
+    /// Keep the visibility current while nobody asks for it. Listings check
+    /// it themselves when it is older than [`VISIBILITY_FRESH`], so this only
+    /// covers the time in between: a change the photo event feed reports, and
+    /// otherwise one check every [`GALLERY_POLL`].
     pub(super) async fn poll(self: Arc<Self>) {
         loop {
             tokio::select! {
                 biased;
                 _ = self.cancel.cancelled() => break,
-                _ = self.refresh.notified() => {},
-                _ = tokio::time::sleep(Duration::from_secs(60)) => {}
+                _ = self.refresh.notified() => {
+                    // A burst of events, or a page asking while it loads,
+                    // makes one check, once the last one has aged out.
+                    let wait = (*self.checked.lock().await)
+                        .map_or(Duration::ZERO, |at| self.fresh_for().saturating_sub(at.elapsed()));
+                    tokio::select! {
+                        biased;
+                        _ = self.cancel.cancelled() => break,
+                        _ = tokio::time::sleep(wait) => {}
+                    }
+                },
+                _ = tokio::time::sleep(GALLERY_POLL) => {}
             }
             if let Ok(Ok(app)) = tokio::time::timeout(Duration::from_secs(5), self.app()).await {
                 let _ = self.ensure_visibility(app, false).await;
@@ -458,6 +488,14 @@ fn visibility_loading() -> CoreError {
 }
 
 impl Core {
+    /// Ask the gallery to check its visibility soon: the photo event feed
+    /// reported a change, which may be an album hidden on another device.
+    pub(super) fn wake_gallery_refresh(&self) {
+        if let Ok(gallery) = self.gallery_host() {
+            gallery.refresh.notify_one();
+        }
+    }
+
     pub(super) fn cached_gallery_visibility(&self) -> CoreResult<Arc<Visibility>> {
         if self.gallery.is_none() {
             return Ok(Arc::default());

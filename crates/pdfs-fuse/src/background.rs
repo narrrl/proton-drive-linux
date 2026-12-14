@@ -590,6 +590,7 @@ pub(super) async fn run_photos_event_sync(core: Core) {
             cursor = Some(head);
             if !plan.is_empty() {
                 core.events.publish(&[Topic::Photos]);
+                core.wake_gallery_refresh();
             }
         }
         if core.db.photos_need_work().unwrap_or(true) {

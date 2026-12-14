@@ -488,7 +488,7 @@ both with `pdfs_core::search::relevance_score`, so the prompt can merge them int
 | `pdfs-events` | Publishes status, transfer and topic changes to subscribers |
 | `pdfs-sync`, `pdfs-sync-poll` | Mirror passes and the remote poll (§7) |
 | `pdfs-event-sync`, `pdfs-photo-events` | Async tasks on the Tokio runtime that follow the Drive and photos event streams (§6) |
-| `pdfs-gallery` | Async task. Refreshes the gallery's visibility every minute and on request |
+| `pdfs-gallery` | Async task. Refreshes the gallery's visibility when the photo event feed reports a change, at most once a minute, and otherwise every 10 minutes; listings check it themselves once it is a minute old |
 | Tokio runtime | Remote calls |
 | `pdfs-online-probe` | Probes Drive while offline |
 | `pdfs-pin-keeper` | Checks pins once a second for work: every pin at startup, when the link returns and after the event feed loses continuity, and the pins a batch of remote events changed. Downloads files kept offline that are missing or stale; failures retry with a backoff of 30 s to 30 min (`docs/BUGS.md` B282) |
