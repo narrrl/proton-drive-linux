@@ -30,11 +30,23 @@ fn sendable(counts: &PendingCounts) -> i64 {
 /// Run until the daemon stops, holding the inhibitor while changes wait.
 pub(crate) fn run(db: &Db, shutdown: &Shutdown) {
     let mut held: Option<Child> = None;
+    // The queue is counted again only after a write changed a row: an idle
+    // daemon writes nothing, so it costs no query every few seconds.
+    let mut counted: Option<(u64, i64)> = None;
     loop {
-        let waiting = db
-            .pending_op_counts()
-            .map(|counts| sendable(&counts))
-            .unwrap_or(0);
+        let changes = db.changes();
+        let waiting = match counted {
+            Some((at, waiting)) if at == changes => waiting,
+            _ => {
+                let waiting = pdfs_sched::jobs::JOBS.run("inhibit-count", || {
+                    db.pending_op_counts()
+                        .map(|counts| sendable(&counts))
+                        .unwrap_or(0)
+                });
+                counted = Some((changes, waiting));
+                waiting
+            }
+        };
         // The helper can go away (logind restarted, or it was killed); the
         // lock is then taken again on the next round.
         if let Some(child) = &mut held

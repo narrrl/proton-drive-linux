@@ -205,7 +205,8 @@ pub(crate) fn run_event_sampler(core: Core, username: String, mountpoint: std::p
         let changes = core.db.changes();
         let reread = stored.as_ref().is_none_or(|last| last.changes != changes);
         if reread {
-            stored = Some(Stored::read(&core, changes));
+            stored =
+                Some(pdfs_sched::jobs::JOBS.run("status-reread", || Stored::read(&core, changes)));
         }
         let Some(db) = stored.as_ref() else { continue };
 

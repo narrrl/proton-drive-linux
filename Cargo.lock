@@ -3840,6 +3840,7 @@ dependencies = [
 name = "pdfs-sched"
 version = "4.3.1"
 dependencies = [
+ "libc",
  "parking_lot 0.13.0",
  "tokio",
 ]

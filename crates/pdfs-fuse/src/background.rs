@@ -4,6 +4,7 @@ use super::localwatch::{self, LocalWatch};
 use super::*;
 use crate::shutdown::Shutdown;
 use pdfs_core::error::session_revoked;
+use pdfs_sched::jobs::JOBS;
 use pdfs_sync::root::{Doubt, RootInput};
 use pdfs_vfs::changes::{Changes, Fact};
 
@@ -723,7 +724,12 @@ pub(super) fn run_local_index(
                 watch.reset_incomplete();
             }
             primed = true;
-            match scan_local_once(&db, &indexing, &transfers, &mountpoint, watch.as_mut()) {
+            // The walk runs on the walker's own threads: its CPU time is
+            // theirs, and the job counts its wall time.
+            let scanned = JOBS.run("home-scan", || {
+                scan_local_once(&db, &indexing, &transfers, &mountpoint, watch.as_mut())
+            });
+            match scanned {
                 Some(at) => {
                     scanned_at = Some(at);
                     lost_events = false;
@@ -736,7 +742,9 @@ pub(super) fn run_local_index(
             }
         } else if let Some(watch) = watch.as_mut() {
             if !primed {
-                prime_local_watch(&db, watch, &mountpoint);
+                JOBS.run("home-watch-setup", || {
+                    prime_local_watch(&db, watch, &mountpoint)
+                });
                 primed = true;
             }
             let changes = watch.drain();
@@ -746,7 +754,9 @@ pub(super) fn run_local_index(
             }
             if !changes.is_empty()
                 && let Some(scope) = LocalScope::resolve(&mountpoint)
-                && let Err(e) = localwatch::apply(&db, watch, changes, &scope.excludes)
+                && let Err(e) = JOBS.run("home-watch", || {
+                    localwatch::apply(&db, watch, changes, &scope.excludes)
+                })
             {
                 warn!(error = %e, "local index: applying folder events failed; rescanning");
                 lost_events = true;

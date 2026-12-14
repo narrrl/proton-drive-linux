@@ -220,7 +220,7 @@ impl Sweeper {
             return;
         }
         loop {
-            self.sweep_once();
+            pdfs_sched::jobs::JOBS.run("conflict-sweep", || self.sweep_once());
             if !self.shutdown.sleep(CONFLICT_SWEEP_INTERVAL) {
                 return;
             }

@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use pdfs_core::control::{
-    AdmissionLoad, Diagnostics, DriveCallStat, EffectIntent, EffectReport, FuseJobStat,
-    InflightRequest, ServiceState, ThreadCpu, UploadPathStat, WorkerState,
+    AdmissionLoad, BackgroundJob, Diagnostics, DriveCallStat, EffectIntent, EffectReport,
+    FuseJobStat, InflightRequest, ServiceState, ThreadCpu, UploadPathStat, WorkerState,
 };
 
 use pdfs_core::lifecycle::ServiceBoard;
@@ -346,6 +346,18 @@ impl Core {
                 })
                 .collect(),
             thread_cpu: thread_cpu(),
+            background_jobs: pdfs_sched::jobs::JOBS
+                .report()
+                .into_iter()
+                .map(|job| BackgroundJob {
+                    name: job.name.to_owned(),
+                    runs: job.runs,
+                    cpu_ms: millis(job.cpu),
+                    wall_ms: millis(job.wall),
+                    longest_ms: millis(job.longest_wall),
+                    last_secs_ago: job.since_last.map(|ago| ago.as_secs()),
+                })
+                .collect(),
         }
     }
 

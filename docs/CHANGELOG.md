@@ -22,6 +22,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   daemon's threads used since start, a pool's threads counted together, so a busy daemon shows
   which part of it is busy. The resource sample in the journal now carries the daemon's CPU use
   and splits its memory into heap and mapped files.
+- **Background jobs in `pdfs diagnostics`.** Each periodic job (the conflict sweep, the
+  home-folder scan and watch, the pin keeper, the supervisor's check, the status re-read, the
+  shutdown inhibitor's count) reports how often it ran, its CPU and wall time, its longest pass
+  and when it last ran. The shutdown inhibitor also counts the queue again only after a write.
 - **AppImage.** Each release ships `proton-drive-linux-*-x86_64.AppImage` and its Axion
   counterpart, with embedded update information, so Gear Lever and Haul install and update them.
   The tray starts on login from the AppImage too. They need glibc 2.41 or newer.

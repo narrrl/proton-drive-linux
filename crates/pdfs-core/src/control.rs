@@ -2416,6 +2416,28 @@ pub struct Diagnostics {
     /// field, or where `/proc` did not answer.
     #[serde(default)]
     pub thread_cpu: Vec<ThreadCpu>,
+    /// What each periodic background job cost since start, pass by pass, the
+    /// one with the most CPU time first. Empty from a daemon that predates
+    /// the field.
+    #[serde(default)]
+    pub background_jobs: Vec<BackgroundJob>,
+}
+
+/// One periodic background job's passes since start, in
+/// [`Diagnostics::background_jobs`].
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+pub struct BackgroundJob {
+    /// The job, such as `conflict-sweep` or `home-watch`.
+    pub name: String,
+    pub runs: u64,
+    /// CPU time of the thread that ran the passes, over all of them. Work a
+    /// pass hands to another thread is not in it.
+    pub cpu_ms: u64,
+    /// Wall time over all passes.
+    pub wall_ms: u64,
+    pub longest_ms: u64,
+    /// Seconds since the last pass ended.
+    pub last_secs_ago: Option<u64>,
 }
 
 /// The CPU time of the daemon's threads that share a name, in

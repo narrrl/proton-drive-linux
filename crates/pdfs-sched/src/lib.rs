@@ -13,6 +13,8 @@
 //! mirrors against mounted reads and the drain plugs in behind the same trait
 //! later, without the engine changing.
 //!
+//! [`jobs`] counts what each periodic background job costs, pass by pass.
+//!
 //! [`flights`] holds the single flight that lets callers asking for the same
 //! thing at once share one piece of work.
 //!
@@ -22,6 +24,7 @@
 //! waiting in line from one already on the network.
 
 pub mod flights;
+pub mod jobs;
 
 use std::future::Future;
 use std::pin::Pin;

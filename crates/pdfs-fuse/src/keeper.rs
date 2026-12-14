@@ -146,7 +146,7 @@ impl PinKeeper {
             if work.is_empty() {
                 continue;
             }
-            let failed = self.keep_pins(&work);
+            let failed = pdfs_sched::jobs::JOBS.run("pin-keeper", || self.keep_pins(&work));
             if failed.is_empty() {
                 if retrying {
                     retry = RETRY_FIRST;

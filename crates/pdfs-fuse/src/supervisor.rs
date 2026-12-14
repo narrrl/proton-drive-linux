@@ -71,7 +71,7 @@ pub(crate) fn run(core: Core, control_socket: PathBuf) {
     let mut ended = HashSet::new();
 
     while core.shutdown.sleep(TICK) {
-        let report = core.diagnostics();
+        let report = pdfs_sched::jobs::JOBS.run("supervisor-check", || core.diagnostics());
         let stalled = report_stalls(&report, last_completed) | report_ended(&report, &mut ended);
         last_completed = (report.meta_completed, report.transfer_completed);
 
