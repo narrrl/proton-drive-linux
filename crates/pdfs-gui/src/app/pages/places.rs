@@ -330,6 +330,8 @@ fn show_spot_photos(ui: &Rc<Ui>, photos: Vec<(PlaceInfo, PhotoItem)>, (x, y): (f
             .can_shrink(true)
             .width_request(SPOT_EDGE)
             .height_request(SPOT_EDGE)
+            // Clips the photo to the rounded corners the stylesheet gives it.
+            .overflow(gtk4::Overflow::Hidden)
             .build();
         spot_thumb(ui, &photo, &picture);
         let button = gtk4::Button::builder()

@@ -60,6 +60,24 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   through ([WINDOWS.md](WINDOWS.md), what `pdfs-vfs` still lacks, item 4). Nothing changes on
   Linux.
 
+### Fixed
+
+- **Search lists what you typed, not letters scattered through a path.** A query matched any file
+  whose folder path held its letters in order, so "xinvoice" listed every file under
+  `x86_64-linux-gnu/…/voices`, and "invoice" matched "IBL Pinvoke.net License.txt".
+  Abbreviations and typos now match the file name only, from the start of a word. This applies
+  to the launcher and to search in the app.
+- **The launcher keeps its layout.** A pinned file with a long name widened the preview pane and
+  squeezed the results into a third of the window; the window also grew and shrank as results
+  came and went. The preview now keeps its width, its details scroll inside it, and the window
+  keeps one height.
+- **History hides rsync's copies in progress.** rsync copies into `.<name>.XXXXXX` and renames the
+  file when it is whole, so History listed uploads such as `.E13.mkv.BOpx1O` beside the real file.
+  They are now hidden like other programs' temporary files.
+- **No GTK warnings when opening History or Places.** History's rows sat directly in a list view,
+  which Adwaita warns about once per row, and the stylesheet used a CSS property GTK does not
+  have.
+
 ## [4.3.1] — 2026-12-11
 
 Less CPU in the background.

@@ -19,7 +19,7 @@ pub(crate) const PREVIEW_WIDTH: i32 = 300;
 
 /// The thumbnail area, inside the pane's padding.
 const THUMB_WIDTH: i32 = 268;
-const THUMB_HEIGHT: i32 = 180;
+const THUMB_HEIGHT: i32 = 150;
 
 /// How long "Path copied" stays up.
 const COPIED_FEEDBACK: Duration = Duration::from_millis(1500);
@@ -111,10 +111,22 @@ fn action(icon: &str, label: &str, accelerator: &str) -> (gtk4::Button, gtk4::La
 impl Preview {
     pub(crate) fn new() -> Self {
         let details = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        // What is known about the hit scrolls on its own, above the actions.
+        // Without the scroller a long name or location made the pane taller
+        // than the window, and GTK made room by widening the pane instead,
+        // squeezing the results to half the window.
+        let info = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        let info_scroller = gtk4::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk4::PolicyType::Never)
+            .vscrollbar_policy(gtk4::PolicyType::Automatic)
+            .vexpand(true)
+            .child(&info)
+            .build();
+        details.append(&info_scroller);
 
         let slot = thumb_slot(THUMB_WIDTH, THUMB_HEIGHT, 96, gtk4::ContentFit::Contain);
         slot.add_css_class("preview-thumb");
-        details.append(&slot);
+        info.append(&slot);
 
         let name = gtk4::Label::builder()
             .xalign(0.0)
@@ -125,7 +137,7 @@ impl Preview {
             .ellipsize(gtk4::pango::EllipsizeMode::End)
             .build();
         name.add_css_class("preview-name");
-        details.append(&name);
+        info.append(&name);
 
         let kind = gtk4::Label::builder()
             .xalign(0.0)
@@ -133,7 +145,7 @@ impl Preview {
             .ellipsize(gtk4::pango::EllipsizeMode::End)
             .build();
         kind.add_css_class("preview-kind");
-        details.append(&kind);
+        info.append(&kind);
 
         let grid = gtk4::Grid::builder()
             .row_spacing(6)
@@ -154,10 +166,7 @@ impl Preview {
         availability_box.append(&availability_icon);
         availability_box.append(&availability.value);
         grid.attach(&availability_box, 1, 3, 1, 1);
-        details.append(&grid);
-
-        let spacer = gtk4::Box::builder().vexpand(true).build();
-        details.append(&spacer);
+        info.append(&grid);
 
         let actions = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
         actions.add_css_class("preview-actions");

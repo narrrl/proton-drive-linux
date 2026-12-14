@@ -8,7 +8,10 @@
 /// Scores a candidate against a user query.
 ///
 /// Every query term must match either `basename` or `parent_path`. Basename
-/// matches are weighted twice as strongly as path matches. The returned score
+/// matches are weighted twice as strongly as path matches. Abbreviations and
+/// typos are matched in the basename only: across a long parent path almost
+/// any short query is some scattered subsequence, which filled the result list
+/// with files whose name has nothing to do with the query. The returned score
 /// is stable and only meaningful when compared with scores produced by this
 /// function.
 #[must_use]
@@ -26,8 +29,8 @@ pub fn relevance_score(query: &str, basename: &str, parent_path: &str) -> Option
 
     let mut total = 0_i64;
     for term in query_terms {
-        let name_score = field_term_score(term, &name, &name_words).map(|score| score * 2);
-        let path_score = field_term_score(term, &path, &path_words);
+        let name_score = field_term_score(term, &name, &name_words, true).map(|score| score * 2);
+        let path_score = field_term_score(term, &path, &path_words, false);
         total += name_score.into_iter().chain(path_score).max()?;
     }
 
@@ -64,7 +67,7 @@ fn normalize(value: &str) -> String {
     normalized
 }
 
-fn field_term_score(term: &str, field: &str, words: &[&str]) -> Option<i64> {
+fn field_term_score(term: &str, field: &str, words: &[&str], fuzzy: bool) -> Option<i64> {
     if field == term {
         return Some(10_000);
     }
@@ -80,13 +83,14 @@ fn field_term_score(term: &str, field: &str, words: &[&str]) -> Option<i64> {
     if field.contains(term) {
         return Some(6_000);
     }
+    if !fuzzy {
+        return None;
+    }
 
-    // Subsequence matching supports useful abbreviations such as "qtrrpt".
-    let subsequence = std::iter::once(field)
-        .chain(words.iter().copied())
-        .filter_map(|word| subsequence_gap(term, word))
-        .min();
-    if let Some(gap) = subsequence {
+    // Subsequence matching supports useful abbreviations such as "qtrrpt". It
+    // starts at the start of a word, the way people abbreviate: "invoice" is
+    // not an abbreviation of "Pinvoke License".
+    if let Some(gap) = word_start_subsequence_gap(term, field) {
         return Some(4_500 - i64::try_from(gap.min(500)).unwrap_or(500));
     }
 
@@ -103,18 +107,40 @@ fn field_term_score(term: &str, field: &str, words: &[&str]) -> Option<i64> {
     None
 }
 
-fn subsequence_gap(needle: &str, haystack: &str) -> Option<usize> {
-    let needle_length = needle.chars().count();
-    let mut needle = needle.chars();
-    let mut wanted = needle.next()?;
-    let mut first = None;
+/// The fewest characters skipped by an ordered match of `needle` in
+/// `haystack` that begins at the start of a word, or `None` when there is none.
+///
+/// The match may run over one more word for every three letters of the needle
+/// past the first three: "qtrrpt" may take two words ("quarter report"), but
+/// seven letters spread over four words ("IBL Pinvoke.net License") are a
+/// coincidence, not an abbreviation.
+fn word_start_subsequence_gap(needle: &str, haystack: &str) -> Option<usize> {
+    let needle: Vec<char> = needle.chars().collect();
+    let haystack: Vec<char> = haystack.chars().collect();
+    let first = *needle.first()?;
+    let max_words = needle.len().div_ceil(3).max(2);
+    (0..haystack.len())
+        .filter(|&start| haystack[start] == first && (start == 0 || haystack[start - 1] == ' '))
+        .filter_map(|start| subsequence_gap_from(&needle, &haystack[start..]))
+        .filter(|&(_, words)| words <= max_words)
+        .map(|(gap, _)| gap)
+        .min()
+}
 
-    for (index, character) in haystack.chars().enumerate() {
-        if character == wanted {
-            first.get_or_insert(index);
-            match needle.next() {
-                Some(next) => wanted = next,
-                None => return Some(index + 1 - first.unwrap_or(index) - needle_length),
+/// Characters skipped matching `needle` in order from the first character of
+/// `haystack`, which must be the needle's first, and how many words the match
+/// touches.
+fn subsequence_gap_from(needle: &[char], haystack: &[char]) -> Option<(usize, usize)> {
+    let mut wanted = needle.iter();
+    let mut next = wanted.next()?;
+    let mut words = 1;
+    for (index, character) in haystack.iter().enumerate() {
+        if *character == ' ' {
+            words += 1;
+        } else if character == next {
+            match wanted.next() {
+                Some(following) => next = following,
+                None => return Some((index + 1 - needle.len(), words)),
             }
         }
     }
@@ -204,6 +230,35 @@ mod tests {
     #[test]
     fn ordered_subsequence_supports_abbreviations() {
         assert!(relevance_score("qtrrpt", "quarter-report.pdf", "finance").is_some());
+    }
+
+    #[test]
+    fn scattered_letters_are_not_an_abbreviation() {
+        // Each query's letters appear in order, but not from a word's start.
+        assert_eq!(
+            relevance_score("invoice", "IBL Pinvoke.net License.txt", "drivers"),
+            None
+        );
+        assert_eq!(
+            relevance_score("nvoice", "davinci_voicecodec.h", "include"),
+            None
+        );
+    }
+
+    #[test]
+    fn the_parent_path_matches_whole_words_and_substrings_only() {
+        // "x86_64-linux-gnu/espeak-ng-data/voices" holds x, i, n, v, o, i, c, e
+        // in order; that made every file under it a hit for "xinvoice".
+        assert_eq!(
+            relevance_score(
+                "xinvoice",
+                "f3",
+                "usr/lib/x86_64-linux-gnu/espeak-ng-data/voices"
+            ),
+            None
+        );
+        assert!(relevance_score("espeak", "f3", "usr/lib/espeak-ng-data/voices").is_some());
+        assert!(relevance_score("voic", "f3", "usr/lib/espeak-ng-data/voices").is_some());
     }
 
     #[test]
