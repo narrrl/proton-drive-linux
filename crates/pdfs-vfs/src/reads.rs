@@ -308,7 +308,7 @@ impl BlockRing {
                 break;
             };
             if let Some(dropped) = self.blocks.remove(&victim) {
-                self.bytes -= dropped.len() as u64;
+                self.release(dropped.len() as u64);
             }
             // A node whose last block just aged out keeps no tag: otherwise the
             // tag map is the one thing here that grows with every file ever read.
@@ -329,8 +329,16 @@ impl BlockRing {
                 true
             }
         });
-        self.bytes -= freed;
+        self.release(freed);
         self.tags.remove(uid);
+    }
+
+    /// Take `freed` bytes off the ring's count. Saturating: a drift in the
+    /// accounting would otherwise wrap in a release build, and a ring that
+    /// believes it holds 2^64 bytes evicts every block the moment it gets one.
+    fn release(&mut self, freed: u64) {
+        debug_assert!(freed <= self.bytes, "stream ring accounting drifted");
+        self.bytes = self.bytes.saturating_sub(freed);
     }
 }
 
