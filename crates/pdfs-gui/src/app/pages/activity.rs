@@ -308,7 +308,8 @@ pub(crate) fn wire_activity(ui: &Rc<Ui>, widgets: &ActivityWidgets) {
                     let holder = boxed(&row);
                     let ui = ui.clone();
                     let conflict = conflict.clone();
-                    holder.connect_row_activated(move |_, _| prompt_resolve_conflict(&ui, &conflict));
+                    holder
+                        .connect_row_activated(move |_, _| prompt_resolve_conflict(&ui, &conflict));
                     item.set_child(Some(&holder));
                     return;
                 }
