@@ -204,6 +204,13 @@ enum Command {
     },
     /// Show account login state, and mount status if a daemon is running.
     Status,
+    /// Open the Proton Docs document a `.protondoc` or `.protonsheet` file links
+    /// to. What a file manager runs for one.
+    #[command(hide = true)]
+    OpenDocument {
+        #[arg(value_hint = ValueHint::FilePath)]
+        path: PathBuf,
+    },
     /// List every local Proton Drive location.
     Locations,
     /// Mount Proton Drive at the given (or default) path. Blocks until unmounted.
@@ -1145,6 +1152,7 @@ fn main() -> Result<()> {
         Command::Lock { forget } => cmd_lock(forget),
         Command::Logout { yes } => cmd_logout(yes),
         Command::Status => cmd_status(),
+        Command::OpenDocument { path } => cmd_open_document(&path),
         Command::Locations => cmd_locations(),
         Command::Mount { mountpoint } => cmd_mount(mountpoint),
         Command::Daemon { mountpoint } => pdfs_daemon::run(mountpoint),
@@ -1372,6 +1380,24 @@ fn human_bytes(bytes: u64) -> String {
         }
     }
     "0 B".to_string()
+}
+
+fn cmd_open_document(path: &Path) -> Result<()> {
+    use std::io::Read;
+
+    let mut link = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(4096).read_to_end(&mut link))
+        .with_context(|| format!("read {}", path.display()))?;
+    let link = String::from_utf8_lossy(&link);
+    let address = pdfs_drive::documents::address(&link)
+        .with_context(|| format!("{} is not a Proton Docs document", path.display()))?;
+    let status = std::process::Command::new("xdg-open")
+        .arg(address)
+        .status()
+        .context("run xdg-open")?;
+    anyhow::ensure!(status.success(), "xdg-open failed: {status}");
+    Ok(())
 }
 
 /// Print the completion script for `shell`. Touches no account state, so

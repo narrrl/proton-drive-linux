@@ -11,6 +11,13 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Proton Docs documents and sheets open.** Opening one in `~/ProtonDrive` gave an input/output
+  error, and the file manager asked which program to use. Each is now a `.protondoc` or
+  `.protonsheet` file that opens the document in the browser, as on Windows and macOS. Nothing is
+  renamed on Drive. The file is read-only here; it can still be renamed, moved and deleted (B314).
+
 ## [4.4.0] — 2026-12-15
 
 Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:

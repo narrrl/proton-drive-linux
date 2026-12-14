@@ -40,6 +40,10 @@ package() {
 
   install -Dm644 share/applications/io.narl.proton-drive-linux.desktop \
     "$pkgdir/usr/share/applications/io.narl.proton-drive-linux.desktop"
+  install -Dm644 share/applications/io.narl.proton-drive-linux-docs.desktop \
+    "$pkgdir/usr/share/applications/io.narl.proton-drive-linux-docs.desktop"
+  install -Dm644 share/mime/packages/io.narl.proton-drive-linux.xml \
+    "$pkgdir/usr/share/mime/packages/io.narl.proton-drive-linux.xml"
   install -Dm644 etc/xdg/autostart/io.narl.proton-drive-linux-tray.desktop \
     "$pkgdir/etc/xdg/autostart/io.narl.proton-drive-linux-tray.desktop"
   install -Dm644 share/icons/hicolor/scalable/apps/io.narl.proton-drive-linux.svg \

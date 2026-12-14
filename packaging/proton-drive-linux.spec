@@ -138,6 +138,10 @@ install -D -m0755 "$rel/pdfs-prompt" %{buildroot}%{_bindir}/pdfs-prompt
 
 install -D -m0644 %{src}/packaging/io.narl.proton-drive-linux.desktop \
   %{buildroot}%{_datadir}/applications/io.narl.proton-drive-linux.desktop
+install -D -m0644 %{src}/packaging/io.narl.proton-drive-linux-docs.desktop \
+  %{buildroot}%{_datadir}/applications/io.narl.proton-drive-linux-docs.desktop
+install -D -m0644 %{src}/packaging/io.narl.proton-drive-linux.mime.xml \
+  %{buildroot}%{_datadir}/mime/packages/io.narl.proton-drive-linux.xml
 install -D -m0644 %{src}/packaging/io.narl.proton-drive-linux-tray.desktop \
   %{buildroot}%{_sysconfdir}/xdg/autostart/io.narl.proton-drive-linux-tray.desktop
 install -D -m0644 %{src}/packaging/io.narl.proton-drive-linux.svg \
@@ -189,6 +193,8 @@ fi
 %{_bindir}/pdfs-app
 %{_bindir}/pdfs-prompt
 %{_datadir}/applications/io.narl.proton-drive-linux.desktop
+%{_datadir}/applications/io.narl.proton-drive-linux-docs.desktop
+%{_datadir}/mime/packages/io.narl.proton-drive-linux.xml
 %{_sysconfdir}/xdg/autostart/io.narl.proton-drive-linux-tray.desktop
 %{_datadir}/icons/hicolor/scalable/apps/io.narl.proton-drive-linux.svg
 %{_datadir}/icons/hicolor/scalable/status/io.narl.proton-drive-linux-tray-*.svg

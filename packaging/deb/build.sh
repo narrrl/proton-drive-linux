@@ -66,6 +66,9 @@ done
 
 # Desktop integration
 cp "$repo/packaging/io.narl.proton-drive-linux.desktop" "$deb/usr/share/applications/"
+cp "$repo/packaging/io.narl.proton-drive-linux-docs.desktop" "$deb/usr/share/applications/"
+install -Dm644 "$repo/packaging/io.narl.proton-drive-linux.mime.xml" \
+  "$deb/usr/share/mime/packages/io.narl.proton-drive-linux.xml"
 cp "$repo/packaging/io.narl.proton-drive-linux-tray.desktop" "$deb/etc/xdg/autostart/"
 cp "$repo/packaging/io.narl.proton-drive-linux.svg" "$deb/usr/share/icons/hicolor/scalable/apps/"
 install -Dm644 -t "$deb/usr/share/icons/hicolor/scalable/status" "$repo"/crates/pdfs-gui/resources/icons/tray/*.svg
