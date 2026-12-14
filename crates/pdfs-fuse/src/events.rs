@@ -164,12 +164,19 @@ pub(crate) fn transfers_line(items: Vec<TransferItem>, jobs: Vec<JobItem>) -> Op
 /// online, pause), the transfers snapshot, the synced folders with their
 /// live progress, and which nodes have a sync issue. Looks only while someone
 /// is subscribed.
+///
+/// What it reads from the database (the queue counts, pins, synced folders
+/// and issues) it reads again only after a write changed some row
+/// ([`Db::changes`](pdfs_store::db::Db::changes)). An idle daemon writes
+/// nothing, so a window left open costs no queries; what lives in memory
+/// (transfers, progress, online, cache use) is still looked at every time.
 pub(crate) fn run_event_sampler(core: Core, username: String, mountpoint: std::path::PathBuf) {
     let mut transfers: Option<Arc<str>> = None;
     let mut status: Option<String> = None;
     let mut queue: Option<String> = None;
     let mut locations: Option<String> = None;
     let mut issues: Option<HashMap<i64, String>> = None;
+    let mut stored: Option<Stored> = None;
     let mut tick = 0u32;
     while core.shutdown.sleep(SAMPLE_INTERVAL) {
         if !core.events.has_subscribers() {
@@ -180,6 +187,7 @@ pub(crate) fn run_event_sampler(core: Core, username: String, mountpoint: std::p
             queue = None;
             locations = None;
             issues = None;
+            stored = None;
             continue;
         }
         let line = transfers_line(core.transfers.snapshot(), core.jobs_snapshot());
@@ -194,7 +202,15 @@ pub(crate) fn run_event_sampler(core: Core, username: String, mountpoint: std::p
         if !tick.is_multiple_of(2) {
             continue;
         }
-        let now = super::control::status_response(&core, &username, &mountpoint);
+        let changes = core.db.changes();
+        let reread = stored.as_ref().is_none_or(|last| last.changes != changes);
+        if reread {
+            stored = Some(Stored::read(&core, changes));
+        }
+        let Some(db) = stored.as_ref() else { continue };
+
+        let now =
+            super::control::status_from(&core, &username, &mountpoint, db.pins.clone(), &db.queued);
         let (key, queue_key) = status_keys(&now);
         if status.as_ref().is_some_and(|last| *last != key)
             && let Some(line) = event_line(&Event::Status(Box::new(now)))
@@ -209,19 +225,42 @@ pub(crate) fn run_event_sampler(core: Core, username: String, mountpoint: std::p
 
         // An issue shows on its node in the file browser: raised, cleared,
         // landed or discarded, the listing is out of date.
-        if let Ok(now) = core.db.node_issues() {
-            if issues.as_ref().is_some_and(|last| *last != now) {
+        if reread && let Some(now) = &db.issues {
+            if issues.as_ref().is_some_and(|last| last != now) {
                 core.events.publish(&[Topic::Files]);
             }
-            issues = Some(now);
+            issues = Some(now.clone());
         }
 
-        if let Ok(now) = core.list_locations() {
+        if let Some(rows) = &db.locations {
+            let now = core.with_live_state(rows.clone());
             let key = serde_json::to_string(&now).unwrap_or_default();
             if locations.as_ref().is_some_and(|last| *last != key) {
                 core.events.publish(&[Topic::Locations]);
             }
             locations = Some(key);
+        }
+    }
+}
+
+/// What [`run_event_sampler`] last read from the database, and the
+/// [`Db::changes`](pdfs_store::db::Db::changes) count it was read at.
+struct Stored {
+    changes: u64,
+    queued: pdfs_store::db::PendingCounts,
+    pins: Vec<pdfs_core::control::Pin>,
+    issues: Option<HashMap<i64, String>>,
+    locations: Option<Vec<pdfs_core::control::MountSpec>>,
+}
+
+impl Stored {
+    fn read(core: &Core, changes: u64) -> Self {
+        Self {
+            changes,
+            queued: core.db.pending_op_counts().unwrap_or_default(),
+            pins: core.cache.list_pins(),
+            issues: core.db.node_issues().ok(),
+            locations: core.list_locations().ok(),
         }
     }
 }

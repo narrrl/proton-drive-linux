@@ -8767,3 +8767,23 @@ fn conflict_copies_and_their_originals_are_found_by_name() {
             .is_empty()
     );
 }
+
+/// The change count moves with a write that changes a row, and stays put for
+/// reads and for a write that matched nothing, such as an idle drain's claim.
+#[test]
+fn the_change_count_moves_only_when_a_row_changes() {
+    let db = Db::open_in_memory().unwrap();
+    let start = db.changes();
+    db.pending_op_counts().unwrap();
+    assert!(db.claim_next_due_op(i64::MAX / 2).unwrap().is_none());
+    assert_eq!(
+        db.changes(),
+        start,
+        "a read or an empty claim is not a change"
+    );
+    db.set_state_i64("probe", 1).unwrap();
+    let after = db.changes();
+    assert!(after > start, "a written row is a change");
+    db.state_i64("probe").unwrap();
+    assert_eq!(db.changes(), after);
+}

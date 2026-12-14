@@ -33,6 +33,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   seconds. The full walk of the home folder, 14 to 17 s of CPU every 15 minutes on a home of
   267,000 entries, now runs once a day. It falls back to every 15 minutes when the folders
   outnumber a quarter of the user's inotify limit or the kernel drops events.
+- **An open window costs no database reads while nothing changes.** With the app or the tray
+  subscribed, the daemon read the queue counts, pins, synced folders and sync issues every second
+  to see whether to send an update. It now reads them again only after a write changed a row, and
+  still follows transfers, sync progress and the online state every time.
 - **The read path moves into `pdfs-vfs`.** Ranged reads of a revision, the block ring, the
   block cache, read-ahead and the repair of a short block are a `pdfs-vfs` service now, so a
   Windows adapter can read a range without a FUSE handle ([WINDOWS.md](WINDOWS.md) step 3).

@@ -3899,13 +3899,17 @@ mod tests {
             "self.db.delete_op(op.id)",
         );
         assert_before(drain, "self.db.delete_op(op.id)", ".store_file(&uid,");
-        let status = function_source(include_str!("control.rs"), "fn status_response(");
-        assert_before(
-            status,
-            "core.db.pending_op_counts()",
-            "core.drain.landing_uploads.load(",
-        );
+        // The queue counts reach `status_from` as an argument, read before
+        // the call and so before it loads the landing count.
+        let control = include_str!("control.rs");
+        let status = function_source(control, "fn status_response(");
+        assert_before(status, "core.db.pending_op_counts()", "status_from(");
+        let status = function_source(control, "fn status_from(");
+        assert!(status.contains("queued: &pdfs_store::db::PendingCounts"));
+        assert!(status.contains("core.drain.landing_uploads.load("));
         assert!(status.contains("queued.uploads.max(0) as u64 + landing"));
+        let sampler = function_source(include_str!("events.rs"), "fn run_event_sampler(");
+        assert_before(sampler, "Stored::read(&core, changes)", "status_from(");
     }
 
     #[test]

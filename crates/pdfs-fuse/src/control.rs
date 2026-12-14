@@ -349,8 +349,23 @@ impl Drop for RefreshGuard {
 pub(crate) fn status_response(core: &Core, username: &str, mountpoint: &Path) -> CtlResponse {
     let pins = core.cache.list_pins();
     let queued = core.db.pending_op_counts().unwrap_or_default();
-    // Read after the queue: the drain counts an upload as landing before it
-    // retires the op, so one of the two always has it (B119).
+    status_from(core, username, mountpoint, pins, &queued)
+}
+
+/// [`status_response`] around the parts it reads from the database, `pins`
+/// and `queued`, which the event sampler keeps until the database changes.
+/// `queued` is always read before this runs, so before the landing count
+/// below: an upload the drain retired after `queued` was read is still
+/// landing, and is counted twice for a moment rather than not at all (B119).
+pub(crate) fn status_from(
+    core: &Core,
+    username: &str,
+    mountpoint: &Path,
+    pins: Vec<pdfs_core::control::Pin>,
+    queued: &pdfs_store::db::PendingCounts,
+) -> CtlResponse {
+    // Read after the queue (see above): the drain counts an upload as landing
+    // before it retires the op, so one of the two always has it (B119).
     let landing = core.drain.landing_uploads.load(Ordering::SeqCst);
     let staging = core.cache.staging_usage();
     CtlResponse::Status {

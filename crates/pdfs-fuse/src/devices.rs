@@ -566,21 +566,34 @@ impl Core {
 
     /// Unified local-location listing for the control protocol.
     pub(crate) fn list_locations(&self) -> CoreResult<Vec<MountSpec>> {
-        let progress = self.sync.progress.lock();
         let mut locations = self
             .db
             .mount_list()
             .map_err(|e| CoreError::internal(format!("db: {e:?}")))?;
+        for location in &mut locations {
+            if let MountKind::Device { sync_folder_id } | MountKind::Attached { sync_folder_id } =
+                &location.kind
+            {
+                location.paused = self.sync_folder_paused(*sync_folder_id);
+            }
+        }
+        Ok(self.with_live_state(locations))
+    }
+
+    /// `locations` with what only the running daemon knows filled in: whether
+    /// each is mounted, and a synced folder's progress. Reads nothing from the
+    /// database, so the event sampler can call it on every look.
+    pub(crate) fn with_live_state(&self, mut locations: Vec<MountSpec>) -> Vec<MountSpec> {
+        let progress = self.sync.progress.lock();
         for location in &mut locations {
             location.mounted = self.states.is_mounted_at(Path::new(&location.local_path));
             if let MountKind::Device { sync_folder_id } | MountKind::Attached { sync_folder_id } =
                 &location.kind
             {
                 location.progress = progress.get(sync_folder_id).cloned();
-                location.paused = self.sync_folder_paused(*sync_folder_id);
             }
         }
-        Ok(locations)
+        locations
     }
 
     // ---- device folder sync -------------------------

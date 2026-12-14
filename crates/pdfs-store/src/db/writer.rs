@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 use std::panic::Location;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -22,6 +23,9 @@ pub(crate) struct Writer {
     sites: Mutex<HashMap<&'static Location<'static>, Site>>,
     /// Who holds the connection now, and since when.
     holder: Mutex<Option<(&'static Location<'static>, Instant)>>,
+    /// Rows the connection had inserted, updated or deleted when it was last
+    /// let go: SQLite's own count, read as each holder leaves.
+    changes: AtomicU64,
 }
 
 /// What one source line did with the connection since start.
@@ -40,6 +44,7 @@ impl Writer {
             conn: Ranked::new(Rank::DbWriter, conn),
             sites: Mutex::new(HashMap::new()),
             holder: Mutex::new(None),
+            changes: AtomicU64::new(0),
         }
     }
 
@@ -64,6 +69,13 @@ impl Writer {
             waited: taken - asked,
             taken,
         }
+    }
+
+    /// Rows changed through this connection since it opened, as of the last
+    /// time it was let go. It only grows; a reader that sees the same number
+    /// twice knows nothing was written in between.
+    pub(super) fn changes(&self) -> u64 {
+        self.changes.load(Ordering::Acquire)
     }
 
     /// Every line that took the connection, the one that held it longest in
@@ -127,6 +139,9 @@ impl std::ops::DerefMut for WriterGuard<'_> {
 impl Drop for WriterGuard<'_> {
     fn drop(&mut self) {
         let held = self.taken.elapsed();
+        self.writer
+            .changes
+            .store(self.guard.total_changes(), Ordering::Release);
         *self.writer.holder.lock() = None;
         let mut sites = self.writer.sites.lock();
         let site = sites.entry(self.site).or_default();
