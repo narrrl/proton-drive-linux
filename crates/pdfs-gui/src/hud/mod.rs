@@ -153,7 +153,9 @@ pub(crate) fn build_window(app: &adw::Application) -> Option<Rc<Ui>> {
         .application(app)
         .title(gettext("Search Proton Drive"))
         .default_width(860)
-        .default_height(560)
+        // One height for every state, so the window does not jump as results
+        // come and go; the preview fits a three-line name in it.
+        .default_height(660)
         .resizable(false)
         .decorated(false)
         .build();
