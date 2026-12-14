@@ -7,10 +7,22 @@
 use std::path::Path;
 use std::time::Duration;
 
+/// The GitHub repository this build's releases are published from. The Axion
+/// build is released from its own repository, so it is told about Axion
+/// releases and never about the Proton ones.
+#[cfg(not(feature = "axion"))]
+pub const RELEASE_REPO: &str = "narrrl/proton-drive-linux";
+#[cfg(feature = "axion")]
+pub const RELEASE_REPO: &str = "narrrl/axion-drive-linux";
+
 /// GitHub's latest published release. Drafts and pre-releases never show up
 /// here, so a tagged release candidate does not reach anyone.
+#[cfg(not(feature = "axion"))]
 pub const RELEASES_LATEST_API: &str =
     "https://api.github.com/repos/narrrl/proton-drive-linux/releases/latest";
+#[cfg(feature = "axion")]
+pub const RELEASES_LATEST_API: &str =
+    "https://api.github.com/repos/narrrl/axion-drive-linux/releases/latest";
 
 /// How often the app asks, across restarts.
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
@@ -38,7 +50,7 @@ pub fn is_newer(version: &str, current: &str) -> bool {
 
 /// The release page of `version` on GitHub.
 pub fn release_url(version: &str) -> String {
-    format!("https://github.com/narrrl/proton-drive-linux/releases/tag/v{version}")
+    format!("https://github.com/{RELEASE_REPO}/releases/tag/v{version}")
 }
 
 /// `X.Y.Z` as numbers, so `3.10.0` sorts after `3.9.0`.
@@ -122,7 +134,15 @@ mod tests {
     fn the_release_page_uses_the_tag() {
         assert_eq!(
             release_url("3.6.0"),
-            "https://github.com/narrrl/proton-drive-linux/releases/tag/v3.6.0"
+            format!("https://github.com/{RELEASE_REPO}/releases/tag/v3.6.0")
+        );
+    }
+
+    #[test]
+    fn the_latest_release_is_asked_of_the_release_repository() {
+        assert_eq!(
+            RELEASES_LATEST_API,
+            format!("https://api.github.com/repos/{RELEASE_REPO}/releases/latest")
         );
     }
 

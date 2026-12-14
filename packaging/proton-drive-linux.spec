@@ -8,7 +8,8 @@
 #
 # --define "axion 1" builds axion-drive-linux instead: the same programs built with
 # `--features pdfs-cli/axion,pdfs-gui/axion`, for self-hosted Axion servers. It installs
-# the same files as proton-drive-linux, so the two conflict.
+# the same files as proton-drive-linux, so the two conflict. narrrl/axion-drive-linux
+# releases it.
 
 %global debug_package %{nil}
 # Match Arch PKGBUILD `!lto` — LTO has broken some GTK/Rust links in practice.

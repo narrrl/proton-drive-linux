@@ -174,48 +174,10 @@ jobs:
           # Copy built RPM to root directory
           cp rpmbuild/RPMS/x86_64/*.rpm .
 
-      # The appimage job packs these; the Axion build below overwrites
-      # target/release, so the Proton binaries are kept aside first.
+      # The appimage job packs these from its own runner.
       - name: Keep the binaries for the AppImage
         run: |
           install -Dm755 -t appimage-bin/proton-drive-linux \
-            target/release/{pdfs,pdfs-app,pdfs-tray,pdfs-prompt}
-
-      # The Axion build: the same programs with sign-in to self-hosted Axion
-      # servers, packaged as axion-drive-linux. It rebuilds into target/release,
-      # so it comes after every Proton package is made from there.
-      - name: Build Axion release binaries
-        run: |
-          cargo build --release --locked --features pdfs-cli/axion,pdfs-gui/axion
-          cargo tree --locked -e features -p pdfs-cli -p pdfs-gui --features pdfs-cli/axion,pdfs-gui/axion | grep -F axion-client >/dev/null
-
-      - name: Package Axion tarball (.tar.gz)
-        run: |
-          tarball=$(packaging/tarball/build.sh target/release "${{ env.VERSION }}" . axion-drive-linux)
-          packaging/tarball/test.sh "$tarball"
-
-      - name: Package Axion Debian package (.deb)
-        run: |
-          packaging/deb/build.sh target/release "${{ env.VERSION }}" . axion-drive-linux
-
-      - name: Package Axion Fedora package (.rpm)
-        run: |
-          RPM_VERSION=$(echo "${{ env.VERSION }}" | tr '-' '.')
-          rpmbuild -bb \
-            --nodeps \
-            --define "_topdir $PWD/rpmbuild" \
-            --define "_sourcedir $PWD" \
-            --define "git_dir $PWD" \
-            --define "prebuilt 1" \
-            --define "axion 1" \
-            --define "version ${RPM_VERSION}" \
-            --define "_dbpath $PWD/rpmbuild/db" \
-            packaging/proton-drive-linux.spec
-          cp rpmbuild/RPMS/x86_64/axion-drive-linux-*.rpm .
-
-      - name: Keep the Axion binaries for the AppImage
-        run: |
-          install -Dm755 -t appimage-bin/axion-drive-linux \
             target/release/{pdfs,pdfs-app,pdfs-tray,pdfs-prompt}
 
       - name: Upload the binaries for the AppImage
@@ -257,7 +219,7 @@ jobs:
             *.rpm
           if-no-files-found: error
 
-  # The AppImages, for Gear Lever, Haul and AppImageUpdate: the binaries above
+  # The AppImage, for Gear Lever, Haul and AppImageUpdate: the binaries above
   # with their libraries bundled. Packed on Debian 13 rather than the Ubuntu
   # 24.04 the binaries are built on, because the bundled GTK is the one the app
   # runs with and its stylesheet needs GTK 4.16 or newer (24.04 has 4.14). The
@@ -266,7 +228,7 @@ jobs:
   # `gh-releases-zsync` update information for this repository's latest
   # release, which is why the .zsync files are published next to them.
   appimage:
-    name: Build AppImages
+    name: Build the AppImage
     needs: build-release
     runs-on: ubuntu-24.04
     container: debian:trixie
@@ -309,17 +271,11 @@ jobs:
         run: |
           packaging/appimage/build.sh appimage-bin/proton-drive-linux "$VERSION" dist
 
-      - name: Package Axion AppImage (.AppImage)
+      - name: Check the AppImage
         run: |
-          packaging/appimage/build.sh appimage-bin/axion-drive-linux "$VERSION" dist axion-drive-linux
-
-      - name: Check the AppImages
-        run: |
-          for package in proton-drive-linux axion-drive-linux; do
-            appimage="dist/$package-$VERSION-x86_64.AppImage"
-            test -s "$appimage.zsync"
-            APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" pdfs --version | grep -F "${VERSION%%-*}"
-          done
+          appimage="dist/proton-drive-linux-$VERSION-x86_64.AppImage"
+          test -s "$appimage.zsync"
+          APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" pdfs --version | grep -F "${VERSION%%-*}"
 
       - name: Upload AppImages
         uses: actions/upload-artifact@v7
