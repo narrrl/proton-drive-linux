@@ -53,6 +53,11 @@ Schema: **52**, unchanged.
   subscribed, the daemon read the queue counts, pins, synced folders and sync issues every second
   to see whether to send an update. It now reads them again only after a write changed a row, and
   still follows transfers, sync progress and the online state every time.
+- **The Places map pans and zooms with less work per frame.** Zoomed in, only the photos on or
+  next to the screen become markers, where every photo of every loaded town did before. The
+  markers are grouped again only when the view or the places change, not on each redraw for an
+  arriving tile or photo. The built-in outline of coasts and borders is no longer traced under
+  map tiles that cover the whole view.
 - **The read path moves into `pdfs-vfs`.** Ranged reads of a revision, the block ring, the
   block cache, read-ahead and the repair of a short block are a `pdfs-vfs` service now, so a
   Windows adapter can read a range without a FUSE handle ([WINDOWS.md](WINDOWS.md) step 3).

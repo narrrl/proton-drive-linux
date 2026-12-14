@@ -222,6 +222,9 @@ struct MapState {
     /// Each photo of a town and where it was taken, by town id, once asked
     /// for from close up.
     locations: HashMap<u32, Vec<(PhotoItem, World)>>,
+    /// The box around each town's photos in [`Self::locations`], so a town
+    /// far off screen is passed over without looking at its photos.
+    location_bounds: HashMap<u32, (World, World)>,
     asked_locations: HashSet<u32>,
     /// Marker photos, scaled and cropped to a square, by photo uid, with the
     /// draw they were last shown in.
@@ -236,6 +239,11 @@ struct MapState {
     moved: bool,
     markers: Vec<Marker>,
     bubbles: Vec<Bubble>,
+    /// What [`Self::markers`] and [`Self::bubbles`] were made for. A redraw
+    /// with nothing moved (a tile or a cover arriving) reuses them.
+    layout: Option<Layout>,
+    /// Counts changes to the places or their photos, for [`Layout`].
+    generation: u64,
     pointer: (f64, f64),
     /// The view a drag started from.
     drag_origin: Option<View>,
@@ -324,6 +332,7 @@ impl PlacesMap {
             state: RefCell::new(MapState {
                 places: Vec::new(),
                 locations: HashMap::new(),
+                location_bounds: HashMap::new(),
                 asked_locations: HashSet::new(),
                 covers: HashMap::new(),
                 draws: 0,
@@ -336,6 +345,8 @@ impl PlacesMap {
                 moved: false,
                 markers: Vec::new(),
                 bubbles: Vec::new(),
+                layout: None,
+                generation: 0,
                 pointer: (0.0, 0.0),
                 drag_origin: None,
                 pinch_origin: None,
@@ -415,8 +426,12 @@ impl PlacesMap {
             .locations
             .retain(|id, _| counts.get(id) == before.get(id));
         state
+            .location_bounds
+            .retain(|id, _| counts.get(id) == before.get(id));
+        state
             .asked_locations
             .retain(|id| counts.get(id) == before.get(id));
+        state.generation += 1;
         state.places = places
             .iter()
             .filter(|p| p.latitude != 0.0 || p.longitude != 0.0)
@@ -437,8 +452,15 @@ impl PlacesMap {
                 let at = project(p.latitude, p.longitude);
                 (p.photo, at)
             })
-            .collect();
-        self.state.borrow_mut().locations.insert(id, located);
+            .collect::<Vec<_>>();
+        let mut state = self.state.borrow_mut();
+        match bounds_of(located.iter().map(|(_, at)| *at)) {
+            Some(bounds) => state.location_bounds.insert(id, bounds),
+            None => state.location_bounds.remove(&id),
+        };
+        state.locations.insert(id, located);
+        state.generation += 1;
+        drop(state);
         self.area.queue_draw();
     }
 
@@ -846,7 +868,18 @@ impl PlacesMap {
             let state = &mut *state;
             let view = state.view;
             state.draws += 1;
-            paint_outline(cr, view, size, colors);
+            // Tiles covering the whole view hide the outline: tracing every
+            // coast and border under them would be wasted on each frame.
+            if state
+                .tiles
+                .as_ref()
+                .is_some_and(|layer| tiles_cover(layer, view, size, dark))
+            {
+                map_tiles::set_rgb(cr, colors.water, 1.0);
+                let _ = cr.paint();
+            } else {
+                paint_outline(cr, view, size, colors);
+            }
             let labels = match state.tiles.as_mut() {
                 Some(online) => paint_tiles(cr, online, view, size, dark, area.scale_factor()),
                 None => Vec::new(),
@@ -855,14 +888,23 @@ impl PlacesMap {
                 paint_labels(cr, area, &labels, view, size, colors);
             }
 
-            state.markers = markers(state, &mut wants, size);
-            let screen: Vec<(f64, f64)> = state
-                .markers
-                .iter()
-                .map(|m| view.to_screen(m.at, size))
-                .collect();
-            let counts: Vec<usize> = state.markers.iter().map(|m| m.photos).collect();
-            state.bubbles = cluster(&screen, &counts, width, height);
+            let layout = Layout {
+                center: (view.center.x, view.center.y),
+                scale: view.scale,
+                size,
+                generation: state.generation,
+            };
+            if state.layout != Some(layout) {
+                state.markers = markers(state, &mut wants, size);
+                let screen: Vec<(f64, f64)> = state
+                    .markers
+                    .iter()
+                    .map(|m| view.to_screen(m.at, size))
+                    .collect();
+                let counts: Vec<usize> = state.markers.iter().map(|m| m.photos).collect();
+                state.bubbles = cluster(&screen, &counts, width, height);
+                state.layout = Some(layout);
+            }
             if let Some(pin) = state.pin {
                 let (x, y) = view.to_screen(pin, size);
                 paint_pin(cr, x, y, &accent);
@@ -918,23 +960,36 @@ impl PlacesMap {
 /// The markers to draw: every town, or its photos one by one once the map is
 /// close enough and they have come. Towns on screen whose photos are still
 /// to be asked for go into `wants`.
+///
+/// Markers [`cluster`] would leave out as off screen are not made at all:
+/// zoomed in, a library's photos would otherwise all be made into markers
+/// and grouped on every frame, almost all of them far away.
 fn markers(state: &mut MapState, wants: &mut Vec<Want>, size: (f64, f64)) -> Vec<Marker> {
-    let close = state.view.scale >= PHOTO_SCALE;
-    let (min, max) = state.view.bounds(size);
+    let view = state.view;
+    let close = view.scale >= PHOTO_SCALE;
+    let (min, max) = view.bounds(size);
     let mut markers = Vec::new();
     for (i, (place, at)) in state.places.iter().enumerate() {
         if close && let Some(photos) = state.locations.get(&place.id) {
-            markers.extend(
-                photos
-                    .iter()
-                    .enumerate()
-                    .map(|(index, (photo, at))| Marker {
-                        at: *at,
-                        photos: 1,
-                        cover: photo.uid.clone(),
-                        target: Target::Photo { place: i, index },
-                    }),
-            );
+            let reach = reach(view, 1);
+            let seen = state
+                .location_bounds
+                .get(&place.id)
+                .is_some_and(|&(lo, hi)| overlaps((lo, hi), (min, max), reach));
+            if seen {
+                markers.extend(
+                    photos
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, (_, at))| overlaps((*at, *at), (min, max), reach))
+                        .map(|(index, (photo, at))| Marker {
+                            at: *at,
+                            photos: 1,
+                            cover: photo.uid.clone(),
+                            target: Target::Photo { place: i, index },
+                        }),
+                );
+            }
             continue;
         }
         // A town reaches a little past its centre: its photos may be on
@@ -947,6 +1002,9 @@ fn markers(state: &mut MapState, wants: &mut Vec<Want>, size: (f64, f64)) -> Vec
         if close && near && state.asked_locations.insert(place.id) {
             wants.push(Want::Locations(place.id));
         }
+        if !overlaps((*at, *at), (min, max), reach(view, place.photo_count)) {
+            continue;
+        }
         markers.push(Marker {
             at: *at,
             photos: place.photo_count,
@@ -955,6 +1013,47 @@ fn markers(state: &mut MapState, wants: &mut Vec<Want>, size: (f64, f64)) -> Vec
         });
     }
     markers
+}
+
+/// The view a [`MapState::markers`] grouping was made for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Layout {
+    center: (f64, f64),
+    scale: f64,
+    size: (f64, f64),
+    generation: u64,
+}
+
+/// How far past the view's edge, in world units, a marker for `photos`
+/// photos still reaches onto the screen: its radius, plus a px for rounding.
+fn reach(view: View, photos: usize) -> f64 {
+    (bubble_radius(photos) + 1.0) / view.scale
+}
+
+/// Whether the box `(lo, hi)`, grown by `margin` on every side, overlaps the
+/// box `(min, max)`.
+fn overlaps((lo, hi): (World, World), (min, max): (World, World), margin: f64) -> bool {
+    hi.x + margin >= min.x
+        && lo.x - margin <= max.x
+        && hi.y + margin >= min.y
+        && lo.y - margin <= max.y
+}
+
+/// The box around `points`, or `None` when there are none.
+fn bounds_of(points: impl Iterator<Item = World>) -> Option<(World, World)> {
+    points.fold(None, |bounds, p| {
+        let (lo, hi) = bounds.unwrap_or((p, p));
+        Some((
+            World {
+                x: lo.x.min(p.x),
+                y: lo.y.min(p.y),
+            },
+            World {
+                x: hi.x.max(p.x),
+                y: hi.y.max(p.y),
+            },
+        ))
+    })
 }
 
 /// The built-in map: sea, land, coasts and country borders.
@@ -1005,6 +1104,41 @@ fn tile_zoom(scale: f64) -> u8 {
     (scale / TILE_EDGE).log2().round().clamp(0.0, 18.0) as u8
 }
 
+/// The tiles at the view's zoom that touch the screen.
+fn visible_tiles(view: View, size: (f64, f64)) -> Vec<TileKey> {
+    let z = tile_zoom(view.scale);
+    let n = 1u32 << z;
+    let (min, max) = view.bounds(size);
+    let range = |lo: f64, hi: f64| {
+        let first = (lo * f64::from(n)).floor().clamp(0.0, f64::from(n - 1)) as u32;
+        let last = (hi * f64::from(n)).floor().clamp(0.0, f64::from(n - 1)) as u32;
+        first..=last
+    };
+    range(min.y, max.y)
+        .flat_map(|y| range(min.x, max.x).map(move |x| TileKey { z, x, y }))
+        .collect()
+}
+
+/// Whether [`paint_tiles`] will cover the whole view: it lies inside the
+/// world, and every tile on screen, or an ancestor standing in for it, is
+/// ready for this window's colours.
+fn tiles_cover(layer: &TileLayer, view: View, size: (f64, f64), dark: bool) -> bool {
+    let (min, max) = view.bounds(size);
+    if layer.dark != dark || min.x < 0.0 || min.y < 0.0 || max.x > 1.0 || max.y > 1.0 {
+        return false;
+    }
+    visible_tiles(view, size).into_iter().all(|key| {
+        let mut source = Some(key);
+        while let Some(candidate) = source {
+            if layer.cache.contains_key(&candidate) {
+                return true;
+            }
+            source = candidate.parent();
+        }
+        false
+    })
+}
+
 /// Draw the map tiles on screen, asking for the missing ones and standing in
 /// their nearest ancestor meanwhile. Returns the names on them.
 fn paint_tiles(
@@ -1021,17 +1155,8 @@ fn paint_tiles(
         online.pending.clear();
     }
     online.frame += 1;
-    let z = tile_zoom(view.scale);
-    let n = 1u32 << z;
-    let (min, max) = view.bounds(size);
-    let range = |lo: f64, hi: f64| {
-        let first = (lo * f64::from(n)).floor().clamp(0.0, f64::from(n - 1)) as u32;
-        let last = (hi * f64::from(n)).floor().clamp(0.0, f64::from(n - 1)) as u32;
-        first..=last
-    };
-    let mut keys: Vec<TileKey> = range(min.y, max.y)
-        .flat_map(|y| range(min.x, max.x).map(move |x| TileKey { z, x, y }))
-        .collect();
+    let mut keys = visible_tiles(view, size);
+    let n = 1u32 << tile_zoom(view.scale);
     // The middle first: that is where the eye is.
     let middle = (view.center.x * f64::from(n), view.center.y * f64::from(n));
     keys.sort_by(|a, b| {
@@ -1748,6 +1873,62 @@ mod tests {
         let bubbles = cluster(&screen, &[1, 1, 1], 800.0, 600.0);
         assert_eq!(bubbles.len(), 1);
         assert_eq!(bubbles[0].members, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn leaving_out_markers_off_screen_keeps_the_same_bubbles() {
+        let view = View {
+            center: World { x: 0.5, y: 0.5 },
+            scale: 4000.0,
+        };
+        let size = (800.0, 600.0);
+        let (min, max) = view.bounds(size);
+        // A spread of markers on and around the screen, some just past an
+        // edge but close enough to reach onto it.
+        let points: Vec<(World, usize)> = (0..400u32)
+            .map(|i| {
+                let f = f64::from(i);
+                let at = World {
+                    x: 0.5 + ((f * 0.37).sin()) * 0.15,
+                    y: 0.5 + ((f * 0.53).cos()) * 0.12,
+                };
+                (at, 1 + (i % 7) as usize * (i % 3) as usize)
+            })
+            .collect();
+        let bubbles_of = |kept: &[(World, usize)]| {
+            let screen: Vec<_> = kept
+                .iter()
+                .map(|(at, _)| view.to_screen(*at, size))
+                .collect();
+            let counts: Vec<_> = kept.iter().map(|(_, n)| *n).collect();
+            cluster(&screen, &counts, size.0, size.1)
+                .into_iter()
+                .map(|b| {
+                    let mut at: Vec<_> = b
+                        .members
+                        .iter()
+                        .map(|&m| (kept[m].0.x.to_bits(), kept[m].0.y.to_bits()))
+                        .collect();
+                    at.sort_unstable();
+                    (b.photos, at)
+                })
+                .collect::<Vec<_>>()
+        };
+        let kept: Vec<_> = points
+            .iter()
+            .copied()
+            .filter(|(at, n)| overlaps((*at, *at), (min, max), reach(view, *n)))
+            .collect();
+        assert!(kept.len() < points.len());
+        assert_eq!(bubbles_of(&points), bubbles_of(&kept));
+    }
+
+    #[test]
+    fn bounds_cover_every_point() {
+        let points = [World { x: 0.2, y: 0.7 }, World { x: 0.4, y: 0.1 }];
+        let (lo, hi) = bounds_of(points.into_iter()).unwrap();
+        assert_eq!((lo.x, lo.y, hi.x, hi.y), (0.2, 0.1, 0.4, 0.7));
+        assert!(bounds_of(std::iter::empty()).is_none());
     }
 
     #[test]
