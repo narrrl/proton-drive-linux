@@ -141,7 +141,7 @@ listview.drive-gallery-rows > row { padding: 0; }
 listview.activity-feed { background: none; color: inherit; padding: 0 12px 18px 12px; }
 listview.activity-feed > row { padding: 0; margin-bottom: 6px; background: none; }
 listview.activity-feed > header { padding: 18px 6px 6px 6px; background: none; }
-listview.activity-feed row.card { border-radius: 12px; }
+listview.activity-feed list.boxed-list { border-radius: 12px; }
 
 /* Photos: how many timeline filters are on, as a small badge on the Filters button. */
 .filter-count { min-width: 18px; padding: 0 5px; border-radius: 999px; font-size: 0.8em; font-weight: 700; color: var(--accent-fg-color); background-color: var(--accent-bg-color); }
@@ -151,5 +151,5 @@ listview.activity-feed row.card { border-radius: 12px; }
 .places-map { color: var(--accent-bg-color); }
 /* Credit on the Places street map, in the corner as on every web map. */
 .places-spot-photo { padding: 0; }
-.places-spot-photo picture { border-radius: 6px; overflow: hidden; }
+.places-spot-photo picture { border-radius: 6px; }
 .places-map-credit { padding: 2px 8px; border-top-left-radius: 8px; color: var(--window-fg-color); background: color-mix(in srgb, var(--window-bg-color) 80%, transparent); }

@@ -304,7 +304,13 @@ pub(crate) fn wire_activity(ui: &Rc<Ui>, widgets: &ActivityWidgets) {
             let row = match &*object.borrow::<FeedItem>() {
                 FeedItem::Attention { conflict, .. } => {
                     item.set_activatable(true);
-                    conflict_row(&ui, conflict).upcast::<gtk4::Widget>()
+                    let row = conflict_row(&ui, conflict);
+                    let holder = boxed(&row);
+                    let ui = ui.clone();
+                    let conflict = conflict.clone();
+                    holder.connect_row_activated(move |_, _| prompt_resolve_conflict(&ui, &conflict));
+                    item.set_child(Some(&holder));
+                    return;
                 }
                 FeedItem::Logged {
                     entry,
@@ -325,7 +331,7 @@ pub(crate) fn wire_activity(ui: &Rc<Ui>, widgets: &ActivityWidgets) {
                         pending.as_ref(),
                         *resolved,
                     )
-                    .upcast()
+                    .upcast::<gtk4::Widget>()
                 }
                 FeedItem::Burst {
                     kind,
@@ -334,7 +340,7 @@ pub(crate) fn wire_activity(ui: &Rc<Ui>, widgets: &ActivityWidgets) {
                     ..
                 } => {
                     item.set_activatable(false);
-                    burst_row(*kind, entries, when).upcast()
+                    burst_row(*kind, entries, when).upcast::<gtk4::Widget>()
                 }
                 FeedItem::More { .. } => {
                     item.set_activatable(false);
@@ -342,8 +348,7 @@ pub(crate) fn wire_activity(ui: &Rc<Ui>, widgets: &ActivityWidgets) {
                     return;
                 }
             };
-            row.add_css_class("card");
-            item.set_child(Some(&row));
+            item.set_child(Some(&boxed(&row)));
         }
     });
     factory.connect_unbind(|_, item| {
@@ -890,6 +895,18 @@ fn time_label(when: &str, time: i64) -> gtk4::Label {
     label.add_css_class("numeric");
     label.set_tooltip_text(Some(&dates::full(time)));
     label
+}
+
+/// A one-row boxed list holding `row`. Adwaita's rows only work, and only
+/// look right, inside a list box; put straight into a list view they warn and
+/// lose their styling.
+fn boxed(row: &impl IsA<gtk4::Widget>) -> gtk4::ListBox {
+    let holder = gtk4::ListBox::builder()
+        .selection_mode(gtk4::SelectionMode::None)
+        .build();
+    holder.add_css_class("boxed-list");
+    holder.append(row);
+    holder
 }
 
 /// One logged row of the feed, with the fields of [`FeedItem::Logged`].
