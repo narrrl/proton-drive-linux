@@ -82,8 +82,11 @@ pub(crate) fn run(core: Core, control_socket: PathBuf) {
             let cpu = super::diagnostics::cpu_time();
             let cpu_percent = cpu_share(last_cpu, cpu, last_rss.elapsed());
             last_cpu = cpu;
+            let (rss_anon_bytes, rss_file_bytes) = super::diagnostics::rss_split();
             info!(
                 rss_bytes = report.rss_bytes,
+                rss_anon_bytes,
+                rss_file_bytes,
                 cpu_secs = cpu.map_or(0, |c| c.as_secs()),
                 cpu_percent,
                 pending_ops = ?report.pending_ops,

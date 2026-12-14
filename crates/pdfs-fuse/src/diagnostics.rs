@@ -116,6 +116,30 @@ pub(crate) fn rss_bytes() -> u64 {
     parse_vm_rss(&status)
 }
 
+/// Resident memory split into heap (`RssAnon`) and file mappings
+/// (`RssFile`), in bytes; zero when `/proc` did not answer. The database is
+/// memory-mapped, so its pages count as resident without being memory the
+/// daemon allocated: only the first part says whether the heap grows.
+pub(crate) fn rss_split() -> (u64, u64) {
+    let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
+        return (0, 0);
+    };
+    (
+        status_kib(&status, "RssAnon:"),
+        status_kib(&status, "RssFile:"),
+    )
+}
+
+/// A `kB` line of a `/proc/<pid>/status`, in bytes; zero when it is missing.
+fn status_kib(status: &str, key: &str) -> u64 {
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix(key))
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|kb| kb.parse::<u64>().ok())
+        .map_or(0, |kb| kb.saturating_mul(1024))
+}
+
 /// CPU time this process has used since it started, user and system, or
 /// `None` when `/proc` did not answer. Threads that have ended still count.
 pub(crate) fn cpu_time() -> Option<Duration> {
@@ -446,6 +470,15 @@ mod tests {
             2048 * 1024
         );
         assert_eq!(parse_vm_rss("VmPeak:\t 100 kB\n"), 0);
+    }
+
+    #[test]
+    fn rss_splits_into_heap_and_files() {
+        let status = "VmRSS:\t 300 kB\nRssAnon:\t 200 kB\nRssFile:\t 100 kB\n";
+        assert_eq!(status_kib(status, "RssAnon:"), 200 * 1024);
+        assert_eq!(status_kib(status, "RssFile:"), 100 * 1024);
+        assert_eq!(status_kib(status, "RssShmem:"), 0);
+        assert!(rss_split().0 > 0);
     }
 
     #[test]
