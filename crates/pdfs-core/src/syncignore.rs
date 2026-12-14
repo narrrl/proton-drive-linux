@@ -120,7 +120,8 @@ pub fn is_transient_name(name: &str) -> bool {
 
 /// Whether `name` is scratch another program writes and throws away: the
 /// [`is_transient_name`] set, plus the save-by-rename temporaries of GTK, Qt,
-/// Chromium and Electron, generic `.tmp` files and Emacs lock files. None of
+/// Chromium and Electron, rsync's `.name.XXXXXX` copies in progress, generic
+/// `.tmp` files and Emacs lock files. None of
 /// them is a file the user made, so a front-end can hide them from a history
 /// of what happened to the user's files.
 pub fn is_scratch_name(name: &str) -> bool {
@@ -136,6 +137,24 @@ pub fn is_scratch_name(name: &str) -> bool {
         || name.starts_with(".#")
         || (name.starts_with('#') && name.ends_with('#') && name.len() > 1)
         || (name.starts_with('.') && name.contains(".tmp."))
+        || is_rsync_partial(name)
+}
+
+/// rsync writes into `.<name>.XXXXXX` and renames it when the copy is whole.
+/// The suffix is six random letters and digits; one that is all lower-case
+/// letters is more likely a word (`.config.backup`) than chance, so it does
+/// not count.
+fn is_rsync_partial(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix('.') else {
+        return false;
+    };
+    let Some((base, suffix)) = rest.rsplit_once('.') else {
+        return false;
+    };
+    !base.is_empty()
+        && suffix.len() == 6
+        && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
+        && !suffix.bytes().all(|b| b.is_ascii_lowercase())
 }
 
 /// Filenames accepted as a folder's ignore file, in precedence order.
@@ -908,10 +927,19 @@ mod tests {
             "#notes.org#",
             "cache.tmp",
             "page.html.crdownload",
+            ".[Reaktor] Lain - E13.mkv.BOpx1O",
+            ".notes.txt.a1b2c3",
         ] {
             assert!(is_scratch_name(name), "{name}");
         }
-        for name in ["report.docx", "notes.org", "#1 hits.txt", ".bashrc"] {
+        for name in [
+            "report.docx",
+            "notes.org",
+            "#1 hits.txt",
+            ".bashrc",
+            ".config.backup",
+            ".Xresources",
+        ] {
             assert!(!is_scratch_name(name), "{name}");
         }
     }
