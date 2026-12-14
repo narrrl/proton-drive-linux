@@ -318,6 +318,23 @@ pub(super) fn effect_line(intent: &pdfs_core::control::EffectIntent) -> String {
 }
 
 /// A wait, in ms below a second, where most admission waits fall.
+/// How many lines of [`Diagnostics::thread_cpu`](pdfs_core::control::Diagnostics)
+/// `pdfs diagnostics` prints: the busiest threads say where the CPU went.
+const THREADS_SHOWN: usize = 12;
+
+pub(super) fn thread_cpu_line(thread: &pdfs_core::control::ThreadCpu) -> String {
+    let count = if thread.threads > 1 {
+        format!(" ({} threads)", thread.threads)
+    } else {
+        String::new()
+    };
+    format!(
+        "{:<20} {:>9.1} s{count}",
+        thread.name,
+        thread.cpu_ms as f64 / 1000.0
+    )
+}
+
 /// How many lines of [`Diagnostics::db_writer`](pdfs_core::control::Diagnostics)
 /// `pdfs diagnostics` prints; `--json` has them all.
 const DB_WRITER_SHOWN: usize = 12;
@@ -451,6 +468,12 @@ pub(super) fn cmd_diagnostics() -> Result<()> {
                         wait_ms(job.queued_ms),
                         wait_ms(job.longest_queued_ms),
                     );
+                }
+            }
+            if !d.thread_cpu.is_empty() {
+                println!("CPU time since start, by thread:");
+                for thread in d.thread_cpu.iter().take(THREADS_SHOWN) {
+                    println!("  {}", thread_cpu_line(thread));
                 }
             }
             if !d.db_writer.is_empty() {

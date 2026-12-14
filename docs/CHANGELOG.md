@@ -18,6 +18,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   everywhere else, sysvinit and OpenRC included. Sign-in, the tray's Connect and Disconnect, and
   **Start on login** work the same under each. `pdfs service` starts, stops and reports on it;
   [Service managers](INSTALL.md#service-managers) has the details.
+- **CPU time by thread in `pdfs diagnostics`.** The report lists how much CPU each of the
+  daemon's threads used since start, a pool's threads counted together, so a busy daemon shows
+  which part of it is busy. The resource sample in the journal now carries the daemon's CPU use
+  and splits its memory into heap and mapped files.
 - **AppImage.** Each release ships `proton-drive-linux-*-x86_64.AppImage` and its Axion
   counterpart, with embedded update information, so Gear Lever and Haul install and update them.
   The tray starts on login from the AppImage too. They need glibc 2.41 or newer.

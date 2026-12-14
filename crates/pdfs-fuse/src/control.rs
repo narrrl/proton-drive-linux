@@ -994,7 +994,7 @@ fn handle_control_conn(core: &Core, username: &str, mountpoint: &Path, stream: U
             }
         }
         Ok(CtlRequest::Diagnostics) => CtlResponse::Diagnostics {
-            diagnostics: core.diagnostics(),
+            diagnostics: Box::new(core.diagnostics()),
         },
         // Ack and vacuum on a thread. `VACUUM` rewrites the whole database
         // under the connection mutex — minutes on a large one — and the

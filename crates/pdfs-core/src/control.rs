@@ -2410,6 +2410,25 @@ pub struct Diagnostics {
     /// predates the field.
     #[serde(default)]
     pub fuse_jobs: Vec<FuseJobStat>,
+    /// CPU time the daemon's live threads have used, by thread name, the
+    /// busiest first. Says which part of the daemon a high `cpu_percent` in
+    /// the resource sample comes from. Empty from a daemon that predates the
+    /// field, or where `/proc` did not answer.
+    #[serde(default)]
+    pub thread_cpu: Vec<ThreadCpu>,
+}
+
+/// The CPU time of the daemon's threads that share a name, in
+/// [`Diagnostics::thread_cpu`]. A pool's numbered threads (`pdfs-drain-0`,
+/// `pdfs-drain-1`) count as one name; a thread that has ended is not counted.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+pub struct ThreadCpu {
+    /// The thread name as the kernel keeps it: at most 15 bytes, so
+    /// `pdfs-conflict-sweep` reads `pdfs-conflict-s`.
+    pub name: String,
+    pub threads: u32,
+    /// User and system time together.
+    pub cpu_ms: u64,
 }
 
 /// One kind of mount request served on the worker pool, in
@@ -2810,7 +2829,9 @@ pub enum Response {
     },
     /// What the daemon is doing right now (reply to [`Request::Diagnostics`]).
     Diagnostics {
-        diagnostics: Diagnostics,
+        /// Boxed because it is by far the largest reply, and every other
+        /// `Response` would otherwise be as large. The wire form is the same.
+        diagnostics: Box<Diagnostics>,
     },
     /// How the Takeout import is doing (reply to [`Request::ImportStatus`]).
     /// `running` is false once it has finished, when `summary` is the final
