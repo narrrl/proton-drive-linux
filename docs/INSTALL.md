@@ -188,6 +188,10 @@ FUSE 3 with a setuid `fusermount3`. Open it with [Gear Lever](https://github.com
 or [Haul](https://github.com/ilikehamradio/haul) to add it to the applications menu; both update it
 from the release's `.zsync` file, through the update information embedded in the AppImage.
 
+The AppImage leaves out the OpenGL libraries, which have to match the host's graphics driver. A
+desktop install has them; on a minimal one, install `libegl1` (Debian, Ubuntu), `libglvnd`
+(Arch) or `libglvnd-egl` (Fedora) if the app does not start and complains about `libEGL.so.1`.
+
 The AppImage runs the desktop app by default; name a program to run that one instead:
 
 ```bash

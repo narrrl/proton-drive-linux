@@ -22,6 +22,10 @@ NotifyAccess=main
 # The daemon waits for a stored login, mounts ~/ProtonDrive, and keeps it
 # mounted. SIGTERM (from `systemctl --user stop`) triggers a clean lazy unmount.
 ExecStart=/usr/bin/pdfs daemon
+# The journal takes the identifier from argv[0], which is the AppImage's file
+# name when `pdfs service` writes this unit from one. Pinned, so
+# `journalctl --user -t pdfs` finds the daemon however it was installed.
+SyslogIdentifier=pdfs
 # Always, not on-failure: a daemon that hangs is not a failure by exit code, and
 # on 2026-09-18 one had to be restarted by hand after wedging overnight.
 Restart=always
