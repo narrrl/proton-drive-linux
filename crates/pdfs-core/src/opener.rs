@@ -536,7 +536,9 @@ fn glob_match(pattern: &str, name: &str) -> bool {
 }
 
 /// Start a program in a process group of its own, so a signal to the caller's
-/// group does not reach it. Other platforms start it as they do by default.
+/// group does not reach it, and without the descriptors an AppImage's runtime
+/// left this process, which would keep the AppImage mounted for as long as the
+/// opened application runs. Other platforms start it as they do by default.
 trait Detached {
     fn detached(&mut self) -> &mut Self;
 }
@@ -544,7 +546,7 @@ trait Detached {
 impl Detached for Command {
     #[cfg(unix)]
     fn detached(&mut self) -> &mut Self {
-        self.process_group(0)
+        crate::service::shed_appimage_fds(self.process_group(0))
     }
 
     #[cfg(not(unix))]

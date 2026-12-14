@@ -1105,7 +1105,13 @@ fn main() -> Result<()> {
             .event_format(journal::Prioritized(tracing_subscriber::fmt::format()))
             .init();
     } else {
-        tracing_subscriber::fmt().with_env_filter(filter).init();
+        // No colour when the output goes to a file, such as the daemon.log the
+        // launch script for dinit, runit, s6 and `pdfs supervise` writes.
+        use std::io::IsTerminal as _;
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_ansi(std::io::stdout().is_terminal())
+            .init();
     }
 
     let cli = Cli::parse();

@@ -521,6 +521,47 @@ pub fn program(name: &str) -> Command {
     if appimage().is_some() {
         command.current_dir("/");
     }
+    shed_appimage_fds(&mut command);
+    command
+}
+
+/// Inside an AppImage, keep the runtime's descriptors out of the process
+/// `command` starts. The type 2 runtime hands the program it runs its
+/// keep-alive descriptors (the read end of a pipe, and fd 1023 open on its
+/// mount) without close-on-exec, so a long-lived child, and the child's own
+/// runtime after it, would keep this AppImage mounted, and its runtime alive,
+/// long after this process exits. A child that goes through the AppImage mounts
+/// it afresh, and nothing else needs them. They are marked close-on-exec rather
+/// than closed, which leaves the standard library's own exec-error pipe
+/// working. Outside an AppImage, `command` is left as it is.
+pub fn shed_appimage_fds(command: &mut Command) -> &mut Command {
+    if appimage().is_none() {
+        return command;
+    }
+    // SAFETY: the closure runs between fork and exec, and calls only
+    // async-signal-safe functions: close_range, fcntl, and getrlimit by way of
+    // sysconf.
+    unsafe {
+        command.pre_exec(|| {
+            #[cfg(target_os = "linux")]
+            if libc::syscall(
+                libc::SYS_close_range,
+                3 as libc::c_uint,
+                libc::c_uint::MAX,
+                libc::CLOSE_RANGE_CLOEXEC,
+            ) == 0
+            {
+                return Ok(());
+            }
+            // Before Linux 5.11: each descriptor the runtime could have left.
+            let max = libc::sysconf(libc::_SC_OPEN_MAX);
+            let max = if max <= 0 { 1024 } else { max.min(65_536) } as libc::c_int;
+            for fd in 3..max {
+                libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+            }
+            Ok(())
+        });
+    }
     command
 }
 
@@ -788,18 +829,14 @@ fn autostart_path() -> PathBuf {
 fn autostart_text() -> String {
     let mut argv = pdfs_command();
     argv.push("supervise".into());
-    let exec = argv
-        .iter()
-        .map(|a| desktop_quote(&a.to_string_lossy()))
-        .collect::<Vec<_>>()
-        .join(" ");
+    let exec = desktop_exec(&argv);
     format!(
         "{MARKER}
 [Desktop Entry]
 Type=Application
 Name=Proton Drive for Linux (background service)
 Comment=Mounts Proton Drive and keeps it in sync
-Exec={exec}
+{exec}
 Icon=io.narl.proton-drive-linux
 Terminal=false
 NoDisplay=true
@@ -838,18 +875,14 @@ fn ensure_tray_autostart() -> std::io::Result<()> {
 }
 
 fn tray_autostart_text() -> String {
-    let exec = program_argv("pdfs-tray")
-        .iter()
-        .map(|a| desktop_quote(&a.to_string_lossy()))
-        .collect::<Vec<_>>()
-        .join(" ");
+    let exec = desktop_exec(&program_argv("pdfs-tray"));
     format!(
         "{MARKER}
 [Desktop Entry]
 Type=Application
 Name=Proton Drive for Linux (Tray)
 Comment=Proton Drive status and quick actions (unofficial client)
-Exec={exec}
+{exec}
 Icon=io.narl.proton-drive-linux
 Terminal=false
 NoDisplay=true
@@ -1022,6 +1055,9 @@ fn builtin_start() -> bool {
             Ok(())
         });
     }
+    // Or the supervisor, and the daemon's runtime after it, would keep this
+    // process's AppImage mounted, and its runtime alive, until `service stop`.
+    shed_appimage_fds(&mut command);
     match command.spawn() {
         Ok(mut child) => {
             // Reap it if it exits while this process still runs.
@@ -1390,6 +1426,23 @@ fn dinit_quote(arg: &str) -> String {
 
 /// One argument of a desktop entry's `Exec`: quoted per the Desktop Entry
 /// specification, then escaped as a string value, with field codes escaped.
+/// The `TryExec=` and `Exec=` lines of an autostart entry that runs `argv`.
+/// `TryExec` names the program, so the desktop skips an entry whose program is
+/// gone, such as an AppImage deleted without installing a package, instead of
+/// failing to start it on every login.
+fn desktop_exec(argv: &[OsString]) -> String {
+    let try_exec = argv
+        .first()
+        .map(|a| a.to_string_lossy().replace('\\', "\\\\"))
+        .unwrap_or_default();
+    let exec = argv
+        .iter()
+        .map(|a| desktop_quote(&a.to_string_lossy()))
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!("TryExec={try_exec}\nExec={exec}")
+}
+
 fn desktop_quote(arg: &str) -> String {
     let mut quoted = String::from("\"");
     for c in arg.chars() {
@@ -1519,9 +1572,27 @@ mod tests {
     }
 
     #[test]
+    fn autostart_entries_try_their_program() {
+        let argv: Vec<OsString> =
+            vec!["/home/a b/Proton Drive.AppImage".into(), "pdfs-tray".into()];
+        assert_eq!(
+            desktop_exec(&argv),
+            "TryExec=/home/a b/Proton Drive.AppImage\n\
+             Exec=\"/home/a b/Proton Drive.AppImage\" \"pdfs-tray\""
+        );
+        for text in [autostart_text(), tray_autostart_text()] {
+            assert_eq!(
+                text.lines().filter(|l| l.starts_with("TryExec=")).count(),
+                1
+            );
+        }
+    }
+
+    #[test]
     fn systemd_unit_runs_the_command() {
         let text = systemd_unit_text();
         assert!(text.starts_with(MARKER));
+        assert!(text.lines().any(|l| l == "SyslogIdentifier=pdfs"));
         assert_eq!(
             text.lines().filter(|l| l.starts_with("ExecStart=")).count(),
             1

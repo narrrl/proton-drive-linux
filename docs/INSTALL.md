@@ -180,6 +180,36 @@ two would run different versions of the service.
 To update, download the new release and run its `install.sh`; a running service restarts on the new
 version. Turn on **Preferences → General → Check for updates** to hear about new releases.
 
+### AppImage
+
+`proton-drive-linux-*-x86_64.AppImage` from the latest release bundles GTK, libadwaita and
+WebKitGTK, so it only needs glibc 2.41 or newer (Debian 13, Ubuntu 25.04, Fedora 42, Arch) and
+FUSE 3 with a setuid `fusermount3`. Open it with [Gear Lever](https://github.com/mijorus/gearlever)
+or [Haul](https://github.com/ilikehamradio/haul) to add it to the applications menu; both update it
+from the release's `.zsync` file, through the update information embedded in the AppImage.
+
+The AppImage leaves out the OpenGL libraries, which have to match the host's graphics driver. A
+desktop install has them; on a minimal one, install `libegl1` (Debian, Ubuntu), `libglvnd`
+(Arch) or `libglvnd-egl` (Fedora) if the app does not start and complains about `libEGL.so.1`.
+
+The AppImage runs the desktop app by default; name a program to run that one instead:
+
+```bash
+./proton-drive-linux-*-x86_64.AppImage pdfs status
+./proton-drive-linux-*-x86_64.AppImage pdfs-tray
+```
+
+The background service runs `pdfs daemon` from the AppImage's current path, and the app and the
+tray point it at the new path when an AppImage manager moves the file. See
+[Service managers](#service-managers). The app also adds
+`~/.config/autostart/io.narl.proton-drive-linux-tray.desktop`, so the tray comes back after a
+reboot as it does with the packages; hide the icon from the app's preferences to keep it away.
+
+WebKitGTK's sandbox is turned off inside the AppImage (`WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`),
+because its bubblewrap cannot reach WebKit's helper programs inside the AppImage's mount. The only
+page WebKit shows is Proton's human verification (CAPTCHA) during sign-in; the packages keep the
+sandbox on.
+
 ## Optional extras
 
 The packages pull in what the client needs. These add features if you install them:
