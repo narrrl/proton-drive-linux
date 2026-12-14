@@ -22,7 +22,7 @@
 
 use super::*;
 use pdfs_core::control::{ConflictInfo, ConflictKeep};
-use sweep::conflict_base_name;
+use sweep::{CONFLICT_MARKER, conflict_base_name};
 
 impl Core {
     /// Where the user finds a conflict copy: its mountpoint-relative path under
@@ -47,19 +47,14 @@ impl Core {
 
     /// Every conflict copy this machine shows, with the file it is a copy of.
     pub(crate) fn list_conflicts(&self) -> CoreResult<Vec<ConflictInfo>> {
-        let stored = self
+        let listing = |e| CoreError::internal(format!("listing conflicts: {e:?}"));
+        let nodes: Vec<Node> = self
             .db
-            .load_all()
-            .map_err(|e| CoreError::internal(format!("listing conflicts: {e:?}")))?;
-        let nodes: Vec<Node> = stored
+            .live_files_named_with(CONFLICT_MARKER)
+            .map_err(listing)?
             .into_iter()
-            .map(|stored| stored.node)
             .filter(|node| !node.trashed && !node.is_folder() && self.is_own_or_virtual(&node.uid))
             .collect();
-        let mut by_parent_name: HashMap<(Option<&NodeUid>, &str), &Node> = HashMap::new();
-        for node in &nodes {
-            by_parent_name.insert((node.parent_uid.as_ref(), node.name.as_str()), node);
-        }
         let roots = self.search_roots();
         let mut items = Vec::new();
         for node in &nodes {
@@ -69,9 +64,16 @@ impl Core {
             let Some(path) = self.conflict_path(&roots, &node.uid) else {
                 continue;
             };
-            let original = by_parent_name
-                .get(&(node.parent_uid.as_ref(), base.as_str()))
-                .copied();
+            let original = match node.parent_uid.as_ref() {
+                Some(parent) => self
+                    .db
+                    .live_files_named(parent, &base)
+                    .map_err(listing)?
+                    .into_iter()
+                    .find(|o| !o.is_folder() && self.is_own_or_virtual(&o.uid)),
+                None => None,
+            };
+            let original = original.as_ref();
             items.push(ConflictInfo {
                 original_path: sibling_path(&path, &base),
                 original_exists: original.is_some(),

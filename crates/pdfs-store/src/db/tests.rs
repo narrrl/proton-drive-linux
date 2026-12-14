@@ -8734,3 +8734,36 @@ fn removing_a_local_tree_takes_only_that_tree() {
     assert_eq!(db.search_local("docs.txt", 10).unwrap().len(), 1);
     assert_eq!(db.local_dirs().unwrap(), Vec::<String>::new());
 }
+
+/// The conflict sweep's two queries: names holding the marker, then the
+/// original beside each. Trashed files and folders are neither.
+#[test]
+fn conflict_copies_and_their_originals_are_found_by_name() {
+    let db = Db::open_in_memory().unwrap();
+    let copy = "a (sync-conflict pc 20261214).txt";
+    let mut trashed = file("t", "root", "b (sync-conflict pc 20261214).txt", 1);
+    trashed.trashed = true;
+    db.upsert_nodes(&[
+        folder("root", None, "My Files"),
+        folder("other", Some("root"), "Other"),
+        file("a", "root", "a.txt", 1),
+        file("copy", "root", copy, 1),
+        file("elsewhere", "other", "a.txt", 1),
+        trashed,
+        folder("dir", Some("root"), "d (sync-conflict pc 20261214)"),
+    ])
+    .unwrap();
+
+    let copies = db.live_files_named_with(" (sync-conflict ").unwrap();
+    let names: Vec<&str> = copies.iter().map(|n| n.name.as_str()).collect();
+    assert_eq!(names, [copy]);
+
+    let originals = db.live_files_named(&uid("root"), "a.txt").unwrap();
+    assert_eq!(originals.len(), 1);
+    assert_eq!(originals[0].uid, uid("a"));
+    assert!(
+        db.live_files_named(&uid("root"), "A.txt")
+            .unwrap()
+            .is_empty()
+    );
+}
