@@ -116,6 +116,27 @@ pub(crate) fn rss_bytes() -> u64 {
     parse_vm_rss(&status)
 }
 
+/// CPU time this process has used since it started, user and system, or
+/// `None` when `/proc` did not answer. Threads that have ended still count.
+pub(crate) fn cpu_time() -> Option<Duration> {
+    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+    // SAFETY: sysconf takes a plain integer and reads a constant.
+    let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    parse_cpu_ticks(&stat).map(|t| Duration::from_secs_f64(t as f64 / ticks.max(1) as f64))
+}
+
+/// `utime + stime` of a `/proc/<pid>/stat` line, in clock ticks. The fields
+/// are counted after the command name, which is in parentheses and may hold
+/// spaces of its own.
+fn parse_cpu_ticks(stat: &str) -> Option<u64> {
+    let rest = &stat[stat.rfind(')')? + 1..];
+    let mut fields = rest.split_whitespace();
+    // After the name: state is field 3, utime field 14 and stime field 15.
+    let utime: u64 = fields.nth(11)?.parse().ok()?;
+    let stime: u64 = fields.next()?.parse().ok()?;
+    Some(utime + stime)
+}
+
 /// The `VmRSS` line of a `/proc/<pid>/status`, in bytes.
 fn parse_vm_rss(status: &str) -> u64 {
     status
@@ -425,6 +446,16 @@ mod tests {
             2048 * 1024
         );
         assert_eq!(parse_vm_rss("VmPeak:\t 100 kB\n"), 0);
+    }
+
+    #[test]
+    fn cpu_ticks_are_read_past_a_name_with_spaces() {
+        // pid (comm) state ppid pgrp session tty tpgid flags minflt cminflt
+        // majflt cmajflt utime stime ...
+        let stat = "42 (pdfs (x) y) S 1 42 42 0 -1 4194560 10 0 0 0 250 50 0 0 20 0 9";
+        assert_eq!(parse_cpu_ticks(stat), Some(300));
+        assert_eq!(parse_cpu_ticks("42 (pdfs) S 1"), None);
+        assert!(cpu_time().is_some());
     }
 
     #[test]
