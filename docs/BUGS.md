@@ -444,7 +444,9 @@ of one whose own answer did.
 **Fix.** An upload that fails, other than by a newer write cancelling it, notes the bytes it sent
 in `DrainState::sealed_unread` as possibly ours. That now keeps several per file, so an upload that
 did not land cannot hide one that did, and is cleared when the file is next read back. A write
-that finds Drive holding exactly those bytes chains onto them.
+that finds Drive holding exactly those bytes chains onto them. A refusal from Drive (HTTP 4xx) is
+its answer that nothing landed, so it notes nothing and the blob is not read again. A file keeps
+the newest 8, and a read-back that fails to hash its blob keeps the ones noted before.
 
 **Verified:** the sim test above, with the fix: see the pull request.
 ### B317 — A write while the last upload was read back landed as a conflict copy of itself
