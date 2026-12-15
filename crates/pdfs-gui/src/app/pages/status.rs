@@ -1457,6 +1457,7 @@ pub(crate) fn paint_status(ui: &Rc<Ui>, status: Response) {
         paused,
         paused_until,
         session_expired,
+        root_error,
         tokens_unsaved,
         version,
         ..
@@ -1471,6 +1472,8 @@ pub(crate) fn paint_status(ui: &Rc<Ui>, status: Response) {
     let queued = i18n::pending_summary(pending_uploads, pending_changes);
     let state = if session_expired {
         SyncState::SessionExpired { queued }
+    } else if let Some(error) = root_error {
+        SyncState::RootRefused { error }
     } else if tokens_unsaved {
         SyncState::TokensUnsaved
     } else if pdfs_core::control::daemon_outdated(&version) {
@@ -1571,6 +1574,11 @@ pub(crate) enum SyncState {
     SessionExpired {
         queued: Option<String>,
     },
+    /// Proton answered, but My Files could not be opened, for example because
+    /// a key does not decrypt. The cache is served; no connection fixes it.
+    RootRefused {
+        error: String,
+    },
     /// The keyring refuses the session's refreshed tokens. Sync goes on, but
     /// a reboot before the keyring takes them signs the user out.
     TokensUnsaved,
@@ -1638,6 +1646,16 @@ fn paint_sync_status(ui: &Rc<Ui>, state: SyncState) {
                 }
                 None => gettext("Sign in again to sync"),
             }),
+        ),
+        SyncState::RootRefused { error } => (
+            "dialog-error-symbolic",
+            Some("error"),
+            gettext("Can't open your files"),
+            // Translators: {error} is Proton's error message, in English.
+            Some(gettext_f(
+                "Cached copies only · {error}",
+                &[("error", &error)],
+            )),
         ),
         SyncState::TokensUnsaved => (
             "dialog-warning-symbolic",

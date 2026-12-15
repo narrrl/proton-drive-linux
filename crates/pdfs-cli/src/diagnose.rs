@@ -197,6 +197,7 @@ pub(super) fn cmd_diagnose() -> Result<()> {
             mountpoint,
             online,
             session_expired,
+            root_error,
             tokens_unsaved,
             pending_uploads,
             pending_changes,
@@ -250,6 +251,13 @@ pub(super) fn cmd_diagnose() -> Result<()> {
                     DiagnoseLevel::Fail,
                     "  session",
                     "Proton refused it (expired or revoked) — run `pdfs login`",
+                );
+            } else if let Some(error) = &root_error {
+                // Offline too, but Proton answered: no connection fixes it.
+                report.finding(
+                    DiagnoseLevel::Fail,
+                    "  My Files",
+                    format!("Proton answered, but it cannot be opened: {error}"),
                 );
             } else {
                 report.finding(

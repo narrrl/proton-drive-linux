@@ -384,6 +384,7 @@ pub(crate) fn status_from(
         pins,
         online: core.is_online(),
         session_expired: core.session_expired(),
+        root_error: core.root_error(),
         tokens_unsaved: pdfs_core::auth::tokens_unsaved(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         pending_uploads: queued.uploads.max(0) as u64 + landing,

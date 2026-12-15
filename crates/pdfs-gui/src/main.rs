@@ -288,6 +288,7 @@ fn status_state(
         failing_ops,
         paused,
         session_expired,
+        root_error,
         tokens_unsaved,
         version,
         ..
@@ -300,7 +301,7 @@ fn status_state(
     let outdated = daemon_outdated(version);
     let phase = if *session_expired {
         Phase::SessionExpired
-    } else if *tokens_unsaved || outdated {
+    } else if root_error.is_some() || *tokens_unsaved || outdated {
         Phase::Attention
     } else {
         phase_of(
@@ -315,6 +316,8 @@ fn status_state(
             // Outranks everything: it is why nothing else moves, and the one
             // thing that fixes it is the user's to do.
             _ if *session_expired => gettext("Session expired — sign in again"),
+            // Proton answered, so no connection brings the files back.
+            _ if root_error.is_some() => gettext("Can't open your files — cached copies only"),
             // Sync goes on meanwhile, but a reboot ends it until the next login.
             _ if *tokens_unsaved => gettext("Sign-in not saved — unlock your keyring"),
             // An upgrade replaced the files but not the running service, which
@@ -794,6 +797,20 @@ mod tests {
         );
         assert_eq!(state.phase, Phase::SessionExpired);
         assert_eq!(state.line, "Session expired — sign in again");
+    }
+
+    /// B267: a root that Proton answered for but could not open read as
+    /// "Offline" for good, on a working network.
+    #[test]
+    fn a_root_that_cannot_be_opened_needs_attention() {
+        let state = status_state(
+            &status(r#","root_error":"missing key""#),
+            &[],
+            &[],
+            Path::new("/m"),
+        );
+        assert_eq!(state.phase, Phase::Attention);
+        assert_eq!(state.line, "Can't open your files — cached copies only");
     }
 
     /// B61: the keyring refusing the refreshed tokens was only in the log.

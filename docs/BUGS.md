@@ -70,6 +70,7 @@ original wording.
 |---|---|---|
 | [B307](#b307--a-write-in-the-echoes-simulation-can-wait-20-s-for-a-drive-call-that-never-answers) | A write in the echoes simulation can wait 20 s for a Drive call that never answers | Cause not found; seen once in CI |
 | [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy | Cause not found; seen once in CI |
+| [B273](#b273--a-restore-proposes-another-computers-paths-when-the-two-share-a-hostname) | A restore proposes another computer's paths when the two share a hostname | Not fixed |
 | [B267](#b267--a-key-failure-at-a-start-from-a-warm-cache-shows-as-offline-for-good) | A key failure at a start from a warm cache shows as offline for good | Not fixed |
 | [B134](#b134--a-file-deleted-online-while-the-drain-checks-its-write-is-kept-as-a-conflict-copy) | A file deleted online while the drain checks its write is kept as a conflict copy | Only with `local_first` off |
 | [B91](#b91--the-daemon-hung-overnight-and-nothing-could-say-what-it-was-waiting-on) | The daemon hung overnight, and nothing could say what it was waiting on | The cause is not diagnosed; the daemon now reports where it is stuck and is restarted |
@@ -107,6 +108,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B267](#b267--a-key-failure-at-a-start-from-a-warm-cache-shows-as-offline-for-good) | A key failure at a start from a warm cache shows as offline for good |
 | [B310](#b310--a-write-soon-after-a-create-landed-was-kept-as-a-conflict-copy-of-it) | A write soon after a create landed was kept as a conflict copy of it |
 | [B273](#b273--a-restore-proposes-another-computers-paths-when-the-two-share-a-hostname) | A restore proposes another computer's paths when the two share a hostname |
 | [B199](#b199--a-stopped-share-stays-on-the-shared-by-me-page-for-minutes) | A stopped share stays on the Shared by me page for minutes |
@@ -1945,7 +1947,7 @@ wearing a download's temporary name is normal. Not done: the sync engine's state
 
 ### B267 — A key failure at a start from a warm cache shows as offline for good
 
-**Status:** Open
+**Status:** Fixed (unverified)
 **Found:** 2026-10-31, code audit after issue #40. B202 fixed the same path for a refused
 session only.
 **Where:** `fetch_or_recall_root` in `crates/pdfs-fuse/src/mount.rs`; `run_online_probe` in
@@ -1959,8 +1961,16 @@ comes up "offline", the app says you are offline, and it stays so while the netw
 `Start::Offline` when a cached root exists. The online probe then retries the same call and
 logs its failures at debug level, so the journal at the default level says nothing.
 
-**Fix.** Not done. Use `Start::Offline` only for an error `is_network_error` accepts, and
-report the others as their own state through `Status`.
+**Fix.** `Start::after` makes a cache start "offline" only for an error `is_network_error`
+accepts. Any other error the root lookup gets, at the start or from the online probe, is
+kept on the link as `root_error` and sent in `Response::Status`. The probe logs each new one
+at warn level, keeps trying, and clears it when the root opens. `pdfs status`, `pdfs diagnose`,
+the tray and the Sync page show it instead of "offline".
+
+**Verified:** `mount::tests::only_the_network_starts_a_mount_offline` fails without the fix and
+passes with it. `link::tests::a_refused_root_is_reported_until_it_opens` and the tray's
+`a_root_that_cannot_be_opened_needs_attention` cover the rest, 2026-12-15. Not driven against a
+real key failure.
 
 ---
 

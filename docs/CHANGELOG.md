@@ -100,6 +100,14 @@ Schema: **52**, unchanged.
 - **The Arch packages build with `libcrypto-awslc` installed.** aws-lc-sys linked the system
   library, whose symbols lack the `aws_lc_` prefix rustls calls, and the link failed. The
   PKGBUILDs now build the bundled copy.
+- **A Drive that cannot be opened no longer shows as offline.** When Proton answered at start
+  but My Files could not be opened, for example because a key does not decrypt, the mount came
+  up from the cache and said "offline" for good, on a working network. The app, the tray,
+  `pdfs status` and `pdfs diagnose` now show the error, and the journal logs it at the default
+  level. The daemon keeps trying and goes online once My Files opens (B267).
+- **Stop Sharing removes the share at once.** It now deletes the share itself, as Proton's own
+  apps do, instead of removing the link, invitations and members one by one and leaving an empty
+  share that Drive listed for minutes (B199).
 - **A restore proposes this computer's folders when another computer has the same name.** Two
   computers left at the same hostname, such as a distribution's default, could each be offered
   the other's local paths and modes. The proposal now goes by the machine id, and by the
