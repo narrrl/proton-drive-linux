@@ -210,7 +210,7 @@ impl<H: DrainHost> Drain<'_, H> {
                 content_sha1: Some(remote),
                 ..
             } = &node.kind
-            && remote.eq_ignore_ascii_case(&sealed)
+            && sealed.iter().any(|sha| remote.eq_ignore_ascii_case(sha))
         {
             debug!(%uid, ?remote_rev, "queued write chains onto our own unread revision; not a conflict");
             return Ok(None);
@@ -460,6 +460,15 @@ impl<H: DrainHost> Drain<'_, H> {
                 info!(%uid, "upload abandoned; a newer write superseded it");
                 return Ok(());
             }
+            // Drive may have made the revision and lost only its answer. A
+            // retry of these bytes finds them there (B155), but a newer write
+            // that replaces this one before the retry is based on the revision
+            // before, and took this one for another device's: noted as ours
+            // like a read-back that went unanswered, it chains onto it
+            // (`docs/BUGS.md` B320).
+            if let Ok(sha) = staged_sha1(&blob) {
+                note_sealed_unread(&self.state.sealed_unread, &uid, sha);
+            }
             return Err(e.into());
         }
         drop(cancel);
@@ -581,7 +590,7 @@ impl<H: DrainHost> Drain<'_, H> {
                        the next write to this file may conflict with itself");
                 match staged_sha1(blob) {
                     Ok(sha) => {
-                        self.state.sealed_unread.lock().insert(uid.clone(), sha);
+                        note_sealed_unread(&self.state.sealed_unread, uid, sha);
                     }
                     Err(_) => {
                         self.state.sealed_unread.lock().remove(uid);
@@ -858,6 +867,16 @@ pub fn placeholder_base(base: &Baseline, placeholder: Option<&Baseline>) -> Base
             created.clone()
         }
         _ => base.clone(),
+    }
+}
+
+/// Note `sha` as the bytes of a revision of `uid` this daemon uploaded and
+/// whose id it does not know ([`DrainState::sealed_unread`](crate::drain::DrainState)).
+fn note_sealed_unread(sealed: &Mutex<HashMap<NodeUid, Vec<String>>>, uid: &NodeUid, sha: String) {
+    let mut sealed = sealed.lock();
+    let shas = sealed.entry(uid.clone()).or_default();
+    if !shas.contains(&sha) {
+        shas.push(sha);
     }
 }
 

@@ -108,6 +108,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B320](#b320--a-write-after-one-whose-answer-was-lost-was-a-conflict-copy-of-the-users-own-file) | A write after one whose answer was lost was a conflict copy of the user's own file |
 | [B317](#b317--a-write-while-the-last-upload-was-read-back-landed-as-a-conflict-copy-of-itself) | A write while the last upload was read back landed as a conflict copy of itself |
 | [B315](#b315--a-file-deleted-while-its-unanswered-create-was-still-unlisted-stayed-on-drive) | A file deleted while its unanswered create was still unlisted stayed on Drive |
 | [B316](#b316--a-simulation-killed-mid-request-leaves-a-stuck-process-that-stops-the-machine-suspending) | A simulation killed mid-request leaves a stuck process that stops the machine suspending |
@@ -421,6 +422,31 @@ a live account since.
 
 Newest first.
 
+### B320 — A write after one whose answer was lost was a conflict copy of the user's own file
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-15, `one_client_on_a_flaky_link` (`one-client-flaky`) seed 4: 3 runs in 171 on
+`main`, and once in CI. An upload logged `pending upload failed; will retry … no answer`, the file
+was written again, and the newer write logged `queued write conflicts … based on revision rev4,
+remote now at rev6`.
+**Where:** `Drain::drain_revision` in `crates/pdfs-vfs/src/drain/revision.rs`
+
+**Repro:** Write a file, lose the answer to its upload, and write it again before the retry.
+`sim::daemon::tests::a_write_after_one_whose_answer_was_lost_is_not_a_conflict` failed 3 of 3 runs
+on `main`: Drive kept the lost upload's bytes and the newer write landed as `f (sync-conflict …).txt`.
+
+**Cause.** Drive made the revision and lost only its answer. A retry of the same bytes finds them
+there and is no conflict (B155). But the newer write replaced the op before the retry, inherited
+the base from before the lost upload, and its bytes were not the ones Drive held, so nothing said
+the revision was ours. B157 notes the bytes of an upload whose read-back went unanswered, but not
+of one whose own answer did.
+
+**Fix.** An upload that fails, other than by a newer write cancelling it, notes the bytes it sent
+in `DrainState::sealed_unread` as possibly ours. That now keeps several per file, so an upload that
+did not land cannot hide one that did, and is cleared when the file is next read back. A write
+that finds Drive holding exactly those bytes chains onto them.
+
+**Verified:** the sim test above, with the fix: see the pull request.
 ### B317 — A write while the last upload was read back landed as a conflict copy of itself
 
 **Status:** Fixed (unverified)
