@@ -3721,6 +3721,14 @@ mod tests {
     }
 
     #[test]
+    fn a_reconnect_runs_the_mirror_passes_the_outage_failed() {
+        // B321: a pass that failed on the drop had read its event already, so
+        // nothing asked for it again before the two-minute poll.
+        let online = function_source(include_str!("link.rs"), "fn after_reconnect(");
+        assert!(online.contains("self.sync.tx.send(crate::sync::SyncMsg::ReconcileAll)"));
+    }
+
+    #[test]
     fn a_stale_shared_listing_is_fetched_off_the_dispatch_loop() {
         // A resident listing that `list_children` would fetch again anyway
         // must not be answered inline (B219).

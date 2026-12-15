@@ -132,6 +132,8 @@ Schema: **52**, unchanged.
 - **No conflict copy for part of a file written right after it was made.** When the new file's
   upload landed but could not be read back, and its bytes were no longer cached, writing part of
   it landed as `(sync-conflict …)` (B319).
+- **A mirror folder catches up as soon as the connection returns.** A change made on Drive whose
+  sync was cut off by a network drop waited up to two minutes after the reconnect (B321).
 
 ## [4.3.1] — 2026-12-11
 

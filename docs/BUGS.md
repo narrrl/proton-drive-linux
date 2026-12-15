@@ -108,6 +108,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B321](#b321--a-mirror-folder-waited-two-minutes-after-a-reconnect-for-a-change-made-on-drive) | A mirror folder waited two minutes after a reconnect for a change made on Drive |
 | [B320](#b320--a-write-after-one-whose-answer-was-lost-was-a-conflict-copy-of-the-users-own-file) | A write after one whose answer was lost was a conflict copy of the user's own file |
 | [B319](#b319--a-partial-write-over-a-create-whose-read-back-failed-was-a-conflict-copy-of-it) | A partial write over a create whose read-back failed was a conflict copy of it |
 | [B318](#b318--a-file-made-under-the-name-a-deleted-file-still-had-on-drive-got-a-conflict-name) | A file made under the name a deleted file still had on Drive got a conflict name |
@@ -423,6 +424,33 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B321 — A mirror folder waited two minutes after a reconnect for a change made on Drive
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-15, the 4.4.0 pre-release acceptance run (`managed move ondemand/mirror`,
+`move into My files and out again`). The tree moved into the mirror folder at 21:21; the link
+dropped at 21:21:48 for 68 s, the mirror pass for the move failed at 21:22:15 with `sync: reconcile
+failed … HTTP transport error`, and the next pass ran only at 21:24:14 on the two-minute poll. It
+downloaded the three files at 21:24:27, a few seconds after the case's 180 s limit.
+**Where:** `Core::after_reconnect` in `crates/pdfs-fuse/src/link.rs`
+
+**Repro:** Move a folder into a mirror folder on Drive, and drop the network before the pass the
+move's event started has listed it. The pass fails; when the link is back, nothing runs it again
+until the engine's poll, up to two minutes later.
+
+**Cause.** A mirror pass on a change made on Drive is started by the event that names it. The
+event feed had read and acknowledged that event before the drop, so the failed pass had no second
+trigger. A reconnect relists offline listings, wakes the queue and rechecks pins (B282), but did not
+reach the mirror engine.
+
+**Fix.** A reconnect sends the engine `SyncMsg::ReconcileAll`. A pass over a folder nothing changed
+in lists only the folders changed on Drive, so this costs little; a paused sync still skips it.
+
+**Verified:** `tests::a_reconnect_runs_the_mirror_passes_the_outage_failed`. A live drop during a
+mirror pass has not been run since.
+
+---
 
 ### B320 — A write after one whose answer was lost was a conflict copy of the user's own file
 
