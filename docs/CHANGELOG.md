@@ -11,6 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A new file deleted while still open no longer comes back.** A folder listing or a restart
+  before the file was closed showed it again under its name, ahead of a new file of that name:
+  renaming the name failed, or writes to the new file were lost (B324).
+
 ## [4.4.0] — 2026-12-15
 
 Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:

@@ -253,6 +253,10 @@ impl<H: DrainHost> Drain<'_, H> {
             error!(%uid, error = %e, "withdrawing queued ops failed");
             e
         })?;
+        self.db.tombstone_withdrawn(uid).map_err(|e| {
+            error!(%uid, error = %e, "marking a withdrawn node trashed failed");
+            e
+        })?;
         let read_from = self.pending_blob(uid);
         let blobs = blobs
             .into_iter()

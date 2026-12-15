@@ -4403,6 +4403,35 @@ fn a_folder_pinned_before_it_landed_stays_pinned() {
 /// an upload in flight. The node it made is unwanted, so a trash of it is
 /// queued in the same transaction, already claimed by the drain that landed it
 /// (`docs/BUGS.md` B129).
+/// A node withdrawn while a handle has it open keeps its row until the final
+/// close, marked trashed: no listing read from the database shows it, and its
+/// local id still finds the row (`docs/BUGS.md` B324).
+#[test]
+fn a_withdrawn_node_s_row_is_no_child_of_its_folder() {
+    let db = Db::open_in_memory().unwrap();
+    db.upsert_node(&folder("parent", None, "parent")).unwrap();
+    let mut placeholder = file("gone", "parent", "d", 3);
+    placeholder.uid = NodeUid::new(VolumeId::from("local"), LinkId::from("gone"));
+    db.upsert_node(&placeholder).unwrap();
+    let lid = db.lids_for(&[&placeholder]).unwrap()[0];
+    assert_eq!(db.known_children(&uid("parent")).unwrap().len(), 1);
+
+    db.tombstone_withdrawn(&placeholder.uid).unwrap();
+
+    assert!(db.known_children(&uid("parent")).unwrap().is_empty());
+    assert_eq!(
+        db.uid_of_lid(lid).unwrap(),
+        Some(placeholder.uid.to_string())
+    );
+    let stored = db
+        .load_all()
+        .unwrap()
+        .into_iter()
+        .find(|stored| stored.node.uid == placeholder.uid)
+        .expect("the row stays until the final close");
+    assert!(stored.node.trashed);
+}
+
 #[test]
 fn a_create_withdrawn_while_it_uploads_queues_a_trash_of_the_landed_node() {
     let db = Db::open_in_memory().unwrap();
