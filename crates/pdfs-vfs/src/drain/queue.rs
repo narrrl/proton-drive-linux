@@ -598,8 +598,14 @@ impl<H: DrainHost> Drain<'_, H> {
         // cover the file landed as a conflict copy (`docs/BUGS.md` B319).
         let reread;
         let op = if self.finish_adoption(op)? && op.kind == OP_REVISION {
+            // A write always has a sidecar: none means the op went meanwhile,
+            // replaced by a trash, and there is nothing left to send.
+            let meta = self
+                .db
+                .op_meta(op.id)?
+                .ok_or("the queued write was dropped while its node was adopted")?;
             reread = PendingOp {
-                meta_json: self.db.op_meta(op.id)?,
+                meta_json: Some(meta),
                 ..op.clone()
             };
             &reread

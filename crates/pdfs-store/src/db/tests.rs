@@ -2869,6 +2869,36 @@ fn atomic_trash_replacement_returns_owned_blobs_after_commit() {
     assert!(ops[0].blob_path.is_none());
 }
 
+/// A worker re-reads the sidecar of an op it holds after restamping it
+/// itself (B319): the current one while the op is queued, none once it is gone.
+#[test]
+fn op_meta_reads_the_sidecar_queued_now() {
+    let db = Db::open_in_memory().unwrap();
+    let (id, _) = db
+        .enqueue_op(&PendingOp {
+            id: 0,
+            kind: OP_RENAME.to_string(),
+            uid: uid("node").to_string(),
+            parent_uid: Some(uid("root").to_string()),
+            name: Some("b.txt".to_string()),
+            blob_path: None,
+            meta_json: Some("{\"before\":1}".to_string()),
+            created_at: 1,
+            attempts: 0,
+            last_error: None,
+            next_attempt_at: 0,
+        })
+        .unwrap();
+    assert_eq!(db.op_meta(id).unwrap().as_deref(), Some("{\"before\":1}"));
+    assert!(
+        db.update_op_meta(&uid("node").to_string(), OP_RENAME, "{\"after\":2}")
+            .unwrap()
+    );
+    assert_eq!(db.op_meta(id).unwrap().as_deref(), Some("{\"after\":2}"));
+    db.delete_op(id).unwrap();
+    assert_eq!(db.op_meta(id).unwrap(), None);
+}
+
 #[test]
 fn a_queued_trash_holds_its_name_until_it_lands() {
     let db = Db::open_in_memory().unwrap();
