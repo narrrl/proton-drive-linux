@@ -808,16 +808,6 @@ pub fn revision_changed(base: &Baseline, node: &Node) -> Option<String> {
     })
 }
 
-/// `base` as the revision it was made against, for [`revision_changed`].
-///
-/// A base with no revision id whose stamp is a landed create's placeholder
-/// (`placeholder`) was taken from that placeholder by a write released while
-/// the create landed: the release had taken its handle out of the tree, so the
-/// rebase onto the landed node missed it, and it queued after the queued writes
-/// were rebased. The placeholder's bytes are the ones the create sent, so the
-/// base is the revision the create sealed. Compared by its local mtime instead,
-/// the write was a conflict copy of the file's own create whenever the server
-/// stamped the create a second later than the placeholder.
 /// The base [`placeholder_base`] maps to the create's revision, for a create
 /// whose placeholder had the local mtime `placeholder_mtime` and which landed
 /// as `landed`. `None` when no write can have been based on the placeholder
@@ -839,6 +829,16 @@ pub fn placeholder_record(placeholder_mtime: i64, landed: &Node) -> Option<Basel
     })
 }
 
+/// `base` as the revision it was made against, for [`revision_changed`].
+///
+/// A base with no revision id whose stamp is a landed create's placeholder
+/// (`placeholder`) was taken from that placeholder by a write released while
+/// the create landed: the release had taken its handle out of the tree, so the
+/// rebase onto the landed node missed it, and it queued after the queued writes
+/// were rebased. The placeholder's bytes are the ones the create sent, so the
+/// base is the revision the create sealed. Compared by its local mtime instead,
+/// the write was a conflict copy of the file's own create whenever the server
+/// stamped the create a second later than the placeholder.
 pub fn placeholder_base(base: &Baseline, placeholder: Option<&Baseline>) -> Baseline {
     match placeholder {
         Some(created)
