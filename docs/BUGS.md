@@ -90,7 +90,6 @@ original wording.
 | [B263](#b263--a-mount-that-can-never-succeed-retries-every-5-s-and-tells-only-the-journal) | A mount that can never succeed retries every 5 s and tells only the journal | Errors no retry fixes back off like network errors |
 | [B262](#b262--watching-a-large-synced-folder-holds-up-the-sync-engine-and-a-failed-watch-is-never-retried) | Watching a large synced folder holds up the sync engine, and a failed watch is never retried | The first pass still waits for the watch; a failed watch is not shown in the app |
 | [B259](#b259--the-sync-engine-can-die-or-hang-and-nothing-shows-it-until-a-restart) | The sync engine can die or hang, and nothing shows it until a restart | No pass deadline; an ended engine is reported, not restarted; the trigger in #53 is not known |
-| [B199](#b199--a-stopped-share-stays-on-the-shared-by-me-page-for-minutes) | A stopped share stays on the Shared by me page for minutes | The share itself is not deleted; the SDK has no call for it |
 | [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount | `pin`, `unpin`, opening a file, thumbnails, uploads, sharing and versions |
 | [B72](#b72--pdfs-trash-never-returns) | `pdfs trash` never returns | The slowness of the first refresh is unmeasured |
 | [B71](#b71--conflict-sweep-is-not-production-ready-auto-trash-loop-crit-13) | Conflict sweep is not production-ready (auto-trash loop, CRIT-13) | Items 5 to 10 of the entry |
@@ -110,6 +109,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B199](#b199--a-stopped-share-stays-on-the-shared-by-me-page-for-minutes) | A stopped share stays on the Shared by me page for minutes |
 | [B313](#b313--a-change-on-drive-whose-apply-failed-was-skipped-when-it-came-back) | A change on Drive whose apply failed was skipped when it came back |
 | [B312](#b312--every-rescan-of-the-home-folder-rewrites-the-whole-local-index) | Every rescan of the home folder rewrites the whole local index |
 | [B311](#b311--suspend-fails-over-and-over-while-a-read-waits-on-the-network) | Suspend fails over and over while a read waits on the network |
@@ -3755,7 +3755,7 @@ both.
 
 ### B199 — A stopped share stays on the Shared by me page for minutes
 
-**Status:** Partly fixed. The share itself is still not deleted.
+**Status:** Fixed (unverified)
 **Found:** 2026-10-09, reported from the app: after **Stop Sharing**, the row stayed, and an
 older share showed with no people and no link.
 **Where:** `crates/pdfs-fuse/src/sharing.rs`, `Core::stop_sharing_for_uid` and
@@ -3764,7 +3764,7 @@ older share showed with no people and no link.
 **Repro:** Share a folder with a person, then choose **Stop Sharing…** on the Shared by me page.
 The row stays, now with "—" for people and link, until a reload some minutes later.
 
-**Cause.** The Rust SDK has no call that deletes a share. Stop Sharing removes the public link, the
+**Cause.** The Rust SDK had no call that deletes a share. Stop Sharing removes the public link, the
 invitations and the members one by one, and leaves an empty share behind. Drive deletes an empty
 share on its own, but only after a while, and until then `GET v2/volumes/{vid}/shares` still lists
 it. The JS SDK ends `unshareNode` with `DELETE drive/shares/{shareId}?Force=1` for exactly this
@@ -3772,10 +3772,15 @@ reason.
 
 **Fix.** The daemon leaves a share with no member, no invitation and no link out of the Shared by
 me listing, unless one of those lookups failed. The app also drops a stopped item from the page as
-soon as the request succeeds, before the confirming reload. Left: a `delete_share` call in
-`proton-drive-rs`, made at the end of `stop_sharing_for_uid`, so the share is really gone.
+soon as the request succeeds, before the confirming reload. Since proton-drive-rs 0.15.3,
+`stop_sharing` deletes the share with `unshare_node` (`DELETE shares/{sid}?Force=1`), members,
+invitations and link included, as the JS SDK does. Only if that fails does it remove the entries
+one by one, so the public link still comes down.
 
-**Test:** none automated; the listing needs a live account.
+**Test:** none automated; the listing needs a live account. On 2026-12-15, against a test
+account, through the SDK: a folder whose public link was removed was still listed as shared
+right after, and one stopped with `unshare_node` was not. The daemon's own path was not driven
+live.
 
 ---
 
