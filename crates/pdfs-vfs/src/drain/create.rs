@@ -4,6 +4,7 @@
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
+use crate::drain::revision::placeholder_record;
 use pdfs_core::control::{ActivityKind, TransferDirection};
 use pdfs_core::timestamp::now_secs;
 use pdfs_core::transfers::CountingReader;
@@ -642,7 +643,7 @@ impl<H: DrainHost> Drain<'_, H> {
             if let Some(e) = st.entries.get(&ino)
                 && node_revision_id(&e.node).is_none()
             {
-                placeholder.get_or_insert((e.node.modification_time, node_size(&e.node)));
+                placeholder.get_or_insert(e.node.modification_time);
             }
             let mut landed = node.clone();
             st.keep_open_write_size(ino, &mut landed);
@@ -694,20 +695,8 @@ impl<H: DrainHost> Drain<'_, H> {
         // below and queues after `rebaseline_pending` is caught by neither,
         // and an incomplete write does not chain onto our own revision. Its
         // base is the placeholder, whose bytes the create sent.
-        if let Some((mtime, size)) = placeholder
-            && mtime != remote.modification_time
-            && size == node_size(&remote)
-            && let Some(rev) = node_revision_id(&remote)
-        {
-            self.state.placeholders.lock().insert(
-                real.clone(),
-                Baseline {
-                    mtime,
-                    size,
-                    hash: None,
-                    revision_id: Some(rev),
-                },
-            );
+        if let Some(created) = placeholder.and_then(|mtime| placeholder_record(mtime, &remote)) {
+            self.state.placeholders.lock().insert(real.clone(), created);
         }
         self.rebase_open_writes(real, &remote);
         // A write carried over from the create was made against no revision at
