@@ -118,6 +118,9 @@ Schema: **52**, unchanged.
 - **A write during a file's first upload no longer becomes a conflict copy.** When a write was
   still open on a new file as its first upload finished, the write could be kept as
   `name (sync-conflict …)` beside the file instead of updating it (B310).
+- **A file deleted right after it was made no longer stays on Drive.** When the answer to the
+  file's upload was lost and Drive listed the new file a moment late, deleting it left the file
+  on Drive with its name and bytes (B315).
 
 ## [4.3.1] — 2026-12-11
 

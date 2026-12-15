@@ -7,8 +7,8 @@ use pdfs_core::batch;
 use pdfs_core::control::ActivityKind;
 use pdfs_drive::{node_size, parse_uid};
 use pdfs_store::db::{OP_RENAME, OP_REVISION, OP_TRASH, PendingOp};
-use proton_drive_rs::NodeKind;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
+use proton_drive_rs::{AvailableNameTarget, NodeKind};
 use tracing::{debug, error, info, warn};
 
 use super::{
@@ -17,6 +17,11 @@ use super::{
 };
 
 type DrainResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+/// How long after a create was sent its node may be missing from Drive's
+/// listings while Drive's name check already sees it
+/// ([`Drain::withdrawn_create_unlisted`]).
+pub const UNLISTED_CREATE_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl<H: DrainHost> Drain<'_, H> {
     /// Apply a queued trash to the remote.
@@ -46,6 +51,12 @@ impl<H: DrainHost> Drain<'_, H> {
                     }
                     self.invalidate_trash();
                     info!(%uid, %twin, name, "a withdrawn create had landed unanswered; trashed it");
+                }
+                None if self.withdrawn_create_unlisted(op)? => {
+                    return Err(format!(
+                        "the name {name:?} is taken on Drive, but no node under it is listed yet"
+                    )
+                    .into());
                 }
                 None => debug!(%uid, name, "withdrawn create never landed; trash op satisfied"),
             }
@@ -135,6 +146,81 @@ impl<H: DrainHost> Drain<'_, H> {
             }
         }
         Ok(None)
+    }
+
+    /// Whether a withdrawn create may have made a node that Drive does not list
+    /// yet. Drive lists a new node a moment after it answers the create, so
+    /// a create whose answer was lost, withdrawn soon after, found no twin in
+    /// the listing and left the node behind with the deleted file's name and
+    /// bytes. Drive's name check sees the node at once: while the name the
+    /// create was sent under is taken, and the create went out less than
+    /// [`UNLISTED_CREATE_WAIT`] ago, the trash waits for the listing.
+    ///
+    /// A name held by a listed node this mount knows, such as a file the user
+    /// made since, says nothing about the create, and after the wait a taken
+    /// name is someone else's: in both cases the trash is satisfied as before.
+    pub fn withdrawn_create_unlisted(&self, op: &PendingOp) -> DrainResult<bool> {
+        let targets = self.db.create_targets(op.id)?;
+        if targets.is_empty() {
+            return Ok(false);
+        }
+        let since = now_millis().saturating_sub(self.first_sent(op));
+        if since >= UNLISTED_CREATE_WAIT.as_millis() as i64 {
+            return Ok(false);
+        }
+        for (parent, name) in targets {
+            let Some(parent) = parse_uid(&parent) else {
+                continue;
+            };
+            match self.listed_holder(&parent, &name)? {
+                // A node this mount knows holds the name, such as a file the
+                // user made since: the name check says nothing about ours.
+                Some(true) => continue,
+                // Listed now, but not when the twin was looked for: the next
+                // attempt trashes it. Another device's node that holds the
+                // name says the create did not land under it: Drive keeps
+                // names unique in a folder, so there is nothing to wait for.
+                Some(false) => {
+                    if self.withdrawn_twin_in(op, &parent, &name)?.is_some() {
+                        return Ok(true);
+                    }
+                    continue;
+                }
+                None => {}
+            }
+            let free = self.host.block_on_bounded(self.drive.get_available_name(
+                &parent,
+                &name,
+                AvailableNameTarget::File,
+            ))?;
+            if free != name {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether a live node in `parent` is listed under `name`: `Some(true)`
+    /// for one this mount knows, being in its tree or trashed by it,
+    /// `Some(false)` for another, `None` for none.
+    fn listed_holder(&self, parent: &NodeUid, name: &str) -> DrainResult<Option<bool>> {
+        let uids = match self
+            .host
+            .block_on_bounded(self.drive.enumerate_folder_children_node_uids(parent))
+        {
+            Ok(uids) => uids,
+            Err(e) if is_gone(&e) => return Ok(Some(true)),
+            Err(e) => return Err(e.into()),
+        };
+        let children = self
+            .host
+            .block_on_bounded(self.drive.enumerate_nodes_light(&uids))?;
+        let hidden = self.writes.hidden();
+        let tree = self.tree();
+        Ok(children
+            .into_iter()
+            .find(|node| node.name == name && !node.trashed)
+            .map(|node| hidden.contains(&node.uid) || tree.by_uid.contains_key(&node.uid)))
     }
 
     /// The node in `parent` under `name` a withdrawn create made, if it is one
