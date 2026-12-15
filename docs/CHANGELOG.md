@@ -11,12 +11,6 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
-### Fixed
-
-- **No conflict copy for a file made under the name of one just deleted.** When the deleted file
-  had been renamed and the rename had not reached Drive yet, a new file under its old name landed
-  as `(sync-conflict …)` (B318).
-
 ## [4.4.0] — 2026-12-14
 
 Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:
@@ -124,6 +118,9 @@ Schema: **52**, unchanged.
 - **A write during a file's first upload no longer becomes a conflict copy.** When a write was
   still open on a new file as its first upload finished, the write could be kept as
   `name (sync-conflict …)` beside the file instead of updating it (B310).
+- **No conflict copy for a file made under the name of one just deleted.** When the deleted file
+  had been renamed and the rename had not reached Drive yet, a new file under its old name landed
+  as `(sync-conflict …)` (B318).
 
 ## [4.3.1] — 2026-12-11
 
