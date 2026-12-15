@@ -11,12 +11,6 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
-### Fixed
-
-- **Stop Sharing removes the share at once.** It now deletes the share itself, as Proton's own
-  apps do, instead of removing the link, invitations and members one by one and leaving an empty
-  share that Drive listed for minutes (B199).
-
 ## [4.4.0] — 2026-12-14
 
 Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:
@@ -106,6 +100,13 @@ Schema: **52**, unchanged.
 - **The Arch packages build with `libcrypto-awslc` installed.** aws-lc-sys linked the system
   library, whose symbols lack the `aws_lc_` prefix rustls calls, and the link failed. The
   PKGBUILDs now build the bundled copy.
+- **A restore proposes this computer's folders when another computer has the same name.** Two
+  computers left at the same hostname, such as a distribution's default, could each be offered
+  the other's local paths and modes. The proposal now goes by the machine id, and by the
+  hostname only when no profile carries this computer's id (B273).
+- **Stop Sharing removes the share at once.** It now deletes the share itself, as Proton's own
+  apps do, instead of removing the link, invitations and members one by one and leaving an empty
+  share that Drive listed for minutes (B199).
 
 ## [4.3.1] — 2026-12-11
 
