@@ -444,7 +444,9 @@ is taken, no node this mount knows holds it in the listing, and the create went 
 `UNLISTED_CREATE_WAIT` (60 s) ago, the trash fails and retries, and finds the node once it is
 listed. A name held by a node this mount knows, such as a file the user made since under the
 same name, says nothing about the create, and after the wait a taken name is someone else's: in
-both cases the trash is satisfied as before.
+both cases the trash is satisfied as before. So is a name held by a listed node of another device
+that the create would not have made: Drive keeps names unique in a folder, so the create did not
+land under it, and the trash does not wait out the minute for it.
 
 **Verified:** `sim::daemon::tests::a_file_deleted_after_its_create_lost_its_answer_leaves_drive_before_it_is_listed`
 fails without the fix and passes with it (3 of 3 each), and

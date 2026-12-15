@@ -177,8 +177,15 @@ impl<H: DrainHost> Drain<'_, H> {
                 // user made since: the name check says nothing about ours.
                 Some(true) => continue,
                 // Listed now, but not when the twin was looked for: the next
-                // attempt judges it.
-                Some(false) => return Ok(true),
+                // attempt trashes it. Another device's node that holds the
+                // name says the create did not land under it: Drive keeps
+                // names unique in a folder, so there is nothing to wait for.
+                Some(false) => {
+                    if self.withdrawn_twin_in(op, &parent, &name)?.is_some() {
+                        return Ok(true);
+                    }
+                    continue;
+                }
                 None => {}
             }
             let free = self.host.block_on_bounded(self.drive.get_available_name(
