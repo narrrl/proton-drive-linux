@@ -11,6 +11,11 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A mirror folder catches up as soon as the connection returns.** A change made on Drive whose
+  sync was cut off by a network drop waited up to two minutes after the reconnect.
+
 ## [4.4.0] — 2026-12-15
 
 Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:
