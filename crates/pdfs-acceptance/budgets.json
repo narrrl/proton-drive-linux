@@ -1,0 +1,21 @@
+{
+  "comment": "Request budgets per case: the most Drive calls of a kind a case may make on the account the suite runs as (`*` is all of them), and optionally how many may fail (`max_errors`). The calls a case causes are stable from run to run; event polling (enumerate_events, invalidate_caches_for_event, quota) runs on its own clock and adds a few, so `*` gets room for it. A case over its budget fails. Calibrate from the metrics of a passing run's report. Calibrated on 4.4.0, 2026-12-16: one edit made 7 to 12 calls (1 create, 1 revision, 5 enumerate_nodes), 50 small files 154 to 158 (50 creates, 102 enumerate_nodes). Cases without an entry have no budget.",
+  "cases": {
+    "perf: one edit, from the write to its revision on Drive": {
+      "max_calls": {
+        "*": 20,
+        "upload_file_from": 1,
+        "upload_new_revision_from": 1,
+        "enumerate_nodes": 6
+      }
+    },
+    "perf: 50 small files, from the writes to all uploaded": {
+      "max_calls": {
+        "*": 200,
+        "upload_file_from": 50,
+        "create_folder": 1,
+        "enumerate_nodes": 125
+      }
+    }
+  }
+}
