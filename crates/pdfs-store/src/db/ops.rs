@@ -672,7 +672,8 @@ impl Db {
     }
 
     /// Atomically replace every queued operation for `uid` and its queued
-    /// descendants with one remote trash intent.
+    /// descendants with one remote trash intent, under the name and folder
+    /// the node has on Drive: `name` unless a queued rename has yet to move it.
     ///
     /// Staged blob paths are returned only after the transaction commits. A
     /// failed trash insert therefore rolls the deletions back and leaves every
@@ -685,12 +686,38 @@ impl Db {
     ) -> Result<(i64, Vec<String>)> {
         let mut conn = self.durable()?;
         let tx = conn.transaction()?;
+        // A rename queued and not yet sent left the node on Drive under the
+        // name and in the folder it had before, and there it holds the name
+        // until the trash lands. Queued under its name here instead, the
+        // trash was not one a create or rename of that name waited for, and
+        // that op landed under a conflict name (`docs/BUGS.md` B318).
+        let lid = node_lid(&tx, uid)?;
+        let renamed: Option<String> = tx
+            .query_row(
+                &format!(
+                    "SELECT meta_json FROM pending_op WHERE {} AND kind = ?2
+                     ORDER BY id LIMIT 1",
+                    on_node(3)
+                ),
+                params![uid, OP_RENAME, lid],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        let on_drive = renamed
+            .and_then(|json| serde_json::from_str::<RenameMeta>(&json).ok())
+            .and_then(|meta| Some((meta.original_name?, meta.original_parent_uid)))
+            .filter(|(_, parent)| !parent.starts_with(&format!("{LOCAL_VOLUME}~")));
+        let (name, parent) = match &on_drive {
+            Some((name, parent)) => (name.as_str(), Some(parent.as_str())),
+            None => (name, None),
+        };
         let blobs = drop_doomed_ops(&tx, uid)?;
         tx.execute(
             "INSERT INTO pending_op
                (kind, uid, parent_uid, name, blob_path, meta_json, created_at, next_attempt_at)
-             VALUES (?1, ?2, NULL, ?3, NULL, NULL, ?4, 0)",
-            params![OP_TRASH, uid, name, created_at],
+             VALUES (?1, ?2, ?3, ?4, NULL, NULL, ?5, 0)",
+            params![OP_TRASH, uid, parent, name, created_at],
         )?;
         let id = tx.last_insert_rowid();
         fill_op_lids(&tx, id)?;

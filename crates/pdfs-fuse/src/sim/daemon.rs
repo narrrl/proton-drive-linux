@@ -1770,6 +1770,54 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_made_under_the_name_a_deleted_file_still_has_on_drive_is_not_a_conflict() {
+        // `a.txt` was renamed to `b.txt` and deleted before the rename went
+        // out, so on Drive it was still `a.txt`. The trash was queued under
+        // `b.txt`, the name the file had here, and a new `a.txt` found the name
+        // taken with no trash of ours to wait for: it landed under a conflict
+        // name. Seen in `one-client-wifi` seed 2, where the rename's answer was
+        // lost.
+        let drive = FakeDrive::new();
+        let dir = scratch("made-under-a-trashed-name");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        daemon.write_new(&mnt.join("a.txt"), b"old").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.pending().is_ok_and(|items| items.is_empty()) && drive.lookup("a.txt").is_some()
+        }));
+        let old = drive.lookup("a.txt").unwrap();
+
+        daemon.client.set_online(false);
+        std::fs::rename(mnt.join("a.txt"), mnt.join("b.txt")).unwrap();
+        std::fs::remove_file(mnt.join("b.txt")).unwrap();
+        let trash = daemon.client.hold_next_trash(&old);
+        daemon.client.set_online(true);
+        assert!(wait_until(Duration::from_secs(60), || trash.reached()));
+        daemon.write_new(&mnt.join("a.txt"), b"new").unwrap();
+        // Long enough for the create to be sent and find the name taken.
+        std::thread::sleep(Duration::from_secs(5));
+        drop(trash);
+
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.tree()
+                        == BTreeMap::from([(
+                            "a.txt".to_string(),
+                            Entry::File(Arc::new(b"new".to_vec())),
+                        )])
+            }),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_create_drive_lists_before_it_is_read_back_is_listed_once() {
         // The feed reported a new file while the drain still read it back, so
         // the folder was listed from Drive again, and the file came twice: as

@@ -108,6 +108,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B318](#b318--a-file-made-under-the-name-a-deleted-file-still-had-on-drive-got-a-conflict-name) | A file made under the name a deleted file still had on Drive got a conflict name |
 | [B267](#b267--a-key-failure-at-a-start-from-a-warm-cache-shows-as-offline-for-good) | A key failure at a start from a warm cache shows as offline for good |
 | [B310](#b310--a-write-soon-after-a-create-landed-was-kept-as-a-conflict-copy-of-it) | A write soon after a create landed was kept as a conflict copy of it |
 | [B273](#b273--a-restore-proposes-another-computers-paths-when-the-two-share-a-hostname) | A restore proposes another computer's paths when the two share a hostname |
@@ -417,6 +418,34 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B318 — A file made under the name a deleted file still had on Drive got a conflict name
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-15, replaying `one_client_on_a_slow_link` (`one-client-wifi`) seed 2, 2 runs
+in 147: a rename of `a.txt` to `e.md` lost its answer and did not land, the file was then
+replaced, and a rename of another file to `a.txt` logged `rename target name is taken; using a
+conflict name`.
+**Where:** `Db::replace_ops_with_trash` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** Rename `a.txt` to `b.txt` and delete it before the rename goes out, then make a new
+`a.txt` while the trash waits. The new file lands as `a (sync-conflict …).txt`.
+`sim::daemon::tests::a_file_made_under_the_name_a_deleted_file_still_has_on_drive_is_not_a_conflict`
+holds the trash: it failed 2 of 2 runs on `main`.
+
+**Cause.** A delete, or a rename over the file, replaces the file's queued ops with a trash, and
+the trash was queued under the name the file had in the mount. The rename it replaced had not
+reached Drive, so there the file still had its old name and folder. A create or rename that
+wanted that name asks whether a queued trash of ours holds it (`Drain::name_is_held`); none did
+by that name, so it did not wait, and took a conflict name.
+
+**Fix.** When a queued rename of the file has yet to land, the trash is queued under the name
+and in the folder the rename recorded as the file's place on Drive (`RenameMeta`). The op that
+wants the name then waits for the trash.
+
+**Verified:** the sim test above, with the fix: see the pull request.
+
+---
 
 ### B313 — A change on Drive whose apply failed was skipped when it came back
 
