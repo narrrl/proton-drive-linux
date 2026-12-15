@@ -592,13 +592,11 @@ impl<H: DrainHost> Drain<'_, H> {
                 warn!(%uid, error = %e,
                       "refreshing metadata after an upload failed; \
                        the next write to this file may conflict with itself");
-                match staged_sha1(blob) {
-                    Ok(sha) => {
-                        note_sealed_unread(&self.state.sealed_unread, uid, sha);
-                    }
-                    // The bytes of an earlier upload noted here may still be
-                    // the ones Drive holds: kept (`docs/BUGS.md` B320).
-                    Err(_) => {}
+                // A blob that cannot be hashed leaves the bytes of an earlier
+                // upload noted here, which may still be the ones Drive holds
+                // (`docs/BUGS.md` B320).
+                if let Ok(sha) = staged_sha1(blob) {
+                    note_sealed_unread(&self.state.sealed_unread, uid, sha);
                 }
                 // No newer write took over, so the tree's stamp is this upload's.
                 if self.pending_blob(uid).as_deref() == Some(blob) {
@@ -900,10 +898,13 @@ pub fn note_sealed_unread(
 pub const SEALED_UNREAD_KEPT: usize = 8;
 
 /// Whether Drive itself refused the request (HTTP 4xx): it answered, so the
-/// request made nothing there. A lost answer, a timeout or a 5xx from a
-/// gateway may have come after Drive made the revision.
+/// request made nothing there. A lost answer, a timeout (408 included, which
+/// is how a request that never got an answer reports) or a 5xx from a gateway
+/// may have come after Drive made the revision.
 fn drive_refused(e: &ProtonError) -> bool {
-    matches!(e, ProtonError::Api(api) if (400..500).contains(&api.http_status))
+    !pdfs_drive::is_network_error(e)
+        && matches!(e, ProtonError::Api(api)
+            if (400..500).contains(&api.http_status) && api.http_status != 408)
 }
 
 /// Whether a queued write that found the remote moved on ([`revision_changed`]
@@ -971,6 +972,13 @@ mod tests {
     fn only_a_refusal_says_an_upload_did_not_land() {
         assert!(drive_refused(&api(400)));
         assert!(drive_refused(&api(422)));
+        assert!(!drive_refused(&api(408)));
+        assert!(!drive_refused(&ProtonError::Api(ProtonApiError {
+            code: ResponseCode::RequestTimeout,
+            http_status: 400,
+            message: String::new(),
+            details: None,
+        })));
         assert!(!drive_refused(&api(500)));
         assert!(!drive_refused(&api(504)));
     }
