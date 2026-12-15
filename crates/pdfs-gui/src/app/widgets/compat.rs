@@ -359,6 +359,11 @@ mod tests {
     /// Needs a display and libadwaita 1.8; passes trivially without either.
     #[test]
     fn newer_widgets_build_by_class_name() {
+        // GTK would set the locale of the whole test process from the
+        // environment, under tests that format text in parallel.
+        if !gtk4::is_initialized() {
+            gtk4::disable_setlocale();
+        }
         if adw::init().is_err() || !has_adw_1_8() {
             return;
         }
