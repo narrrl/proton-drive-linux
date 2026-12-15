@@ -108,6 +108,16 @@ Schema: **52**, unchanged.
 - **Stop Sharing removes the share at once.** It now deletes the share itself, as Proton's own
   apps do, instead of removing the link, invitations and members one by one and leaving an empty
   share that Drive listed for minutes (B199).
+- **A restore proposes this computer's folders when another computer has the same name.** Two
+  computers left at the same hostname, such as a distribution's default, could each be offered
+  the other's local paths and modes. The proposal now goes by the machine id, and by the
+  hostname only when no profile carries this computer's id (B273).
+- **Stop Sharing removes the share at once.** It now deletes the share itself, as Proton's own
+  apps do, instead of removing the link, invitations and members one by one and leaving an empty
+  share that Drive listed for minutes (B199).
+- **A write during a file's first upload no longer becomes a conflict copy.** When a write was
+  still open on a new file as its first upload finished, the write could be kept as
+  `name (sync-conflict …)` beside the file instead of updating it (B310).
 
 ## [4.3.1] — 2026-12-11
 

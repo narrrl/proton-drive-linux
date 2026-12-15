@@ -68,10 +68,10 @@ original wording.
 
 | Entry | Title | What is left |
 |---|---|---|
-| [B310](#b310--a-write-soon-after-a-create-landed-was-kept-as-a-conflict-copy-of-it) | A write soon after a create landed was kept as a conflict copy of it | Cause not found; seen once in CI |
 | [B307](#b307--a-write-in-the-echoes-simulation-can-wait-20-s-for-a-drive-call-that-never-answers) | A write in the echoes simulation can wait 20 s for a Drive call that never answers | Cause not found; seen once in CI |
 | [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy | Cause not found; seen once in CI |
 | [B273](#b273--a-restore-proposes-another-computers-paths-when-the-two-share-a-hostname) | A restore proposes another computer's paths when the two share a hostname | Not fixed |
+| [B267](#b267--a-key-failure-at-a-start-from-a-warm-cache-shows-as-offline-for-good) | A key failure at a start from a warm cache shows as offline for good | Not fixed |
 | [B134](#b134--a-file-deleted-online-while-the-drain-checks-its-write-is-kept-as-a-conflict-copy) | A file deleted online while the drain checks its write is kept as a conflict copy | Only with `local_first` off |
 | [B91](#b91--the-daemon-hung-overnight-and-nothing-could-say-what-it-was-waiting-on) | The daemon hung overnight, and nothing could say what it was waiting on | The cause is not diagnosed; the daemon now reports where it is stuck and is restarted |
 | [B67](#b67--fresh-state-restore-can-silently-select-a-new-device-high-22) | Fresh-state restore can silently select a new device (HIGH-22) | An ambiguous device after a loss of local state is not asked about |
@@ -109,6 +109,8 @@ a live account since.
 | Entry | Title |
 |---|---|
 | [B267](#b267--a-key-failure-at-a-start-from-a-warm-cache-shows-as-offline-for-good) | A key failure at a start from a warm cache shows as offline for good |
+| [B310](#b310--a-write-soon-after-a-create-landed-was-kept-as-a-conflict-copy-of-it) | A write soon after a create landed was kept as a conflict copy of it |
+| [B273](#b273--a-restore-proposes-another-computers-paths-when-the-two-share-a-hostname) | A restore proposes another computer's paths when the two share a hostname |
 | [B199](#b199--a-stopped-share-stays-on-the-shared-by-me-page-for-minutes) | A stopped share stays on the Shared by me page for minutes |
 | [B313](#b313--a-change-on-drive-whose-apply-failed-was-skipped-when-it-came-back) | A change on Drive whose apply failed was skipped when it came back |
 | [B312](#b312--every-rescan-of-the-home-folder-rewrites-the-whole-local-index) | Every rescan of the home folder rewrites the whole local index |
@@ -516,7 +518,7 @@ system bus. Not yet checked: a real suspend with reads in flight.
 
 ### B310 — A write soon after a create landed was kept as a conflict copy of it
 
-**Status:** Open
+**Status:** Fixed (unverified)
 **Found:** 2026-11-28, CI on `main` at `d79c26f`
 ([run](https://github.com/narrrl/proton-drive-linux/actions/runs/46152926170), artifact
 `simulation-diagnostics`): `one_client_on_a_good_link` seed 5. `e.md` was created with 28
@@ -535,8 +537,24 @@ base to the create's revision, but only while the `placeholders` entry exists. E
 still had the placeholder's stamp, or the entry was gone or never written. The log does not say
 which.
 
-**Fix.** Not done. A debug log of a failing run would show the write open's base
-(`write open took the base the file has now`) and whether adoption saw a placeholder.
+**Reproduced** on 2026-12-15 with `one-client-echoes` seed 1, which shows the same symptom
+(B275 recorded it on 2026-11-19), at about one run in a hundred with six copies running side by
+side. The debug log of a failing run: a write opened `c.bin` over the placeholder (23 bytes,
+local mtime …349) and grew it to 60 bytes. The create landed 30 ms later, stamped …350, and no
+`rebased open write handle` line followed, so the release had already taken its handle out of
+the tree. The write queued 17 ms after that, based on the placeholder, and was kept as a
+conflict copy. The `placeholders` entry had never been written.
+
+**Cause.** `adopt_real_uid` took the placeholder's size from the tree, after the open write had
+grown it to 60 bytes. The entry is written only when that size equals what the create sent
+(23), so no entry was written, and `placeholder_base` had nothing to map the write's base to.
+
+**Fix.** `placeholder_record` records the placeholder's mtime with the size the create sent,
+`node_size` of the landed node, whatever the tree says by then.
+
+**Verified:** `drain::tests::the_placeholder_record_has_the_size_the_create_sent`. Seven loops of
+`one-client-echoes` seed 1 and `one-client-wifi` seed 2: before the fix, 6 failures in 646 runs,
+all of them this conflict. After it, 0 failures in 1669 runs, 2026-12-15.
 
 ---
 
@@ -1764,7 +1782,7 @@ that is gone and still named is a real failure and still returns EIO.
 
 ### B273 — A restore proposes another computer's paths when the two share a hostname
 
-**Status:** Open
+**Status:** Fixed (unverified)
 **Found:** 2026-10-31, code audit after issue #46.
 **Where:** `saved_folder` in `crates/pdfs-core/src/profile.rs`
 
@@ -1775,8 +1793,14 @@ path and mode come from whichever of the two profiles is found first, not from t
 **Cause.** `saved_folder` prefers the profile whose `hostname` matches. The machine id that
 B252 added tells computers apart, but this lookup does not use it.
 
-**Fix.** Not done. Match on the machine id first, then fall back to the hostname for profiles
-written before it existed.
+**Fix.** `saved_folder` takes this computer's machine id and prefers the profile written
+under it. Without one, it takes the newest profile from a machine with this hostname, which is
+still right for a profile from before machine ids, and for this computer after its local state
+was lost (the id is local and random, so a reinstall gets a new one). Then, as before, the newest
+profile that has the folder.
+
+**Verified:** `profile::tests::computers_that_share_a_hostname_are_told_apart_by_machine_id`
+fails without the fix and passes with it, 2026-12-15.
 
 ---
 

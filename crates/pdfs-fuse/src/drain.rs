@@ -72,7 +72,9 @@ mod tests {
     use super::*;
     use pdfs_core::Access;
     use pdfs_store::db::Db;
-    use pdfs_vfs::drain::revision::{is_own_self_supersede, placeholder_base, revision_changed};
+    use pdfs_vfs::drain::revision::{
+        is_own_self_supersede, placeholder_base, placeholder_record, revision_changed,
+    };
     use pdfs_vfs::drain::{adoptable, held_by_queued_change, holds_bytes};
     use pdfs_vfs::open::WriteHandle;
     use proton_drive_rs::NodeKind;
@@ -761,6 +763,25 @@ mod tests {
         assert_eq!(placeholder_base(&other, Some(&created)), other);
         let revised = baseline(1_795_799_834, 28, Some("older"));
         assert_eq!(placeholder_base(&revised, Some(&created)), revised);
+    }
+
+    /// B310: the write was open on the placeholder when the create landed, and
+    /// had grown it from 23 bytes to 60. The record of what the create sent
+    /// took the tree's 60, matched no base, and the write was a conflict copy
+    /// of its own create.
+    #[test]
+    fn the_placeholder_record_has_the_size_the_create_sent() {
+        let landed = file_node(1_797_309_350, 23, Some("rev-create"));
+        let created = placeholder_record(1_797_309_349, &landed).expect("a record");
+        assert_eq!(created, baseline(1_797_309_349, 23, Some("rev-create")));
+        let base = placeholder_base(&baseline(1_797_309_349, 23, None), Some(&created));
+        assert_eq!(revision_changed(&base, &landed), None);
+        // Drive kept the stamp: the rebase sees every write, no record needed.
+        assert_eq!(placeholder_record(1_797_309_350, &landed), None);
+        assert_eq!(
+            placeholder_record(1_797_309_349, &file_node(1, 23, None)),
+            None
+        );
     }
 
     /// The reported shape (docs/BUGS.md B113): a downloader creates a file
