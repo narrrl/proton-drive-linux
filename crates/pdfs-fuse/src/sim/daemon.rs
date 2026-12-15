@@ -3172,8 +3172,11 @@ mod tests {
         std::thread::sleep(Duration::from_millis(1100));
         daemon.client.drop_link_after_next_create();
         daemon.client.set_online(true);
+        // The create is on Drive a moment before the link goes down. Turning
+        // the link on in between left it down for good, and the write never
+        // landed.
         assert!(wait_until(Duration::from_secs(30), || {
-            drive.tree().get("f.txt").cloned() == file(b"first")
+            drive.tree().get("f.txt").cloned() == file(b"first") && !daemon.client.is_online()
         }));
         write_at(&path, 5, b" and second").unwrap();
         daemon.client.set_online(true);

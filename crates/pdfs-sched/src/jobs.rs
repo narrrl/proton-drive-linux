@@ -120,10 +120,13 @@ fn thread_cpu() -> Duration {
 mod tests {
     use super::*;
 
-    fn spin(for_at_least: Duration) {
-        let start = Instant::now();
+    /// Keep this thread busy until it has had `cpu` of CPU time. Counted in
+    /// CPU time, not wall time: on a loaded machine the thread shares a core,
+    /// and 30 ms of wall time can hold much less than 20 ms of CPU.
+    fn spin(cpu: Duration) {
+        let start = thread_cpu();
         let mut x = 0u64;
-        while start.elapsed() < for_at_least {
+        while thread_cpu().saturating_sub(start) < cpu {
             x = std::hint::black_box(x.wrapping_add(1));
         }
     }
@@ -141,7 +144,7 @@ mod tests {
         assert_eq!(report.len(), 1);
         let busy = &report[0];
         assert_eq!((busy.name, busy.runs), ("busy", 2));
-        assert!(busy.cpu >= Duration::from_millis(20), "{busy:?}");
+        assert!(busy.cpu >= Duration::from_millis(30), "{busy:?}");
         assert!(busy.wall >= Duration::from_millis(30), "{busy:?}");
         assert!(busy.longest_wall >= Duration::from_millis(30));
         assert!(busy.since_last.is_some());

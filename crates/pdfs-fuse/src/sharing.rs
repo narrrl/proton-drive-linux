@@ -18,7 +18,7 @@ use pdfs_store::cache::ContentCache;
 use proton_drive_rs::proton_sdk::crypto::VerificationStatus;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 use proton_drive_rs::{MemberRole, Node, NodeKind, ProtonDriveClient};
-use tracing::debug;
+use tracing::{debug, warn};
 
 use super::drive::DriveApi;
 use super::transfers::{CountingWriter, TransferRegistry};
@@ -368,15 +368,31 @@ impl Sharing {
             .map_err(|e| CoreError::from_api(&e, "remove public link"))
     }
 
-    /// Stop sharing the node `uid`: remove its public link, then every
-    /// external invitation, Proton invitation and member. The SDK has no call
-    /// that deletes a share outright, so this composes the per-entry ones.
+    /// Stop sharing the node `uid`: delete its share, with every member,
+    /// invitation and public link on it, as Proton's own clients do
+    /// (`unshare_node`). Removing those one by one left an empty share, which
+    /// Drive lists until it deletes it on its own minutes later (B199).
+    ///
+    /// If the share cannot be deleted, each entry is removed on its own, so the
+    /// public link still comes down.
+    pub(crate) fn stop_sharing(&self, uid: &NodeUid) -> CoreResult<StopSharingOutcome> {
+        match self.rt.block_on(self.client.unshare_node(uid)) {
+            Ok(()) => return Ok(StopSharingOutcome::default()),
+            Err(error) => {
+                warn!(%uid, %error, "deleting the share failed; removing its entries one by one");
+            }
+        }
+        self.remove_share_entries(uid)
+    }
+
+    /// Remove the public link of `uid`, then every external invitation, Proton
+    /// invitation and member.
     ///
     /// Each step runs even when an earlier one failed, so a single stuck
     /// member does not leave the public link up. The link goes first: it is the
     /// widest exposure. Only a failure to list what is there fails the whole
     /// request; a failed removal is counted in the outcome.
-    pub(crate) fn stop_sharing(&self, uid: &NodeUid) -> CoreResult<StopSharingOutcome> {
+    fn remove_share_entries(&self, uid: &NodeUid) -> CoreResult<StopSharingOutcome> {
         let mut outcome = StopSharingOutcome::default();
         let link = self
             .rt

@@ -4140,9 +4140,9 @@ dependencies = [
 
 [[package]]
 name = "proton-drive-rs"
-version = "0.15.1"
+version = "0.15.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9c7699e73081b3ff79d7e5aa6a895f5fd446c11316d997f01400692185b76d0c"
+checksum = "9a942f6d26df6d288d7dd0686ad51dd407fd30c75e5095cc277cf57d89d815e8"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4279,9 +4279,9 @@ dependencies = [
 
 [[package]]
 name = "proton-sdk"
-version = "0.15.1"
+version = "0.15.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b7f41503e934d19a6771ac80fdb93ba20ed44e1ca83d101ab5abf03e156eabed"
+checksum = "b2d07eee69e22ab02643c2ea38ff0f01ad7537794a55e7f71b1d706c2169e02f"
 dependencies = [
  "aes-gcm 0.11.1",
  "async-trait",
@@ -5001,9 +5001,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.156"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ff6772e1658675ee7446b4443a9723add91340a1081c4e31432767c910f7cc3"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",

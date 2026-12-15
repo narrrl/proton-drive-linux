@@ -11,14 +11,6 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
-### Fixed
-
-- **A Drive that cannot be opened no longer shows as offline.** When Proton answered at start
-  but My Files could not be opened, for example because a key does not decrypt, the mount came
-  up from the cache and said "offline" for good, on a working network. The app, the tray,
-  `pdfs status` and `pdfs diagnose` now show the error, and the journal logs it at the default
-  level. The daemon keeps trying and goes online once My Files opens (B267).
-
 ## [4.4.0] — 2026-12-14
 
 Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:
@@ -47,6 +39,9 @@ Schema: **52**, unchanged.
 
 ### Changed
 
+- **Folder keys unlock on every core.** proton-sdk and proton-drive-rs 0.15.4 unlock node keys on
+  the blocking pool on every path. Listing a tree that resolved many folders ran their unlocks one
+  after another on one core.
 - **The Axion build has its own repository.** `axion-drive-linux` packages (`.tar.gz`, `.deb`,
   `.rpm`, AppImage and the AUR's `axion-drive-linux-bin`) are released from
   [narrrl/axion-drive-linux](https://github.com/narrrl/axion-drive-linux), not from this
@@ -102,6 +97,17 @@ Schema: **52**, unchanged.
 - **No GTK warnings when opening History or Places.** History's rows sat directly in a list view,
   which Adwaita warns about once per row, and the stylesheet used a CSS property GTK does not
   have.
+- **The Arch packages build with `libcrypto-awslc` installed.** aws-lc-sys linked the system
+  library, whose symbols lack the `aws_lc_` prefix rustls calls, and the link failed. The
+  PKGBUILDs now build the bundled copy.
+- **A Drive that cannot be opened no longer shows as offline.** When Proton answered at start
+  but My Files could not be opened, for example because a key does not decrypt, the mount came
+  up from the cache and said "offline" for good, on a working network. The app, the tray,
+  `pdfs status` and `pdfs diagnose` now show the error, and the journal logs it at the default
+  level. The daemon keeps trying and goes online once My Files opens (B267).
+- **Stop Sharing removes the share at once.** It now deletes the share itself, as Proton's own
+  apps do, instead of removing the link, invitations and members one by one and leaving an empty
+  share that Drive listed for minutes (B199).
 
 ## [4.3.1] — 2026-12-11
 

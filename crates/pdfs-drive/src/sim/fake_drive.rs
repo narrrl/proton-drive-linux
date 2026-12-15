@@ -812,12 +812,21 @@ impl FakeClient {
         self.0.online.store(online, Ordering::SeqCst);
     }
 
+    /// Whether the link is up, as [`set_online`](Self::set_online) and
+    /// [`drop_link_after_next_create`](Self::drop_link_after_next_create)
+    /// left it.
+    pub fn is_online(&self) -> bool {
+        self.0.online.load(Ordering::SeqCst)
+    }
+
     pub fn set_faults(&self, faults: Faults) {
         *self.0.faults.lock() = faults;
     }
 
     /// Take the link down as soon as the next file create has been answered,
-    /// so whatever the daemon asks next goes unanswered.
+    /// so whatever the daemon asks next goes unanswered. The create is on
+    /// Drive a moment before the link goes down: a test that turns the link
+    /// back on waits for [`is_online`](Self::is_online) to say it went down.
     pub fn drop_link_after_next_create(&self) {
         self.0.drop_after_create.store(true, Ordering::SeqCst);
     }
