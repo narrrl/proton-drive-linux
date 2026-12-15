@@ -596,7 +596,28 @@ impl<H: DrainHost> Drain<'_, H> {
                 // upload noted here, which may still be the ones Drive holds
                 // (`docs/BUGS.md` B320).
                 if let Ok(sha) = staged_sha1(blob) {
-                    note_sealed_unread(&self.state.sealed_unread, uid, sha);
+                    note_sealed_unread(&self.state.sealed_unread, uid, sha.clone());
+                    // A newer write queued while this upload was on the wire
+                    // is based on the revision before it. Drive now holds this
+                    // upload, known only by its bytes, and the note above
+                    // lives only in memory: after a restart the write took
+                    // the upload for another device's and forked
+                    // (`docs/BUGS.md` B322). Its sidecar says so instead.
+                    if self
+                        .pending_blob(uid)
+                        .is_some_and(|pending| pending.as_path() != blob)
+                        && let Ok(sent) = std::fs::metadata(blob)
+                    {
+                        self.rebase_pending_onto(
+                            uid,
+                            Baseline {
+                                mtime: 0,
+                                size: sent.len(),
+                                hash: Some(sha),
+                                revision_id: None,
+                            },
+                        );
+                    }
                 }
                 // No newer write took over, so the tree's stamp is this upload's.
                 if self.pending_blob(uid).as_deref() == Some(blob) {
@@ -817,6 +838,25 @@ pub fn revision_changed(base: &Baseline, node: &Node) -> Option<String> {
                  (based on revision {base_rev}, remote now at {remote_rev})"
             )
         });
+    }
+    // A base known only by its bytes: an upload of ours that landed and was
+    // not read back, whose revision id and stamp Drive alone knows
+    // (`docs/BUGS.md` B322).
+    if base.revision_id.is_none()
+        && let Some(base_sha) = &base.hash
+        && let NodeKind::File {
+            content_sha1: Some(remote_sha),
+            ..
+        } = &node.kind
+    {
+        return (!base_sha.eq_ignore_ascii_case(remote_sha) || node_size(node) != base.size).then(
+            || {
+                format!(
+                    "the remote revision changed under the queued write \
+                     (based on the upload with SHA-1 {base_sha}, remote now holds {remote_sha})"
+                )
+            },
+        );
     }
     let (mtime, size) = (node.modification_time, node_size(node));
     (mtime != base.mtime || size != base.size).then(|| {

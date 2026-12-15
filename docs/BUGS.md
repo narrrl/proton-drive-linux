@@ -108,6 +108,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B322](#b322--a-write-queued-over-an-upload-that-was-not-read-back-forked-after-a-restart) | A write queued over an upload that was not read back forked after a restart |
 | [B321](#b321--a-mirror-folder-waited-two-minutes-after-a-reconnect-for-a-change-made-on-drive) | A mirror folder waited two minutes after a reconnect for a change made on Drive |
 | [B320](#b320--a-write-after-one-whose-answer-was-lost-was-a-conflict-copy-of-the-users-own-file) | A write after one whose answer was lost was a conflict copy of the user's own file |
 | [B319](#b319--a-partial-write-over-a-create-whose-read-back-failed-was-a-conflict-copy-of-it) | A partial write over a create whose read-back failed was a conflict copy of it |
@@ -424,6 +425,36 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B322 — A write queued over an upload that was not read back forked after a restart
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-15, `one_client_on_a_flaky_link` (`one-client-flaky`) seed 6 on `main` after
+#288, and 3 of the 10 seed-4 failures kept for B320: an upload logged `refreshing metadata after an
+upload failed`, the daemon restarted with a newer write of the file queued, and that write logged
+`queued write conflicts … based on revision rev2, remote now at rev6`.
+**Where:** `Drain::refresh_after_upload` and `revision_changed` in
+`crates/pdfs-vfs/src/drain/revision.rs`
+
+**Repro:** Write a file, hold its upload's read-back, write it again, lose the read-back, and
+restart before the newer write drains.
+`sim::daemon::tests::a_write_queued_over_an_upload_not_read_back_survives_a_restart` failed 5 of 5
+runs on `main`: Drive kept the upload's bytes and the newer write landed as `f (sync-conflict …).txt`.
+
+**Cause.** The newer write was queued while the upload was on the wire, so it is based on the
+revision before. When the read-back fails, only `DrainState::sealed_unread` says the revision Drive
+now holds is ours (B157), and that lives in memory. A restart forgot it, the write found a revision
+it did not know, and forked a copy of the user's own file.
+
+**Fix.** When the read-back fails and a newer write is queued, its sidecar is rebased onto the
+upload, in memory and in the database (`Drain::rebase_pending_onto`): the base is the upload's
+size and SHA-1, the only things known about the revision. `revision_changed` compares such a base,
+with no revision id, by the bytes Drive reports.
+
+**Verified:** the sim test above passes 20 of 20 with the fix; a unit test,
+`a_base_known_only_by_its_bytes_is_compared_by_them`, covers the comparison.
+
+---
 
 ### B321 — A mirror folder waited two minutes after a reconnect for a change made on Drive
 

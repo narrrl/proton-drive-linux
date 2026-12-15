@@ -11,6 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A file saved twice on a bad link no longer gets a conflict copy of itself after a restart.**
+  When the first save reached Drive but could not be confirmed, and the service restarted before
+  the second save went out, the second save was kept as `name (sync-conflict …)` (B322).
+
 ## [4.4.0] — 2026-12-15
 
 Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:

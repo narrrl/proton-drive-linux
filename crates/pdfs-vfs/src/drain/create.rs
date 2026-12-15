@@ -748,12 +748,21 @@ impl<H: DrainHost> Drain<'_, H> {
     /// restart. Best effort on the DB half; the in-memory half is what the
     /// immediate next write reads.
     pub fn rebaseline_pending(&self, uid: &NodeUid, sealed: &Node) -> bool {
-        let base = Baseline {
-            mtime: sealed.modification_time,
-            size: node_size(sealed),
-            hash: None,
-            revision_id: node_revision_id(sealed),
-        };
+        self.rebase_pending_onto(
+            uid,
+            Baseline {
+                mtime: sealed.modification_time,
+                size: node_size(sealed),
+                hash: None,
+                revision_id: node_revision_id(sealed),
+            },
+        )
+    }
+
+    /// Point a still-queued write of `uid` at `base`, in memory and in its
+    /// persisted sidecar ([`Self::rebaseline_pending`]), and report whether
+    /// there was one.
+    pub fn rebase_pending_onto(&self, uid: &NodeUid, base: Baseline) -> bool {
         let mut pending = self.writes.pending.lock();
         let Some(p) = pending.get_mut(uid) else {
             return false;
