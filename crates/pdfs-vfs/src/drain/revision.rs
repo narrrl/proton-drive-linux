@@ -367,6 +367,13 @@ impl<H: DrainHost> Drain<'_, H> {
         let mut meta: StagedWrite = serde_json::from_str(op.meta_json.as_deref().unwrap_or(""))?;
         let uid = parse_uid(&meta.uid).ok_or("staged write has an unparseable uid")?;
 
+        // Our last upload of the file has landed, but until it is read back
+        // its revision is not known to be ours, and this write, based on the
+        // one before, would take it for another device's and fork a conflict
+        // copy of the user's own file.
+        if self.state.reading_back.lock().contains(&uid) {
+            return Err(super::read_back_pending());
+        }
         if let Some(reason) = self.revision_conflict(&uid, &meta, &blob)? {
             // Trashing the file from the mount drops its queued write, but not
             // from under a worker already holding it. That worker then finds the
@@ -469,6 +476,8 @@ impl<H: DrainHost> Drain<'_, H> {
         // restored after a crash would re-send a revision this daemon has not
         // yet recorded as its own, and come back as a conflict copy.
         let _landing = LandingUpload::begin(&self.state.landing_uploads);
+        // Before the op goes, which makes the next write to the file due.
+        let _reading_back = ReadingBack::begin(&self.state.reading_back, &uid);
         // Retire the op before dropping the blob: a crash between the two leaves
         // an orphaned file (harmless), whereas the reverse would leave a queued
         // op pointing at nothing.
@@ -868,4 +877,31 @@ pub fn is_own_self_supersede(
     own_rev: Option<&str>,
 ) -> bool {
     complete && remote_rev.is_some() && remote_rev == own_rev
+}
+
+/// A file in [`DrainState::reading_back`](crate::drain::DrainState) while this
+/// lives: from before its upload's op is retired until the read-back has
+/// recorded the revision, on every path out of the drain (`docs/BUGS.md` B317).
+struct ReadingBack<'a> {
+    files: &'a parking_lot::Mutex<std::collections::HashSet<NodeUid>>,
+    uid: NodeUid,
+}
+
+impl<'a> ReadingBack<'a> {
+    fn begin(
+        files: &'a parking_lot::Mutex<std::collections::HashSet<NodeUid>>,
+        uid: &NodeUid,
+    ) -> Self {
+        files.lock().insert(uid.clone());
+        Self {
+            files,
+            uid: uid.clone(),
+        }
+    }
+}
+
+impl Drop for ReadingBack<'_> {
+    fn drop(&mut self) {
+        self.files.lock().remove(&self.uid);
+    }
 }

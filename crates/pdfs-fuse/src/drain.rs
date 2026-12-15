@@ -213,6 +213,24 @@ mod tests {
         assert!(!waits_for_name(&std::io::Error::other("disk")));
     }
 
+    /// A write waiting for its file's read-back is retried after the shortest
+    /// wait, not the doubling backoff of a failure (B317), and is no name wait.
+    #[test]
+    fn a_write_waiting_for_its_read_back_is_retried_soon() {
+        use pdfs_vfs::drain::{DRAIN_BACKOFF_MIN, read_back_pending};
+        let e = read_back_pending();
+        assert!(waits_for_read_back(e.as_ref()));
+        assert!(!waits_for_name(e.as_ref()));
+        assert!(!waits_for_read_back(&std::io::Error::other("disk")));
+        assert!(!waits_for_read_back(
+            held_by_queued_change("c.bin").as_ref()
+        ));
+        assert_eq!(
+            drain_backoff(5, waits_for_read_back(e.as_ref()), 7),
+            DRAIN_BACKOFF_MIN
+        );
+    }
+
     #[test]
     fn a_parked_create_is_dropped_only_once_its_file_is_gone_and_closed() {
         let now = PARK_EXPIRY_MS * 10;
