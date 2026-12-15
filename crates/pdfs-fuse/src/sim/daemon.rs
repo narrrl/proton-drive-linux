@@ -3291,6 +3291,47 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_partial_write_over_a_create_whose_read_back_failed_is_not_a_conflict() {
+        // As above, but the write does not cover the file and its bytes are
+        // not cached, so it is queued incomplete. Finishing the adoption
+        // rebased the queued write onto the create's revision in the
+        // database, but the drain went on with the op as it had read it
+        // before, still based on the file as it was made here. An incomplete
+        // write cannot be taken for a chain onto our own revision, so it
+        // landed as a conflict copy (B319). Seen in `one-client-wifi` seed 2.
+        let drive = FakeDrive::new();
+        let dir = scratch("unadopted-partial");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let file = |bytes: &[u8]| Some(Entry::File(Arc::new(bytes.to_vec())));
+        let path = daemon.mountpoint.join("f.txt");
+
+        daemon.client.set_online(false);
+        std::fs::write(&path, b"first").unwrap();
+        std::thread::sleep(Duration::from_millis(1100));
+        daemon.client.drop_link_after_next_create();
+        daemon.client.set_online(true);
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.tree().get("f.txt").cloned() == file(b"first") && !daemon.client.is_online()
+        }));
+        daemon.request(&Request::PurgeCache).unwrap();
+        write_at(&path, 1, b"I").unwrap();
+        daemon.client.set_online(true);
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.tree().get("f.txt").cloned() == file(b"fIrst")
+            }),
+            "{:?}",
+            drive.tree()
+        );
+        assert_eq!(drive.tree().len(), 1, "{:?}", drive.tree());
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_write_after_a_restart_over_a_create_never_read_back_is_not_a_conflict() {
         // The create landed and the link went down before it was read back,
         // then the daemon restarted. What was to read it back did not outlive

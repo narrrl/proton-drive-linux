@@ -35,9 +35,12 @@ impl<H: DrainHost> Drain<'_, H> {
     /// queued over it is based on that rather than on what Drive holds. Sent
     /// so, the write found our own create's revision in its way and landed as
     /// a conflict copy (`docs/BUGS.md` B143).
-    pub fn finish_adoption(&self, op: &PendingOp) -> DrainResult<()> {
+    ///
+    /// Returns whether it adopted the node, which can rebase `op` itself onto
+    /// what Drive holds (`rebaseline_pending`): the caller reads it again.
+    pub fn finish_adoption(&self, op: &PendingOp) -> DrainResult<bool> {
         let Some(real) = parse_uid(&op.uid) else {
-            return Ok(());
+            return Ok(false);
         };
         let local = match self.state.unadopted.lock().get(&real).cloned() {
             Some(local) => local,
@@ -45,15 +48,16 @@ impl<H: DrainHost> Drain<'_, H> {
             // stand-in: the row is under the real uid by then. A file as it was
             // made here has no revision of Drive's (`docs/BUGS.md` B182).
             None if op.kind == OP_REVISION && self.never_read_back(&real) => real.clone(),
-            None => return Ok(()),
+            None => return Ok(false),
         };
         // A node gone since is the op's to deal with.
-        if self.fetch_node_remote(&real)?.is_some() {
+        let adopted = self.fetch_node_remote(&real)?.is_some();
+        if adopted {
             self.adopt_real_uid(&local, &real, |_| {})?;
         }
         self.state.unadopted.lock().remove(&real);
         debug!(%local, %real, "adopted a landed create");
-        Ok(())
+        Ok(adopted)
     }
 
     /// Whether the tree has the file `real` as it was made here: its create
