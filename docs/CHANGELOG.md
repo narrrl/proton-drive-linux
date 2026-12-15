@@ -11,6 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Stop Sharing removes the share at once.** It now deletes the share itself, as Proton's own
+  apps do, instead of removing the link, invitations and members one by one and leaving an empty
+  share that Drive listed for minutes (B199).
+
 ## [4.4.0] — 2026-12-14
 
 Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:
