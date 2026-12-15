@@ -331,7 +331,8 @@ jobs:
           merge-multiple: true
 
       # The release notes are this version's section of the changelog, from its
-      # heading up to the next one.
+      # heading up to the next one. GitHub appends the merged pull requests and
+      # names first-time contributors under it.
       - name: Extract release notes
         run: |
           version="${GITHUB_REF_NAME#v}"
@@ -348,6 +349,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           body_path: release-notes.md
+          generate_release_notes: true
           files: |
             *.deb
             *.tar.gz
