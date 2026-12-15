@@ -109,6 +109,10 @@ a live account since.
 | Entry | Title |
 |---|---|
 | [B319](#b319--a-partial-write-over-a-create-whose-read-back-failed-was-a-conflict-copy-of-it) | A partial write over a create whose read-back failed was a conflict copy of it |
+| [B318](#b318--a-file-made-under-the-name-a-deleted-file-still-had-on-drive-got-a-conflict-name) | A file made under the name a deleted file still had on Drive got a conflict name |
+| [B317](#b317--a-write-while-the-last-upload-was-read-back-landed-as-a-conflict-copy-of-itself) | A write while the last upload was read back landed as a conflict copy of itself |
+| [B315](#b315--a-file-deleted-while-its-unanswered-create-was-still-unlisted-stayed-on-drive) | A file deleted while its unanswered create was still unlisted stayed on Drive |
+| [B316](#b316--a-simulation-killed-mid-request-leaves-a-stuck-process-that-stops-the-machine-suspending) | A simulation killed mid-request leaves a stuck process that stops the machine suspending |
 | [B267](#b267--a-key-failure-at-a-start-from-a-warm-cache-shows-as-offline-for-good) | A key failure at a start from a warm cache shows as offline for good |
 | [B310](#b310--a-write-soon-after-a-create-landed-was-kept-as-a-conflict-copy-of-it) | A write soon after a create landed was kept as a conflict copy of it |
 | [B273](#b273--a-restore-proposes-another-computers-paths-when-the-two-share-a-hostname) | A restore proposes another computer's paths when the two share a hostname |
@@ -443,6 +447,125 @@ revision; one that does not cannot, because its gaps refer to the base, and it f
 revision's sidecar again (`Db::op_meta`) before sending it.
 
 **Verified:** the sim test above, with the fix: see the pull request.
+### B318 — A file made under the name a deleted file still had on Drive got a conflict name
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-15, replaying `one_client_on_a_slow_link` (`one-client-wifi`) seed 2, 2 runs
+in 147: a rename of `a.txt` to `e.md` lost its answer and did not land, the file was then
+replaced, and a rename of another file to `a.txt` logged `rename target name is taken; using a
+conflict name`.
+**Where:** `Db::replace_ops_with_trash` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** Rename `a.txt` to `b.txt` and delete it before the rename goes out, then make a new
+`a.txt` while the trash waits. The new file lands as `a (sync-conflict …).txt`.
+`sim::daemon::tests::a_file_made_under_the_name_a_deleted_file_still_has_on_drive_is_not_a_conflict`
+holds the trash: it failed 2 of 2 runs on `main`.
+
+**Cause.** A delete, or a rename over the file, replaces the file's queued ops with a trash, and
+the trash was queued under the name the file had in the mount. The rename it replaced had not
+reached Drive, so there the file still had its old name and folder. A create or rename that
+wanted that name asks whether a queued trash of ours holds it (`Drain::name_is_held`); none did
+by that name, so it did not wait, and took a conflict name.
+
+**Fix.** When a queued rename of the file has yet to land, the trash is queued under the name
+and in the folder the rename recorded as the file's place on Drive (`RenameMeta`). The op that
+wants the name then waits for the trash. A stand-in for a file not yet on Drive keeps no folder,
+as before. A trash that names a folder is not one of that folder's queued ops: deleting the
+folder later keeps it, so a file whose rename did land, unanswered, still leaves Drive.
+
+**Verified:** the sim test above, with the fix: see the pull request.
+### B317 — A write while the last upload was read back landed as a conflict copy of itself
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-15, replaying `one_client_on_a_slow_link` (`one-client-wifi`) seed 2: `a.txt`
+was written again while its last upload landed, and the drain kept the new bytes as `a
+(sync-conflict …).txt` with the reason "based on revision rev20, remote now at rev21". rev21 was
+the daemon's own upload, whose read-back waited on a lost answer.
+**Where:** `Drain::drain_revision` in `crates/pdfs-vfs/src/drain/revision.rs`
+
+**Repro:** Write a file, and write it again while the first upload is being read back. The second
+write lands as a conflict copy, and the file keeps the first write's bytes.
+`sim::daemon::tests::a_write_while_the_last_upload_is_read_back_is_not_a_conflict` holds the
+read-back: 2 of 3 runs failed on `main`.
+
+**Cause.** The drain retires an upload's op before it reads the node back, so that a crash in
+between cannot send the revision twice. Retiring it makes the next write to the file due, and
+that write can go out while the read-back is still on the wire. The revision Drive now holds is
+then neither recorded as ours (`own_sealed_rev`, B70) nor noted as ours but unread
+(`sealed_unread`, B157), so the write's conflict check takes it for another device's.
+
+**Fix.** The drain notes the file as being read back before it retires the op, and stops noting
+it once the read-back has recorded the revision, or failed and noted it as unread, on every path
+out (`ReadingBack`). A write to a file being read back waits (`ReadBackPending`) and is retried
+after the shortest wait, as one waiting for a held name is, not after a failure's doubling
+backoff, and finds the revision recorded as ours.
+
+**Verified:** the sim test above, with the fix: see the pull request.
+### B315 — A file deleted while its unanswered create was still unlisted stayed on Drive
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-15, replaying `one_client_on_a_slow_link` (`one-client-wifi`) seed 2 in seven
+loops side by side: 5 failures in 116 runs, each `liveness: the queues did not drain within
+30s` with `b.txt: only in Drive`.
+**Where:** `Drain::drain_trash` and `Drain::withdrawn_twin_in` in
+`crates/pdfs-vfs/src/drain/trash.rs`
+
+**Repro:** `b.txt` is created and deleted 12 ms later. The create's upload reaches Drive, but
+the answer is lost (`pending upload failed; will retry … no answer`). The trash the delete left
+runs 440 ms later and logs `withdrawn create never landed; trash op satisfied`. Drive keeps
+`b.txt` with the deleted file's bytes.
+
+**Cause.** B151 made the trash look for the node a withdrawn create may have made, but it looks
+in the folder listing, and Drive lists a new node a moment after it answers the create. The
+profile's listings lag by 800 ms; the trash looked after 440 ms, found nothing, and took the
+create for one that never landed.
+
+**Fix.** `Drain::withdrawn_create_unlisted`: when no twin is listed, the trash asks Drive's name
+check, which sees a new node at once, about each target the create was sent to. While the name
+is taken, no node this mount knows holds it in the listing, and the create went out less than
+`UNLISTED_CREATE_WAIT` (60 s) ago, the trash fails and retries, and finds the node once it is
+listed. A name held by a node this mount knows, such as a file the user made since under the
+same name, says nothing about the create, and after the wait a taken name is someone else's: in
+both cases the trash is satisfied as before. So is a name held by a listed node of another device
+that the create would not have made: Drive keeps names unique in a folder, so the create did not
+land under it, and the trash does not wait out the minute for it.
+
+**Verified:** `sim::daemon::tests::a_file_deleted_after_its_create_lost_its_answer_leaves_drive_before_it_is_listed`
+fails without the fix and passes with it (3 of 3 each), and
+`a_file_replaced_by_a_rename_after_its_create_lost_its_answer_leaves_drive` passes. The same seed
+in loops side by side: 5 of 116 runs left the file on Drive before; none of 246 after. A first
+version, which waited whenever the name was taken, held the trash for a minute when the user made
+a new file under the name (1 of 303 runs).
+### B316 — A simulation killed mid-request leaves a stuck process that stops the machine suspending
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-15, while replaying `one_client_on_a_slow_link` in eight loops side by side.
+Stopping the loops killed the test processes. Three of eight stayed behind as zombies, each with
+one thread in `D` state (`rename` → `fuse_lookup` → `fuse_chan_send`), and the laptop could no
+longer suspend: `Freezing user space processes failed after 20.002 seconds (3 tasks refusing to
+freeze)`. Only a reboot or writing the connections' `abort` files cleared them. A loop that kills
+a running simulation at a random moment left a thread behind 2 times in 18.
+**Where:** `Daemon::start` and `guard_from_outside` in `crates/pdfs-fuse/src/sim/daemon.rs`
+
+**Cause.** A simulation serves its mount and makes requests to it in one process. A request the
+kernel has sent is waited on uninterruptibly, even through `SIGKILL`. Killing the process takes
+the threads that would answer, but not the waiting one, and that thread keeps the process, and
+with it `/dev/fuse`, open. So the kernel never ends the connection. The threads that abort it in
+the test, `sim-lifetime` (after 20 minutes) and the teardown, die with the process. Any kill does
+it: a stopped test run, a CI timeout, `kill`.
+
+**Fix.** `Daemon::start` starts a guard outside the test process, in a process group of its own,
+which a signal to the test's group does not reach. While the mount is still there under its
+connection, the guard checks the test process each second. Once the process is gone, or only its
+zombie is left, the guard aborts the connection and lazily unmounts. The waiting thread then
+returns, and the process is reaped. The guard stops on its own when the daemon unmounts. It
+matches the mount by its device and its path, and the test process by its start time, so a
+reused connection id or pid leaves it alone.
+
+**Test:** `sim::daemon::tests::a_killed_simulation_leaves_no_thread_waiting_on_its_mount` starts a
+simulation in a child process, holds a listing there until the kernel has sent it, kills the
+child, and waits 10 s for it and its connection to go. Without the guard, it fails every time and
+then aborts the connection itself. With the guard, it passes.
 
 ---
 

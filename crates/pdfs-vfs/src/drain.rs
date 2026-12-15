@@ -10,7 +10,7 @@
 //! a Cloud Files host can run the same drain with its own link state, its own
 //! views and no kernel. See `docs/WINDOWS.md`, gap 6.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -188,6 +188,10 @@ pub struct DrainState {
     /// The SHA-1 of the last revision this daemon uploaded to a file and could
     /// not read back, so its revision id is not known (`docs/BUGS.md` B157).
     pub sealed_unread: Arc<Mutex<HashMap<NodeUid, String>>>,
+    /// Files whose upload has landed and is being read back: from when the
+    /// op is retired until the revision is recorded as ours, or as unread.
+    /// The next write to the file waits for it ([`ReadingBack`]).
+    pub reading_back: Arc<Mutex<HashSet<NodeUid>>>,
     /// The node an upload has just put on Drive, from when the drain lets go
     /// of its blob until the tree has the node (`docs/BUGS.md` B170).
     pub landed: Arc<Mutex<HashMap<NodeUid, Node>>>,
@@ -227,6 +231,7 @@ impl Default for DrainState {
             creating: Arc::new(Mutex::new(HashMap::new())),
             unadopted: Arc::new(Mutex::new(HashMap::new())),
             sealed_unread: Arc::new(Mutex::new(HashMap::new())),
+            reading_back: Arc::new(Mutex::new(HashSet::new())),
             landed: Arc::new(Mutex::new(HashMap::new())),
             placeholders: Arc::new(Mutex::new(HashMap::new())),
             upload_times: Arc::new(Mutex::new(HashMap::new())),
@@ -448,6 +453,26 @@ impl std::fmt::Display for NameHeld {
 }
 
 impl std::error::Error for NameHeld {}
+
+/// The error for a write to a file whose last upload is still being read
+/// back ([`ReadBackPending`]).
+pub fn read_back_pending() -> Box<dyn std::error::Error> {
+    Box::new(ReadBackPending)
+}
+
+/// A write waits for the read-back of the file's last upload, which ends in
+/// moments: retried soon, as a held name is, not after a doubling backoff
+/// (`docs/BUGS.md` B317).
+#[derive(Debug)]
+pub struct ReadBackPending;
+
+impl std::fmt::Display for ReadBackPending {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the last upload of this file is still being read back")
+    }
+}
+
+impl std::error::Error for ReadBackPending {}
 
 /// A move refused because the node, or a folder on either side of it, is in
 /// the trash: the user has to restore it first.

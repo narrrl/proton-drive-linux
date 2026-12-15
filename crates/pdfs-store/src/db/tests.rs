@@ -2932,6 +2932,106 @@ fn a_queued_trash_holds_its_name_until_it_lands() {
     );
 }
 
+/// Queue a rename of `node` from `from` in `from_parent` to `to` in
+/// `to_parent`, as `enqueue_rename` does for a rename not yet sent.
+fn queue_rename(db: &Db, node: &str, from_parent: &str, from: &str, to_parent: &str, to: &str) {
+    let meta = serde_json::to_string(&RenameMeta {
+        original_parent_uid: from_parent.to_string(),
+        original_name: Some(from.to_string()),
+    })
+    .unwrap();
+    db.enqueue_op(&PendingOp {
+        id: 0,
+        kind: OP_RENAME.to_string(),
+        uid: node.to_string(),
+        parent_uid: Some(to_parent.to_string()),
+        name: Some(to.to_string()),
+        blob_path: None,
+        meta_json: Some(meta),
+        created_at: 1,
+        attempts: 0,
+        last_error: None,
+        next_attempt_at: 0,
+    })
+    .unwrap();
+}
+
+/// A file renamed and then deleted before the rename went out is still under
+/// its old name and in its old folder on Drive. Its trash holds that name
+/// there, not the one it had here (B318).
+#[test]
+fn a_trash_replacing_an_unsent_rename_holds_the_name_the_node_has_on_drive() {
+    let db = Db::open_in_memory().unwrap();
+    db.upsert_node(&folder("root", None, "")).unwrap();
+    db.upsert_node(&folder("docs", Some("root"), "docs"))
+        .unwrap();
+    db.upsert_node(&file("moved", "root", "a.txt", 1)).unwrap();
+    let root = uid("root").to_string();
+    let docs = uid("docs").to_string();
+    let node = uid("moved").to_string();
+    queue_rename(&db, &node, &root, "a.txt", &docs, "b.txt");
+
+    db.replace_ops_with_trash(&node, "b.txt", 2).unwrap();
+
+    let ops = db.pending_ops().unwrap();
+    assert_eq!(ops.len(), 1, "{ops:?}");
+    assert_eq!(ops[0].kind, OP_TRASH);
+    assert_eq!(ops[0].name.as_deref(), Some("a.txt"));
+    assert_eq!(ops[0].parent_uid.as_deref(), Some(root.as_str()));
+    assert!(db.has_pending_trash_named("a.txt", Some(&root)).unwrap());
+    assert!(!db.has_pending_trash_named("b.txt", Some(&docs)).unwrap());
+}
+
+/// A stand-in for a file never created on Drive has no place there to keep:
+/// its trash is queued as before, without a folder, whatever rename it had.
+#[test]
+fn a_trash_of_a_stand_in_keeps_no_folder_from_its_rename() {
+    let db = Db::open_in_memory().unwrap();
+    let root = uid("root").to_string();
+    let docs = uid("docs").to_string();
+    let stand_in = "local~fresh".to_string();
+    queue_rename(&db, &stand_in, &root, "a.txt", &docs, "b.txt");
+
+    db.replace_ops_with_trash(&stand_in, "b.txt", 2).unwrap();
+
+    let ops = db.pending_ops().unwrap();
+    assert_eq!(ops.len(), 1, "{ops:?}");
+    assert_eq!(ops[0].kind, OP_TRASH);
+    assert_eq!(ops[0].name.as_deref(), Some("b.txt"));
+    assert_eq!(ops[0].parent_uid, None);
+}
+
+/// The trash of a file moved out of a folder here, but still in it on Drive,
+/// names that folder. Deleting the folder afterwards must not drop it as one
+/// of the folder's ops: had the rename landed after all, unanswered, the file
+/// would stay on Drive.
+#[test]
+fn a_folder_delete_keeps_the_trash_of_a_file_moved_out_of_it() {
+    let db = Db::open_in_memory().unwrap();
+    db.upsert_node(&folder("root", None, "")).unwrap();
+    db.upsert_node(&folder("old", Some("root"), "old")).unwrap();
+    db.upsert_node(&file("moved", "old", "a.txt", 1)).unwrap();
+    let root = uid("root").to_string();
+    let old = uid("old").to_string();
+    let node = uid("moved").to_string();
+    queue_rename(&db, &node, &old, "a.txt", &root, "a.txt");
+    db.replace_ops_with_trash(&node, "a.txt", 2).unwrap();
+
+    db.replace_ops_with_trash(&old, "old", 3).unwrap();
+
+    let mut trashed: Vec<String> = db
+        .pending_ops()
+        .unwrap()
+        .into_iter()
+        .filter(|op| op.kind == OP_TRASH)
+        .map(|op| op.uid)
+        .collect();
+    trashed.sort();
+    let mut want = vec![node, old];
+    want.sort();
+    assert_eq!(trashed, want);
+}
+
 /// A create that found its name held by a queued trash backed off. The trash
 /// landing frees the name, so the create is due at once instead of after the
 /// backoff; a parked create stays parked.
