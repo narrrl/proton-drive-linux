@@ -70,7 +70,6 @@ original wording.
 |---|---|---|
 | [B307](#b307--a-write-in-the-echoes-simulation-can-wait-20-s-for-a-drive-call-that-never-answers) | A write in the echoes simulation can wait 20 s for a Drive call that never answers | Cause not found; seen once in CI |
 | [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy | Cause not found; seen once in CI |
-| [B273](#b273--a-restore-proposes-another-computers-paths-when-the-two-share-a-hostname) | A restore proposes another computer's paths when the two share a hostname | Not fixed |
 | [B267](#b267--a-key-failure-at-a-start-from-a-warm-cache-shows-as-offline-for-good) | A key failure at a start from a warm cache shows as offline for good | Not fixed |
 | [B134](#b134--a-file-deleted-online-while-the-drain-checks-its-write-is-kept-as-a-conflict-copy) | A file deleted online while the drain checks its write is kept as a conflict copy | Only with `local_first` off |
 | [B91](#b91--the-daemon-hung-overnight-and-nothing-could-say-what-it-was-waiting-on) | The daemon hung overnight, and nothing could say what it was waiting on | The cause is not diagnosed; the daemon now reports where it is stuck and is restarted |
@@ -89,7 +88,6 @@ original wording.
 | [B263](#b263--a-mount-that-can-never-succeed-retries-every-5-s-and-tells-only-the-journal) | A mount that can never succeed retries every 5 s and tells only the journal | Errors no retry fixes back off like network errors |
 | [B262](#b262--watching-a-large-synced-folder-holds-up-the-sync-engine-and-a-failed-watch-is-never-retried) | Watching a large synced folder holds up the sync engine, and a failed watch is never retried | The first pass still waits for the watch; a failed watch is not shown in the app |
 | [B259](#b259--the-sync-engine-can-die-or-hang-and-nothing-shows-it-until-a-restart) | The sync engine can die or hang, and nothing shows it until a restart | No pass deadline; an ended engine is reported, not restarted; the trigger in #53 is not known |
-| [B199](#b199--a-stopped-share-stays-on-the-shared-by-me-page-for-minutes) | A stopped share stays on the Shared by me page for minutes | The share itself is not deleted; the SDK has no call for it |
 | [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount | `pin`, `unpin`, opening a file, thumbnails, uploads, sharing and versions |
 | [B72](#b72--pdfs-trash-never-returns) | `pdfs trash` never returns | The slowness of the first refresh is unmeasured |
 | [B71](#b71--conflict-sweep-is-not-production-ready-auto-trash-loop-crit-13) | Conflict sweep is not production-ready (auto-trash loop, CRIT-13) | Items 5 to 10 of the entry |
@@ -110,6 +108,8 @@ a live account since.
 | Entry | Title |
 |---|---|
 | [B310](#b310--a-write-soon-after-a-create-landed-was-kept-as-a-conflict-copy-of-it) | A write soon after a create landed was kept as a conflict copy of it |
+| [B273](#b273--a-restore-proposes-another-computers-paths-when-the-two-share-a-hostname) | A restore proposes another computer's paths when the two share a hostname |
+| [B199](#b199--a-stopped-share-stays-on-the-shared-by-me-page-for-minutes) | A stopped share stays on the Shared by me page for minutes |
 | [B313](#b313--a-change-on-drive-whose-apply-failed-was-skipped-when-it-came-back) | A change on Drive whose apply failed was skipped when it came back |
 | [B312](#b312--every-rescan-of-the-home-folder-rewrites-the-whole-local-index) | Every rescan of the home folder rewrites the whole local index |
 | [B311](#b311--suspend-fails-over-and-over-while-a-read-waits-on-the-network) | Suspend fails over and over while a read waits on the network |
@@ -1780,7 +1780,7 @@ that is gone and still named is a real failure and still returns EIO.
 
 ### B273 — A restore proposes another computer's paths when the two share a hostname
 
-**Status:** Open
+**Status:** Fixed (unverified)
 **Found:** 2026-10-31, code audit after issue #46.
 **Where:** `saved_folder` in `crates/pdfs-core/src/profile.rs`
 
@@ -1791,8 +1791,14 @@ path and mode come from whichever of the two profiles is found first, not from t
 **Cause.** `saved_folder` prefers the profile whose `hostname` matches. The machine id that
 B252 added tells computers apart, but this lookup does not use it.
 
-**Fix.** Not done. Match on the machine id first, then fall back to the hostname for profiles
-written before it existed.
+**Fix.** `saved_folder` takes this computer's machine id and prefers the profile written
+under it. Without one, it takes the newest profile from a machine with this hostname, which is
+still right for a profile from before machine ids, and for this computer after its local state
+was lost (the id is local and random, so a reinstall gets a new one). Then, as before, the newest
+profile that has the folder.
+
+**Verified:** `profile::tests::computers_that_share_a_hostname_are_told_apart_by_machine_id`
+fails without the fix and passes with it, 2026-12-15.
 
 ---
 
@@ -3771,7 +3777,7 @@ both.
 
 ### B199 — A stopped share stays on the Shared by me page for minutes
 
-**Status:** Partly fixed. The share itself is still not deleted.
+**Status:** Fixed (unverified)
 **Found:** 2026-10-09, reported from the app: after **Stop Sharing**, the row stayed, and an
 older share showed with no people and no link.
 **Where:** `crates/pdfs-fuse/src/sharing.rs`, `Core::stop_sharing_for_uid` and
@@ -3780,7 +3786,7 @@ older share showed with no people and no link.
 **Repro:** Share a folder with a person, then choose **Stop Sharing…** on the Shared by me page.
 The row stays, now with "—" for people and link, until a reload some minutes later.
 
-**Cause.** The Rust SDK has no call that deletes a share. Stop Sharing removes the public link, the
+**Cause.** The Rust SDK had no call that deletes a share. Stop Sharing removes the public link, the
 invitations and the members one by one, and leaves an empty share behind. Drive deletes an empty
 share on its own, but only after a while, and until then `GET v2/volumes/{vid}/shares` still lists
 it. The JS SDK ends `unshareNode` with `DELETE drive/shares/{shareId}?Force=1` for exactly this
@@ -3788,10 +3794,15 @@ reason.
 
 **Fix.** The daemon leaves a share with no member, no invitation and no link out of the Shared by
 me listing, unless one of those lookups failed. The app also drops a stopped item from the page as
-soon as the request succeeds, before the confirming reload. Left: a `delete_share` call in
-`proton-drive-rs`, made at the end of `stop_sharing_for_uid`, so the share is really gone.
+soon as the request succeeds, before the confirming reload. Since proton-drive-rs 0.15.3,
+`stop_sharing` deletes the share with `unshare_node` (`DELETE shares/{sid}?Force=1`), members,
+invitations and link included, as the JS SDK does. Only if that fails does it remove the entries
+one by one, so the public link still comes down.
 
-**Test:** none automated; the listing needs a live account.
+**Test:** none automated; the listing needs a live account. On 2026-12-15, against a test
+account, through the SDK: a folder whose public link was removed was still listed as shared
+right after, and one stopped with `unshare_node` was not. The daemon's own path was not driven
+live.
 
 ---
 
