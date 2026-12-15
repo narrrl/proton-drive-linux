@@ -135,6 +135,7 @@ impl Daemon {
             use std::os::unix::fs::MetadataExt;
             u64::from(libc::minor(std::fs::metadata(&mountpoint)?.dev()))
         };
+        guard_from_outside(connection, &mountpoint)?;
         let (alive, dropped) = std::sync::mpsc::channel::<()>();
         {
             let mountpoint = mountpoint.clone();
@@ -296,6 +297,68 @@ fn abort_connection(connection: u64) {
     let path = format!("/sys/fs/fuse/connections/{connection}/abort");
     if let Err(error) = std::fs::write(&path, "1") {
         eprintln!("could not abort {path}: {error}");
+    }
+}
+
+/// The guard [`guard_from_outside`] runs, as `sh -c GUARD sh <pid> <connection>
+/// <mountpoint>`. It forks a loop and returns at once, so the test does not wait
+/// for it and the loop is not left a zombie child of the test.
+///
+/// The loop runs while the mount is still there under its connection, and
+/// stops on its own once the daemon has unmounted. When the test process is
+/// gone, or only its zombie is left, it aborts the connection and lazily
+/// unmounts. The start time from `/proc/<pid>/stat` tells the test from a
+/// process that took its pid later.
+const GUARD: &str = r#"pid=$1 conn=$2 mnt=$3
+started() { sed 's/.*) //' /proc/$pid/stat 2>/dev/null | awk '{ print $20 }'; }
+mounted() {
+    awk -v dev="0:$conn" -v mnt="$mnt" \
+        '$3 == dev && $5 == mnt { found = 1 } END { exit !found }' /proc/self/mountinfo
+}
+start=$(started)
+(
+    while mounted; do
+        state=$(awk '/^State:/ { print $2 }' /proc/$pid/status 2>/dev/null)
+        if [ -z "$state" ] || [ "$state" = Z ] || [ "$(started)" != "$start" ]; then
+            echo 1 > /sys/fs/fuse/connections/$conn/abort
+            fusermount3 -uz "$mnt" || fusermount -uz "$mnt"
+            exit
+        fi
+        sleep 1
+    done
+) </dev/null >/dev/null 2>&1 &
+"#;
+
+/// Abort the daemon's FUSE connection from outside the test process once that
+/// process dies, and unmount.
+///
+/// A simulation serves its mount and makes requests to it in one process. A
+/// test killed while one of its threads waits on a request (a stopped test
+/// run, a CI timeout, `kill`) loses the threads that would answer, but not
+/// the waiting one: a request already sent is waited on uninterruptibly. That
+/// thread keeps the process and its `/dev/fuse` open, so the kernel never ends
+/// the connection. The zombie stays until reboot, and the machine can no
+/// longer suspend: the thread refuses to freeze. The threads that abort the
+/// connection in the test, `sim-lifetime` and the teardown, die with it, so
+/// the guard runs in a process of its own and its own process group, which a
+/// signal to the test's group does not reach.
+fn guard_from_outside(connection: u64, mountpoint: &Path) -> io::Result<()> {
+    use std::os::unix::process::CommandExt;
+    let status = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(GUARD)
+        .arg("sh")
+        .arg(std::process::id().to_string())
+        .arg(connection.to_string())
+        .arg(mountpoint)
+        .stdin(std::process::Stdio::null())
+        .process_group(0)
+        .status()?;
+    match status.success() {
+        true => Ok(()),
+        false => Err(io::Error::other(format!(
+            "the mount guard did not start: {status}"
+        ))),
     }
 }
 
@@ -3380,6 +3443,79 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_replaced_by_a_rename_after_its_create_lost_its_answer_leaves_drive() {
+        // As above, but another file is renamed over the new one while its
+        // create is on the wire. Seen in `one-client-wifi` seed 2.
+        let drive = FakeDrive::new();
+        let dir = scratch("lost-create-reply-renamed-over");
+        let faults = Faults {
+            listing_lag: Duration::from_millis(800),
+            ..Faults::lan()
+        };
+        let daemon = Daemon::start(&dir, drive.client(1, faults)).unwrap();
+        let other = daemon.mountpoint.join("c.bin");
+        daemon.write_new(&other, b"other").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.pending().is_ok_and(|items| items.is_empty())
+                && drive.tree().contains_key("c.bin")
+        }));
+        let path = daemon.mountpoint.join("f.txt");
+
+        daemon.client.lose_reply_to_next_create();
+        daemon.write_new(&path, b"gone").unwrap();
+        std::fs::rename(&other, &path).unwrap();
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.tree().len() == 1
+                    && drive.tree().get("f.txt") == Some(&Entry::File(Arc::new(b"other".to_vec())))
+            }),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_deleted_after_its_create_lost_its_answer_leaves_drive_before_it_is_listed() {
+        // As above, but Drive lists the new file only seconds after it made
+        // it. The trash looked for it in the listing, found nothing, took the
+        // create for one that never landed, and left the file on Drive. Seen
+        // in `one-client-wifi` seed 2, whose listings lag by 800 ms.
+        let drive = FakeDrive::new();
+        let dir = scratch("lost-create-reply-unlisted");
+        let faults = Faults {
+            listing_lag: Duration::from_secs(3),
+            ..Faults::lan()
+        };
+        let daemon = Daemon::start(&dir, drive.client(1, faults)).unwrap();
+        let path = daemon.mountpoint.join("f.txt");
+
+        daemon.client.lose_reply_to_next_create();
+        daemon.write_new(&path, b"gone").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.tree().contains_key("f.txt")
+        }));
+        std::fs::remove_file(&path).unwrap();
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty()) && drive.tree().is_empty()
+            }),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_file_deleted_after_a_restart_leaves_drive_with_what_its_create_sent() {
         // Drive made the file with the bytes its create sent, but the answer
         // was lost, and the file was written again. After a restart the file
@@ -5476,5 +5612,100 @@ mod tests {
             run: 0,
         })
         .unwrap();
+    }
+
+    /// The environment variable that turns
+    /// [`a_request_held_until_the_process_is_killed`] from a no-op into the
+    /// process [`a_killed_simulation_leaves_no_thread_waiting_on_its_mount`]
+    /// kills.
+    const KILLED_CHILD: &str = "PDFS_SIM_KILLED_CHILD";
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_request_held_until_the_process_is_killed() {
+        if std::env::var_os(KILLED_CHILD).is_none() {
+            return;
+        }
+        let drive = FakeDrive::new();
+        let cold = drive.device().mkdir("cold");
+        drive.device().write("cold/a.txt", b"a");
+        let dir = scratch("killed-child");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let _ = std::fs::read_dir(&daemon.mountpoint).unwrap().count();
+        let held = daemon.client.hold_next_children_of(&cold);
+        let folder = daemon.mountpoint.join("cold");
+        std::thread::spawn(move || std::fs::read_dir(folder).map(|entries| entries.count()));
+        assert!(wait_until(Duration::from_secs(30), || held.reached()));
+        println!("HELD {} {}", daemon.connection, daemon.mountpoint.display());
+        loop {
+            std::thread::sleep(Duration::from_secs(60));
+        }
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_killed_simulation_leaves_no_thread_waiting_on_its_mount() {
+        // A test killed while one of its threads waited on its own mount left
+        // that thread in uninterruptible sleep and the process a zombie until
+        // reboot, and the machine could not suspend while it was there.
+        use std::io::BufRead;
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "--nocapture",
+                "--test-threads=1",
+                "sim::daemon::tests::a_request_held_until_the_process_is_killed",
+            ])
+            .env(KILLED_CHILD, "1")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        // Read on a thread of its own, so a child that never holds its
+        // request fails the test instead of hanging it. libtest prints
+        // `test <name> ... ` before the test's own output, on the same line.
+        let stdout = child.stdout.take().unwrap();
+        let (found, held) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(stdout)
+                .lines()
+                .map_while(Result::ok)
+            {
+                if let Some((_, rest)) = line.split_once("HELD ") {
+                    let _ = found.send(rest.to_owned());
+                    return;
+                }
+            }
+        });
+        let held = held.recv_timeout(Duration::from_secs(120)).ok();
+        let Some(held) = held else {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the child never held a request");
+        };
+        let (connection, mountpoint) = held.split_once(' ').unwrap();
+        let connection = PathBuf::from(format!("/sys/fs/fuse/connections/{connection}"));
+        // The request has reached the fake Drive, so the kernel sent it.
+        std::thread::sleep(Duration::from_millis(500));
+        child.kill().unwrap();
+
+        let reaped = wait_until(Duration::from_secs(10), || {
+            matches!(child.try_wait(), Ok(Some(_))) && !connection.exists()
+        });
+        if !reaped {
+            // Leave nothing behind for the machine to trip over.
+            let _ = std::fs::write(connection.join("abort"), "1");
+            let _ = std::process::Command::new("fusermount3")
+                .args(["-uz", mountpoint])
+                .status();
+            wait_until(Duration::from_secs(10), || {
+                matches!(child.try_wait(), Ok(Some(_)))
+            });
+        }
+        assert!(
+            reaped,
+            "the killed child or its connection was still there after 10 s"
+        );
     }
 }
