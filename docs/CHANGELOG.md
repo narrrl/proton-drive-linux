@@ -11,12 +11,6 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
-### Fixed
-
-- **A file written twice in quick succession on a slow link no longer gets a conflict copy of
-  itself.** The second write went out while the first one was still being confirmed,
-  and took the first upload for another device's change (B317).
-
 ## [4.4.0] — 2026-12-14
 
 Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:
@@ -124,6 +118,9 @@ Schema: **52**, unchanged.
 - **A write during a file's first upload no longer becomes a conflict copy.** When a write was
   still open on a new file as its first upload finished, the write could be kept as
   `name (sync-conflict …)` beside the file instead of updating it (B310).
+- **A file written twice in quick succession on a slow link no longer gets a conflict copy of
+  itself.** The second write went out while the first one was still being confirmed,
+  and took the first upload for another device's change (B317).
 
 ## [4.3.1] — 2026-12-11
 
