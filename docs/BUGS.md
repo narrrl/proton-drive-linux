@@ -108,6 +108,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B315](#b315--a-file-deleted-while-its-unanswered-create-was-still-unlisted-stayed-on-drive) | A file deleted while its unanswered create was still unlisted stayed on Drive |
 | [B267](#b267--a-key-failure-at-a-start-from-a-warm-cache-shows-as-offline-for-good) | A key failure at a start from a warm cache shows as offline for good |
 | [B310](#b310--a-write-soon-after-a-create-landed-was-kept-as-a-conflict-copy-of-it) | A write soon after a create landed was kept as a conflict copy of it |
 | [B273](#b273--a-restore-proposes-another-computers-paths-when-the-two-share-a-hostname) | A restore proposes another computer's paths when the two share a hostname |
@@ -417,6 +418,42 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B315 — A file deleted while its unanswered create was still unlisted stayed on Drive
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-15, replaying `one_client_on_a_slow_link` (`one-client-wifi`) seed 2 in seven
+loops side by side: 5 failures in 116 runs, each `liveness: the queues did not drain within
+30s` with `b.txt: only in Drive`.
+**Where:** `Drain::drain_trash` and `Drain::withdrawn_twin_in` in
+`crates/pdfs-vfs/src/drain/trash.rs`
+
+**Repro:** `b.txt` is created and deleted 12 ms later. The create's upload reaches Drive, but
+the answer is lost (`pending upload failed; will retry … no answer`). The trash the delete left
+runs 440 ms later and logs `withdrawn create never landed; trash op satisfied`. Drive keeps
+`b.txt` with the deleted file's bytes.
+
+**Cause.** B151 made the trash look for the node a withdrawn create may have made, but it looks
+in the folder listing, and Drive lists a new node a moment after it answers the create. The
+profile's listings lag by 800 ms; the trash looked after 440 ms, found nothing, and took the
+create for one that never landed.
+
+**Fix.** `Drain::withdrawn_create_unlisted`: when no twin is listed, the trash asks Drive's name
+check, which sees a new node at once, about each target the create was sent to. While the name
+is taken, no node this mount knows holds it in the listing, and the create went out less than
+`UNLISTED_CREATE_WAIT` (60 s) ago, the trash fails and retries, and finds the node once it is
+listed. A name held by a node this mount knows, such as a file the user made since under the
+same name, says nothing about the create, and after the wait a taken name is someone else's: in
+both cases the trash is satisfied as before.
+
+**Verified:** `sim::daemon::tests::a_file_deleted_after_its_create_lost_its_answer_leaves_drive_before_it_is_listed`
+fails without the fix and passes with it (3 of 3 each), and
+`a_file_replaced_by_a_rename_after_its_create_lost_its_answer_leaves_drive` passes. The same seed
+in loops side by side: 5 of 116 runs left the file on Drive before; none of 246 after. A first
+version, which waited whenever the name was taken, held the trash for a minute when the user made
+a new file under the name (1 of 303 runs).
+
+---
 
 ### B313 — A change on Drive whose apply failed was skipped when it came back
 

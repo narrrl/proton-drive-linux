@@ -3332,6 +3332,79 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_replaced_by_a_rename_after_its_create_lost_its_answer_leaves_drive() {
+        // As above, but another file is renamed over the new one while its
+        // create is on the wire. Seen in `one-client-wifi` seed 2.
+        let drive = FakeDrive::new();
+        let dir = scratch("lost-create-reply-renamed-over");
+        let faults = Faults {
+            listing_lag: Duration::from_millis(800),
+            ..Faults::lan()
+        };
+        let daemon = Daemon::start(&dir, drive.client(1, faults)).unwrap();
+        let other = daemon.mountpoint.join("c.bin");
+        daemon.write_new(&other, b"other").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.pending().is_ok_and(|items| items.is_empty())
+                && drive.tree().contains_key("c.bin")
+        }));
+        let path = daemon.mountpoint.join("f.txt");
+
+        daemon.client.lose_reply_to_next_create();
+        daemon.write_new(&path, b"gone").unwrap();
+        std::fs::rename(&other, &path).unwrap();
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.tree().len() == 1
+                    && drive.tree().get("f.txt") == Some(&Entry::File(Arc::new(b"other".to_vec())))
+            }),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_deleted_after_its_create_lost_its_answer_leaves_drive_before_it_is_listed() {
+        // As above, but Drive lists the new file only seconds after it made
+        // it. The trash looked for it in the listing, found nothing, took the
+        // create for one that never landed, and left the file on Drive. Seen
+        // in `one-client-wifi` seed 2, whose listings lag by 800 ms.
+        let drive = FakeDrive::new();
+        let dir = scratch("lost-create-reply-unlisted");
+        let faults = Faults {
+            listing_lag: Duration::from_secs(3),
+            ..Faults::lan()
+        };
+        let daemon = Daemon::start(&dir, drive.client(1, faults)).unwrap();
+        let path = daemon.mountpoint.join("f.txt");
+
+        daemon.client.lose_reply_to_next_create();
+        daemon.write_new(&path, b"gone").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.tree().contains_key("f.txt")
+        }));
+        std::fs::remove_file(&path).unwrap();
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty()) && drive.tree().is_empty()
+            }),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_file_deleted_after_a_restart_leaves_drive_with_what_its_create_sent() {
         // Drive made the file with the bytes its create sent, but the answer
         // was lost, and the file was written again. After a restart the file

@@ -11,6 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A file deleted right after it was made no longer stays on Drive.** When the answer to the
+  file's upload was lost and Drive listed the new file a moment late, deleting it left the file
+  on Drive with its name and bytes (B315).
+
 ## [4.4.0] — 2026-12-14
 
 Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:
