@@ -454,6 +454,26 @@ impl std::fmt::Display for NameHeld {
 
 impl std::error::Error for NameHeld {}
 
+/// The error for a write to a file whose last upload is still being read
+/// back ([`ReadBackPending`]).
+pub fn read_back_pending() -> Box<dyn std::error::Error> {
+    Box::new(ReadBackPending)
+}
+
+/// A write waits for the read-back of the file's last upload, which ends in
+/// moments: retried soon, as a held name is, not after a doubling backoff
+/// (`docs/BUGS.md` B317).
+#[derive(Debug)]
+pub struct ReadBackPending;
+
+impl std::fmt::Display for ReadBackPending {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the last upload of this file is still being read back")
+    }
+}
+
+impl std::error::Error for ReadBackPending {}
+
 /// A move refused because the node, or a folder on either side of it, is in
 /// the trash: the user has to restore it first.
 #[derive(Debug)]

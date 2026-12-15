@@ -372,7 +372,7 @@ impl<H: DrainHost> Drain<'_, H> {
         // one before, would take it for another device's and fork a conflict
         // copy of the user's own file.
         if self.state.reading_back.lock().contains(&uid) {
-            return Err("the last upload of this file is still being read back".into());
+            return Err(super::read_back_pending());
         }
         if let Some(reason) = self.revision_conflict(&uid, &meta, &blob)? {
             // Trashing the file from the mount drops its queued write, but not

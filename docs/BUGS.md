@@ -441,8 +441,9 @@ then neither recorded as ours (`own_sealed_rev`, B70) nor noted as ours but unre
 
 **Fix.** The drain notes the file as being read back before it retires the op, and stops noting
 it once the read-back has recorded the revision, or failed and noted it as unread, on every path
-out (`ReadingBack`). A write to a file being read back fails and is retried, as on a lost link,
-and finds the revision recorded as ours.
+out (`ReadingBack`). A write to a file being read back waits (`ReadBackPending`) and is retried
+after the shortest wait, as one waiting for a held name is, not after a failure's doubling
+backoff, and finds the revision recorded as ours.
 
 **Verified:** the sim test above, with the fix: see the pull request.
 
