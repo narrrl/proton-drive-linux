@@ -201,6 +201,23 @@ impl Link {
 
 pub(crate) use pdfs_drive::is_network_error;
 
+/// Whether Proton could not answer `e`'s call now, but may later without
+/// anything changing here: no network, or Proton reached but busy or down
+/// (429, a 5xx). The mount stays offline then and keeps probing; any other
+/// answer is one that no wait fixes (B267).
+pub(crate) fn answer_can_come_later(e: &ProtonError) -> bool {
+    is_network_error(e)
+        || matches!(e, ProtonError::Api(api)
+            if api.http_status == 429
+                || api.http_status >= 500
+                || matches!(
+                    api.code,
+                    ResponseCode::TooManyRequests
+                        | ResponseCode::ServiceUnavailable
+                        | ResponseCode::Offline
+                ))
+}
+
 /// The error a call reports when it runs past `after` without an answer.
 pub(crate) fn no_answer(after: Duration) -> ProtonError {
     ProtonError::Api(ProtonApiError {
@@ -543,13 +560,16 @@ impl OnlineProbe {
                 Err(e) if session_revoked(&e) => self.host.session_refused("online probe", &e),
                 // Proton answered: no connection changes that, so say it at the
                 // default level, once per error, and show it in the status.
-                Err(e) if !is_network_error(&e) => {
+                Err(e) if !answer_can_come_later(&e) => {
                     if self.link.set_root_error(Some(e.to_string())) {
                         warn!(error = %e, "Proton answered, but My Files could not be opened");
                     }
                     delay = next_probe_delay(delay, started.elapsed());
                 }
                 Err(e) => {
+                    // The last answer no longer stands: what fails now is the
+                    // link, so the status says offline, not a stale error.
+                    self.link.set_root_error(None);
                     debug!(error = %e, ?delay, "online probe failed; still offline");
                     delay = next_probe_delay(delay, started.elapsed());
                 }
@@ -585,6 +605,26 @@ mod tests {
         assert!(link.set_root_error(None));
         assert_eq!(link.root_error(), None);
         assert!(!Link::starting(false, false, None).set_root_error(None));
+    }
+
+    /// B267 review: a busy or failing server is waited out like a lost
+    /// connection, not shown as a root that cannot be opened.
+    #[test]
+    fn a_busy_or_failing_server_can_answer_later() {
+        let status = |http_status| {
+            ProtonError::Api(ProtonApiError {
+                code: ResponseCode::Unknown,
+                http_status,
+                message: String::new(),
+                details: None,
+            })
+        };
+        assert!(answer_can_come_later(&status(429)));
+        assert!(answer_can_come_later(&status(500)));
+        assert!(answer_can_come_later(&status(503)));
+        assert!(answer_can_come_later(&api(ResponseCode::TooManyRequests)));
+        assert!(!answer_can_come_later(&status(422)));
+        assert!(!answer_can_come_later(&ProtonError::KeysLocked));
     }
 
     /// A call parked on a dead link must not outlast the system's announcement

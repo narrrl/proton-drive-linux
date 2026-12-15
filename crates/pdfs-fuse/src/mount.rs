@@ -337,11 +337,12 @@ enum Start {
 
 impl Start {
     /// How a mount comes up from the cache when fetching its root failed with
-    /// `err`. Only an error the network explains is "offline" (B267).
+    /// `err`. Only an error that waiting can fix, no network or a busy or
+    /// failing server, is "offline" (B267).
     fn after(err: &proton_drive_rs::proton_sdk::error::ProtonError) -> Self {
         if pdfs_core::error::session_revoked(err) {
             Start::SessionExpired
-        } else if pdfs_drive::is_network_error(err) {
+        } else if crate::link::answer_can_come_later(err) {
             Start::Offline
         } else {
             Start::Refused(err.to_string())
@@ -1079,6 +1080,7 @@ mod tests {
     #[test]
     fn only_the_network_starts_a_mount_offline() {
         assert!(Start::after(&api(ResponseCode::Timeout)) == Start::Offline);
+        assert!(Start::after(&api(ResponseCode::ServiceUnavailable)) == Start::Offline);
         assert!(Start::after(&api(ResponseCode::AccountDisabled)) == Start::SessionExpired);
         let undecryptable = ProtonError::Crypto(CryptoError::Decrypt("missing key".into()));
         assert!(
