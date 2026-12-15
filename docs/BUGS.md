@@ -71,7 +71,6 @@ original wording.
 | [B310](#b310--a-write-soon-after-a-create-landed-was-kept-as-a-conflict-copy-of-it) | A write soon after a create landed was kept as a conflict copy of it | Cause not found; seen once in CI |
 | [B307](#b307--a-write-in-the-echoes-simulation-can-wait-20-s-for-a-drive-call-that-never-answers) | A write in the echoes simulation can wait 20 s for a Drive call that never answers | Cause not found; seen once in CI |
 | [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy | Cause not found; seen once in CI |
-| [B273](#b273--a-restore-proposes-another-computers-paths-when-the-two-share-a-hostname) | A restore proposes another computer's paths when the two share a hostname | Not fixed |
 | [B267](#b267--a-key-failure-at-a-start-from-a-warm-cache-shows-as-offline-for-good) | A key failure at a start from a warm cache shows as offline for good | Not fixed |
 | [B134](#b134--a-file-deleted-online-while-the-drain-checks-its-write-is-kept-as-a-conflict-copy) | A file deleted online while the drain checks its write is kept as a conflict copy | Only with `local_first` off |
 | [B91](#b91--the-daemon-hung-overnight-and-nothing-could-say-what-it-was-waiting-on) | The daemon hung overnight, and nothing could say what it was waiting on | The cause is not diagnosed; the daemon now reports where it is stuck and is restarted |
@@ -110,6 +109,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B273](#b273--a-restore-proposes-another-computers-paths-when-the-two-share-a-hostname) | A restore proposes another computer's paths when the two share a hostname |
 | [B313](#b313--a-change-on-drive-whose-apply-failed-was-skipped-when-it-came-back) | A change on Drive whose apply failed was skipped when it came back |
 | [B312](#b312--every-rescan-of-the-home-folder-rewrites-the-whole-local-index) | Every rescan of the home folder rewrites the whole local index |
 | [B311](#b311--suspend-fails-over-and-over-while-a-read-waits-on-the-network) | Suspend fails over and over while a read waits on the network |
@@ -1764,7 +1764,7 @@ that is gone and still named is a real failure and still returns EIO.
 
 ### B273 — A restore proposes another computer's paths when the two share a hostname
 
-**Status:** Open
+**Status:** Fixed (unverified)
 **Found:** 2026-10-31, code audit after issue #46.
 **Where:** `saved_folder` in `crates/pdfs-core/src/profile.rs`
 
@@ -1775,8 +1775,14 @@ path and mode come from whichever of the two profiles is found first, not from t
 **Cause.** `saved_folder` prefers the profile whose `hostname` matches. The machine id that
 B252 added tells computers apart, but this lookup does not use it.
 
-**Fix.** Not done. Match on the machine id first, then fall back to the hostname for profiles
-written before it existed.
+**Fix.** `saved_folder` takes this computer's machine id and prefers the profile written
+under it. Without one, it takes the newest profile from a machine with this hostname, which is
+still right for a profile from before machine ids, and for this computer after its local state
+was lost (the id is local and random, so a reinstall gets a new one). Then, as before, the newest
+profile that has the folder.
+
+**Verified:** `profile::tests::computers_that_share_a_hostname_are_told_apart_by_machine_id`
+fails without the fix and passes with it, 2026-12-15.
 
 ---
 

@@ -466,6 +466,11 @@ impl ProfileBackup {
             }
         };
         let hostname = this_hostname();
+        // Without an id, profiles are told apart by hostname alone.
+        let machine_id = pdfs_core::config::AppDirs::new()
+            .and_then(|dirs| dirs.machine_id())
+            .map_err(|e| warn!(error = %e, "no machine id; matching profiles by hostname"))
+            .ok();
 
         let uids = self
             .rt
@@ -501,7 +506,7 @@ impl ProfileBackup {
             .filter(|n| crate::remote_name_is_safe(&n.name))
             .map(|n| {
                 let uid = n.uid.to_string();
-                let saved = saved_folder(&profiles, &uid, &hostname);
+                let saved = saved_folder(&profiles, &uid, machine_id.as_deref(), &hostname);
                 let proposed = saved
                     .map(|f| PathBuf::from(&f.local_path))
                     .filter(|p| path_is_usable_here(p))

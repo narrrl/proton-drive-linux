@@ -11,6 +11,13 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A restore proposes this computer's folders when another computer has the same name.** Two
+  computers left at the same hostname, such as a distribution's default, could each be offered
+  the other's local paths and modes. The proposal now goes by the machine id, and by the
+  hostname only when no profile carries this computer's id (B273).
+
 ## [4.4.0] — 2026-12-14
 
 Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:

@@ -121,19 +121,30 @@ pub struct Profile {
 /// The saved arrangement of the folder with uid `remote_uid`, from the
 /// profiles of every computer that syncs the device.
 ///
-/// The profile of the machine named `hostname` wins, since it describes this
-/// computer; otherwise the most recently saved one that has the folder.
+/// The profile written under this computer's `machine_id` wins. Without one,
+/// the newest from a machine named `hostname`: a profile from before machine
+/// ids, or this computer's from before its local state was lost. Two
+/// computers may share a hostname, so the name alone never beats an id.
+/// Otherwise the most recently saved profile that has the folder.
 pub fn saved_folder<'a>(
     profiles: &'a [Profile],
     remote_uid: &str,
+    machine_id: Option<&str>,
     hostname: &str,
 ) -> Option<&'a ProfileFolder> {
-    let holding = |p: &&'a Profile| p.folders.iter().any(|f| f.remote_uid == remote_uid);
-    let profile = profiles
-        .iter()
-        .filter(holding)
-        .find(|p| p.hostname == hostname)
-        .or_else(|| profiles.iter().filter(holding).max_by_key(|p| p.saved_at))?;
+    let holding = || {
+        profiles
+            .iter()
+            .filter(|p| p.folders.iter().any(|f| f.remote_uid == remote_uid))
+    };
+    let profile = holding()
+        .find(|p| machine_id.is_some() && p.machine_id.as_deref() == machine_id)
+        .or_else(|| {
+            holding()
+                .filter(|p| p.hostname == hostname)
+                .max_by_key(|p| p.saved_at)
+        })
+        .or_else(|| holding().max_by_key(|p| p.saved_at))?;
     profile.folders.iter().find(|f| f.remote_uid == remote_uid)
 }
 
@@ -303,12 +314,45 @@ mod tests {
             profile("laptop", 5, "/home/b/Docs"),
             profile("old", 1, "/home/c/Docs"),
         ];
-        let path =
-            |host: &str| saved_folder(&profiles, "vol~docs", host).map(|f| f.local_path.as_str());
+        let path = |host: &str| {
+            saved_folder(&profiles, "vol~docs", None, host).map(|f| f.local_path.as_str())
+        };
         assert_eq!(path("laptop"), Some("/home/b/Docs"));
         assert_eq!(path("new-machine"), Some("/home/a/Docs"));
-        assert_eq!(saved_folder(&profiles, "vol~other", "laptop"), None);
-        assert_eq!(saved_folder(&[], "vol~docs", "laptop"), None);
+        assert_eq!(saved_folder(&profiles, "vol~other", None, "laptop"), None);
+        assert_eq!(saved_folder(&[], "vol~docs", None, "laptop"), None);
+    }
+
+    /// B273: two computers left at the same hostname sync one device. Each
+    /// gets its own arrangement back, by machine id, whichever saved last.
+    #[test]
+    fn computers_that_share_a_hostname_are_told_apart_by_machine_id() {
+        let profile = |machine_id: Option<&str>, saved_at: i64, path: &str| Profile {
+            hostname: "archlinux".to_string(),
+            machine_id: machine_id.map(str::to_string),
+            saved_at,
+            folders: vec![ProfileFolder {
+                remote_uid: "vol~docs".to_string(),
+                local_path: path.to_string(),
+                mode: MountMode::Mirror,
+            }],
+            ..sample()
+        };
+        let profiles = vec![
+            profile(Some("aaaa"), 10, "/home/a/Docs"),
+            profile(None, 7, "/home/old/Docs"),
+            profile(Some("bbbb"), 5, "/home/b/Docs"),
+        ];
+        let path = |machine_id: Option<&str>| {
+            saved_folder(&profiles, "vol~docs", machine_id, "archlinux")
+                .map(|f| f.local_path.as_str())
+        };
+        assert_eq!(path(Some("bbbb")), Some("/home/b/Docs"));
+        assert_eq!(path(Some("aaaa")), Some("/home/a/Docs"));
+        // A computer that lost its id, say after a reinstall, takes the newest
+        // profile with its hostname, as before machine ids.
+        assert_eq!(path(Some("cccc")), Some("/home/a/Docs"));
+        assert_eq!(path(None), Some("/home/a/Docs"));
     }
 
     #[test]
