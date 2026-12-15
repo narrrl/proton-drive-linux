@@ -10,7 +10,7 @@
 //! a Cloud Files host can run the same drain with its own link state, its own
 //! views and no kernel. See `docs/WINDOWS.md`, gap 6.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -188,6 +188,10 @@ pub struct DrainState {
     /// The SHA-1 of the last revision this daemon uploaded to a file and could
     /// not read back, so its revision id is not known (`docs/BUGS.md` B157).
     pub sealed_unread: Arc<Mutex<HashMap<NodeUid, String>>>,
+    /// Files whose upload has landed and is being read back: from when the
+    /// op is retired until the revision is recorded as ours, or as unread.
+    /// The next write to the file waits for it ([`ReadingBack`]).
+    pub reading_back: Arc<Mutex<HashSet<NodeUid>>>,
     /// The node an upload has just put on Drive, from when the drain lets go
     /// of its blob until the tree has the node (`docs/BUGS.md` B170).
     pub landed: Arc<Mutex<HashMap<NodeUid, Node>>>,
@@ -227,6 +231,7 @@ impl Default for DrainState {
             creating: Arc::new(Mutex::new(HashMap::new())),
             unadopted: Arc::new(Mutex::new(HashMap::new())),
             sealed_unread: Arc::new(Mutex::new(HashMap::new())),
+            reading_back: Arc::new(Mutex::new(HashSet::new())),
             landed: Arc::new(Mutex::new(HashMap::new())),
             placeholders: Arc::new(Mutex::new(HashMap::new())),
             upload_times: Arc::new(Mutex::new(HashMap::new())),
