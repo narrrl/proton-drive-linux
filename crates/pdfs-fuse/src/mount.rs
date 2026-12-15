@@ -289,11 +289,7 @@ fn fetch_or_recall_root(
     };
     // Still mounted from the cache, so cached files stay readable and changes
     // queue for the daemon the next login starts.
-    let start = if pdfs_core::error::session_revoked(&err) {
-        Start::SessionExpired
-    } else {
-        Start::Offline
-    };
+    let start = Start::after(&err);
     if start == Start::SessionExpired && pdfs_core::auth::stored_session_is_newer() {
         return Err(std::io::Error::other(format!(
             "Proton refused a session another process has since refreshed ({err}); resuming it"
@@ -310,8 +306,13 @@ fn fetch_or_recall_root(
                   "Proton refused the session; mounting from cache until `pdfs login`");
             Ok((root, start))
         }
-        Some(root) => {
+        Some(root) if start == Start::Offline => {
             warn!(error = %err, "fetch My Files root failed; mounting from cache (offline)");
+            Ok((root, start))
+        }
+        Some(root) => {
+            warn!(error = %err,
+                  "Proton answered, but My Files could not be opened; mounting from cache");
             Ok((root, start))
         }
         None if start == Start::SessionExpired => Err(std::io::Error::other(format!(
@@ -322,13 +323,30 @@ fn fetch_or_recall_root(
 }
 
 /// How a mount comes up, from what fetching its root said.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 enum Start {
     Online,
     /// Proton could not be reached: serve the cache and probe for the link.
     Offline,
+    /// Proton answered, but with an error no network fixes, such as a key
+    /// that does not decrypt: serve the cache, say why, and keep probing.
+    Refused(String),
     /// Proton refused the session: serve the cache until a new login.
     SessionExpired,
+}
+
+impl Start {
+    /// How a mount comes up from the cache when fetching its root failed with
+    /// `err`. Only an error the network explains is "offline" (B267).
+    fn after(err: &proton_drive_rs::proton_sdk::error::ProtonError) -> Self {
+        if pdfs_core::error::session_revoked(err) {
+            Start::SessionExpired
+        } else if pdfs_drive::is_network_error(err) {
+            Start::Offline
+        } else {
+            Start::Refused(err.to_string())
+        }
+    }
 }
 
 /// Per-mount settings resolved from [`pdfs_core::config::AppConfig`] by the
@@ -585,7 +603,14 @@ pub(crate) fn mount_with(
         reads: pdfs_vfs::reads::ReadState::default(),
         workers: Arc::new(Workers::new(FUSE_WORKERS)?),
         db,
-        link: Arc::new(link::Link::starting(online, start == Start::SessionExpired)),
+        link: Arc::new(link::Link::starting(
+            online,
+            start == Start::SessionExpired,
+            match &start {
+                Start::Refused(error) => Some(error.clone()),
+                _ => None,
+            },
+        )),
         pause,
         drain: super::drain::DrainState::default(),
         pin_work: Arc::new(Mutex::new(Default::default())),
@@ -1034,8 +1059,37 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
-    use super::{SecondaryInsertRejection, SecondaryMountRegistry, teardown_session};
+    use super::{SecondaryInsertRejection, SecondaryMountRegistry, Start, teardown_session};
     use pdfs_core::lifecycle::join_until;
+    use proton_drive_rs::proton_sdk::api::ResponseCode;
+    use proton_drive_rs::proton_sdk::crypto::CryptoError;
+    use proton_drive_rs::proton_sdk::error::{ProtonApiError, ProtonError};
+
+    fn api(code: ResponseCode) -> ProtonError {
+        ProtonError::Api(ProtonApiError {
+            code,
+            http_status: 422,
+            message: String::new(),
+            details: None,
+        })
+    }
+
+    /// B267: a root that Proton answered for but that does not decrypt came
+    /// up "offline", and stayed so on a working network.
+    #[test]
+    fn only_the_network_starts_a_mount_offline() {
+        assert!(Start::after(&api(ResponseCode::Timeout)) == Start::Offline);
+        assert!(Start::after(&api(ResponseCode::AccountDisabled)) == Start::SessionExpired);
+        let undecryptable = ProtonError::Crypto(CryptoError::Decrypt("missing key".into()));
+        assert!(
+            Start::after(&undecryptable) == Start::Refused(undecryptable.to_string()),
+            "a key failure is no network fault"
+        );
+        assert!(matches!(
+            Start::after(&ProtonError::KeysLocked),
+            Start::Refused(_)
+        ));
+    }
 
     #[test]
     fn a_stop_names_the_workers_still_running_at_its_deadline() {

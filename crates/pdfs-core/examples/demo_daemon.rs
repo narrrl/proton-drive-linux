@@ -322,6 +322,7 @@ impl Demo {
             paused: false,
             paused_until: None,
             session_expired: false,
+            root_error: None,
             tokens_unsaved: false,
             version: env!("CARGO_PKG_VERSION").into(),
         }

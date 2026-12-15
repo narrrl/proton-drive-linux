@@ -81,17 +81,40 @@ pub(crate) struct Link {
     /// it (`pdfs unlock`): the keyring holds the live tokens. The mount loop
     /// ends the mount for the daemon to mount again from the keyring.
     pub(crate) resume_stored: AtomicBool,
+    /// Proton answered the root lookup, but with an error no connection fixes,
+    /// such as a key that does not decrypt. Read by front-ends through
+    /// `Response::Status`, so they show the error rather than "offline".
+    root_error: Mutex<Option<String>>,
 }
 
 impl Link {
     /// The link of a mount that comes up online or from the cache, with
-    /// Proton refusing its session or not.
-    pub(crate) fn starting(online: bool, session_expired: bool) -> Self {
+    /// Proton refusing its session or its root, or not.
+    pub(crate) fn starting(
+        online: bool,
+        session_expired: bool,
+        root_error: Option<String>,
+    ) -> Self {
         Self {
             online: AtomicBool::new(online),
             session_expired: AtomicBool::new(session_expired),
+            root_error: Mutex::new(root_error),
             ..Default::default()
         }
+    }
+
+    /// Why Proton's answer could not open the root, while it cannot.
+    pub(crate) fn root_error(&self) -> Option<String> {
+        self.root_error.lock().clone()
+    }
+
+    /// Record why the root cannot be opened, or that it can. Returns whether
+    /// that changed, so each new error is logged once.
+    fn set_root_error(&self, error: Option<String>) -> bool {
+        let mut current = self.root_error.lock();
+        let changed = *current != error;
+        *current = error;
+        changed
     }
 
     /// Whether the mount currently believes Proton is reachable.
@@ -308,6 +331,11 @@ impl Core {
         self.link.session_expired()
     }
 
+    /// Why Proton's answer could not open the root, while it cannot.
+    pub(crate) fn root_error(&self) -> Option<String> {
+        self.link.root_error()
+    }
+
     /// Report a failed remote call. Returns whether it failed for want of a
     /// network, or of a session, in which case the mount is now offline and the
     /// caller should take its queued path instead of failing.
@@ -506,12 +534,21 @@ impl OnlineProbe {
             });
             match probe {
                 Ok(root) => {
+                    self.link.set_root_error(None);
                     self.host.refresh_root(&root);
                     self.link.go_online();
                     self.host.reconnected();
                     return true;
                 }
                 Err(e) if session_revoked(&e) => self.host.session_refused("online probe", &e),
+                // Proton answered: no connection changes that, so say it at the
+                // default level, once per error, and show it in the status.
+                Err(e) if !is_network_error(&e) => {
+                    if self.link.set_root_error(Some(e.to_string())) {
+                        warn!(error = %e, "Proton answered, but My Files could not be opened");
+                    }
+                    delay = next_probe_delay(delay, started.elapsed());
+                }
                 Err(e) => {
                     debug!(error = %e, ?delay, "online probe failed; still offline");
                     delay = next_probe_delay(delay, started.elapsed());
@@ -532,6 +569,22 @@ mod tests {
             message: String::new(),
             details: None,
         })
+    }
+
+    /// B267: the status carries why the root cannot be opened from the start,
+    /// a probe logs each new error once, and a root that opens clears it.
+    #[test]
+    fn a_refused_root_is_reported_until_it_opens() {
+        let link = Link::starting(false, false, Some("missing key".into()));
+        assert_eq!(link.root_error().as_deref(), Some("missing key"));
+        assert!(
+            !link.set_root_error(Some("missing key".into())),
+            "logged at start"
+        );
+        assert!(link.set_root_error(Some("another".into())));
+        assert!(link.set_root_error(None));
+        assert_eq!(link.root_error(), None);
+        assert!(!Link::starting(false, false, None).set_root_error(None));
     }
 
     /// A call parked on a dead link must not outlast the system's announcement

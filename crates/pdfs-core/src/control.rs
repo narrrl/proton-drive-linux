@@ -2762,6 +2762,12 @@ pub enum Response {
         /// connection brings it back: only signing in again does.
         #[serde(default)]
         session_expired: bool,
+        /// Proton answered, but the My Files root could not be opened, for
+        /// example because a key does not decrypt. `online` is false then too
+        /// and the mount serves the cache, but this is no network fault: the
+        /// error says what Proton's answer was. The daemon keeps trying.
+        #[serde(default)]
+        root_error: Option<String>,
         /// True while the keyring refuses the session's refreshed tokens. The
         /// daemon keeps retrying; until it succeeds, a reboot signs the user
         /// out.

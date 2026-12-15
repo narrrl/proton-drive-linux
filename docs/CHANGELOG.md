@@ -11,6 +11,14 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A Drive that cannot be opened no longer shows as offline.** When Proton answered at start
+  but My Files could not be opened, for example because a key does not decrypt, the mount came
+  up from the cache and said "offline" for good, on a working network. The app, the tray,
+  `pdfs status` and `pdfs diagnose` now show the error, and the journal logs it at the default
+  level. The daemon keeps trying and goes online once My Files opens (B267).
+
 ## [4.4.0] — 2026-12-14
 
 Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:

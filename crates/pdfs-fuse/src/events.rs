@@ -284,6 +284,7 @@ fn status_keys(status: &CtlResponse) -> (String, String) {
         budget,
         online,
         session_expired,
+        root_error,
         tokens_unsaved,
         pending_uploads,
         pending_changes,
@@ -297,7 +298,7 @@ fn status_keys(status: &CtlResponse) -> (String, String) {
     );
     let key = format!(
         "{queue}/{staged_bytes}/{paused}/{paused_until:?}/{username}/{mountpoint}/{pinned}/\
-         {used}/{budget}/{online}/{session_expired}/{tokens_unsaved}"
+         {used}/{budget}/{online}/{session_expired}/{root_error:?}/{tokens_unsaved}"
     );
     (key, queue)
 }
@@ -376,6 +377,7 @@ mod tests {
             pins: Vec::new(),
             online: true,
             session_expired: false,
+            root_error: None,
             tokens_unsaved: false,
             version: "3.3.0".into(),
             pending_uploads: 1,

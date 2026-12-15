@@ -147,15 +147,17 @@ pub(super) fn cmd_status() -> Result<()> {
             paused,
             paused_until,
             session_expired,
+            root_error,
             tokens_unsaved,
             version,
             ..
         }) => {
-            let state = match (online, paused) {
-                _ if session_expired => ", session expired: run `pdfs login`",
-                (_, true) => ", sync paused",
-                (false, false) => ", offline",
-                (true, false) => "",
+            let state = match (online, paused, &root_error) {
+                _ if session_expired => ", session expired: run `pdfs login`".to_string(),
+                (_, _, Some(error)) => format!(", My Files cannot be opened: {error}"),
+                (_, true, None) => ", sync paused".to_string(),
+                (false, false, None) => ", offline".to_string(),
+                (true, false, None) => String::new(),
             };
             let queued = match pending_summary(pending_uploads, pending_changes) {
                 Some(s) => format!(", {s}"),
