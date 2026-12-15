@@ -108,6 +108,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B320](#b320--a-write-after-one-whose-answer-was-lost-was-a-conflict-copy-of-the-users-own-file) | A write after one whose answer was lost was a conflict copy of the user's own file |
 | [B319](#b319--a-partial-write-over-a-create-whose-read-back-failed-was-a-conflict-copy-of-it) | A partial write over a create whose read-back failed was a conflict copy of it |
 | [B318](#b318--a-file-made-under-the-name-a-deleted-file-still-had-on-drive-got-a-conflict-name) | A file made under the name a deleted file still had on Drive got a conflict name |
 | [B317](#b317--a-write-while-the-last-upload-was-read-back-landed-as-a-conflict-copy-of-itself) | A write while the last upload was read back landed as a conflict copy of itself |
@@ -423,6 +424,36 @@ a live account since.
 
 Newest first.
 
+### B320 — A write after one whose answer was lost was a conflict copy of the user's own file
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-15, `one_client_on_a_flaky_link` (`one-client-flaky`) seed 4: 3 runs in 171 on
+`main`, and once in CI. An upload logged `pending upload failed; will retry … no answer`, the file
+was written again, and the newer write logged `queued write conflicts … based on revision rev4,
+remote now at rev6`.
+**Where:** `Drain::drain_revision` in `crates/pdfs-vfs/src/drain/revision.rs`
+
+**Repro:** Write a file, lose the answer to its upload, and write it again before the retry.
+`sim::daemon::tests::a_write_after_one_whose_answer_was_lost_is_not_a_conflict` failed 3 of 3 runs
+on `main`: Drive kept the lost upload's bytes and the newer write landed as `f (sync-conflict …).txt`.
+
+**Cause.** Drive made the revision and lost only its answer. A retry of the same bytes finds them
+there and is no conflict (B155). But the newer write replaced the op before the retry, inherited
+the base from before the lost upload, and its bytes were not the ones Drive held, so nothing said
+the revision was ours. B157 notes the bytes of an upload whose read-back went unanswered, but not
+of one whose own answer did.
+
+**Fix.** An upload that fails, other than by a newer write cancelling it, notes the bytes it sent
+in `DrainState::sealed_unread` as possibly ours. That now keeps several per file, so an upload that
+did not land cannot hide one that did, and is cleared when the file is next read back. A write
+that finds Drive holding exactly those bytes chains onto them. A refusal from Drive (HTTP 4xx, not
+a timeout) is its answer that nothing landed, so it notes nothing and the blob is not read again.
+A file keeps the newest 8, and a read-back that fails to hash its blob keeps the ones noted before.
+
+**Verified:** the sim test above, with the fix: see the pull request.
+
+---
+
 ### B319 — A partial write over a create whose read-back failed was a conflict copy of it
 
 **Status:** Fixed (unverified)
@@ -447,6 +478,9 @@ revision; one that does not cannot, because its gaps refer to the base, and it f
 revision's sidecar again (`Db::op_meta`) before sending it.
 
 **Verified:** the sim test above, with the fix: see the pull request.
+
+---
+
 ### B318 — A file made under the name a deleted file still had on Drive got a conflict name
 
 **Status:** Fixed (unverified)
@@ -474,6 +508,9 @@ as before. A trash that names a folder is not one of that folder's queued ops: d
 folder later keeps it, so a file whose rename did land, unanswered, still leaves Drive.
 
 **Verified:** the sim test above, with the fix: see the pull request.
+
+---
+
 ### B317 — A write while the last upload was read back landed as a conflict copy of itself
 
 **Status:** Fixed (unverified)
@@ -501,6 +538,9 @@ after the shortest wait, as one waiting for a held name is, not after a failure'
 backoff, and finds the revision recorded as ours.
 
 **Verified:** the sim test above, with the fix: see the pull request.
+
+---
+
 ### B315 — A file deleted while its unanswered create was still unlisted stayed on Drive
 
 **Status:** Fixed (unverified)
@@ -536,6 +576,9 @@ fails without the fix and passes with it (3 of 3 each), and
 in loops side by side: 5 of 116 runs left the file on Drive before; none of 246 after. A first
 version, which waited whenever the name was taken, held the trash for a minute when the user made
 a new file under the name (1 of 303 runs).
+
+---
+
 ### B316 — A simulation killed mid-request leaves a stuck process that stops the machine suspending
 
 **Status:** Fixed (unverified)

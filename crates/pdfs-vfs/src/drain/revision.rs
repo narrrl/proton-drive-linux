@@ -15,6 +15,7 @@ use pdfs_core::transfers::CountingReader;
 use pdfs_drive::{media_type_for, node_revision_id, node_size, parse_uid};
 use pdfs_store::cache::{Baseline, StagedWrite};
 use pdfs_store::db::{OP_RENAME, PendingOp};
+use proton_drive_rs::proton_sdk::error::ProtonError;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 use proton_drive_rs::{Node, NodeKind};
 use tracing::{debug, error, info, warn};
@@ -210,7 +211,7 @@ impl<H: DrainHost> Drain<'_, H> {
                 content_sha1: Some(remote),
                 ..
             } = &node.kind
-            && remote.eq_ignore_ascii_case(&sealed)
+            && sealed.iter().any(|sha| remote.eq_ignore_ascii_case(sha))
         {
             debug!(%uid, ?remote_rev, "queued write chains onto our own unread revision; not a conflict");
             return Ok(None);
@@ -460,6 +461,18 @@ impl<H: DrainHost> Drain<'_, H> {
                 info!(%uid, "upload abandoned; a newer write superseded it");
                 return Ok(());
             }
+            // Drive may have made the revision and lost only its answer. A
+            // retry of these bytes finds them there (B155), but a newer write
+            // that replaces this one before the retry is based on the revision
+            // before, and took this one for another device's: noted as ours
+            // like a read-back that went unanswered, it chains onto it
+            // (`docs/BUGS.md` B320). A refusal is Drive's answer: nothing
+            // landed, and the blob need not be read again to say so.
+            if !drive_refused(&e)
+                && let Ok(sha) = staged_sha1(&blob)
+            {
+                note_sealed_unread(&self.state.sealed_unread, &uid, sha);
+            }
             return Err(e.into());
         }
         drop(cancel);
@@ -579,13 +592,11 @@ impl<H: DrainHost> Drain<'_, H> {
                 warn!(%uid, error = %e,
                       "refreshing metadata after an upload failed; \
                        the next write to this file may conflict with itself");
-                match staged_sha1(blob) {
-                    Ok(sha) => {
-                        self.state.sealed_unread.lock().insert(uid.clone(), sha);
-                    }
-                    Err(_) => {
-                        self.state.sealed_unread.lock().remove(uid);
-                    }
+                // A blob that cannot be hashed leaves the bytes of an earlier
+                // upload noted here, which may still be the ones Drive holds
+                // (`docs/BUGS.md` B320).
+                if let Ok(sha) = staged_sha1(blob) {
+                    note_sealed_unread(&self.state.sealed_unread, uid, sha);
                 }
                 // No newer write took over, so the tree's stamp is this upload's.
                 if self.pending_blob(uid).as_deref() == Some(blob) {
@@ -861,6 +872,41 @@ pub fn placeholder_base(base: &Baseline, placeholder: Option<&Baseline>) -> Base
     }
 }
 
+/// Note `sha` as the bytes of a revision of `uid` this daemon uploaded and
+/// whose id it does not know ([`DrainState::sealed_unread`](crate::drain::DrainState)).
+///
+/// At most [`SEALED_UNREAD_KEPT`] per file, the newest: a file written over
+/// and over on a link that keeps losing answers would grow the list without
+/// end until its next read-back.
+pub fn note_sealed_unread(
+    sealed: &Mutex<HashMap<NodeUid, Vec<String>>>,
+    uid: &NodeUid,
+    sha: String,
+) {
+    let mut sealed = sealed.lock();
+    let shas = sealed.entry(uid.clone()).or_default();
+    if !shas.contains(&sha) {
+        shas.push(sha);
+    }
+    if shas.len() > SEALED_UNREAD_KEPT {
+        let extra = shas.len() - SEALED_UNREAD_KEPT;
+        shas.drain(..extra);
+    }
+}
+
+/// How many unread revisions [`note_sealed_unread`] keeps per file.
+pub const SEALED_UNREAD_KEPT: usize = 8;
+
+/// Whether Drive itself refused the request (HTTP 4xx): it answered, so the
+/// request made nothing there. A lost answer, a timeout (408 included, which
+/// is how a request that never got an answer reports) or a 5xx from a gateway
+/// may have come after Drive made the revision.
+fn drive_refused(e: &ProtonError) -> bool {
+    !pdfs_drive::is_network_error(e)
+        && matches!(e, ProtonError::Api(api)
+            if (400..500).contains(&api.http_status) && api.http_status != 408)
+}
+
 /// Whether a queued write that found the remote moved on ([`revision_changed`]
 /// fired) is nonetheless a single-writer self-supersede rather than a foreign
 /// conflict — the remote sits at a revision this daemon sealed itself, so
@@ -903,5 +949,59 @@ impl<'a> ReadingBack<'a> {
 impl Drop for ReadingBack<'_> {
     fn drop(&mut self) {
         self.files.lock().remove(&self.uid);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proton_drive_rs::proton_sdk::api::ResponseCode;
+    use proton_drive_rs::proton_sdk::error::ProtonApiError;
+
+    fn api(http_status: u16) -> ProtonError {
+        ProtonError::Api(ProtonApiError {
+            code: ResponseCode::Unknown,
+            http_status,
+            message: String::new(),
+            details: None,
+        })
+    }
+
+    /// B320: only Drive's own refusal says an upload made nothing there.
+    #[test]
+    fn only_a_refusal_says_an_upload_did_not_land() {
+        assert!(drive_refused(&api(400)));
+        assert!(drive_refused(&api(422)));
+        assert!(!drive_refused(&api(408)));
+        assert!(!drive_refused(&ProtonError::Api(ProtonApiError {
+            code: ResponseCode::RequestTimeout,
+            http_status: 400,
+            message: String::new(),
+            details: None,
+        })));
+        assert!(!drive_refused(&api(500)));
+        assert!(!drive_refused(&api(504)));
+    }
+
+    /// B320: each upload's bytes are noted once, and a file keeps only the
+    /// newest few until its next read-back.
+    #[test]
+    fn unread_revisions_are_noted_once_and_kept_to_the_newest() {
+        let sealed = Mutex::new(HashMap::new());
+        let uid = parse_uid("vol~file").unwrap();
+        note_sealed_unread(&sealed, &uid, "a".to_string());
+        note_sealed_unread(&sealed, &uid, "a".to_string());
+        assert_eq!(sealed.lock()[&uid], vec!["a".to_string()]);
+
+        for n in 0..SEALED_UNREAD_KEPT + 3 {
+            note_sealed_unread(&sealed, &uid, format!("sha{n}"));
+        }
+        let kept = sealed.lock()[&uid].clone();
+        assert_eq!(kept.len(), SEALED_UNREAD_KEPT);
+        assert_eq!(kept.first().unwrap(), "sha3");
+        assert_eq!(
+            kept.last().unwrap(),
+            &format!("sha{}", SEALED_UNREAD_KEPT + 2)
+        );
     }
 }

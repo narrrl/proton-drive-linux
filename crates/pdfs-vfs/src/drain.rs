@@ -185,9 +185,12 @@ pub struct DrainState {
     /// them, with the placeholder's. The drain adopts one before it sends
     /// anything else for it.
     pub unadopted: Arc<Mutex<HashMap<NodeUid, NodeUid>>>,
-    /// The SHA-1 of the last revision this daemon uploaded to a file and could
-    /// not read back, so its revision id is not known (`docs/BUGS.md` B157).
-    pub sealed_unread: Arc<Mutex<HashMap<NodeUid, String>>>,
+    /// The SHA-1s of revisions this daemon uploaded to a file since it last
+    /// read the file back, whose revision ids it does not know: an upload
+    /// whose read-back went unanswered (`docs/BUGS.md` B157), and one whose
+    /// own answer did, which may have landed (B320). Several, because an
+    /// upload that did not land must not hide one that did.
+    pub sealed_unread: Arc<Mutex<HashMap<NodeUid, Vec<String>>>>,
     /// Files whose upload has landed and is being read back: from when the
     /// op is retired until the revision is recorded as ours, or as unread.
     /// The next write to the file waits for it ([`ReadingBack`]).

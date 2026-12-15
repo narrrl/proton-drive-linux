@@ -127,6 +127,9 @@ Schema: **52**, unchanged.
 - **A file deleted right after it was made no longer stays on Drive.** When the answer to the
   file's upload was lost and Drive listed the new file a moment late, deleting it left the file
   on Drive with its name and bytes (B315).
+- **A file saved again after a lost upload answer no longer gets a conflict copy of itself.**
+  When Drive took an upload but its answer was lost, saving the file again before the retry
+  kept the new bytes as `name (sync-conflict …)` beside the file (B320).
 - **No conflict copy for part of a file written right after it was made.** When the new file's
   upload landed but could not be read back, and its bytes were no longer cached, writing part of
   it landed as `(sync-conflict …)` (B319).
