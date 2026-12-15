@@ -39,6 +39,9 @@ Schema: **52**, unchanged.
 
 ### Changed
 
+- **Folder keys unlock on every core.** proton-sdk and proton-drive-rs 0.15.4 unlock node keys on
+  the blocking pool on every path. Listing a tree that resolved many folders ran their unlocks one
+  after another on one core.
 - **The Axion build has its own repository.** `axion-drive-linux` packages (`.tar.gz`, `.deb`,
   `.rpm`, AppImage and the AUR's `axion-drive-linux-bin`) are released from
   [narrrl/axion-drive-linux](https://github.com/narrrl/axion-drive-linux), not from this
@@ -94,6 +97,9 @@ Schema: **52**, unchanged.
 - **No GTK warnings when opening History or Places.** History's rows sat directly in a list view,
   which Adwaita warns about once per row, and the stylesheet used a CSS property GTK does not
   have.
+- **The Arch packages build with `libcrypto-awslc` installed.** aws-lc-sys linked the system
+  library, whose symbols lack the `aws_lc_` prefix rustls calls, and the link failed. The
+  PKGBUILDs now build the bundled copy.
 
 ## [4.3.1] — 2026-12-11
 
