@@ -1833,6 +1833,54 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_write_while_the_last_upload_is_read_back_is_not_a_conflict() {
+        // The drain retires an upload's op before it reads the node back. The
+        // next write to the file went out in between: Drive held a revision
+        // the daemon had not yet recorded as its own, and the write landed as
+        // a conflict copy of the user's own file. Seen in `one-client-wifi`
+        // seed 2, where the read-back waited on a lost answer.
+        let drive = FakeDrive::new();
+        let dir = scratch("write-during-read-back");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = daemon.mountpoint.join("a.txt");
+        daemon.write_new(&path, b"one").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.pending().is_ok_and(|items| items.is_empty())
+                && drive.tree().get("a.txt") == Some(&Entry::File(Arc::new(b"one".to_vec())))
+        }));
+        let uid = drive.lookup("a.txt").unwrap();
+
+        // The upload's conflict check reads the node first; the read after the
+        // upload is the read-back.
+        let check = daemon.client.hold_next_read(&uid);
+        std::fs::write(&path, b"two").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || check.reached()));
+        let read_back = daemon.client.hold_next_read(&uid);
+        drop(check);
+        assert!(wait_until(Duration::from_secs(30), || read_back.reached()));
+        std::fs::write(&path, b"three").unwrap();
+        // Long enough for the write's debounce and a drain of it.
+        std::thread::sleep(Duration::from_secs(5));
+        drop(read_back);
+
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.tree().len() == 1
+                    && drive.tree().get("a.txt") == Some(&Entry::File(Arc::new(b"three".to_vec())))
+            }),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"three");
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_create_drive_lists_before_it_is_read_back_is_listed_once() {
         // The feed reported a new file while the drain still read it back, so
         // the folder was listed from Drive again, and the file came twice: as

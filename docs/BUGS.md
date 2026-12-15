@@ -108,6 +108,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B317](#b317--a-write-while-the-last-upload-was-read-back-landed-as-a-conflict-copy-of-itself) | A write while the last upload was read back landed as a conflict copy of itself |
 | [B315](#b315--a-file-deleted-while-its-unanswered-create-was-still-unlisted-stayed-on-drive) | A file deleted while its unanswered create was still unlisted stayed on Drive |
 | [B316](#b316--a-simulation-killed-mid-request-leaves-a-stuck-process-that-stops-the-machine-suspending) | A simulation killed mid-request leaves a stuck process that stops the machine suspending |
 | [B267](#b267--a-key-failure-at-a-start-from-a-warm-cache-shows-as-offline-for-good) | A key failure at a start from a warm cache shows as offline for good |
@@ -420,6 +421,33 @@ a live account since.
 
 Newest first.
 
+### B317 — A write while the last upload was read back landed as a conflict copy of itself
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-15, replaying `one_client_on_a_slow_link` (`one-client-wifi`) seed 2: `a.txt`
+was written again while its last upload landed, and the drain kept the new bytes as `a
+(sync-conflict …).txt` with the reason "based on revision rev20, remote now at rev21". rev21 was
+the daemon's own upload, whose read-back waited on a lost answer.
+**Where:** `Drain::drain_revision` in `crates/pdfs-vfs/src/drain/revision.rs`
+
+**Repro:** Write a file, and write it again while the first upload is being read back. The second
+write lands as a conflict copy, and the file keeps the first write's bytes.
+`sim::daemon::tests::a_write_while_the_last_upload_is_read_back_is_not_a_conflict` holds the
+read-back: 2 of 3 runs failed on `main`.
+
+**Cause.** The drain retires an upload's op before it reads the node back, so that a crash in
+between cannot send the revision twice. Retiring it makes the next write to the file due, and
+that write can go out while the read-back is still on the wire. The revision Drive now holds is
+then neither recorded as ours (`own_sealed_rev`, B70) nor noted as ours but unread
+(`sealed_unread`, B157), so the write's conflict check takes it for another device's.
+
+**Fix.** The drain notes the file as being read back before it retires the op, and stops noting
+it once the read-back has recorded the revision, or failed and noted it as unread, on every path
+out (`ReadingBack`). A write to a file being read back waits (`ReadBackPending`) and is retried
+after the shortest wait, as one waiting for a held name is, not after a failure's doubling
+backoff, and finds the revision recorded as ours.
+
+**Verified:** the sim test above, with the fix: see the pull request.
 ### B315 — A file deleted while its unanswered create was still unlisted stayed on Drive
 
 **Status:** Fixed (unverified)
