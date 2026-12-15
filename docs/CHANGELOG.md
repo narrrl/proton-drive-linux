@@ -11,6 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A file deleted right after a rename no longer takes another file with it.** When a new
+  file was renamed and deleted before the link confirmed it, a second file given its first name
+  could be removed from Drive along with it (B325).
+
 ## [4.4.0] — 2026-12-15
 
 Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:
