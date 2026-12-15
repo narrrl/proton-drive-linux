@@ -208,14 +208,14 @@ pub(crate) use pdfs_drive::is_network_error;
 pub(crate) fn answer_can_come_later(e: &ProtonError) -> bool {
     is_network_error(e)
         || matches!(e, ProtonError::Api(api)
-            if api.http_status == 429
-                || api.http_status >= 500
-                || matches!(
-                    api.code,
-                    ResponseCode::TooManyRequests
-                        | ResponseCode::ServiceUnavailable
-                        | ResponseCode::Offline
-                ))
+        if api.http_status == 429
+            || api.http_status >= 500
+            || matches!(
+                api.code,
+                ResponseCode::TooManyRequests
+                    | ResponseCode::ServiceUnavailable
+                    | ResponseCode::Offline
+            ))
 }
 
 /// The error a call reports when it runs past `after` without an answer.
