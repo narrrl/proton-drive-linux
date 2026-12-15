@@ -592,7 +592,20 @@ impl<H: DrainHost> Drain<'_, H> {
 
     /// Perform one queued op and retire it.
     pub fn drain_op(&self, op: &PendingOp) -> Result<(), Box<dyn std::error::Error>> {
-        self.finish_adoption(op)?;
+        // Adopting the node rebases a queued write of it onto the create's
+        // revision in the database. Sent as it was read before, the write was
+        // still based on the file as it was made here, and one that did not
+        // cover the file landed as a conflict copy (`docs/BUGS.md` B319).
+        let reread;
+        let op = if self.finish_adoption(op)? && op.kind == OP_REVISION {
+            reread = PendingOp {
+                meta_json: self.db.op_meta(op.id)?,
+                ..op.clone()
+            };
+            &reread
+        } else {
+            op
+        };
         match op.kind.as_str() {
             OP_REVISION => self.drain_revision(op),
             OP_CREATE | OP_MKDIR => self.drain_local_node(op),

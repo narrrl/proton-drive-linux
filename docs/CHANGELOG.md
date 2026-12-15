@@ -11,6 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **No conflict copy for part of a file written right after it was made.** When the new file's
+  upload landed but could not be read back, and its bytes were no longer cached, writing part of
+  it landed as `(sync-conflict …)` (B319).
+
 ## [4.4.0] — 2026-12-14
 
 Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:

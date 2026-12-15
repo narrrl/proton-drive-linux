@@ -108,6 +108,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B319](#b319--a-partial-write-over-a-create-whose-read-back-failed-was-a-conflict-copy-of-it) | A partial write over a create whose read-back failed was a conflict copy of it |
 | [B267](#b267--a-key-failure-at-a-start-from-a-warm-cache-shows-as-offline-for-good) | A key failure at a start from a warm cache shows as offline for good |
 | [B310](#b310--a-write-soon-after-a-create-landed-was-kept-as-a-conflict-copy-of-it) | A write soon after a create landed was kept as a conflict copy of it |
 | [B273](#b273--a-restore-proposes-another-computers-paths-when-the-two-share-a-hostname) | A restore proposes another computer's paths when the two share a hostname |
@@ -417,6 +418,33 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B319 — A partial write over a create whose read-back failed was a conflict copy of it
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-15, replaying `one_client_on_a_slow_link` (`one-client-wifi`) seed 2 with
+B315, B317 and B318 applied, 1 run in 120: `reading back a landed create failed; adopting it
+later`, then `queued write rebaselined onto the revision just uploaded … mtime=…924`, and 400 ms
+later `queued write conflicts … expected 37 bytes at mtime …922, found 37 at …924`.
+**Where:** `Drain::drain_op` in `crates/pdfs-vfs/src/drain/queue.rs`
+
+**Repro:** Make a file offline, let its create land and the link drop before it is read back,
+empty the cache, and write part of the file. The write lands as a conflict copy.
+`sim::daemon::tests::a_partial_write_over_a_create_whose_read_back_failed_is_not_a_conflict`
+failed 3 of 3 runs on `main`.
+
+**Cause.** B143 finishes adopting the node before the drain sends anything else for it, and
+adopting rebases a queued write onto the create's revision (`rebaseline_pending`), in memory and
+in the database. The drain then went on with the op as it had claimed it, whose sidecar still had
+the file as it was made here. A write that covers the file got past that as a chain onto our own
+revision; one that does not cannot, because its gaps refer to the base, and it forked.
+
+**Fix.** `Drain::finish_adoption` says whether it adopted the node, and `drain_op` then reads the
+revision's sidecar again (`Db::op_meta`) before sending it.
+
+**Verified:** the sim test above, with the fix: see the pull request.
+
+---
 
 ### B313 — A change on Drive whose apply failed was skipped when it came back
 

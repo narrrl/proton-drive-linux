@@ -1510,6 +1510,21 @@ impl Db {
         Ok(count > 0)
     }
 
+    /// The sidecar op `id` has queued now, or `None` when it has none or is
+    /// gone. A worker that holds the op re-reads it after something it did
+    /// itself restamped it (`Db::update_op_meta`).
+    pub fn op_meta(&self, id: i64) -> Result<Option<String>> {
+        let conn = self.read()?;
+        Ok(conn
+            .query_row(
+                "SELECT meta_json FROM pending_op WHERE id = ?1",
+                params![id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
     /// Drop a queued op, once its upload has actually landed.
     pub fn delete_op(&self, id: i64) -> Result<()> {
         let conn = self.conn.lock();
