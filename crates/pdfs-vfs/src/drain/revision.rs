@@ -808,6 +808,27 @@ pub fn revision_changed(base: &Baseline, node: &Node) -> Option<String> {
     })
 }
 
+/// The base [`placeholder_base`] maps to the create's revision, for a create
+/// whose placeholder had the local mtime `placeholder_mtime` and which landed
+/// as `landed`. `None` when no write can have been based on the placeholder
+/// without the rebase seeing it: Drive kept the stamp, or sealed no revision.
+///
+/// The size is the one the create sent, not the placeholder's as the tree has
+/// it. A write open on the placeholder grows that before it is released, and a
+/// size taken from the tree then matched no base: the write landed as a
+/// conflict copy of the file's own create (docs/BUGS.md B310).
+pub fn placeholder_record(placeholder_mtime: i64, landed: &Node) -> Option<Baseline> {
+    if placeholder_mtime == landed.modification_time {
+        return None;
+    }
+    Some(Baseline {
+        mtime: placeholder_mtime,
+        size: node_size(landed),
+        hash: None,
+        revision_id: Some(node_revision_id(landed)?),
+    })
+}
+
 /// `base` as the revision it was made against, for [`revision_changed`].
 ///
 /// A base with no revision id whose stamp is a landed create's placeholder

@@ -68,7 +68,6 @@ original wording.
 
 | Entry | Title | What is left |
 |---|---|---|
-| [B310](#b310--a-write-soon-after-a-create-landed-was-kept-as-a-conflict-copy-of-it) | A write soon after a create landed was kept as a conflict copy of it | Cause not found; seen once in CI |
 | [B307](#b307--a-write-in-the-echoes-simulation-can-wait-20-s-for-a-drive-call-that-never-answers) | A write in the echoes simulation can wait 20 s for a Drive call that never answers | Cause not found; seen once in CI |
 | [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy | Cause not found; seen once in CI |
 | [B267](#b267--a-key-failure-at-a-start-from-a-warm-cache-shows-as-offline-for-good) | A key failure at a start from a warm cache shows as offline for good | Not fixed |
@@ -108,6 +107,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B310](#b310--a-write-soon-after-a-create-landed-was-kept-as-a-conflict-copy-of-it) | A write soon after a create landed was kept as a conflict copy of it |
 | [B273](#b273--a-restore-proposes-another-computers-paths-when-the-two-share-a-hostname) | A restore proposes another computer's paths when the two share a hostname |
 | [B199](#b199--a-stopped-share-stays-on-the-shared-by-me-page-for-minutes) | A stopped share stays on the Shared by me page for minutes |
 | [B313](#b313--a-change-on-drive-whose-apply-failed-was-skipped-when-it-came-back) | A change on Drive whose apply failed was skipped when it came back |
@@ -516,7 +516,7 @@ system bus. Not yet checked: a real suspend with reads in flight.
 
 ### B310 — A write soon after a create landed was kept as a conflict copy of it
 
-**Status:** Open
+**Status:** Fixed (unverified)
 **Found:** 2026-11-28, CI on `main` at `d79c26f`
 ([run](https://github.com/narrrl/proton-drive-linux/actions/runs/46152926170), artifact
 `simulation-diagnostics`): `one_client_on_a_good_link` seed 5. `e.md` was created with 28
@@ -535,8 +535,24 @@ base to the create's revision, but only while the `placeholders` entry exists. E
 still had the placeholder's stamp, or the entry was gone or never written. The log does not say
 which.
 
-**Fix.** Not done. A debug log of a failing run would show the write open's base
-(`write open took the base the file has now`) and whether adoption saw a placeholder.
+**Reproduced** on 2026-12-15 with `one-client-echoes` seed 1, which shows the same symptom
+(B275 recorded it on 2026-11-19), at about one run in a hundred with six copies running side by
+side. The debug log of a failing run: a write opened `c.bin` over the placeholder (23 bytes,
+local mtime …349) and grew it to 60 bytes. The create landed 30 ms later, stamped …350, and no
+`rebased open write handle` line followed, so the release had already taken its handle out of
+the tree. The write queued 17 ms after that, based on the placeholder, and was kept as a
+conflict copy. The `placeholders` entry had never been written.
+
+**Cause.** `adopt_real_uid` took the placeholder's size from the tree, after the open write had
+grown it to 60 bytes. The entry is written only when that size equals what the create sent
+(23), so no entry was written, and `placeholder_base` had nothing to map the write's base to.
+
+**Fix.** `placeholder_record` records the placeholder's mtime with the size the create sent,
+`node_size` of the landed node, whatever the tree says by then.
+
+**Verified:** `drain::tests::the_placeholder_record_has_the_size_the_create_sent`. Seven loops of
+`one-client-echoes` seed 1 and `one-client-wifi` seed 2: before the fix, 6 failures in 646 runs,
+all of them this conflict. After it, 0 failures in 1669 runs, 2026-12-15.
 
 ---
 
