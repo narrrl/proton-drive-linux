@@ -108,6 +108,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B316](#b316--a-simulation-killed-mid-request-leaves-a-stuck-process-that-stops-the-machine-suspending) | A simulation killed mid-request leaves a stuck process that stops the machine suspending |
 | [B267](#b267--a-key-failure-at-a-start-from-a-warm-cache-shows-as-offline-for-good) | A key failure at a start from a warm cache shows as offline for good |
 | [B310](#b310--a-write-soon-after-a-create-landed-was-kept-as-a-conflict-copy-of-it) | A write soon after a create landed was kept as a conflict copy of it |
 | [B273](#b273--a-restore-proposes-another-computers-paths-when-the-two-share-a-hostname) | A restore proposes another computer's paths when the two share a hostname |
@@ -417,6 +418,39 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B316 — A simulation killed mid-request leaves a stuck process that stops the machine suspending
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-15, while replaying `one_client_on_a_slow_link` in eight loops side by side.
+Stopping the loops killed the test processes. Three of eight stayed behind as zombies, each with
+one thread in `D` state (`rename` → `fuse_lookup` → `fuse_chan_send`), and the laptop could no
+longer suspend: `Freezing user space processes failed after 20.002 seconds (3 tasks refusing to
+freeze)`. Only a reboot or writing the connections' `abort` files cleared them. A loop that kills
+a running simulation at a random moment left a thread behind 2 times in 18.
+**Where:** `Daemon::start` and `guard_from_outside` in `crates/pdfs-fuse/src/sim/daemon.rs`
+
+**Cause.** A simulation serves its mount and makes requests to it in one process. A request the
+kernel has sent is waited on uninterruptibly, even through `SIGKILL`. Killing the process takes
+the threads that would answer, but not the waiting one, and that thread keeps the process, and
+with it `/dev/fuse`, open. So the kernel never ends the connection. The threads that abort it in
+the test, `sim-lifetime` (after 20 minutes) and the teardown, die with the process. Any kill does
+it: a stopped test run, a CI timeout, `kill`.
+
+**Fix.** `Daemon::start` starts a guard outside the test process, in a process group of its own,
+which a signal to the test's group does not reach. While the mount is still there under its
+connection, the guard checks the test process each second. Once the process is gone, or only its
+zombie is left, the guard aborts the connection and lazily unmounts. The waiting thread then
+returns, and the process is reaped. The guard stops on its own when the daemon unmounts. It
+matches the mount by its device and its path, and the test process by its start time, so a
+reused connection id or pid leaves it alone.
+
+**Test:** `sim::daemon::tests::a_killed_simulation_leaves_no_thread_waiting_on_its_mount` starts a
+simulation in a child process, holds a listing there until the kernel has sent it, kills the
+child, and waits 10 s for it and its connection to go. Without the guard, it fails every time and
+then aborts the connection itself. With the guard, it passes.
+
+---
 
 ### B313 — A change on Drive whose apply failed was skipped when it came back
 
