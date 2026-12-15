@@ -441,7 +441,9 @@ by that name, so it did not wait, and took a conflict name.
 
 **Fix.** When a queued rename of the file has yet to land, the trash is queued under the name
 and in the folder the rename recorded as the file's place on Drive (`RenameMeta`). The op that
-wants the name then waits for the trash.
+wants the name then waits for the trash. A stand-in for a file not yet on Drive keeps no folder,
+as before. A trash that names a folder is not one of that folder's queued ops: deleting the
+folder later keeps it, so a file whose rename did land, unanswered, still leaves Drive.
 
 **Verified:** the sim test above, with the fix: see the pull request.
 

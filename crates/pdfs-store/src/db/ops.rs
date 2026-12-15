@@ -129,6 +129,11 @@ fn drop_doomed_ops(tx: &rusqlite::Transaction<'_>, uid: &str) -> Result<Vec<Stri
             UNION
             SELECT p.uid, p.lid FROM pending_op p JOIN queued q
               ON p.parent_lid = q.lid OR p.parent_uid = q.uid
+            -- A trash of a node Drive has names the folder the node is in
+            -- there, which a rename not yet sent may have moved it out of
+            -- here. It is not an op under this folder: dropped with it, it
+            -- left the node on Drive when that rename had landed after all.
+            WHERE NOT (p.kind = 'trash' AND p.uid NOT LIKE 'local~%')
           ),
           doomed(id) AS (
             SELECT id FROM pending_op
@@ -692,8 +697,12 @@ impl Db {
         // trash was not one a create or rename of that name waited for, and
         // that op landed under a conflict name (`docs/BUGS.md` B318).
         let lid = node_lid(&tx, uid)?;
-        let renamed: Option<String> = tx
-            .query_row(
+        // A stand-in has no place on Drive to keep: a create of it that may
+        // have landed is looked for where it was sent ([`drop_doomed_ops`]).
+        let renamed: Option<String> = if uid.starts_with(&format!("{LOCAL_VOLUME}~")) {
+            None
+        } else {
+            tx.query_row(
                 &format!(
                     "SELECT meta_json FROM pending_op WHERE {} AND kind = ?2
                      ORDER BY id LIMIT 1",
@@ -703,7 +712,8 @@ impl Db {
                 |r| r.get(0),
             )
             .optional()?
-            .flatten();
+            .flatten()
+        };
         let on_drive = renamed
             .and_then(|json| serde_json::from_str::<RenameMeta>(&json).ok())
             .and_then(|meta| Some((meta.original_name?, meta.original_parent_uid)))
