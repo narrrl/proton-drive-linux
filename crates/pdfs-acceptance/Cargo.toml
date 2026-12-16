@@ -1,0 +1,30 @@
+[package]
+name = "pdfs-acceptance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Acceptance suite for the Proton Drive Linux client, run against test accounts"
+# A development tool: no package installs it, and no shipped crate depends on it.
+publish = false
+
+[[bin]]
+name = "pdfs-acceptance"
+path = "src/main.rs"
+
+[dependencies]
+# Only for the control protocol's types: the suite reads `pdfs --json
+# diagnostics` into `Diagnostics` instead of picking fields out by name.
+pdfs-core.workspace = true
+anyhow.workspace = true
+clap = { workspace = true, features = ["env"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sha1.workspace = true
+libc.workspace = true
+parking_lot.workspace = true
+rusqlite.workspace = true
