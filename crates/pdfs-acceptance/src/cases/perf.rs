@@ -1,0 +1,63 @@
+//! Fixed workloads whose time and request counts are worth comparing from
+//! release to release. The runner records the Drive calls; `budgets.json`
+//! bounds them, and `--baseline` compares the times.
+
+use std::fs;
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+
+use crate::case::Ctx;
+use crate::util::{check_bytes, pattern, read, write_durable};
+
+/// One edit of an uploaded file, from the write to its revision on Drive.
+pub fn one_edit_latency(ctx: &mut Ctx) -> Result<()> {
+    let daemon = ctx.require_mount("a mirror folder uploads on its own schedule")?;
+    let path = ctx.path("edited.txt");
+    write_durable(&path, &pattern(64 * 1024, "edit-0"))?;
+    daemon.wait_for_queue()?;
+    // Drive keeps mtimes in whole seconds.
+    std::thread::sleep(Duration::from_secs(1));
+    let edited = pattern(64 * 1024 + 1, "edit-1");
+    let started = Instant::now();
+    write_durable(&path, &edited)?;
+    daemon.wait_for_queue()?;
+    let seconds = started.elapsed().as_secs_f64();
+    ctx.info(format!(
+        "the edit reached Drive {seconds:.2}s after the write"
+    ));
+    ctx.note("perf.edit_seconds", (seconds * 100.0).round() / 100.0);
+    check_bytes(&read(&path)?, &edited, "the edited file")
+}
+
+/// 50 small files in a new folder, from the writes until all are uploaded.
+pub fn small_files_upload(ctx: &mut Ctx) -> Result<()> {
+    let daemon = ctx.require_mount("a mirror folder uploads on its own schedule")?;
+    let folder = ctx.path("small files");
+    let started = Instant::now();
+    sys!(fs::create_dir(&folder))?;
+    for index in 0..50 {
+        write_durable(
+            &folder.join(format!("file-{index:02}.txt")),
+            &pattern(4096 + index, &format!("small-{index}")),
+        )?;
+    }
+    let written = started.elapsed().as_secs_f64();
+    daemon.wait_for_queue()?;
+    let seconds = started.elapsed().as_secs_f64();
+    ctx.info(format!(
+        "written in {written:.2}s, all on Drive after {seconds:.2}s ({:.1} files/s)",
+        50.0 / seconds
+    ));
+    ctx.note(
+        "perf.small_files_seconds",
+        (seconds * 100.0).round() / 100.0,
+    );
+    let listed = daemon.listing(&folder)?;
+    check!(
+        listed.len() == 50,
+        "pdfs ls lists {} of the 50 files",
+        listed.len()
+    );
+    Ok(())
+}

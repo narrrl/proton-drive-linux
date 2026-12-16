@@ -27,6 +27,10 @@ Trash. Every program can use it, from your file manager to a terminal.
   See [Changes waiting for Proton Drive](SYNCED_FOLDERS.md#changes-waiting-for-proton-drive).
 - **Recently opened files are cached** up to a size limit (5 GiB by default, set in
   **Preferences → Storage**). The oldest are removed first to make room.
+- **Proton Docs documents and sheets open in the browser.** They exist only on the web, so the file
+  here is a link to the document, named `.protondoc` or `.protonsheet`. The extension is only here:
+  on Drive the document keeps its name. The file is read-only, but you can rename, move and delete
+  it.
 - **Shared with me** is a folder inside `~/ProtonDrive` that holds what other people share with
   you. Shares where you are a viewer are read-only.
 

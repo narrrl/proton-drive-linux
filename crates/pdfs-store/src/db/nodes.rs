@@ -133,6 +133,24 @@ impl Db {
             .collect())
     }
 
+    /// Mark `uid`'s row trashed: the node left the namespace while a handle
+    /// still has it open, which keeps the row until the final close.
+    ///
+    /// Without the mark the row still read as a live child of its folder. A
+    /// listing read from the database, or the tree rebuilt after a restart
+    /// before that close, put the deleted node back under its name, where a
+    /// new node of that name lost to it: a rename of the name answered
+    /// `EBUSY`, and a file made again under it wrote into the deleted one
+    /// (`docs/BUGS.md` B324). The row keeps its local id, which is what tells
+    /// a create that landed meanwhile (`docs/BUGS.md` B176).
+    pub fn tombstone_withdrawn(&self, uid: &NodeUid) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        tombstone_subtree_tx(&tx, &uid.to_string())?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Atomically withdraw a deleted foreign subtree and deny stale handles.
     ///
     /// Node rows and queued operations remain so retries and staged writes keep
@@ -593,6 +611,54 @@ impl Db {
             nodes.push(serde_json::from_str(&row?)?);
         }
         Ok(nodes)
+    }
+
+    /// Pass every file whose media type starts with `media_type` through
+    /// `present`, and store the ones it changed, unless `version` has done so
+    /// already. For a client that shows such files in another way than the one
+    /// that stored them; a listing from Drive would bring the change only when
+    /// the folder is next listed.
+    pub fn represent_files(
+        &self,
+        media_type: &str,
+        version: &str,
+        present: impl Fn(Node) -> Node,
+    ) -> Result<usize> {
+        let mut changed = Vec::new();
+        {
+            let conn = self.read()?;
+            let done: Option<String> = conn
+                .query_row(
+                    "SELECT value FROM sync_state WHERE key = 'files_presented_by'",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if done.as_deref() == Some(version) {
+                return Ok(0);
+            }
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {NODE_NOW} FROM nodes n LEFT JOIN nodes p ON p.lid = n.parent_lid
+                  WHERE n.is_dir = 0 AND instr(n.node_json, ?1) > 0"
+            ))?;
+            let needle = format!("\"media_type\":\"{media_type}");
+            let rows = stmt.query_map([needle], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                let stored: Node = serde_json::from_str(&row?)?;
+                let before = serde_json::to_string(&stored)?;
+                let presented = present(stored);
+                if serde_json::to_string(&presented)? != before {
+                    changed.push(presented);
+                }
+            }
+        }
+        self.upsert_nodes(&changed)?;
+        self.conn.lock().execute(
+            "INSERT INTO sync_state (key, value) VALUES ('files_presented_by', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [version],
+        )?;
+        Ok(changed.len())
     }
 
     /// The live files named exactly `name` directly in `parent`.

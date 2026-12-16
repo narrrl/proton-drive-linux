@@ -486,6 +486,7 @@ Every package installs the same files:
 | `/usr/bin/pdfs-prompt` | Search launcher |
 | `/usr/lib/systemd/user/proton-drive.service` | User service that keeps the drive mounted |
 | `/etc/xdg/autostart/io.narl.proton-drive-linux-tray.desktop` | Starts the tray at login |
+| `/usr/share/applications/io.narl.proton-drive-linux-docs.desktop`, `/usr/share/mime/packages/io.narl.proton-drive-linux.xml` | Opens Proton Docs documents from the file manager |
 | `/usr/share/locale/*/LC_MESSAGES/pdfs.mo` | Translations |
 
 The release tarball's `install.sh` puts the same files under `~/.local` instead of `/usr`, the

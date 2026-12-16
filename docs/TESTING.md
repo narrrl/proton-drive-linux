@@ -6,7 +6,7 @@ Three layers check the client, from fast and offline to slow and against a real 
 |---|---|---|
 | [Unit tests](#unit-tests) | Nothing | Every push and pull request |
 | [Simulation runs](#simulation-runs) | `/dev/fuse` | Every push to `main` and every pull request |
-| [Acceptance suite](#acceptance-suite) | Nothing for the reference run; a signed-in account for the rest | The reference run only |
+| [Acceptance suite](#acceptance-suite) | Nothing for the reference run; one or two test accounts for the rest | The reference run only |
 
 ## Unit tests
 
@@ -80,104 +80,107 @@ along with thread stacks when the watchdog catches a hang.
 
 ## Acceptance suite
 
-`scripts/fuse-acceptance.sh` checks the filesystem contract a program sees: creation and open
-flags, positioned and vectored I/O, truncation and sparse files, `mmap`, `sendfile`,
-`copy_file_range`, durability barriers, renames and their `renameat2` flags, open-file lifetime,
-names, `readdir` under concurrent change, metadata, extended attributes, holes, refusals of
-unsupported operations, concurrent I/O, and real application workloads.
+`scripts/fuse-acceptance.sh` runs `crates/pdfs-acceptance`, which checks the filesystem contract a
+program sees: creation and open flags, positioned and vectored I/O, truncation and sparse files,
+`mmap`, `sendfile`, `copy_file_range`, durability barriers, renames and their `renameat2` flags,
+open-file lifetime, names, `readdir` under concurrent change, metadata, extended attributes,
+holes, refusals of unsupported operations, concurrent I/O, and real application workloads. On top
+of that come the regressions from [BUGS.md](BUGS.md), moves between locations, recovery, shares
+between two accounts, injected faults, and what each case costs in requests to Drive.
 
 > [!CAUTION]
-> Every mode except `--offline-only` creates and deletes real files in Proton Drive. Use a test
-> account with nothing you cannot lose.
+> Every mode except `--offline-only` creates and deletes real files in Proton Drive. Run it on
+> test accounts only. The suite refuses an account whose My files holds anything it did not make,
+> unless you pass `--allow-nonempty`.
 
-### Modes
+### Running it
 
 ```bash
-scripts/fuse-acceptance.sh --offline-only            # the reference run; no account
-scripts/fuse-acceptance.sh                           # the signed-in account, every mode pairing
-scripts/fuse-acceptance.sh --quick                   # one on-demand/mirror pairing instead of four
-scripts/fuse-acceptance.sh --live /mnt/testmount     # mounts you set up yourself
-scripts/fuse-acceptance.sh --managed-live /mnt/a /mnt/b
+scripts/fuse-acceptance.sh --offline-only                       # the reference run; no account
+scripts/fuse-acceptance.sh --account-a a.env                    # test account A, every mode pairing
+scripts/fuse-acceptance.sh --account-a a.env --account-b b.env  # with the share cases
+scripts/fuse-acceptance.sh --account-a a.env --quick            # one pairing instead of four
 ```
 
-**The reference run** always runs first, against a temporary local directory. It records the
-facts each case establishes, and every mount is then **compared** against those facts. A case
-fails when the mount differs from an ordinary filesystem, not only when it raises. A fact that may
-legitimately differ (inode numbers, block counts, which optional syscalls exist) is **noted**
-instead, and listed under the target's `accepted` line. The choice is made in the test body, so
-the accepted differences are visible where they are accepted. Prefer `record`; use `note` only
-for something a network filesystem cannot do.
+The accounts can also come from `PDFS_ACCEPTANCE_ACCOUNT_A` and `PDFS_ACCEPTANCE_ACCOUNT_B`. Each
+env file holds `username=`, `password=` and, for two-factor sign-in, `PROTON_TOTP_SECRET=`. The
+suite types them into `pdfs login` and never prints or stores them; the session stays in the
+instance's keyring entry, so the next run does not sign in again. When Proton asks for a CAPTCHA,
+sign in once by hand with `PDFS_INSTANCE=acc-a pdfs login`.
 
-**An account run** (no mode):
+Each account runs on an instance of its own (`acc-a` and `acc-b`, see
+[A second account next to your own](#a-second-account-next-to-your-own)) with a `pdfs daemon` the
+suite starts and stops itself, logging to `~/.cache/pdfs-acceptance/logs/run-<id>/`. Your own
+daemon, session, mounts and systemd unit are never touched. The suite refuses a `pdfs` built
+without `PDFS_INSTANCE`, and an instance that is signed in to another account than its env file
+names.
+
+**The reference run** always runs first, against a temporary local directory. It records the
+facts each case establishes, and every target is then **compared** against those facts. A case
+fails when the target differs from an ordinary filesystem, not only when it errors. A fact that
+may legitimately differ (inode numbers, block counts, which optional syscalls exist) is **noted**
+instead, and listed under the target's `accepted` line. The choice is made in the case body
+(`ctx.record` or `ctx.note`), so the accepted differences are visible where they are accepted.
+
+**An account run**:
 
 1. Runs the reference.
-2. Runs the contract in a new `pdfs-acceptance-<id>` folder in My files, and at the end reads back
-   a file the run wrote.
-3. Registers two sync folders under `~/.cache/pdfs-acceptance/run-<id>/` and runs the contract and
-   the move cases in every pairing of on-demand and mirror. Before a folder switches to on-demand,
-   a new file is written into it; once mounted, the file must be listed with its bytes. In every
-   pairing each folder must still hold the file written into it at setup.
-4. Registers a third sync folder for the recovery cases (`account` in `--list`): Sync From Scratch
-   must change nothing that already matched, and a mirror folder whose local files are all gone
-   must still switch to on-demand, with every file intact on Drive (B255).
-5. Removes everything it made, locally and on Drive, and reports `cleanup`. A run that leaves
+2. Signs in and starts the daemons, and finishes the cleanup of an earlier run that died.
+3. With account B: B makes a viewer, an editor and a third folder, shares them with A, and A
+   accepts the invitations.
+4. Runs the contract in a new `pdfs-acceptance-<id>` folder in A's My files.
+5. With account B: runs the share cases in the editor folder.
+6. Registers two sync folders and runs the contract and the move cases in every pairing of
+   on-demand and mirror. Before a folder switches to on-demand, a new file is written into it;
+   once mounted, the file must be listed with its bytes (B86). In every pairing each folder must
+   still hold the file written into it at setup.
+7. Registers a third sync folder for the recovery cases: Sync From Scratch must change nothing
+   that already matched, and a mirror folder whose local files are all gone must still switch to
+   on-demand, with every file intact on Drive (B255).
+8. Removes everything it made, on both accounts, and reports `cleanup`. A run that leaves
    anything behind fails.
 
-Cleanup finds remote folders by uid, never by name, so nothing of yours is touched. It removes
-each sync folder with `sync rm --delete-remote`, trashes the My files folder, deletes both from
-the trash for good, and checks that a fresh trash listing no longer shows them. Queued ops that
-still name one of its folders count as left behind. Cleanup also runs on a failure, Ctrl-C,
-`SIGTERM` or `SIGHUP`; while it runs, two more interrupts are ignored and a third abandons it.
+Cleanup finds remote folders by uid, never by name. It removes each sync folder with
+`sync rm --delete-remote`, trashes the My files folders, deletes them from the trash for good, and
+checks that a fresh trash listing no longer shows them. Queued ops that still name one of its
+folders count as left behind.
 
-Each run writes what it is about to create to `~/.cache/pdfs-acceptance/run-<id>/manifest.json`
-first and holds a lock on that directory. A later run finishes the cleanup of a run that died, and
-removes stray `pdfs-acceptance-<32 hex>` folders no live run claims: in My files (older than
-`PDFS_ACCEPTANCE_REAP_AGE`, default one hour), under the acceptance home, and in the trash. It
-does not start while anything is left.
+Each run writes what it is about to create to
+`~/.cache/pdfs-acceptance/<instance>/run-<id>/manifest.json` first and holds a lock on that
+directory. A later run finishes the cleanup of a run that died, and removes stray
+`pdfs-acceptance-<32 hex>` folders no live run claims: in My files (older than
+`PDFS_ACCEPTANCE_REAP_AGE`, default one hour), among the sync folders, and in the trash.
 
-Ops that were queued before the run started are not the run's: it prints one `NOTE` line naming
-them, and its queue waits ignore them.
-
-**`--live PATH...`** runs the contract on mounts you set up, and leaves the sync configuration
-alone. It works only below a new `pdfs-acceptance-*` directory, refuses paths that are not FUSE
-mounts, and removes its directory afterwards. The first path must be a FUSE mount; later paths may
-be another mount or a mirrored folder. If all paths show the **same remote folder**, set
-`PDFS_ACCEPTANCE_CONVERGENCE=1` to also check that bytes written through the first appear through
-the others.
-
-**`--managed-live A B`** takes two existing, empty, unmounted directories, registers them as sync
-folders, and runs every pairing as an account run does, then deletes the remote folders. It
-refuses non-empty paths, mounts, and paths already in `pdfs sync list`.
+**`--legacy`** runs the old Python runner, `scripts/fuse-acceptance.py`, with its own options
+(`--account` on the signed-in account, `--live`, `--managed-live`). It stays for one release
+cycle and is then removed.
 
 ### Reading the output
 
-A run opens with the mode, the `pdfs` binary and version, Python, the kernel, the per-case limit
-and the options. Each target then names its root, the storage behind it, the daemon and the
-number of cases, followed by one line per case:
+A run opens with the `pdfs` binary and version, the limits, the options and where the logs go.
+Each target then names its root, the storage behind it, the daemon and the number of cases,
+followed by one line per case:
 
 ```
-==> live FUSE /mnt/testmount
-  -> root      /mnt/testmount/pdfs-acceptance-…
-  -> storage   FUSE mount /mnt/testmount (fuse.protondrive)
-  -> daemon    pdfs 3.0.0, user@proton.me, online, 0 queued ops
-  -> cases     45 of 45
-  [ 1/45] creation and open flags .................................. ok       0.41s
+==> My files /home/you/ProtonDrive-acc-a
+  -> root      /home/you/ProtonDrive-acc-a/pdfs-acceptance-…
+  -> storage   FUSE mount /home/you/ProtonDrive-acc-a (fuse.protondrive)
+  -> daemon    test@proton.me, instance acc-a, online, 0 queued ops
+  -> cases     59 of 59
+  [ 1/59] creation and open flags .................................. ok       0.41s
   …
-  [21/45] throughput floors ........................................ ok      48.20s
-          write 31 MiB/s, read 54 MiB/s, 4 KiB writes 12.0 MiB/s, metadata 9 ops/s
-  …
-  -> reference matches the ordinary filesystem in 412 compared observations
-  -> result    44 passed, 1 skipped in 11m02s
+  -> reference matches the ordinary filesystem in 43 compared observations
+  -> result    58 passed, 1 skipped in 11m02s
 ```
 
 A case ends as `ok`, `FAIL`, `TIMEOUT`, `skip` (it does not apply to the target), or `known` (an
 `open B<n>` case reproduced a bug that is still open). Dimmed lines under a case hold its details.
 A failed `regression B<n>` case points to its entry in [BUGS.md](BUGS.md).
 
-The run ends with a table of every target, the report paths, the slowest cases, cases over
-`--budget`, known issues that still reproduce, errors the daemon logged, and each failure. The
-last line is `PASS:` or `FAIL:` with the totals. Colour is used only on a terminal and never with
-`NO_COLOR` set.
+The run ends with a table of every target, the report paths, the slowest cases, the cases that
+made the most Drive calls, cases over `--budget`, the comparison with `--baseline`, known issues
+that still reproduce, errors the daemons logged, and each failure. The last line is `PASS:` or
+`FAIL:` with the totals. Colour is used only on a terminal and never with `NO_COLOR` set.
 
 ### What the cases cover
 
@@ -188,7 +191,7 @@ Besides the syscall contract:
 - **Unusual names.** 255 bytes, NFC and NFD forms of the same text, newline, tab, emoji,
   characters Windows forbids, leading and trailing spaces, a case-only rename.
 - **A deep tree and a wide folder.** 24 levels renamed at the top; 128 entries created
-  concurrently, unlinked concurrently, then `rm -rf`.
+  concurrently, unlinked concurrently, then removed.
 - **Rename patterns.** Swaps, chains, log rotation, replacing a file under an open reader, the
   `EISDIR`, `ENOTDIR` and `ENOENT` refusals.
 - **Handle coherency.** Unsaved writes seen by a second handle, two `O_APPEND` writers, 30 rewrite
@@ -199,73 +202,102 @@ Besides the syscall contract:
 - **Operations the filesystem does not implement.** `git`, `rsync`, `cp -a`, `tar` and installers
   probe for symlinks, hard links, FIFOs, device nodes, locks, `O_DIRECT` and `SEEK_HOLE`. Each must
   work or be refused cleanly: a known errno, never `EIO`, never a hang.
-- **Moves between locations** (`managed` in `--list`). Trees moved between two sync folders in
-  both directions, several sources in one `pdfs move`, and a tree through My files and out again.
-  The refusals must move nothing and lose nothing: a name already taken, a folder into itself, a
-  mirrored source holding something Drive lacks, a file still open for writing.
+- **Moves between locations.** Trees moved between two sync folders in both directions, several
+  sources in one `pdfs move`, and a tree through My files and out again. The refusals must move
+  nothing and lose nothing: a name already taken, a folder into itself, a mirrored source holding
+  something Drive lacks, a file still open for writing.
 - **`copy_file_range`.** A 17 MiB copy that takes several calls, copies into the middle of a file
   and past its end, a short copy at the source's end, and a copy from a file whose writes are not
-  released yet. On a live mount the results are also read back from Drive.
+  released yet.
 - **Copies, sizes and links on Drive** (My files only). `pdfs copy` of a tree and of a file beside
-  itself, read back as listed and after `pdfs refresh`, with nothing queued; the refusal while a
-  file has writes Drive lacks, and never the version before a save (B256). `pdfs du` counts every
-  item below a folder and keeps counting one moved to the trash. `pdfs public-link update` keeps
-  the URL and every option it was not asked to change, and refuses a link id that is not the
-  folder's.
+  itself, with nothing queued; the refusal while a file has writes Drive lacks, and never the
+  version before a save (B256). `pdfs du` counts every item below a folder, trash included.
+  `pdfs public-link update` keeps the URL and every option it was not asked to change.
+- **The trash and versions.** A file removed through the mount is in the trash, `pdfs restore`
+  puts it back byte for byte, and `pdfs delete-forever` takes it out for good. `pdfs versions
+  list` shows two revisions, and restoring the earlier one makes it the content again.
 - **The CLI.** `pdfs` into a closed pipe exits 0 with nothing on stderr; `pdfs mkdir`, `rename`
   and `rm` by local path, and their refusals.
+- **Shares** (with account B). The viewer folder is read-only and a refused write queues nothing
+  (B34); the editor folder takes writes (B34b); `Shared with me/` behaves like a directory. In the
+  editor folder: A's edit reaches B byte for byte, B's write shows up in A's mount, a rename by B
+  does not break A's open handle, edits from both accounts while A's sync is paused leave exactly
+  one conflict copy and lose neither, and a share B revokes leaves A's mount with nothing queued.
+- **Faults.** The daemon is frozen with `SIGSTOP` for 40 s, past the SDK's 30 s request timeout,
+  so the requests in flight come back as lost answers. A write right after an upload whose answer
+  was lost is no conflict copy (B320), and a write made while the daemon was frozen lands once it
+  thaws.
+- **Performance.** One edit from the write to its revision on Drive, and 50 small files from the
+  writes to all uploaded.
+
+### Requests and timing
+
+Every case on a live target is bracketed by `pdfs diagnostics`. The JSON report keeps, per case,
+the Drive calls by kind with their count, errors and time, the uploads by path (`small` or
+`blocks`), the daemon's CPU time and its resident memory, for the account the suite runs as and,
+in the share cases, for the peer (`peer_*`).
+
+Request counts are stable from run to run, so they have hard budgets:
+`crates/pdfs-acceptance/budgets.json` names, per case, the most calls of a kind (`*` for all of
+them) and how many may fail. A case over its budget fails. Calibrate a budget from a passing run's
+report: its count plus about 20 percent. `--budgets PATH` uses another file.
+
+Wall time and CPU vary with the link, so they only warn: `--baseline earlier.json` compares each
+case with the same case of an earlier report (also one the Python runner wrote) and lists those
+more than `--warn-ratio` (default 1.5) slower. Keep each release's report, as
+`pdfs-<version>.json`, to compare the next release with.
 
 ### Regressions and open bugs
 
 A case named `regression B<n>` reproduces an entry of [BUGS.md](BUGS.md) so it stays fixed. Most
 need a live mount and a reachable daemon, and are skipped without one. `--list` prints every case
-and the targets it runs on.
+and where it runs.
 
 A regression case checks the outcome **on Drive**, so it waits for the queue first. Reading back
 through the mount proves nothing: the local caches return the bytes just written whether or not
 they reached Drive. A write is queued when the kernel releases the file, after `close(2)` has
 returned, so a case that reads `pdfs sync queue` right after writing waits for the ops it expects.
 
-A case named `open B<n>` checks a bug that is still open. While it reproduces, the case ends as
-`known`: listed at the end, but not a failure. When it passes, the bug is fixed: rename the case to
-`regression B<n>` and make it fail with `check`. No case is open at the moment.
+A case named `open B<n>` checks a bug that is still open. While it reproduces, it returns
+`Known`, and the case ends as `known`: listed at the end, but not a failure. When it passes, the
+bug is fixed: rename the case to `regression B<n>` and make it fail with `check!`. No case is
+open at the moment.
 
-Some cases need what a test account cannot provide alone and skip without it: B34 needs a folder
-shared read-only by a **second account**, B34b one shared with editor rights, and B79 an on-demand
-synced folder.
+### Timeouts and hung mounts
 
-### Timeouts, reports and hung mounts
-
-A hung FUSE call cannot be interrupted from Python. Each case runs under a soft alarm (`--timeout`,
-default 180 s, or `PDFS_ACCEPTANCE_TIMEOUT`) that reports the case and lets cleanup run, backed by
-a hard stop that dumps every thread's stack and exits. After a timeout the run checks whether the
-mount still answers a `stat` and a listing within 15 s. If it does, the target goes on; if not, its
-remaining cases are skipped. Cases that make many round trips by design get twice the limit.
+Each case runs on a thread of its own with a limit (`--timeout`, default 180 s, or
+`PDFS_ACCEPTANCE_TIMEOUT`). A case past it is reported as `TIMEOUT`, and the daemon's thread
+stacks are written next to its log (with `eu-stack` or `gdb`, when installed). The run then checks
+whether the target still answers a listing within 20 s. If it does, the target goes on; if not,
+its remaining cases are not run. Cases that make many round trips by design get a multiple of the
+limit.
 
 | Option | Effect |
 |---|---|
-| `--report-json PATH` | Every result and recorded observation. Attach it to a bug report |
+| `--report-json PATH` | Every result, observation and per-case metric. Attach it to a bug report |
 | `--report-junit PATH` | JUnit XML. `known` is reported as skipped |
-| `--budget SECONDS` | Flags cases that pass but take longer (`PDFS_ACCEPTANCE_BUDGET`) |
-| `--journal-check` | Fails the run if `proton-drive.service` logged an error or a panic during it, or the warnings "queued write conflicts; keeping a conflict copy" and "a fuse worker has held the same job for a long time". A `Failed to send FUSE reply: No such file or directory` during a stop does not count: it is a request answering after the stop aborted its connection |
-| `--durability` | Restarts the service mid-suite and checks the bytes written before it. Proves the queue survives a restart. `PDFS_ACCEPTANCE_UNIT` names another unit |
+| `--baseline PATH`, `--warn-ratio N` | Compare times and CPU with an earlier report; warns only |
+| `--budgets PATH` | Request budgets instead of the built-in `budgets.json` |
+| `--budget SECONDS` | Lists cases that pass but take longer (`PDFS_ACCEPTANCE_BUDGET`) |
+| `--journal-check` | Fails the run if a daemon logged an error or a panic during it, or the warnings "queued write conflicts; keeping a conflict copy", "a fuse worker has held the same job for a long time" and "re-interned an authority missing from the local tree". A conflict a case makes on purpose (its file is named `intended-conflict-…`) and a `Failed to send FUSE reply: No such file or directory` during a stop do not count |
+| `--durability` | Restarts A's daemon mid-suite and checks the bytes written before it |
+| `--no-sync-folders` | My files and shares only: no mode pairings, moves or recovery |
+| `--allow-nonempty` | Run on an account that holds more than the suite's folders |
 | `--fail-fast` | Stops at the first failure |
-| `--list` | Prints every case and its targets |
+| `--list` | Prints every case and where it runs |
 
 ### Selecting cases
 
-`PDFS_ACCEPTANCE_ONLY` runs the cases whose name contains the text, ignoring case. Separate several
-with commas (`PDFS_ACCEPTANCE_ONLY=B116,B117`). A filter that matches no case at all fails, as the
-typo it is. A release run leaves it unset.
+`--only TEXT` (or `PDFS_ACCEPTANCE_ONLY`) runs the cases whose name contains the text, ignoring
+case. Separate several with commas (`--only B116,B117`). A filter that matches no case at all
+fails, as the typo it is. A release run leaves it unset.
 
 | Variable | Effect |
 |---|---|
-| `PDFS_ACCEPTANCE_PDFS` | The `pdfs` binary to use, for example `target/debug/pdfs` |
-| `PDFS_ACCEPTANCE_SYNC_TIMEOUT` | Seconds a sync folder may take to settle after a change of mode |
+| `PDFS_ACCEPTANCE_PDFS` | The `pdfs` binary to use, for example `target/debug/pdfs` (`--pdfs`) |
+| `PDFS_ACCEPTANCE_SYNC_TIMEOUT` | Seconds a queue drain or a sync pass may take (`--sync-timeout`) |
 | `PDFS_ACCEPTANCE_REAP_AGE` | Age in seconds after which a stray `pdfs-acceptance-*` folder is removed (default 3600) |
-| `PDFS_ACCEPTANCE_CONVERGENCE` | `1` checks that several `--live` paths show the same bytes |
 | `PDFS_ACCEPTANCE_MIN_MIBPS`, `PDFS_ACCEPTANCE_MIN_OPS` | Throughput floors |
-| `PDFS_ACCEPTANCE_UNIT` | The systemd unit `--durability` restarts |
 
 ## A second account next to your own
 
@@ -337,8 +369,10 @@ and treat the request counts as the stable measure.
 ## Before a release
 
 1. The quality gates and the simulation runs pass in CI.
-2. A full account run with `--journal-check` passes on a test account:
-   `scripts/fuse-acceptance.sh --journal-check`.
+2. A full account run with `--journal-check` passes on two test accounts, compared with the last
+   release's report:
+   `scripts/fuse-acceptance.sh --account-a a.env --account-b b.env --journal-check --durability
+   --report-json pdfs-<version>.json --baseline pdfs-<previous>.json`.
 3. Fixes marked *unverified* in [BUGS.md](BUGS.md) that a run now covers are marked verified.
 
 What no automated run covers yet is listed under

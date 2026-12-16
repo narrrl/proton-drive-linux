@@ -415,6 +415,7 @@ impl FakeDrive {
             lose_create_reply: AtomicBool::new(false),
             hold_create_reply: Mutex::new(None),
             hold_create: Mutex::new(None),
+            hold_revision: Mutex::new(None),
             lose_revision_reply: AtomicBool::new(false),
             lose_revision_read_back: AtomicBool::new(false),
             lose_read: Mutex::new(None),
@@ -733,6 +734,7 @@ struct ClientInner {
     hold_create_reply: Mutex<Option<Arc<HoldState>>>,
     /// The create [`FakeClient::hold_next_create`] is waiting for.
     hold_create: Mutex<Option<Arc<HoldState>>>,
+    hold_revision: Mutex<Option<Arc<HoldState>>>,
     /// Set by [`FakeClient::lose_reply_to_next_revision`].
     lose_revision_reply: AtomicBool,
     /// Set by [`FakeClient::lose_read_back_of_next_revision`].
@@ -950,6 +952,18 @@ impl FakeClient {
             released: AtomicBool::new(false),
         });
         *self.0.hold_create.lock() = Some(state.clone());
+        Held(state)
+    }
+
+    /// Hold the next revision upload to `uid` once its bytes are read and
+    /// before it reaches Drive, until the answer is dropped.
+    pub fn hold_next_revision(&self, uid: &NodeUid) -> Held {
+        let state = Arc::new(HoldState {
+            uid: uid.clone(),
+            reached: AtomicBool::new(false),
+            released: AtomicBool::new(false),
+        });
+        *self.0.hold_revision.lock() = Some(state.clone());
         Held(state)
     }
 
@@ -1511,6 +1525,17 @@ impl DriveApi for FakeClient {
         last_modification_time: Option<i64>,
     ) -> Result<()> {
         let content = Arc::new(read_all(reader)?);
+        let held = {
+            let mut hold = self.0.hold_revision.lock();
+            if hold.as_ref().is_some_and(|state| state.uid == *file_uid) {
+                hold.take()
+            } else {
+                None
+            }
+        };
+        if let Some(state) = held {
+            wait_until_released(&state).await;
+        }
         self.request(true, |server| {
             let Some(mut remote) = server.current(file_uid).cloned() else {
                 return Err(api(ResponseCode::DoesNotExist, "file not found"));
