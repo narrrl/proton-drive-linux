@@ -11,6 +11,13 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`pdfs diagnose` reports a stopped or stuck sync engine.** It said "No problems found" while
+  the one thread that syncs every folder had stopped, or a pass had made no progress for 15
+  minutes. A stopped engine is now a failure, and a stuck pass or passes that panicked are
+  warnings (B268).
+
 ## [4.4.0] — 2026-12-15
 
 Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:
