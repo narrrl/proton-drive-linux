@@ -832,6 +832,31 @@ mod tests {
     }
 
     #[test]
+    fn a_base_known_only_by_its_bytes_is_compared_by_them() {
+        // An upload of ours landed and was not read back: the queued write
+        // after it is based on its bytes, not on an id or stamp (B322).
+        let base = Baseline {
+            mtime: 0,
+            size: 40,
+            hash: Some("AA55".into()),
+            revision_id: None,
+        };
+        let with_sha = |sha: Option<&str>, size: i64| {
+            let mut node = file_node(1_797_000_000, size, Some("rev-7"));
+            if let NodeKind::File { content_sha1, .. } = &mut node.kind {
+                *content_sha1 = sha.map(String::from);
+            }
+            node
+        };
+        assert_eq!(revision_changed(&base, &with_sha(Some("aa55"), 40)), None);
+        // Another device's bytes, or the same hash claimed at another size.
+        assert!(revision_changed(&base, &with_sha(Some("bb66"), 40)).is_some());
+        assert!(revision_changed(&base, &with_sha(Some("aa55"), 41)).is_some());
+        // Nothing to compare: the stamp it does not have decides, so it forks.
+        assert!(revision_changed(&base, &with_sha(None, 40)).is_some());
+    }
+
+    #[test]
     fn a_complete_write_over_our_own_sealed_revision_chains_not_forks() {
         // B70 layer B: the partial we sealed ourselves (rev-mine) is what the
         // remote holds; the resume rewrote the whole file. Not a foreign change.

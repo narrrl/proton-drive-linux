@@ -70,8 +70,6 @@ original wording.
 |---|---|---|
 | [B307](#b307--a-write-in-the-echoes-simulation-can-wait-20-s-for-a-drive-call-that-never-answers) | A write in the echoes simulation can wait 20 s for a Drive call that never answers | Cause not found; seen once in CI |
 | [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy | Cause not found; seen once in CI |
-| [B273](#b273--a-restore-proposes-another-computers-paths-when-the-two-share-a-hostname) | A restore proposes another computer's paths when the two share a hostname | Not fixed |
-| [B267](#b267--a-key-failure-at-a-start-from-a-warm-cache-shows-as-offline-for-good) | A key failure at a start from a warm cache shows as offline for good | Not fixed |
 | [B134](#b134--a-file-deleted-online-while-the-drain-checks-its-write-is-kept-as-a-conflict-copy) | A file deleted online while the drain checks its write is kept as a conflict copy | Only with `local_first` off |
 | [B91](#b91--the-daemon-hung-overnight-and-nothing-could-say-what-it-was-waiting-on) | The daemon hung overnight, and nothing could say what it was waiting on | The cause is not diagnosed; the daemon now reports where it is stuck and is restarted |
 | [B67](#b67--fresh-state-restore-can-silently-select-a-new-device-high-22) | Fresh-state restore can silently select a new device (HIGH-22) | An ambiguous device after a loss of local state is not asked about |
@@ -109,6 +107,10 @@ a live account since.
 | Entry | Title |
 |---|---|
 | [B326](#b326--a-name-a-rename-on-the-wire-landed-under-read-as-free-while-the-next-rename-waited) | A name a rename on the wire landed under read as free while the next rename waited |
+| [B322](#b322--a-write-queued-over-an-upload-that-was-not-read-back-forked-after-a-restart) | A write queued over an upload that was not read back forked after a restart |
+| [B324](#b324--a-new-file-deleted-while-open-came-back-under-its-name) | A new file deleted while open came back under its name |
+| [B325](#b325--a-create-renamed-after-it-was-sent-left-a-name-free-that-its-trash-still-looked-under) | A create renamed after it was sent left a name free that its trash still looked under |
+| [B323](#b323--a-file-deleted-while-its-create-was-on-the-wire-stayed-on-drive-when-the-first-trash-failed) | A file deleted while its create was on the wire stayed on Drive when the first trash failed |
 | [B321](#b321--a-mirror-folder-waited-two-minutes-after-a-reconnect-for-a-change-made-on-drive) | A mirror folder waited two minutes after a reconnect for a change made on Drive |
 | [B320](#b320--a-write-after-one-whose-answer-was-lost-was-a-conflict-copy-of-the-users-own-file) | A write after one whose answer was lost was a conflict copy of the user's own file |
 | [B319](#b319--a-partial-write-over-a-create-whose-read-back-failed-was-a-conflict-copy-of-it) | A partial write over a create whose read-back failed was a conflict copy of it |
@@ -449,6 +451,126 @@ a queued rename frees it, and that compares with the row's start: it did not wai
 **Fix.** A rename that lands starts the node's queued rename from where it put the node.
 
 **Verified:** the two tests above.
+
+---
+
+### B322 — A write queued over an upload that was not read back forked after a restart
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-15, `one_client_on_a_flaky_link` (`one-client-flaky`) seed 6 on `main` after
+#288, and 3 of the 10 seed-4 failures kept for B320: an upload logged `refreshing metadata after an
+upload failed`, the daemon restarted with a newer write of the file queued, and that write logged
+`queued write conflicts … based on revision rev2, remote now at rev6`.
+**Where:** `Drain::refresh_after_upload` and `revision_changed` in
+`crates/pdfs-vfs/src/drain/revision.rs`
+
+**Repro:** Write a file, hold its upload's read-back, write it again, lose the read-back, and
+restart before the newer write drains.
+`sim::daemon::tests::a_write_queued_over_an_upload_not_read_back_survives_a_restart` failed 5 of 5
+runs on `main`: Drive kept the upload's bytes and the newer write landed as `f (sync-conflict …).txt`.
+
+**Cause.** The newer write was queued while the upload was on the wire, so it is based on the
+revision before. When the read-back fails, only `DrainState::sealed_unread` says the revision Drive
+now holds is ours (B157), and that lives in memory. A restart forgot it, the write found a revision
+it did not know, and forked a copy of the user's own file.
+
+**Fix.** When the read-back fails and a newer write is queued, its sidecar is rebased onto the
+upload, in memory and in the database (`Drain::rebase_pending_onto`): the base is the upload's
+size and SHA-1, the only things known about the revision. `revision_changed` compares such a base,
+with no revision id, by the bytes Drive reports.
+
+**Also.** A newer write made while the upload was still on the wire replaces its op and discards
+its blob, but the upload may have read it all and land. With the blob gone, its bytes could not be
+hashed, so neither the note in memory nor the sidecar said the revision was ours, and the newer
+write forked at once (`one-client-flaky` seed 6, with the fix above applied). The upload now keeps
+a handle on what it sends and hashes through it. Repro:
+`sim::daemon::tests::a_write_that_replaced_an_upload_landing_unread_is_not_a_conflict`, which
+uses a new `FakeClient::hold_next_revision`; it failed 3 of 3 before this and passes 5 of 5.
+
+**Verified:** the sim test above passes 20 of 20 with the fix; a unit test,
+`a_base_known_only_by_its_bytes_is_compared_by_them`, covers the comparison.
+
+---
+
+### B324 — A new file deleted while open came back under its name
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-16, in a night of replays under load. `wifi` seed 14: a rename of `y/d`
+answered `EBUSY` (`queued create vanished under a rename uid=local~39`), right after `offline:
+listing a folder from what the DB knows`. `one-client-flaky` seed 13, 6 runs: a restart came
+right after `unlink x/x/e.md while open`, and the file made again under the name wrote into the
+deleted one (`local node was unlinked before creation; dropping revision`), so Drive never got it.
+**Where:** `Drain::withdraw_queued_ops` in `crates/pdfs-vfs/src/drain/enqueue.rs`,
+`Db::tombstone_withdrawn` in `crates/pdfs-store/src/db/nodes.rs`
+
+**Repro:** `sim::daemon::tests::a_new_file_deleted_while_open_stays_out_of_its_folder`: offline,
+make `y/d`, open it, delete it, make `y/d` again, and drop the folder's cached listing. On `main`
+the folder listed `d` twice. `db::tests::a_withdrawn_node_s_row_is_no_child_of_its_folder` holds
+the row's state.
+
+**Cause.** A node removed while a handle has it open keeps its row until the final close. A node
+on Drive is hidden through its queued trash; a new file, whose create is only withdrawn, had
+nothing to say it was gone, and its row still read as a live child of its folder. A listing read
+from the database, or the tree rebuilt after a restart before the close, put it back under its
+name, ahead of the new file of that name.
+
+**Fix.** Withdrawing a node's ops marks its row trashed. Listings and the restart skip trashed
+rows; the row keeps its local id, which tells a create that landed meanwhile (B176), and goes at
+the final close as before.
+
+**Verified:** the two tests above.
+
+---
+
+### B325 — A create renamed after it was sent left a name free that its trash still looked under
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-16, `wifi` seed 19, 3 runs in a night of replays under load: `local~34` was
+sent as `y/d`, lost its answer, was renamed to `a.txt` and deleted. `local~94`, renamed to `y/d`,
+then found `y/d` taken and adopted it (`the name is held by our own unanswered create`), and the
+withdrawn create's trash took the same node (`a withdrawn create had landed unanswered; trashed it
+uid=local~34 twin=simvol~L7`). Drive lost `x/z/d`.
+**Where:** `Db::has_withdrawn_create` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** `db::tests::a_withdrawn_create_holds_the_name_it_was_sent_under`: a create sent as
+`d`, renamed to `a.txt` and withdrawn. On `main` `d` did not wait for its trash.
+
+**Cause.** B151 makes a create wait while a withdrawn create's trash is queued under its folder
+and name, because the trash finds that create's node by them. B184 lets the trash look under every
+folder and name the create was sent with, but the wait still checked only the trash's own name,
+the file's name at the delete. The name it was sent under was free for a create, which adopted the
+withdrawn create's node as its own lost answer.
+
+**Fix.** The wait also matches the folders and names the withdrawn create was sent with.
+
+**Verified:** the store test above.
+
+---
+
+### B323 — A file deleted while its create was on the wire stayed on Drive when the first trash failed
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-16, `three_clients_one_writer_each` (`three-clients`) seed 19, 4 runs in a night
+of replays under load: `a create landed after its file was deleted; trashing it … real=simvol~L8`,
+then `trashing a withdrawn create failed; queued … no answer`, and the retry logged `withdrawn
+create never landed; trash op satisfied uid=local~14`. Drive kept `b.txt` with the deleted file's
+bytes.
+**Where:** `Db::finish_create` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** `db::tests::a_withdrawn_create_s_trash_names_the_landed_node_while_the_placeholder_row_remains`:
+a create withdrawn while it uploads, with the placeholder's node row still there, and the trash
+sent at once failing. The retry claimed the trash under the placeholder's uid on `main`.
+
+**Cause.** B129 points the trash at the landed node by setting the row's `uid`, but the row's `lid`
+still named the placeholder, whose row the delete leaves for now. Every read of a queued op takes
+the uid through its `lid` first (`UID_NOW`), so the retry got the placeholder's uid back. A trash of
+a local uid is a withdrawn create's (B151), which looks for its node by name, did not find it, and
+was satisfied.
+
+**Fix.** `finish_create` recomputes the row's local ids after pointing it at the landed node, as the
+path that queues a new trash already did.
+
+**Verified:** the store test above.
 
 ---
 

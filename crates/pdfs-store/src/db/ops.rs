@@ -550,14 +550,24 @@ impl Db {
     /// The drain looks for the node that create may have made by its folder
     /// and name, so a create of that name there waits for the trash: sent
     /// first, it made a node the trash took for the withdrawn one.
+    ///
+    /// The trash looks under every folder and name the create was sent with
+    /// as well ([`Db::create_targets`]), so those wait too: a create renamed
+    /// after it was sent left its node under the old name, which a create of
+    /// that name adopted, and the trash took that file along (`docs/BUGS.md`
+    /// B325).
     pub fn has_withdrawn_create(&self, parent_uid: &str, name: &str) -> Result<bool> {
         let conn = self.read()?;
         conn.query_row(
             &format!(
                 "SELECT EXISTS(
                     SELECT 1 FROM pending_op
-                    WHERE kind = ?1 AND {PARENT_NOW} = ?2 AND name = ?3
-                      AND uid LIKE '{LOCAL_VOLUME}~%'
+                    WHERE kind = ?1 AND uid LIKE '{LOCAL_VOLUME}~%'
+                      AND (({PARENT_NOW} = ?2 AND name = ?3)
+                        OR (json_valid(sent_to) AND EXISTS(
+                              SELECT 1 FROM json_each(sent_to) AS sent
+                              WHERE json_extract(sent.value, '$[0]') = ?2
+                                AND json_extract(sent.value, '$[1]') = ?3)))
                  )"
             ),
             params![OP_TRASH, parent_uid, name],
@@ -838,6 +848,11 @@ impl Db {
             params![id, real, landing.landed.1, OP_TRASH],
         )?;
         if withdrawn > 0 {
+            // The row's local id still named the placeholder, whose row the
+            // delete leaves for now, and a retry read the placeholder's uid
+            // back: a withdrawn create that never landed, so the node stayed
+            // on Drive (`docs/BUGS.md` B323).
+            fill_op_lids(&tx, id)?;
             tx.commit()?;
             return Ok(CreateRetired::Withdrawn { trash: id });
         }
