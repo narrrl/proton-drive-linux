@@ -174,15 +174,15 @@ impl Filesystem for ProtonFs {
         let respond = move || {
             // Re-read: the upgrade writes through `state`, and on timeout or
             // failure this is simply the provisional attr we already had.
-            let attr = {
+            let (attr, ttl) = {
                 let st = fs.core.state();
                 match st.entries.get(&ino) {
-                    Some(e) => fs.attr(ino, &e.node, e.access),
+                    Some(e) => (fs.attr(ino, &e.node, e.access), attr_ttl(&e.node)),
                     // Forgotten while we waited.
-                    None => attr,
+                    None => (attr, Duration::ZERO),
                 }
             };
-            reply.attr(&TTL, &attr);
+            reply.attr(&ttl, &attr);
         };
         match self.core.upgrade_sizes_for_parent(ino, &uid, parent) {
             Some(slot) => self.core.await_size(ino, slot, respond),
@@ -1108,13 +1108,13 @@ impl ProtonFs {
         let respond = move || {
             // Re-read: on timeout or failure this is the provisional attr again,
             // which is no worse than what this path used to always send.
-            let attr = {
+            let (attr, ttl) = {
                 let st = fs.core.state();
-                st.entries
-                    .get(&ino)
-                    .map_or(attr, |e| fs.attr(ino, &e.node, e.access))
+                st.entries.get(&ino).map_or((attr, Duration::ZERO), |e| {
+                    (fs.attr(ino, &e.node, e.access), attr_ttl(&e.node))
+                })
             };
-            reply.entry(&TTL, &attr, Generation(0));
+            reply.entry(&ttl, &attr, Generation(0));
         };
         match self.core.upgrade_sizes_for_parent(ino, &uid, grandparent) {
             Some(slot) => self.core.await_size(ino, slot, respond),
@@ -1381,5 +1381,20 @@ impl ProtonFs {
         } else {
             reply.data(&buf);
         }
+    }
+}
+
+/// How long the kernel may keep the attributes of `node`.
+///
+/// A file whose size upgrade did not land in time is described with its
+/// ciphertext size, which is larger than the file. The kernel reads up to the
+/// size it holds and fills what the read did not return with zeros, so that
+/// size must not be cached: the next `stat` asks again (`docs/BUGS.md` B328).
+fn attr_ttl(node: &Node) -> Duration {
+    match &node.kind {
+        NodeKind::File {
+            claimed_size: None, ..
+        } => Duration::ZERO,
+        _ => TTL,
     }
 }

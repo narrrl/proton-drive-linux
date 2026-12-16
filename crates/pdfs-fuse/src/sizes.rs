@@ -79,14 +79,19 @@ impl Core {
             }
         };
         // The node that was actually asked about is never optional, whichever
-        // branch produced the batch.
-        if !missing.iter().any(|u| u == uid) {
-            missing.push(uid.clone());
-        }
+        // branch produced the batch, and it goes first: its caller is waiting.
+        missing.retain(|u| u != uid);
+        missing.insert(0, uid.clone());
         // Returned, not awaited here: the caller is a `getattr` that must not
         // answer with a provisional size (`docs/BUGS.md` B14), and it parks its reply
         // on this batch rather than holding a thread until it lands.
-        self.upgrade_sizes(key, missing)
+        let slot = self.upgrade_sizes(key, missing)?;
+        // A batch already running for the folder (the one its listing started,
+        // say) has its own order, and this node may sit chunks behind the
+        // waiter's deadline. Answering then put the ciphertext size in the
+        // kernel, which padded the file's reads out to it (`docs/BUGS.md` B328).
+        slot.want(uid);
+        Some(slot)
     }
 
     /// Fill in the true sizes of files a `Light` enumeration returned without
@@ -189,12 +194,19 @@ impl Core {
     pub(super) fn run_size_upgrade(&self, key: u64, uids: Vec<NodeUid>, slot: Arc<SizeUpgrade>) {
         let (mut key, mut uids, mut slot) = (key, uids, slot);
         loop {
-            for chunk in uids.chunks(SIZE_UPGRADE_CHUNK) {
+            loop {
                 // A stop joins this job; the rest of the folder can wait for
                 // the next mount, which lists it afresh.
                 if self.shutdown.is_stopping() {
                     break;
                 }
+                // The nodes a `stat` is waiting on first, then the folder in
+                // order (`docs/BUGS.md` B328).
+                let next = take_size_chunk(&mut uids, slot.take_wanted(), SIZE_UPGRADE_CHUNK);
+                if next.is_empty() {
+                    break;
+                }
+                let chunk: &[NodeUid] = &next;
                 let result = self.listings().sizes(chunk, BATCH_CALL_TIMEOUT);
                 self.apply_size_upgrade(key, result);
                 slot.chunk_done();
@@ -410,6 +422,9 @@ pub(super) struct SizeUpgrade {
     /// were already running, with when it was queued so the oldest goes first.
     /// `None` once a thread has it.
     queued: Mutex<Option<(Instant, Vec<NodeUid>)>>,
+    /// Nodes a parked `stat` is waiting on, fetched ahead of the rest of the
+    /// batch (`docs/BUGS.md` B328).
+    wanted: Mutex<Vec<NodeUid>>,
 }
 
 /// What [`Core::upgrade_sizes`] does with one folder's batch.
@@ -500,6 +515,19 @@ impl SizeUpgrade {
         }
     }
 
+    /// Ask for `uid` to be fetched before the rest of the batch.
+    fn want(&self, uid: &NodeUid) {
+        let mut wanted = self.wanted.lock();
+        if !wanted.contains(uid) {
+            wanted.push(uid.clone());
+        }
+    }
+
+    /// The nodes asked for since the last chunk, oldest first.
+    fn take_wanted(&self) -> Vec<NodeUid> {
+        std::mem::take(&mut self.wanted.lock())
+    }
+
     /// Release every waiter for good. The worker must reach this on all paths.
     fn finish(&self) {
         let mut progress = self.inner.lock();
@@ -508,6 +536,31 @@ impl SizeUpgrade {
         drop(progress);
         self.ready.notify_all();
     }
+}
+
+/// The next request of a size upgrade, at most `max` nodes: the nodes in
+/// `wanted` first, then `rest` in order.
+///
+/// A wanted node leaves `rest`, so it is fetched once. One that is not in
+/// `rest` is fetched anyway: a batch that started before the node was
+/// listed, or that already fetched it without a size, would otherwise leave
+/// its `stat` to time out. Wanted nodes past `max` go to the front of `rest`.
+pub(super) fn take_size_chunk(
+    rest: &mut Vec<NodeUid>,
+    wanted: Vec<NodeUid>,
+    max: usize,
+) -> Vec<NodeUid> {
+    let mut front: Vec<NodeUid> = Vec::new();
+    for uid in wanted {
+        if !front.contains(&uid) {
+            front.push(uid);
+        }
+    }
+    rest.retain(|u| !front.contains(u));
+    front.append(rest);
+    let n = max.min(front.len());
+    *rest = front.split_off(n);
+    front
 }
 
 /// How often [`SizeWaitQueue::serve`] re-tests its parked waiters.
@@ -629,7 +682,7 @@ impl SizeWaitQueue {
 mod tests {
     use super::{
         LinkId, MAX_SIZE_UPGRADES, NodeUid, SizeUpgrade, SizeUpgradeClaim, SizeWaitQueue,
-        SizeWaiter, VolumeId, claim_size_upgrade, next_size_upgrade,
+        SizeWaiter, VolumeId, claim_size_upgrade, next_size_upgrade, take_size_chunk,
     };
     use std::collections::HashMap;
     use std::sync::Arc;
@@ -904,5 +957,37 @@ mod tests {
         let (key, _, _) = next_size_upgrade(&mut in_flight, 1).expect("the other one");
         assert_eq!(key, first + 1);
         assert!(next_size_upgrade(&mut in_flight, 2).is_none());
+    }
+
+    /// A restored file's `lookup` joined the size upgrade its folder's fresh
+    /// listing had started. Its node sat in the same 87-node request as the
+    /// rest, which outran the wait, and the kernel was handed the ciphertext
+    /// size: the file read back with zeros after its end (`docs/BUGS.md` B328).
+    #[test]
+    fn a_node_a_stat_waits_on_is_fetched_before_the_rest_of_its_folder() {
+        let mut rest = uids(&["a", "b", "c", "d", "e"]);
+        let slot = SizeUpgrade::default();
+        slot.want(&uids(&["d"])[0]);
+        slot.want(&uids(&["d"])[0]);
+        let chunk = take_size_chunk(&mut rest, slot.take_wanted(), 2);
+        assert_eq!(chunk, uids(&["d", "a"]));
+        assert_eq!(rest, uids(&["b", "c", "e"]));
+        // Nothing wanted: the folder in order, a chunk at a time.
+        let chunk = take_size_chunk(&mut rest, slot.take_wanted(), 2);
+        assert_eq!(chunk, uids(&["b", "c"]));
+        assert_eq!(rest, uids(&["e"]));
+    }
+
+    #[test]
+    fn a_wanted_node_outside_the_batch_is_fetched_too() {
+        let mut rest = uids(&["a", "b"]);
+        let chunk = take_size_chunk(&mut rest, uids(&["late", "b", "x"]), 2);
+        assert_eq!(chunk, uids(&["late", "b"]));
+        // Past the request's size, still ahead of the rest of the folder.
+        assert_eq!(rest, uids(&["x", "a"]));
+        // A run that ended its own list still serves what was asked.
+        let mut rest = Vec::new();
+        assert_eq!(take_size_chunk(&mut rest, uids(&["x"]), 2), uids(&["x"]));
+        assert!(take_size_chunk(&mut rest, Vec::new(), 2).is_empty());
     }
 }
