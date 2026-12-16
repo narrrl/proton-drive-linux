@@ -70,7 +70,7 @@ pub fn trash_restore_round_trip(ctx: &mut Ctx) -> Result<()> {
     )?;
     check!(!path.exists(), "{name} is still listed after rm");
 
-    daemon.command(&["restore", &uid])?;
+    daemon.command(&["restore", "--", &uid])?;
     daemon.command(&["refresh", &ctx.root.to_string_lossy()])?;
     wait_for(
         "the restored file did not come back",
@@ -156,7 +156,7 @@ pub fn versions_restore(ctx: &mut Ctx) -> Result<()> {
         bail!("no earlier version listed: {items:?}");
     };
     ctx.note("versions", items.len());
-    daemon.command(&["versions", "restore", &arg, &older])?;
+    daemon.command(&["versions", "restore", "--", &arg, &older])?;
     // The server applies a restore in the background.
     wait_for(
         "the restored version did not become the content",

@@ -335,13 +335,11 @@ pub fn public_link_update(ctx: &mut Ctx) -> Result<()> {
             "the new link has no password"
         );
         let update = |args: &[&str]| -> Result<Value> {
-            let mut all = vec![
-                "public-link",
-                "update",
-                folder_arg.as_str(),
-                link_id.as_str(),
-            ];
+            // Options first: a link id may start with "-", so the
+            // positional arguments follow "--".
+            let mut all = vec!["public-link", "update"];
             all.extend_from_slice(args);
+            all.extend(["--", folder_arg.as_str(), link_id.as_str()]);
             let link = daemon.json(&all)?["link"].clone();
             check!(
                 link["id"].as_str() == Some(link_id.as_str()),
@@ -399,10 +397,11 @@ pub fn public_link_update(ctx: &mut Ctx) -> Result<()> {
         match daemon.try_command(&[
             "public-link",
             "update",
-            &folder_arg,
-            &wrong,
             "--role",
             "viewer",
+            "--",
+            &folder_arg,
+            &wrong,
         ]) {
             Err(message) => check!(
                 message.contains("not found"),
@@ -416,6 +415,6 @@ pub fn public_link_update(ctx: &mut Ctx) -> Result<()> {
         );
         Ok(())
     })();
-    let _ = daemon.try_command(&["public-link", "remove", &folder_arg, &link_id]);
+    let _ = daemon.try_command(&["public-link", "remove", "--", &folder_arg, &link_id]);
     result
 }

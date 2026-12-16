@@ -112,7 +112,7 @@ pub fn set_up(
     while accepted.len() < names.len() {
         for (name, id) in invitations(member, &owner_name, &names)? {
             if !accepted.contains(&name) {
-                member.command(&["invitations", "accept", &id])?;
+                member.command(&["invitations", "accept", "--", &id])?;
                 accepted.push(name);
             }
         }

@@ -351,7 +351,7 @@ impl Janitor {
         let mut last_error = String::new();
         match self
             .daemon
-            .command_with_stdin(&["delete-forever", uid], "yes\n")
+            .command_with_stdin(&["delete-forever", "--", uid], "yes\n")
         {
             Ok(reply) if reply.contains("permanently deleted 1 item") => {
                 println!("[cleanup] permanently deleted {name}");
@@ -370,7 +370,7 @@ impl Janitor {
                     attempted = true;
                     let _ = self
                         .daemon
-                        .command_with_stdin(&["delete-forever", uid], "yes\n");
+                        .command_with_stdin(&["delete-forever", "--", uid], "yes\n");
                 }
                 Ok(attempted && !self.daemon.trashed(uid)?)
             })();
