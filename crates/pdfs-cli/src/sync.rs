@@ -758,6 +758,49 @@ pub(super) fn sync_health(
     findings
 }
 
+/// `diagnose` findings for the folder-sync engine, from `Diagnostics`. One
+/// thread runs every synced folder, so a stopped or stuck one stops them all
+/// while the queue and the folders still read as fine (`docs/BUGS.md` B268,
+/// B259). `None` is a daemon that predates the field: nothing to say.
+pub(super) fn engine_health(
+    sync: Option<&pdfs_core::control::SyncEngineState>,
+) -> Vec<(DiagnoseLevel, &'static str, String)> {
+    let Some(sync) = sync else {
+        return Vec::new();
+    };
+    let mut findings = Vec::new();
+    if !sync.running {
+        findings.push((
+            DiagnoseLevel::Fail,
+            "  sync engine",
+            "stopped; synced folders do not sync until the daemon restarts".to_string(),
+        ));
+    } else if let Some(folder) = sync.pass_folder
+        && sync.pass_idle_secs >= pdfs_core::control::SYNC_STALL_AFTER_SECS
+    {
+        findings.push((
+            DiagnoseLevel::Warn,
+            "  sync engine",
+            format!(
+                "the pass on folder [{folder}] has not reported progress for {} (running for {})",
+                human_secs(sync.pass_idle_secs),
+                human_secs(sync.pass_age_secs),
+            ),
+        ));
+    }
+    if sync.panics > 0 {
+        findings.push((
+            DiagnoseLevel::Warn,
+            "  sync passes",
+            format!(
+                "{} panicked since the daemon started; the journal has the panic",
+                sync.panics
+            ),
+        ));
+    }
+    findings
+}
+
 /// `diagnose` findings for the synced folders that need someone to look.
 pub(super) fn folder_health(
     folders: &[pdfs_core::control::SyncFolderInfo],

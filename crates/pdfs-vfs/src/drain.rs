@@ -575,7 +575,17 @@ pub fn holds_bytes(node: &Node, sha: &str) -> bool {
 
 /// The lowercase-hex SHA-1 of a staged blob, as Drive reports a file's.
 pub fn staged_sha1(blob: &Path) -> Result<String, Box<dyn std::error::Error>> {
-    Ok(pdfs_drive::digest::sha1_of(&mut File::open(blob)?)?)
+    sent_sha1(&mut File::open(blob)?)
+}
+
+/// [`staged_sha1`] of a blob through a handle opened before the upload went
+/// out. A newer write that replaces the upload discards its blob while it is
+/// on the wire; the upload may still land, and only the handle still reads
+/// what it sent (`docs/BUGS.md` B322).
+pub fn sent_sha1(sent: &mut File) -> Result<String, Box<dyn std::error::Error>> {
+    use std::io::{Seek, SeekFrom};
+    sent.seek(SeekFrom::Start(0))?;
+    Ok(pdfs_drive::digest::sha1_of(sent)?)
 }
 
 /// Retry backoff for a queued op, doubling per attempt between these. The

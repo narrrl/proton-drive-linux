@@ -133,6 +133,24 @@ impl Db {
             .collect())
     }
 
+    /// Mark `uid`'s row trashed: the node left the namespace while a handle
+    /// still has it open, which keeps the row until the final close.
+    ///
+    /// Without the mark the row still read as a live child of its folder. A
+    /// listing read from the database, or the tree rebuilt after a restart
+    /// before that close, put the deleted node back under its name, where a
+    /// new node of that name lost to it: a rename of the name answered
+    /// `EBUSY`, and a file made again under it wrote into the deleted one
+    /// (`docs/BUGS.md` B324). The row keeps its local id, which is what tells
+    /// a create that landed meanwhile (`docs/BUGS.md` B176).
+    pub fn tombstone_withdrawn(&self, uid: &NodeUid) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        tombstone_subtree_tx(&tx, &uid.to_string())?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Atomically withdraw a deleted foreign subtree and deny stale handles.
     ///
     /// Node rows and queued operations remain so retries and staged writes keep

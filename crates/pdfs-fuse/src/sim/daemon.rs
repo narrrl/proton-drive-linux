@@ -3373,6 +3373,215 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_name_a_rename_on_the_wire_lands_under_waits_for_the_rename_behind_it() {
+        // A file renamed to `e.md`, and moved away while that rename was on
+        // the wire. Once the first landed, a new `e.md` made where it had
+        // landed found the name taken and became a conflict copy, a moment
+        // before the second rename let go of it. Seen in `wifi` seed 14.
+        let drive = FakeDrive::new();
+        let dir = scratch("rename-behind-rename");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        std::fs::create_dir(mnt.join("docs")).unwrap();
+        daemon.write_new(&mnt.join("c.bin"), b"moved").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.pending().is_ok_and(|items| items.is_empty())
+                && drive.tree().get("c.bin") == Some(&Entry::File(Arc::new(b"moved".to_vec())))
+        }));
+        let uid = drive.lookup("c.bin").unwrap();
+
+        // The rename reads the node before it sends anything.
+        let first = daemon.client.hold_next_read(&uid);
+        std::fs::rename(mnt.join("c.bin"), mnt.join("e.md")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || first.reached()));
+        std::fs::rename(mnt.join("e.md"), mnt.join("docs/e.md")).unwrap();
+        let second = daemon.client.hold_next_read(&uid);
+        drop(first);
+        assert!(wait_until(Duration::from_secs(30), || second.reached()));
+        assert!(drive.tree().contains_key("e.md"), "{:?}", drive.tree());
+
+        daemon.write_new(&mnt.join("e.md"), b"new").unwrap();
+        std::thread::sleep(Duration::from_secs(3));
+        drop(second);
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.tree().get("e.md") == Some(&Entry::File(Arc::new(b"new".to_vec())))
+                    && drive.tree().get("docs/e.md")
+                        == Some(&Entry::File(Arc::new(b"moved".to_vec())))
+            }),
+            "{:?}",
+            drive.tree()
+        );
+        assert_eq!(drive.tree().len(), 3, "{:?}", drive.tree());
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_write_queued_over_an_upload_not_read_back_survives_a_restart() {
+        // An upload landed and could not be read back while a newer write of
+        // the file was already queued. The newer write was based on the
+        // revision before, and only memory said that Drive's new revision was
+        // ours (B157). The daemon restarted, the note was gone, and the write
+        // was kept as a conflict copy of the user's own file (B322). Seen in
+        // `one-client-flaky` seed 6.
+        let drive = FakeDrive::new();
+        let dir = scratch("unread-upload-restart");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let file = |bytes: &[u8]| Some(Entry::File(Arc::new(bytes.to_vec())));
+        let path = daemon.mountpoint.join("f.txt");
+
+        std::fs::write(&path, b"first").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.pending().is_ok_and(|items| items.is_empty())
+                && drive.tree().get("f.txt").cloned() == file(b"first")
+        }));
+        let uid = drive.lookup("f.txt").unwrap();
+        // The upload's conflict check reads the node first; the read after the
+        // upload is the read-back, which is held and then lost.
+        let check = daemon.client.hold_next_read(&uid);
+        daemon.client.lose_read_back_of_next_revision();
+        std::fs::write(&path, b"second").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || check.reached()));
+        let read_back = daemon.client.hold_next_read(&uid);
+        drop(check);
+        assert!(wait_until(Duration::from_secs(30), || read_back.reached()));
+        std::fs::write(&path, b"third").unwrap();
+        // The upload's op went before its read-back, so a queued revision is
+        // the newer write.
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon
+                .pending()
+                .is_ok_and(|items| items.iter().any(|item| item.kind == "revision"))
+        }));
+        daemon.client.set_online(false);
+        drop(read_back);
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.tree().get("f.txt").cloned() == file(b"second")
+                && daemon
+                    .pending()
+                    .is_ok_and(|items| items.len() == 1 && items[0].kind == "revision")
+        }));
+
+        let daemon = daemon.restart().unwrap();
+        daemon.client.set_online(true);
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.tree().get("f.txt").cloned() == file(b"third")
+            }),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+        assert_eq!(drive.tree().len(), 1, "{:?}", drive.tree());
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_write_that_replaced_an_upload_landing_unread_is_not_a_conflict() {
+        // As above, with the newer write made while the upload was still on
+        // the wire. It replaced the upload's op and discarded its staged
+        // bytes, but the upload had read them all and landed. Its read-back
+        // was lost, and with the bytes gone nothing could say the revision
+        // was ours, in memory or in the sidecar: the newer write became a
+        // conflict copy. Seen in `one-client-flaky` seed 6 with B322 applied.
+        let drive = FakeDrive::new();
+        let dir = scratch("replaced-upload-unread");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let file = |bytes: &[u8]| Some(Entry::File(Arc::new(bytes.to_vec())));
+        let path = daemon.mountpoint.join("f.txt");
+
+        std::fs::write(&path, b"first").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.pending().is_ok_and(|items| items.is_empty())
+                && drive.tree().get("f.txt").cloned() == file(b"first")
+        }));
+        let uid = drive.lookup("f.txt").unwrap();
+        daemon.client.lose_read_back_of_next_revision();
+        let upload = daemon.client.hold_next_revision(&uid);
+        std::fs::write(&path, b"second").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || upload.reached()));
+        let sent = daemon.pending().unwrap();
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        std::fs::write(&path, b"third").unwrap();
+        // The newer write replaces the op on the wire with one of its own.
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon
+                .pending()
+                .is_ok_and(|items| items.len() == 1 && items[0].id != sent[0].id)
+        }));
+        drop(upload);
+
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.tree().get("f.txt").cloned() == file(b"third")
+            }),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+        assert_eq!(drive.tree().len(), 1, "{:?}", drive.tree());
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_new_file_deleted_while_open_stays_out_of_its_folder() {
+        // A file made offline, deleted while a handle has it open, and made
+        // again under its name. A listing of the folder read from the
+        // database put the deleted one back, and the next rename of the name
+        // found it and answered EBUSY. Seen in `wifi` seed 14.
+        let drive = FakeDrive::new();
+        let dir = scratch("unlinked-placeholder");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        std::fs::create_dir(mnt.join("y")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+
+        daemon.client.set_online(false);
+        daemon.write_new(&mnt.join("y/d"), b"deleted").unwrap();
+        let held = std::fs::File::open(mnt.join("y/d")).unwrap();
+        std::fs::remove_file(mnt.join("y/d")).unwrap();
+        daemon.write_new(&mnt.join("y/d"), b"made again").unwrap();
+        daemon
+            .request(&Request::Refresh {
+                scope: RefreshScope::Dir {
+                    path: "y".to_string(),
+                },
+            })
+            .unwrap();
+
+        let names: Vec<String> = std::fs::read_dir(mnt.join("y"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["d"]);
+        assert_eq!(std::fs::read(mnt.join("y/d")).unwrap(), b"made again");
+        std::fs::rename(mnt.join("y/d"), mnt.join("y/c.bin")).unwrap();
+        drop(held);
+
+        daemon.client.set_online(true);
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.drained()
+                && drive.tree().get("y/c.bin")
+                    == Some(&Entry::File(Arc::new(b"made again".to_vec())))
+        }));
+        assert_eq!(drive.tree().len(), 2, "{:?}", drive.tree());
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_create_whose_answer_was_lost_lands_once() {
         // Drive made the file, but its answer was lost. The retry found the
         // name taken by a node holding the file's bytes, which was not empty

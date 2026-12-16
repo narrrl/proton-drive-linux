@@ -40,7 +40,7 @@ const STALL_AFTER: Duration = Duration::from_secs(120);
 /// How long a sync pass may go without reporting progress before it is called
 /// out. Much longer than [`STALL_AFTER`]: one large file in a pass reports
 /// nothing until its whole transfer is done.
-const SYNC_STALL_AFTER: Duration = Duration::from_secs(900);
+const SYNC_STALL_AFTER: Duration = Duration::from_secs(pdfs_core::control::SYNC_STALL_AFTER_SECS);
 
 /// How often resident size goes into the log.
 const RSS_EVERY: Duration = Duration::from_secs(300);
