@@ -4403,6 +4403,35 @@ fn a_folder_pinned_before_it_landed_stays_pinned() {
 /// an upload in flight. The node it made is unwanted, so a trash of it is
 /// queued in the same transaction, already claimed by the drain that landed it
 /// (`docs/BUGS.md` B129).
+/// A node withdrawn while a handle has it open keeps its row until the final
+/// close, marked trashed: no listing read from the database shows it, and its
+/// local id still finds the row (`docs/BUGS.md` B324).
+#[test]
+fn a_withdrawn_node_s_row_is_no_child_of_its_folder() {
+    let db = Db::open_in_memory().unwrap();
+    db.upsert_node(&folder("parent", None, "parent")).unwrap();
+    let mut placeholder = file("gone", "parent", "d", 3);
+    placeholder.uid = NodeUid::new(VolumeId::from("local"), LinkId::from("gone"));
+    db.upsert_node(&placeholder).unwrap();
+    let lid = db.lids_for(&[&placeholder]).unwrap()[0];
+    assert_eq!(db.known_children(&uid("parent")).unwrap().len(), 1);
+
+    db.tombstone_withdrawn(&placeholder.uid).unwrap();
+
+    assert!(db.known_children(&uid("parent")).unwrap().is_empty());
+    assert_eq!(
+        db.uid_of_lid(lid).unwrap(),
+        Some(placeholder.uid.to_string())
+    );
+    let stored = db
+        .load_all()
+        .unwrap()
+        .into_iter()
+        .find(|stored| stored.node.uid == placeholder.uid)
+        .expect("the row stays until the final close");
+    assert!(stored.node.trashed);
+}
+
 #[test]
 fn a_create_withdrawn_while_it_uploads_queues_a_trash_of_the_landed_node() {
     let db = Db::open_in_memory().unwrap();
@@ -4451,6 +4480,66 @@ fn a_create_withdrawn_while_it_uploads_queues_a_trash_of_the_landed_node() {
         db.claim_next_due_op(i64::MAX / 2).unwrap().is_none(),
         "the trash is the landing drain's to send"
     );
+}
+
+/// As above, with the placeholder's row still there, as the delete leaves it
+/// until it has forgotten the file. The trash was pointed at the landed node,
+/// but its row still followed the placeholder's local id, which named the
+/// placeholder again. When the trash sent at once failed, its retry took the
+/// placeholder's uid for a withdrawn create that never landed, and the node
+/// stayed on Drive (`docs/BUGS.md` B323).
+#[test]
+fn a_withdrawn_create_s_trash_names_the_landed_node_while_the_placeholder_row_remains() {
+    let db = Db::open_in_memory().unwrap();
+    let mut placeholder = file("gone", "parent", "d", 3);
+    placeholder.uid = NodeUid::new(VolumeId::from("local"), LinkId::from("gone"));
+    let local = placeholder.uid.to_string();
+    db.upsert_node(&folder("parent", None, "parent")).unwrap();
+    db.upsert_node(&placeholder).unwrap();
+    let real = uid("real").to_string();
+    let parent = uid("parent").to_string();
+    let (id, _) = db
+        .enqueue_op(&PendingOp {
+            id: 0,
+            kind: OP_CREATE.to_string(),
+            uid: local.clone(),
+            parent_uid: Some(parent.clone()),
+            name: Some("d".to_string()),
+            blob_path: Some("/staging/sent".to_string()),
+            meta_json: Some("{}".to_string()),
+            created_at: 1,
+            attempts: 0,
+            last_error: None,
+            next_attempt_at: 0,
+        })
+        .unwrap();
+    db.claim_next_due_op(10)
+        .unwrap()
+        .expect("the drain takes the create");
+    db.delete_ops_for_uid(&local).unwrap();
+
+    let retired = db
+        .finish_create(
+            id,
+            Some("/staging/sent"),
+            &landing(&local, &real, &parent, "d"),
+            |_| None,
+        )
+        .unwrap();
+
+    let CreateRetired::Withdrawn { trash } = retired else {
+        panic!("a withdrawn create is not landed: {retired:?}");
+    };
+    // The trash sent at once failed, and the drain lets go of it to retry.
+    db.record_op_failure(trash, "no answer", 0).unwrap();
+    db.release_op_claim(trash).unwrap();
+    let retry = db
+        .claim_next_due_op(i64::MAX / 2)
+        .unwrap()
+        .expect("the failed trash is retried");
+    assert_eq!(retry.id, trash);
+    assert_eq!(retry.uid, real);
+    assert_eq!(db.pending_ops().unwrap()[0].uid, real);
 }
 
 /// A file deleted after its create was sent and failed may still have been
@@ -4504,6 +4593,47 @@ fn a_create_withdrawn_after_it_failed_queues_a_trash_that_keeps_its_blob() {
         Some("/staging/sent")
     );
     assert!(db.pending_ops().unwrap().is_empty());
+}
+
+/// A create sent under one name, renamed, then deleted, may have made its
+/// node under the name it was sent with. Its trash looks for the node there
+/// too, so that name waits for the trash as well: a create of it sent first
+/// took the withdrawn create's node for its own, and the trash then took that
+/// file along (`docs/BUGS.md` B325).
+#[test]
+fn a_withdrawn_create_holds_the_name_it_was_sent_under() {
+    let db = Db::open_in_memory().unwrap();
+    let parent = uid("parent").to_string();
+    let (id, _) = db
+        .enqueue_op(&PendingOp {
+            id: 0,
+            kind: OP_CREATE.to_string(),
+            uid: "local~sent".to_string(),
+            parent_uid: Some(parent.clone()),
+            name: Some("d".to_string()),
+            blob_path: Some("/staging/sent".to_string()),
+            meta_json: Some("{}".to_string()),
+            created_at: 1,
+            attempts: 0,
+            last_error: None,
+            next_attempt_at: 0,
+        })
+        .unwrap();
+    db.note_create_target(id, &parent, "d", 5).unwrap();
+    db.record_op_failure(id, "no answer", 0).unwrap();
+    assert!(
+        db.rewrite_op_target("local~sent", &parent, "a.txt")
+            .unwrap()
+    );
+    db.delete_ops_for_uid("local~sent").unwrap();
+
+    assert!(db.has_withdrawn_create(&parent, "a.txt").unwrap());
+    assert!(db.has_withdrawn_create(&parent, "d").unwrap());
+    assert!(!db.has_withdrawn_create(&parent, "e.md").unwrap());
+    assert!(
+        !db.has_withdrawn_create(&uid("other").to_string(), "d")
+            .unwrap()
+    );
 }
 
 /// What a queued create sent, and where, stays on its row: through a newer

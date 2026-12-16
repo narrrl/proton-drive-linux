@@ -3488,6 +3488,53 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_new_file_deleted_while_open_stays_out_of_its_folder() {
+        // A file made offline, deleted while a handle has it open, and made
+        // again under its name. A listing of the folder read from the
+        // database put the deleted one back, and the next rename of the name
+        // found it and answered EBUSY. Seen in `wifi` seed 14.
+        let drive = FakeDrive::new();
+        let dir = scratch("unlinked-placeholder");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        std::fs::create_dir(mnt.join("y")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+
+        daemon.client.set_online(false);
+        daemon.write_new(&mnt.join("y/d"), b"deleted").unwrap();
+        let held = std::fs::File::open(mnt.join("y/d")).unwrap();
+        std::fs::remove_file(mnt.join("y/d")).unwrap();
+        daemon.write_new(&mnt.join("y/d"), b"made again").unwrap();
+        daemon
+            .request(&Request::Refresh {
+                scope: RefreshScope::Dir {
+                    path: "y".to_string(),
+                },
+            })
+            .unwrap();
+
+        let names: Vec<String> = std::fs::read_dir(mnt.join("y"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["d"]);
+        assert_eq!(std::fs::read(mnt.join("y/d")).unwrap(), b"made again");
+        std::fs::rename(mnt.join("y/d"), mnt.join("y/c.bin")).unwrap();
+        drop(held);
+
+        daemon.client.set_online(true);
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.drained()
+                && drive.tree().get("y/c.bin")
+                    == Some(&Entry::File(Arc::new(b"made again".to_vec())))
+        }));
+        assert_eq!(drive.tree().len(), 2, "{:?}", drive.tree());
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_create_whose_answer_was_lost_lands_once() {
         // Drive made the file, but its answer was lost. The retry found the
         // name taken by a node holding the file's bytes, which was not empty
