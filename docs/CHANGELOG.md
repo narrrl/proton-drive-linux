@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A file renamed twice in quick succession no longer turns a new file into a conflict copy.**
+  A new file made under the name the first rename used got a `(sync-conflict …)` name when the
+  second rename had not reached Drive yet (B326).
 - **A file saved twice on a bad link no longer gets a conflict copy of itself after a restart.**
   When the first save reached Drive but could not be confirmed, and the service restarted before
   the second save went out, the second save was kept as `name (sync-conflict …)` (B322).

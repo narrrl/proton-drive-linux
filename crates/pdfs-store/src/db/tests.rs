@@ -2956,6 +2956,39 @@ fn queue_rename(db: &Db, node: &str, from_parent: &str, from: &str, to_parent: &
     .unwrap();
 }
 
+/// A rename queued while the node's earlier rename is on the wire is a row of
+/// its own, started from where that one started. Once the earlier one lands,
+/// the node is where it put it: the later rename moves it away from there,
+/// and the name it lands under there waits for it (`docs/BUGS.md` B326).
+#[test]
+fn a_rename_behind_one_that_landed_starts_where_that_one_put_the_node() {
+    let db = Db::open_in_memory().unwrap();
+    db.upsert_node(&folder("root", None, "")).unwrap();
+    db.upsert_node(&folder("docs", Some("root"), "docs"))
+        .unwrap();
+    db.upsert_node(&file("moved", "root", "c.bin", 1)).unwrap();
+    let root = uid("root").to_string();
+    let docs = uid("docs").to_string();
+    let node = uid("moved").to_string();
+    queue_rename(&db, &node, &root, "c.bin", &root, "e.md");
+    let sent = db
+        .claim_next_due_op(10)
+        .unwrap()
+        .expect("the drain takes the rename");
+    queue_rename(&db, &node, &root, "c.bin", &docs, "e.md");
+    assert_eq!(db.pending_ops().unwrap().len(), 2);
+    assert!(!db.has_pending_move_from("e.md").unwrap());
+
+    db.finish_rename(sent.id, &root, "e.md").unwrap();
+
+    let ops = db.pending_ops().unwrap();
+    assert_eq!(ops.len(), 1, "{ops:?}");
+    let meta: RenameMeta = serde_json::from_str(ops[0].meta_json.as_deref().unwrap()).unwrap();
+    assert_eq!(meta.original_parent_uid, root);
+    assert_eq!(meta.original_name.as_deref(), Some("e.md"));
+    assert!(db.has_pending_move_from("e.md").unwrap());
+}
+
 /// A file renamed and then deleted before the rename went out is still under
 /// its old name and in its old folder on Drive. Its trash holds that name
 /// there, not the one it had here (B318).
