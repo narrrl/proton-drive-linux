@@ -651,7 +651,13 @@ const XATTR_PREVIEW: &str = "user.proton.preview";
 const MAX_THUMBNAIL_MISSES: usize = 8192;
 
 /// How many nodes one size-upgrade request covers.
-const SIZE_UPGRADE_CHUNK: usize = pdfs_vfs::listings::SIZE_CHUNK;
+///
+/// Smaller than a listing's [`pdfs_vfs::listings::SIZE_CHUNK`]: each node
+/// costs a key derivation, about 0.1 s on a busy machine, and a `stat` that
+/// joins a running batch waits for the request in flight before its own node
+/// goes out. At 150 that request alone could outlast [`SizeUpgrade::WAIT`]
+/// (`docs/BUGS.md` B328).
+const SIZE_UPGRADE_CHUNK: usize = 32;
 
 /// How many folders may have a size upgrade in flight at once.
 ///

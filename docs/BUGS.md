@@ -105,6 +105,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B328](#b328--a-file-in-a-freshly-listed-large-folder-read-back-with-zeros-after-its-end) | A file in a freshly listed large folder read back with zeros after its end |
 | [B314](#b314--a-proton-docs-document-fails-every-read-with-eio) | A Proton Docs document fails every read with `EIO` |
 | [B268](#b268--pdfs-diagnose-says-no-problems-found-while-sync-is-stuck) | `pdfs diagnose` says "No problems found" while sync is stuck |
 | [B326](#b326--a-name-a-rename-on-the-wire-landed-under-read-as-free-while-the-next-rename-waited) | A name a rename on the wire landed under read as free while the next rename waited |
@@ -429,6 +430,39 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B328 — A file in a freshly listed large folder read back with zeros after its end
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-16, the acceptance suite on test accounts (`My files`, `pdfs trash, restore
+and delete-forever round trip`): `trashed-831c6b97.bin after the restore: got 307266 bytes,
+expected 307207; got the expected content plus trailing data`. The case's Drive calls show three
+cheap enumerations taking 25.6 s and seven size fetches 35.4 s on a busy machine.
+**Where:** `Core::upgrade_sizes_for_parent` and `Core::run_size_upgrade` in
+`crates/pdfs-fuse/src/sizes.rs`, `lookup`/`getattr` in `crates/pdfs-fuse/src/filesystem.rs`
+
+**Repro:** A folder of about 90 files in `My files`. Trash one file with `rm`, then `pdfs restore`
+it and `pdfs refresh` the folder. Read the file through the mount: it is 59 bytes longer than
+written, and the extra bytes are zeros.
+
+**Cause.** The refresh lists the folder cheaply, so every file in it gets its ciphertext size,
+and starts one size upgrade for the folder. The restored file's `lookup` joins that upgrade and
+waits up to 10 s for its own size. The upgrade fetched the folder in requests of up to 150 nodes,
+one key derivation each, in listing order. With 87 files that one request outlasted the wait, so
+the `lookup` answered with the ciphertext size and the kernel cached it for 30 s. The read itself
+settles the real size and returns 307207 bytes, but the kernel reads up to the size it holds and
+fills the rest with zeros.
+
+**Fix.** A `lookup` or `getattr` that waits on an upgrade asks for its own node first: the
+upgrade fetches the nodes asked for in its next request, ahead of the rest of the folder, and
+requests are 32 nodes. A reply that still carries a ciphertext size, because the wait ran out
+anyway, is kept by the kernel for 1 s instead of 30 s, so the next `stat` asks again.
+
+**Verified:** `sizes::tests::a_node_a_stat_waits_on_is_fetched_before_the_rest_of_its_folder` and
+`sizes::tests::a_wanted_node_outside_the_batch_is_fetched_too`. The acceptance run on test
+accounts is still to do.
+
+---
 
 ### B314 — A Proton Docs document fails every read with `EIO`
 

@@ -45,6 +45,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A file deleted right after it was made no longer stays on Drive when the link drops.** When
   the file reached Drive after it was deleted and the first attempt to remove it got no answer,
   the file stayed on Drive (B323).
+- **A file in a large folder no longer reads back with zeros after its end.** Right after the
+  folder was listed again, for example after a restore from the trash, the file could show a size
+  a little larger than its real one, and reading it returned its content followed by zeros (B328).
 
 ## [4.4.0] — 2026-12-15
 
