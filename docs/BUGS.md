@@ -106,6 +106,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B324](#b324--a-new-file-deleted-while-open-came-back-under-its-name) | A new file deleted while open came back under its name |
 | [B325](#b325--a-create-renamed-after-it-was-sent-left-a-name-free-that-its-trash-still-looked-under) | A create renamed after it was sent left a name free that its trash still looked under |
 | [B323](#b323--a-file-deleted-while-its-create-was-on-the-wire-stayed-on-drive-when-the-first-trash-failed) | A file deleted while its create was on the wire stayed on Drive when the first trash failed |
 | [B321](#b321--a-mirror-folder-waited-two-minutes-after-a-reconnect-for-a-change-made-on-drive) | A mirror folder waited two minutes after a reconnect for a change made on Drive |
@@ -425,6 +426,36 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B324 — A new file deleted while open came back under its name
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-16, in a night of replays under load. `wifi` seed 14: a rename of `y/d`
+answered `EBUSY` (`queued create vanished under a rename uid=local~39`), right after `offline:
+listing a folder from what the DB knows`. `one-client-flaky` seed 13, 6 runs: a restart came
+right after `unlink x/x/e.md while open`, and the file made again under the name wrote into the
+deleted one (`local node was unlinked before creation; dropping revision`), so Drive never got it.
+**Where:** `Drain::withdraw_queued_ops` in `crates/pdfs-vfs/src/drain/enqueue.rs`,
+`Db::tombstone_withdrawn` in `crates/pdfs-store/src/db/nodes.rs`
+
+**Repro:** `sim::daemon::tests::a_new_file_deleted_while_open_stays_out_of_its_folder`: offline,
+make `y/d`, open it, delete it, make `y/d` again, and drop the folder's cached listing. On `main`
+the folder listed `d` twice. `db::tests::a_withdrawn_node_s_row_is_no_child_of_its_folder` holds
+the row's state.
+
+**Cause.** A node removed while a handle has it open keeps its row until the final close. A node
+on Drive is hidden through its queued trash; a new file, whose create is only withdrawn, had
+nothing to say it was gone, and its row still read as a live child of its folder. A listing read
+from the database, or the tree rebuilt after a restart before the close, put it back under its
+name, ahead of the new file of that name.
+
+**Fix.** Withdrawing a node's ops marks its row trashed. Listings and the restart skip trashed
+rows; the row keeps its local id, which tells a create that landed meanwhile (B176), and goes at
+the final close as before.
+
+**Verified:** the two tests above.
+
+---
 
 ### B325 — A create renamed after it was sent left a name free that its trash still looked under
 

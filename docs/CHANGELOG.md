@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A new file deleted while still open no longer comes back.** A folder listing or a restart
+  before the file was closed showed it again under its name, ahead of a new file of that name:
+  renaming the name failed, or writes to the new file were lost (B324).
 - **A file deleted right after a rename no longer takes another file with it.** When a new
   file was renamed and deleted before the link confirmed it, a second file given its first name
   could be removed from Drive along with it (B325).
