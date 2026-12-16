@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/vnd.proton.doc">
+    <comment>Proton Docs document</comment>
+    <generic-icon name="x-office-document"/>
+    <glob pattern="*.protondoc"/>
+  </mime-type>
+  <mime-type type="application/vnd.proton.sheet">
+    <comment>Proton Docs spreadsheet</comment>
+    <generic-icon name="x-office-spreadsheet"/>
+    <glob pattern="*.protonsheet"/>
+  </mime-type>
+</mime-info>

@@ -105,6 +105,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B314](#b314--a-proton-docs-document-fails-every-read-with-eio) | A Proton Docs document fails every read with `EIO` |
 | [B268](#b268--pdfs-diagnose-says-no-problems-found-while-sync-is-stuck) | `pdfs diagnose` says "No problems found" while sync is stuck |
 | [B326](#b326--a-name-a-rename-on-the-wire-landed-under-read-as-free-while-the-next-rename-waited) | A name a rename on the wire landed under read as free while the next rename waited |
 | [B322](#b322--a-write-queued-over-an-upload-that-was-not-read-back-forked-after-a-restart) | A write queued over an upload that was not read back forked after a restart |
@@ -429,6 +430,28 @@ a live account since.
 
 Newest first.
 
+### B314 — A Proton Docs document fails every read with `EIO`
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-14, on 4.3.1: a double-click on a document in Dolphin asked which program to use.
+**Where:** `crates/pdfs-drive/src/documents.rs`; `content_access` in `crates/pdfs-vfs/src/tree.rs`
+
+**Repro:** Create a document on drive.proton.me and read it in the mount. The log shows `the
+revision's block table disagrees with the node size` with `fsize=1059 reader_size=0`.
+
+**Cause:** A document has no file content. Its revision has no blocks and no claimed size, so the
+size on storage was shown, and no read could match it. Nor has it an extension on Drive, and on a
+FUSE mount KDE goes by the extension alone.
+
+**Fix:** The `Documents` adapter gives a document a link to it on docs.proton.me as its content, and
+the extension Proton's other clients use, which it takes off again in every name sent to Drive.
+`represent_files` does the same once to the nodes an older version stored. The packages install the
+file type and `pdfs open-document`, which opens only docs.proton.me. The content is read-only in the
+mount, and a synced folder's edit of the link is refused before it can replace the document.
+
+**Verified:** `documents::tests` in `pdfs-drive` and
+`a_proton_document_opens_as_a_link_and_refuses_writes` in `pdfs-fuse`. Opened from a simulated mount
+with KIO 6.32's `OpenUrlJob` (2026-12-14).
 ### B326 — A name a rename on the wire landed under read as free while the next rename waited
 
 **Status:** Fixed (unverified)

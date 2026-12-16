@@ -212,6 +212,13 @@ if command -v gtk-update-icon-cache >/dev/null &&
     gtk-update-icon-cache -q -t "$prefix/share/icons/hicolor" 2>/dev/null || true
 fi
 
+# The type of .protondoc files, and what opens them. Only for a real install:
+# these write caches of their own next to the files.
+if [[ $service -eq 1 ]]; then
+    update-mime-database "$prefix/share/mime" 2>/dev/null || true
+    update-desktop-database -q "$prefix/share/applications" 2>/dev/null || true
+fi
+
 systemctl_user daemon-reload
 if [[ $service -eq 1 ]] && command -v systemctl >/dev/null &&
     systemctl --user is-active -q "$unit" 2>/dev/null; then

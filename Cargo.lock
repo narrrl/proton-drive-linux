@@ -3718,6 +3718,7 @@ dependencies = [
  "clap_complete",
  "pdfs-core",
  "pdfs-daemon",
+ "pdfs-drive",
  "pdfs-fuse",
  "pdfs-store",
  "rpassword",

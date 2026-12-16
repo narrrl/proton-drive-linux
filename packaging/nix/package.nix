@@ -46,6 +46,8 @@ rustPlatform.buildRustPackage {
       ../io.narl.proton-drive-linux.policy
       ../proton-drive.service
       ../io.narl.proton-drive-linux.desktop
+      ../io.narl.proton-drive-linux-docs.desktop
+      ../io.narl.proton-drive-linux.mime.xml
       ../io.narl.proton-drive-linux-tray.desktop
       ../io.narl.proton-drive-linux.svg
       ../completions.sh
@@ -105,6 +107,10 @@ rustPlatform.buildRustPackage {
   postInstall = ''
     install -Dm644 packaging/io.narl.proton-drive-linux.desktop \
       $out/share/applications/io.narl.proton-drive-linux.desktop
+    install -Dm644 packaging/io.narl.proton-drive-linux-docs.desktop \
+      $out/share/applications/io.narl.proton-drive-linux-docs.desktop
+    install -Dm644 packaging/io.narl.proton-drive-linux.mime.xml \
+      $out/share/mime/packages/io.narl.proton-drive-linux.xml
     install -Dm644 packaging/io.narl.proton-drive-linux-tray.desktop \
       $out/etc/xdg/autostart/io.narl.proton-drive-linux-tray.desktop
     install -Dm644 packaging/io.narl.proton-drive-linux.svg \
@@ -112,6 +118,8 @@ rustPlatform.buildRustPackage {
     install -Dm644 -t $out/share/icons/hicolor/scalable/status crates/pdfs-gui/resources/icons/tray/*.svg
     substituteInPlace $out/share/applications/io.narl.proton-drive-linux.desktop \
       --replace-fail "Exec=pdfs-app" "Exec=$out/bin/pdfs-app"
+    substituteInPlace $out/share/applications/io.narl.proton-drive-linux-docs.desktop \
+      --replace-fail "Exec=pdfs" "Exec=$out/bin/pdfs"
     substituteInPlace $out/etc/xdg/autostart/io.narl.proton-drive-linux-tray.desktop \
       --replace-fail "Exec=pdfs-tray" "Exec=$out/bin/pdfs-tray"
 

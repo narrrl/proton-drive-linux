@@ -4,6 +4,7 @@ use super::*;
 use pdfs_vfs::files::Files;
 use pdfs_vfs::namespace::{Namespace, Renamed};
 use pdfs_vfs::open::{DirListing, dir_page};
+use pdfs_vfs::tree::content_access;
 
 impl Filesystem for ProtonFs {
     /// Negotiate kernel-side behaviour once, before any other callback.
@@ -764,7 +765,8 @@ impl Filesystem for ProtonFs {
             reply.error(Errno::ENOENT);
             return;
         };
-        if !access_allowed(entry.node.is_folder(), entry.access, mask) {
+        let access = content_access(&entry.node, entry.access);
+        if !access_allowed(entry.node.is_folder(), access, mask) {
             reply.error(Errno::EACCES);
         } else {
             reply.ok();
@@ -1159,7 +1161,7 @@ impl ProtonFs {
             NodeKind::Folder => FileType::Directory,
             NodeKind::File { .. } => FileType::RegularFile,
         };
-        let perm = perm_bits(node.is_folder(), access);
+        let perm = perm_bits(node.is_folder(), content_access(node, access));
         let size = node_size(node);
         let mtime = unix_secs(node.modification_time);
         let crtime = unix_secs(node.creation_time);

@@ -31,6 +31,10 @@ for exe in pdfs pdfs-app pdfs-tray pdfs-prompt; do
 done
 install -Dm644 "$repo/packaging/io.narl.proton-drive-linux.desktop" \
   "$root/share/applications/io.narl.proton-drive-linux.desktop"
+install -Dm644 "$repo/packaging/io.narl.proton-drive-linux-docs.desktop" \
+  "$root/share/applications/io.narl.proton-drive-linux-docs.desktop"
+install -Dm644 "$repo/packaging/io.narl.proton-drive-linux.mime.xml" \
+  "$root/share/mime/packages/io.narl.proton-drive-linux.xml"
 install -Dm644 "$repo/packaging/io.narl.proton-drive-linux-tray.desktop" \
   "$root/etc/xdg/autostart/io.narl.proton-drive-linux-tray.desktop"
 install -Dm644 "$repo/packaging/io.narl.proton-drive-linux.svg" \

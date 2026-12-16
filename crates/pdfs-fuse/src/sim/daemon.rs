@@ -5818,4 +5818,62 @@ mod tests {
         })
         .unwrap();
     }
+
+    /// A Proton Docs document has no file content, so a read of one was `EIO`,
+    /// and no extension, so no program could be found for it.
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_proton_document_opens_as_a_link_and_refuses_writes() {
+        use crate::drive::DriveApi;
+
+        let drive = FakeDrive::new();
+        let uid = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(drive.client(2, Faults::none()).upload_file(
+                &drive.root(),
+                "notes",
+                "application/vnd.proton.doc",
+                b"",
+            ))
+            .unwrap();
+        let dir = scratch("proton-document");
+        // Twice, so the second run reads the node from the database.
+        for _ in 0..2 {
+            let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+            let path = daemon.mountpoint.join("notes.protondoc");
+            assert!(wait_until(Duration::from_secs(30), || path.exists()));
+            assert!(!daemon.mountpoint.join("notes").exists());
+            let link = std::fs::read_to_string(&path).unwrap();
+            assert!(pdfs_drive::documents::address(&link).is_some());
+            assert!(link.contains(&format!("linkId={}", uid.link_id.as_str())));
+            let meta = std::fs::metadata(&path).unwrap();
+            assert_eq!(meta.len(), link.len() as u64);
+            assert!(meta.permissions().readonly());
+            assert!(std::fs::write(&path, b"x").is_err());
+            assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        }
+        // As a client without this stored it, which the next one must repair.
+        {
+            let db = Db::open(&dir.join("pdfs.db")).unwrap();
+            let mut node = db.node_by_uid(&uid.to_string()).unwrap().unwrap();
+            node.name = "notes".into();
+            db.upsert_node(&node).unwrap();
+            db.represent_files(pdfs_drive::documents::MEDIA_TYPES, "older", |node| node)
+                .unwrap();
+        }
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let at = |name: &str| daemon.mountpoint.join(name);
+        assert!(!at("notes").exists());
+        std::fs::rename(at("notes.protondoc"), at("plan.protondoc")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || drive.lookup("plan")
+            == Some(uid.clone())));
+        std::fs::create_dir(at("sub")).unwrap();
+        std::fs::rename(at("plan.protondoc"), at("sub/moved.protondoc")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || drive
+            .lookup("sub/moved")
+            == Some(uid.clone())));
+        assert!(at("sub/moved.protondoc").exists());
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -13,6 +13,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **Proton Docs documents and sheets open.** Opening one in `~/ProtonDrive` gave an input/output
+  error, and the file manager asked which program to use. Each is now a `.protondoc` or
+  `.protonsheet` file that opens the document in the browser, as on Windows and macOS. Nothing is
+  renamed on Drive. The file is read-only here; it can still be renamed, moved and deleted (B314).
 - **`pdfs diagnose` reports a stopped or stuck sync engine.** It said "No problems found" while
   the one thread that syncs every folder had stopped, or a pass had made no progress for 15
   minutes. A stopped engine is now a failure, and a stuck pass or passes that panicked are

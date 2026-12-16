@@ -521,6 +521,13 @@ pub(crate) fn mount_with(
         drive,
         drive_calls.clone(),
     ));
+    let drive: Arc<dyn DriveApi> = Arc::new(pdfs_drive::documents::Documents::new(drive));
+    db.represent_files(
+        pdfs_drive::documents::MEDIA_TYPES,
+        env!("CARGO_PKG_VERSION"),
+        pdfs_drive::documents::present,
+    )
+    .map_err(|error| std::io::Error::other(format!("present documents: {error}")))?;
     check_mountpoint(mountpoint)?;
     let (root, start) = fetch_or_recall_root(drive.as_ref(), &rt, &db)?;
     let online = start == Start::Online;

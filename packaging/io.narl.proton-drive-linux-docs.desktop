@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Proton Docs
+Comment=Open Proton Docs documents and sheets in the browser
+Exec=pdfs open-document %f
+Icon=io.narl.proton-drive-linux
+Terminal=false
+NoDisplay=true
+MimeType=application/vnd.proton.doc;application/vnd.proton.sheet;

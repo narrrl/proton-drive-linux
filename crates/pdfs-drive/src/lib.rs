@@ -37,6 +37,7 @@ pub use proton_drive_rs::{RevisionUpload, SealedUpload};
 
 pub mod counted;
 pub mod digest;
+pub mod documents;
 
 /// One outcome per node of a batch request; see [`ProtonDriveClient::trash_nodes`].
 pub type NodeOutcomes = Vec<(NodeUid, Result<()>)>;

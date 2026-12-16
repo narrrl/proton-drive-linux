@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use crate::open::{DirListing, OpenFiles};
 use pdfs_core::{Access, access_for};
+use pdfs_drive::documents::is_document;
 use pdfs_store::db::Db;
 #[cfg(any(test, feature = "test-support"))]
 use proton_drive_rs::MemberRole;
@@ -24,6 +25,16 @@ pub enum NodeError {
     NotWritable,
 }
 
+/// The access to a node's content, given its `access` to the share. A Proton Docs
+/// document can only be read, since its content here is a link to it.
+/// Renaming, moving and trashing one follow the share alone.
+pub fn content_access(node: &Node, access: Access) -> Access {
+    match is_document(node) {
+        true => Access::Viewer,
+        false => access,
+    }
+}
+
 /// A node known to the filesystem, addressed by its kernel inode.
 pub struct Entry {
     pub uid: NodeUid,
@@ -36,8 +47,9 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// Whether the content may be written; see [`content_access`].
     pub fn writable(&self) -> bool {
-        self.access.writable()
+        content_access(&self.node, self.access).writable()
     }
 }
 

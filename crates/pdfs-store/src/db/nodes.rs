@@ -613,6 +613,54 @@ impl Db {
         Ok(nodes)
     }
 
+    /// Pass every file whose media type starts with `media_type` through
+    /// `present`, and store the ones it changed, unless `version` has done so
+    /// already. For a client that shows such files in another way than the one
+    /// that stored them; a listing from Drive would bring the change only when
+    /// the folder is next listed.
+    pub fn represent_files(
+        &self,
+        media_type: &str,
+        version: &str,
+        present: impl Fn(Node) -> Node,
+    ) -> Result<usize> {
+        let mut changed = Vec::new();
+        {
+            let conn = self.read()?;
+            let done: Option<String> = conn
+                .query_row(
+                    "SELECT value FROM sync_state WHERE key = 'files_presented_by'",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if done.as_deref() == Some(version) {
+                return Ok(0);
+            }
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {NODE_NOW} FROM nodes n LEFT JOIN nodes p ON p.lid = n.parent_lid
+                  WHERE n.is_dir = 0 AND instr(n.node_json, ?1) > 0"
+            ))?;
+            let needle = format!("\"media_type\":\"{media_type}");
+            let rows = stmt.query_map([needle], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                let stored: Node = serde_json::from_str(&row?)?;
+                let before = serde_json::to_string(&stored)?;
+                let presented = present(stored);
+                if serde_json::to_string(&presented)? != before {
+                    changed.push(presented);
+                }
+            }
+        }
+        self.upsert_nodes(&changed)?;
+        self.conn.lock().execute(
+            "INSERT INTO sync_state (key, value) VALUES ('files_presented_by', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [version],
+        )?;
+        Ok(changed.len())
+    }
+
     /// The live files named exactly `name` directly in `parent`.
     pub fn live_files_named(&self, parent: &NodeUid, name: &str) -> Result<Vec<Node>> {
         let conn = self.read()?;
