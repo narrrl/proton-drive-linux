@@ -5234,6 +5234,83 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_in_an_on_demand_folder_answers_reads_by_its_path() {
+        // A folder's size, a file's versions, its shares and opening a file
+        // took only paths under the primary mount, so each answered "is not under the
+        // mountpoint" for a file in an on-demand synced folder (B88).
+        let drive = FakeDrive::new();
+        let dir = scratch("reads-in-ondemand");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let ondemand = dir.join("ondemand");
+        sync_folder(&daemon, &ondemand, "ondemand");
+
+        let content = b"read by its path in an on-demand folder";
+        std::fs::create_dir(ondemand.join("docs")).unwrap();
+        let file = ondemand.join("docs/notes.txt");
+        std::fs::write(&file, content).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.pending().is_ok_and(|items| items.is_empty())
+        }));
+        let folder = ondemand
+            .join("docs")
+            .canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let path = file.canonicalize().unwrap().to_string_lossy().into_owned();
+
+        // A folder's size, versions and shares are calls the fake Drive does
+        // not serve, so for those only the routing is checked: the node was
+        // found in its own mount, and the call went out for it.
+        let routed = |what: &str, answer: std::io::Result<Response>| match answer {
+            Ok(
+                Response::FolderSize { .. } | Response::Revisions { .. } | Response::Share { .. },
+            ) => {}
+            Err(e) => {
+                let e = e.to_string();
+                assert!(
+                    !e.contains("not under the mountpoint") && !e.contains("not a folder"),
+                    "{what}: {e}"
+                );
+                assert!(e.contains("HTTP transport error"), "{what}: {e}");
+            }
+            other => panic!("{what}: {other:?}"),
+        };
+        routed(
+            "folder size",
+            daemon.request(&Request::FolderSize { path: folder }),
+        );
+        routed(
+            "versions",
+            daemon.request(&Request::ListRevisions { path: path.clone() }),
+        );
+        routed(
+            "shares",
+            daemon.request(&Request::ListShare { path: path.clone() }),
+        );
+        match daemon.request(&Request::OpenFile {
+            path: path.clone(),
+            uid: None,
+        }) {
+            Ok(Response::FilePath { path: opened }) => {
+                assert_eq!(std::fs::read(&opened).unwrap(), content);
+            }
+            other => panic!("open: {other:?}"),
+        }
+        // A path under no mount still says so.
+        let outside = dir.join("elsewhere.txt").to_string_lossy().into_owned();
+        assert!(
+            daemon
+                .request(&Request::FolderSize { path: outside })
+                .is_err()
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn pinning_a_file_in_an_on_demand_folder_keeps_that_folders_copy() {
         // Keeping a file offline took only paths under the primary mount, so
         // the copy in an on-demand synced folder could not be kept, and a

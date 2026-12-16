@@ -13,7 +13,7 @@ use pdfs_core::control::ErrorKind;
 use pdfs_core::control::{ActivityKind, Request as CtlRequest, Response as CtlResponse};
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 
-use super::rel_to_mount;
+use super::route_read;
 use crate::sharing::StopSharingOutcome;
 use crate::{Core, parse_uid};
 
@@ -64,12 +64,15 @@ struct Target {
 }
 
 impl Target {
-    /// A node named by its path. A path outside the mount fails the request
-    /// before it starts, without an activity entry.
+    /// A node named by its path, resolved in the mount that serves it, which
+    /// for a file in an on-demand folder is not the primary one (B88). A path
+    /// outside every mount fails the request before it starts, without an
+    /// activity entry. The share itself is by uid, so nothing else needs the
+    /// routed mount.
     fn path(core: &Core, mountpoint: &Path, path: String) -> CoreResult<Self> {
-        let rel = rel_to_mount(mountpoint, &path)?;
+        let (routed, rel) = route_read(core, mountpoint, &path)?;
         Ok(Self {
-            node: core.resolve(&rel).map(|(_ino, uid)| uid),
+            node: routed.resolve(&rel).map(|(_ino, uid)| uid),
             label: path,
         })
     }

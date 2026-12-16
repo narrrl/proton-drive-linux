@@ -86,7 +86,7 @@ original wording.
 | [B263](#b263--a-mount-that-can-never-succeed-retries-every-5-s-and-tells-only-the-journal) | A mount that can never succeed retries every 5 s and tells only the journal | Errors no retry fixes back off like network errors |
 | [B262](#b262--watching-a-large-synced-folder-holds-up-the-sync-engine-and-a-failed-watch-is-never-retried) | Watching a large synced folder holds up the sync engine, and a failed watch is never retried | The first pass still waits for the watch; a failed watch is not shown in the app |
 | [B259](#b259--the-sync-engine-can-die-or-hang-and-nothing-shows-it-until-a-restart) | The sync engine can die or hang, and nothing shows it until a restart | No pass deadline; an ended engine is reported, not restarted; the trigger in #53 is not known |
-| [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount | `pin`, `unpin`, opening a file, thumbnails, uploads, sharing and versions |
+| [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount | Uploads, `copy`, a relative `move` and the thumbnail build |
 | [B72](#b72--pdfs-trash-never-returns) | `pdfs trash` never returns | The slowness of the first refresh is unmeasured |
 | [B71](#b71--conflict-sweep-is-not-production-ready-auto-trash-loop-crit-13) | Conflict sweep is not production-ready (auto-trash loop, CRIT-13) | Items 5 to 10 of the entry |
 | [B68](#b68--profile-backup-cannot-be-written-to-the-device-root) | Profile backup cannot be written to the device root | Backup health is not shown in the app; the restore was not re-run |
@@ -7330,7 +7330,9 @@ in every version — but that was luck, and the next question of this shape may 
 
 **Status:** Partly fixed. B86's fix covers `ls` and `refresh`. `move` takes paths in any location
 through `Core::move_between`. `rm`, `rename` and `mkdir` were fixed and verified live 2026-10-02.
-`pin`, `unpin`, opening a file, thumbnails, uploads, sharing and versions are still open.
+`pin` and `unpin` route since B281. A folder's size, opening a file, versions and sharing route
+since 2026-12-16. Uploads (`UploadPaths`), `copy`, a relative `move` and the thumbnail build
+(`StartThumbnailBuild`) are still open.
 **Found:** 2026-08-17, while fixing B86.
 **Where:** `crates/pdfs-fuse/src/control.rs`, every handler still calling `rel_to_mount`.
 
@@ -7379,6 +7381,18 @@ location, and a path outside every mount as not under the mountpoint. `mkdir` an
 `~/ProtonDrive` still work. Not verified: the refusal in a mirrored folder, because the account has
 none. The acceptance case "regression B88" repeats this on every location of a run, and an
 `--account` run checks the refusal in the mirror folders it registers.
+
+**Fix so far (folder size, opening a file, versions, sharing):** `FolderSize`, `OpenFile` by path,
+every path-addressed revision request (`ListRevisions`, `RestoreRevision`, `DeleteRevision`,
+`SaveRevisionAs`) and every path-addressed sharing request go through `control.rs::route_read`, which is `route_within` with a hint for a
+path in a mirror folder, so a path that leaves its mount is refused there too. Each resolves the
+node in the routed mount and acts on it by uid; the one that touches local state,
+`RestoreRevision`, invalidates the listing in that same mount. A share is by uid and touches no
+mount's state, so only its lookup is routed. Test:
+`sim::daemon::tests::a_file_in_an_on_demand_folder_answers_reads_by_its_path`, which failed on
+`main` with "is not under the mountpoint". The fake Drive does not serve the folder-size,
+revision-list and share-list calls, so for those three the test checks that the call went out for the node in its
+own mount; opening the file is checked by its bytes.
 
 ---
 

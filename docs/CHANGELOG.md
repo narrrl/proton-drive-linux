@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A folder's size, its versions, its shares and opening a file work in an on-demand synced
+  folder.** Each answered "is not under the mountpoint" for a path in a synced folder kept online
+  only (B88).
 - **A damaged database version is refused.** A schema version that was not a number, or a
   database with tables but no version, was read as a new database, and every migration ran over
   it. The daemon now refuses to open it and changes nothing (B56).
