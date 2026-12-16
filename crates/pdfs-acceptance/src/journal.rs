@@ -44,7 +44,13 @@ fn error_level(line: &str) -> bool {
 pub fn problems(lines: &[String]) -> Vec<String> {
     let mut found = Vec::new();
     let mut stopping = false;
-    for line in lines {
+    for (index, line) in lines.iter().enumerate() {
+        // A panic prints its message on the line after its location.
+        if line.contains("panicked at") {
+            let message = lines.get(index + 1).map_or("", |next| next.trim());
+            found.push(format!("{line} {message}").trim_end().to_owned());
+            continue;
+        }
         if line.contains(STOP_STARTED) {
             stopping = true;
         } else if STOP_ENDED.iter().any(|m| line.contains(m)) {
@@ -58,6 +64,53 @@ pub fn problems(lines: &[String]) -> Vec<String> {
         }
     }
     found
+}
+
+/// The same problem logged again and again (a panic on every retry of one
+/// listing, a reply dropped for each of them) as one line with a count, in
+/// the order each first appeared. Lines count as the same when they differ
+/// only in their timestamp, numbers and thread names.
+pub fn grouped(problems: &[String]) -> Vec<(usize, String)> {
+    let mut groups: Vec<(String, usize, String)> = Vec::new();
+    for line in problems {
+        let key = shape(line);
+        match groups.iter_mut().find(|(k, _, _)| *k == key) {
+            Some((_, count, _)) => *count += 1,
+            None => groups.push((key, 1, line.clone())),
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(_, count, line)| (count, line))
+        .collect()
+}
+
+fn shape(line: &str) -> String {
+    // The timestamp first: "2026-12-16T10:56:16.148171Z  WARN …".
+    let line = match line.split_once("Z ") {
+        Some((stamp, rest)) if stamp.starts_with(|c: char| c.is_ascii_digit()) => rest,
+        _ => line,
+    };
+    let mut key = String::with_capacity(line.len());
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c.is_ascii_digit() {
+            while chars.peek().is_some_and(char::is_ascii_digit) {
+                chars.next();
+            }
+            key.push('#');
+        } else if key.ends_with("thread ") && c == '\'' {
+            for c in chars.by_ref() {
+                if c == '\'' {
+                    break;
+                }
+            }
+            key.push('#');
+        } else {
+            key.push(c);
+        }
+    }
+    key
 }
 
 /// The problems each daemon logged since the watch started.
@@ -98,6 +151,24 @@ impl Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_problem_logged_again_is_counted_not_repeated() {
+        let found = lines(
+            "[acc-a] thread 'pdfs-fuse-meta-1' (257187) panicked at src/listing.rs:320:36:\n\
+             [acc-a] 2026-12-16T10:56:16.148171Z  WARN fuser::reply: Reply not sent for operation 488\n\
+             [acc-a] thread 'pdfs-fuse-6' (257192) panicked at src/listing.rs:320:36:\n\
+             [acc-a] 2026-12-16T10:56:18.485302Z  WARN fuser::reply: Reply not sent for operation 490\n\
+             [acc-b] thread 'pdfs-fuse-6' (1) panicked at src/listing.rs:320:36:",
+        );
+        let groups = grouped(&found);
+        let counts: Vec<usize> = groups.iter().map(|(count, _)| *count).collect();
+        assert_eq!(counts, [2, 2, 1], "{groups:?}");
+        assert!(
+            groups[0].1.contains("pdfs-fuse-meta-1"),
+            "the first one is shown"
+        );
+    }
 
     fn lines(text: &str) -> Vec<String> {
         text.lines().map(str::to_owned).collect()

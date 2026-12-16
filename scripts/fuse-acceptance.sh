@@ -60,7 +60,9 @@ suite() {
     local profile=()
     [[ " $* " == *" --offline-only "* ]] || profile=(--release)
     cd "$repo"
-    exec cargo run --quiet --locked "${profile[@]}" -p pdfs-acceptance -- "$@"
+    # The first build takes minutes; cargo's own progress shows that it runs.
+    echo "building pdfs-acceptance${profile:+ (release)}..." >&2
+    exec cargo run --locked "${profile[@]}" -p pdfs-acceptance -- "$@"
 }
 
 case "${1:-}" in

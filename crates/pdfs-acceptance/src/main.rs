@@ -896,11 +896,19 @@ fn finish(
             "The daemon logged {} during the run",
             plural(problems.len(), "problem")
         ));
-        for line in problems.iter().take(20) {
-            println!("  ! {line}");
+        let groups = journal::grouped(&problems);
+        for (count, line) in groups.iter().take(20) {
+            if *count > 1 {
+                println!(
+                    "  ! {line}  {}",
+                    paint(&format!("({count} times)"), report::DIM)
+                );
+            } else {
+                println!("  ! {line}");
+            }
         }
-        if problems.len() > 20 {
-            println!("  … and {} more", problems.len() - 20);
+        if groups.len() > 20 {
+            println!("  … and {} more kinds", groups.len() - 20);
         }
     }
     let failures: Vec<_> = results.iter().filter(|(_, r)| r.status.failed()).collect();

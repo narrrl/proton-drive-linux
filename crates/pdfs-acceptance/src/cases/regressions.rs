@@ -17,16 +17,19 @@ use crate::util::{
 };
 
 /// The `(sync-conflict …)` copies directly in `root`.
+///
+/// A folder that cannot be listed fails the case: read as empty, it passed
+/// every "no conflict copy" check and hid why a "one conflict copy" check
+/// failed (B327 answered EIO here).
 pub fn conflict_copies(root: &Path) -> Vec<String> {
-    let mut found: Vec<String> = fs::read_dir(root)
-        .map(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .filter(|n| n.contains("(sync-conflict"))
-                .collect()
-        })
-        .unwrap_or_default();
+    let entries = fs::read_dir(root)
+        .and_then(|entries| entries.collect::<std::io::Result<Vec<_>>>())
+        .unwrap_or_else(|error| panic!("listing {} for conflict copies: {error}", root.display()));
+    let mut found: Vec<String> = entries
+        .iter()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains("(sync-conflict"))
+        .collect();
     found.sort();
     found
 }
