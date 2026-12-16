@@ -106,6 +106,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B325](#b325--a-create-renamed-after-it-was-sent-left-a-name-free-that-its-trash-still-looked-under) | A create renamed after it was sent left a name free that its trash still looked under |
 | [B323](#b323--a-file-deleted-while-its-create-was-on-the-wire-stayed-on-drive-when-the-first-trash-failed) | A file deleted while its create was on the wire stayed on Drive when the first trash failed |
 | [B321](#b321--a-mirror-folder-waited-two-minutes-after-a-reconnect-for-a-change-made-on-drive) | A mirror folder waited two minutes after a reconnect for a change made on Drive |
 | [B320](#b320--a-write-after-one-whose-answer-was-lost-was-a-conflict-copy-of-the-users-own-file) | A write after one whose answer was lost was a conflict copy of the user's own file |
@@ -424,6 +425,31 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B325 — A create renamed after it was sent left a name free that its trash still looked under
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-16, `wifi` seed 19, 3 runs in a night of replays under load: `local~34` was
+sent as `y/d`, lost its answer, was renamed to `a.txt` and deleted. `local~94`, renamed to `y/d`,
+then found `y/d` taken and adopted it (`the name is held by our own unanswered create`), and the
+withdrawn create's trash took the same node (`a withdrawn create had landed unanswered; trashed it
+uid=local~34 twin=simvol~L7`). Drive lost `x/z/d`.
+**Where:** `Db::has_withdrawn_create` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** `db::tests::a_withdrawn_create_holds_the_name_it_was_sent_under`: a create sent as
+`d`, renamed to `a.txt` and withdrawn. On `main` `d` did not wait for its trash.
+
+**Cause.** B151 makes a create wait while a withdrawn create's trash is queued under its folder
+and name, because the trash finds that create's node by them. B184 lets the trash look under every
+folder and name the create was sent with, but the wait still checked only the trash's own name,
+the file's name at the delete. The name it was sent under was free for a create, which adopted the
+withdrawn create's node as its own lost answer.
+
+**Fix.** The wait also matches the folders and names the withdrawn create was sent with.
+
+**Verified:** the store test above.
+
+---
 
 ### B327 — Listing a shared folder after its owner renamed something in it panicked
 

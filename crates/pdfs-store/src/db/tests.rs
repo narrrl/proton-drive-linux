@@ -4566,6 +4566,47 @@ fn a_create_withdrawn_after_it_failed_queues_a_trash_that_keeps_its_blob() {
     assert!(db.pending_ops().unwrap().is_empty());
 }
 
+/// A create sent under one name, renamed, then deleted, may have made its
+/// node under the name it was sent with. Its trash looks for the node there
+/// too, so that name waits for the trash as well: a create of it sent first
+/// took the withdrawn create's node for its own, and the trash then took that
+/// file along (`docs/BUGS.md` B325).
+#[test]
+fn a_withdrawn_create_holds_the_name_it_was_sent_under() {
+    let db = Db::open_in_memory().unwrap();
+    let parent = uid("parent").to_string();
+    let (id, _) = db
+        .enqueue_op(&PendingOp {
+            id: 0,
+            kind: OP_CREATE.to_string(),
+            uid: "local~sent".to_string(),
+            parent_uid: Some(parent.clone()),
+            name: Some("d".to_string()),
+            blob_path: Some("/staging/sent".to_string()),
+            meta_json: Some("{}".to_string()),
+            created_at: 1,
+            attempts: 0,
+            last_error: None,
+            next_attempt_at: 0,
+        })
+        .unwrap();
+    db.note_create_target(id, &parent, "d", 5).unwrap();
+    db.record_op_failure(id, "no answer", 0).unwrap();
+    assert!(
+        db.rewrite_op_target("local~sent", &parent, "a.txt")
+            .unwrap()
+    );
+    db.delete_ops_for_uid("local~sent").unwrap();
+
+    assert!(db.has_withdrawn_create(&parent, "a.txt").unwrap());
+    assert!(db.has_withdrawn_create(&parent, "d").unwrap());
+    assert!(!db.has_withdrawn_create(&parent, "e.md").unwrap());
+    assert!(
+        !db.has_withdrawn_create(&uid("other").to_string(), "d")
+            .unwrap()
+    );
+}
+
 /// What a queued create sent, and where, stays on its row: through a newer
 /// blob, through the turn into a trash a delete makes of it, and across a
 /// reopen. The trash finds the file the create made by those bytes, after a
