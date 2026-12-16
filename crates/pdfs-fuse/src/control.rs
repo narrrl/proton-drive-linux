@@ -209,6 +209,16 @@ fn route_keep(core: &Core, mountpoint: &Path, path: &str) -> CoreResult<(Core, P
     })
 }
 
+/// [`route_to_mount`] for a request that only reads what it names: a folder's
+/// size, a file's versions, opening a file. Each answered "is not under the
+/// mountpoint" for a file in an on-demand synced folder (`docs/BUGS.md` B88).
+/// A mirror folder has no mount: a file there is an ordinary local file.
+fn route_read(core: &Core, mountpoint: &Path, path: &str) -> CoreResult<(Core, PathBuf)> {
+    route_within(core, mountpoint, path, |path| {
+        format!("{path} is in a mirrored folder; it is an ordinary local file there")
+    })
+}
+
 /// [`route_to_mount`], refusing a path that leaves the mount it routed to and
 /// answering a path in a mirror folder, which has no mount, with `mirrored`.
 fn route_within(
@@ -784,12 +794,13 @@ fn handle_control_conn(core: &Core, username: &str, mountpoint: &Path, stream: U
         // The scan reads the whole persisted timeline and every candidate is a
         // download plus an upload, so this goes to a background thread and is
         // read back through `RedateStatus`.
-        // A uid addresses the node wherever it lives; the path only works for
-        // the primary mount's tree. Prefer the uid when the client sent one.
+        // A uid addresses the node wherever it lives; a path is routed to the
+        // mount that serves it. Prefer the uid when the client sent one.
         Ok(CtlRequest::OpenFile { path, uid }) => {
             let opened = match uid.as_deref() {
                 Some(uid) => core.open_file_uid(uid),
-                None => rel_to_mount(mountpoint, &path).and_then(|rel| core.open_file(&rel)),
+                None => route_read(core, mountpoint, &path)
+                    .and_then(|(routed, rel)| routed.open_file(&rel)),
             };
             match opened {
                 Ok(p) => CtlResponse::FilePath {
@@ -916,8 +927,8 @@ fn handle_control_conn(core: &Core, username: &str, mountpoint: &Path, stream: U
                 (Err(e), _) | (_, Err(e)) => CtlResponse::error(e),
             }
         }
-        Ok(CtlRequest::FolderSize { path }) => match rel_to_mount(mountpoint, &path) {
-            Ok(rel) => folder_size_reply(core.folder_size(&rel)),
+        Ok(CtlRequest::FolderSize { path }) => match route_read(core, mountpoint, &path) {
+            Ok((routed, rel)) => folder_size_reply(routed.folder_size(&rel)),
             Err(e) => CtlResponse::error(e),
         },
         Ok(CtlRequest::FolderSizeByUid { uid }) => folder_size_reply(core.folder_size_by_uid(&uid)),

@@ -49,14 +49,16 @@ pub(super) fn answer(ask: &Ask<'_>, request: CtlRequest) -> CtlResponse {
         core, mountpoint, ..
     } = *ask;
     let revisions = core.revisions();
-    let at = |path: &str| rel_to_mount(mountpoint, path);
+    // The file and its listing live in the mount that serves the path, which
+    // is not the primary one for a file in an on-demand folder (B88).
+    let at = |path: &str| route_read(core, mountpoint, path);
     let reply = |result: CoreResult<String>| match result {
         Ok(message) => CtlResponse::Ok { message },
         Err(e) => CtlResponse::error(e),
     };
     match request {
         CtlRequest::ListRevisions { path } => {
-            match at(&path).and_then(|rel| Target::path(core, &rel)) {
+            match at(&path).and_then(|(routed, rel)| Target::path(&routed, &rel)) {
                 Ok(file) => listed(revisions.list(&file.uid)),
                 Err(e) => CtlResponse::error(e),
             }
@@ -65,25 +67,29 @@ pub(super) fn answer(ask: &Ask<'_>, request: CtlRequest) -> CtlResponse {
             Ok(file) => listed(revisions.list(&file.uid)),
             Err(e) => CtlResponse::error(e),
         },
-        CtlRequest::RestoreRevision { path, revision_id } => reply(at(&path).and_then(|rel| {
-            let file = Target::path(core, &rel)?;
-            revisions.restore(&file.uid, &revision_id, &file.name)?;
-            // The size and mtime a listing shows describe the revision that
-            // was active a moment ago.
-            core.invalidate_parent_listing(&rel);
-            Ok(format!("restoring version {revision_id} of {path}"))
-        })),
+        CtlRequest::RestoreRevision { path, revision_id } => {
+            reply(at(&path).and_then(|(routed, rel)| {
+                let file = Target::path(&routed, &rel)?;
+                revisions.restore(&file.uid, &revision_id, &file.name)?;
+                // The size and mtime a listing shows describe the revision that
+                // was active a moment ago.
+                routed.invalidate_parent_listing(&rel);
+                Ok(format!("restoring version {revision_id} of {path}"))
+            }))
+        }
         CtlRequest::RestoreRevisionByUid { uid, revision_id } => {
             reply(Target::uid(core, &uid).and_then(|file| {
                 revisions.restore(&file.uid, &revision_id, &file.name)?;
                 Ok(format!("restoring version {revision_id}"))
             }))
         }
-        CtlRequest::DeleteRevision { path, revision_id } => reply(at(&path).and_then(|rel| {
-            let file = Target::path(core, &rel)?;
-            revisions.delete(&file.uid, &revision_id, &file.name)?;
-            Ok(format!("deleted version {revision_id} of {path}"))
-        })),
+        CtlRequest::DeleteRevision { path, revision_id } => {
+            reply(at(&path).and_then(|(routed, rel)| {
+                let file = Target::path(&routed, &rel)?;
+                revisions.delete(&file.uid, &revision_id, &file.name)?;
+                Ok(format!("deleted version {revision_id} of {path}"))
+            }))
+        }
         CtlRequest::DeleteRevisionByUid { uid, revision_id } => {
             reply(Target::uid(core, &uid).and_then(|file| {
                 revisions.delete(&file.uid, &revision_id, &file.name)?;
@@ -94,8 +100,8 @@ pub(super) fn answer(ask: &Ask<'_>, request: CtlRequest) -> CtlResponse {
             path,
             revision_id,
             dest,
-        } => reply(at(&path).and_then(|rel| {
-            let file = Target::path(core, &rel)?;
+        } => reply(at(&path).and_then(|(routed, rel)| {
+            let file = Target::path(&routed, &rel)?;
             let written =
                 revisions.save_as(&file.uid, &revision_id, &file.name, Path::new(&dest))?;
             Ok(format!("wrote {} to {dest}", human_bytes(written)))
