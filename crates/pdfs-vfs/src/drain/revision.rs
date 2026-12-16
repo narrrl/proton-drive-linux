@@ -21,7 +21,8 @@ use proton_drive_rs::{Node, NodeKind};
 use tracing::{debug, error, info, warn};
 
 use super::{
-    Drain, DrainHost, LandingUpload, keeps_landed_upload, now_millis, placed_in, staged_sha1,
+    Drain, DrainHost, LandingUpload, keeps_landed_upload, now_millis, placed_in, sent_sha1,
+    staged_sha1,
 };
 use crate::open::Intervals;
 
@@ -443,6 +444,9 @@ impl<H: DrainHost> Drain<'_, H> {
             debug!(%uid, "queued write withdrawn before it went out; dropping it");
             return Ok(());
         }
+        // What this upload sends, readable after a newer write discards the
+        // blob: Drive may still make the revision (`docs/BUGS.md` B322).
+        let mut sent_bytes = File::open(&blob)?;
         let reader = CountingReader::new(File::open(&blob)?, &guard).with_cancel(cancel.flag());
         let started = Instant::now();
         let sent = self.host.block_on_within(
@@ -469,7 +473,7 @@ impl<H: DrainHost> Drain<'_, H> {
             // (`docs/BUGS.md` B320). A refusal is Drive's answer: nothing
             // landed, and the blob need not be read again to say so.
             if !drive_refused(&e)
-                && let Ok(sha) = staged_sha1(&blob)
+                && let Ok(sha) = sent_sha1(&mut sent_bytes)
             {
                 note_sealed_unread(&self.state.sealed_unread, &uid, sha);
             }
@@ -503,7 +507,7 @@ impl<H: DrainHost> Drain<'_, H> {
         // B119). Adopted by link, not by value: the blob is the whole file, and
         // a video read into a `Vec` here is an OOM. `discard_staged` below drops
         // the staging name only — the cache keeps the inode.
-        self.refresh_after_upload(&uid, &blob, |mtime, size| {
+        self.refresh_after_upload(&uid, &blob, &mut sent_bytes, |mtime, size| {
             if size == meta.len
                 && keeps_landed_upload(self.cache.is_pinned(&uid), meta.len, self.cache.budget())
             {
@@ -564,6 +568,7 @@ impl<H: DrainHost> Drain<'_, H> {
         &self,
         uid: &NodeUid,
         blob: &Path,
+        sent: &mut File,
         adopt: impl FnOnce(i64, u64),
     ) -> Option<Node> {
         // Asked before the read-back: the op went before it, so a rename queued
@@ -595,7 +600,7 @@ impl<H: DrainHost> Drain<'_, H> {
                 // A blob that cannot be hashed leaves the bytes of an earlier
                 // upload noted here, which may still be the ones Drive holds
                 // (`docs/BUGS.md` B320).
-                if let Ok(sha) = staged_sha1(blob) {
+                if let Ok(sha) = sent_sha1(sent) {
                     note_sealed_unread(&self.state.sealed_unread, uid, sha.clone());
                     // A newer write queued while this upload was on the wire
                     // is based on the revision before it. Drive now holds this
@@ -606,7 +611,7 @@ impl<H: DrainHost> Drain<'_, H> {
                     if self
                         .pending_blob(uid)
                         .is_some_and(|pending| pending.as_path() != blob)
-                        && let Ok(sent) = std::fs::metadata(blob)
+                        && let Ok(sent) = sent.metadata()
                     {
                         self.rebase_pending_onto(
                             uid,

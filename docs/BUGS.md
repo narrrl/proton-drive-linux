@@ -451,6 +451,14 @@ upload, in memory and in the database (`Drain::rebase_pending_onto`): the base i
 size and SHA-1, the only things known about the revision. `revision_changed` compares such a base,
 with no revision id, by the bytes Drive reports.
 
+**Also.** A newer write made while the upload was still on the wire replaces its op and discards
+its blob, but the upload may have read it all and land. With the blob gone, its bytes could not be
+hashed, so neither the note in memory nor the sidecar said the revision was ours, and the newer
+write forked at once (`one-client-flaky` seed 6, with the fix above applied). The upload now keeps
+a handle on what it sends and hashes through it. Repro:
+`sim::daemon::tests::a_write_that_replaced_an_upload_landing_unread_is_not_a_conflict`, which
+uses a new `FakeClient::hold_next_revision`; it failed 3 of 3 before this and passes 5 of 5.
+
 **Verified:** the sim test above passes 20 of 20 with the fix; a unit test,
 `a_base_known_only_by_its_bytes_is_compared_by_them`, covers the comparison.
 
