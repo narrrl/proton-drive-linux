@@ -2506,6 +2506,80 @@ fn refuses_a_schema_newer_than_the_running_build() {
     let _ = std::fs::remove_file(path);
 }
 
+/// A version that is not a number, or not one a release wrote, is corrupt
+/// metadata, and so is a database with tables but no version. Read as 0, each
+/// ran every migration from the first over it, and a database holding only
+/// the version table was rewritten to the current schema (`docs/BUGS.md` B56).
+#[test]
+fn refuses_a_malformed_or_missing_schema_version_without_touching_it() {
+    let cases: [(&str, &str); 4] = [
+        (
+            "malformed",
+            "CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT);
+             INSERT INTO sync_state VALUES ('schema_version', 'abc');",
+        ),
+        (
+            "negative",
+            "CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT);
+             INSERT INTO sync_state VALUES ('schema_version', '-3');",
+        ),
+        (
+            "zero",
+            "CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT);
+             INSERT INTO sync_state VALUES ('schema_version', '0');",
+        ),
+        (
+            "missing",
+            "CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT);
+             CREATE TABLE nodes (uid TEXT PRIMARY KEY);",
+        ),
+    ];
+    for (name, fixture) in cases {
+        let path = std::env::temp_dir().join(format!(
+            "pdfs-db-bad-version-{name}-{}-{}.db",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(fixture).unwrap();
+        let schema = |conn: &rusqlite::Connection| -> Vec<String> {
+            let mut stmt = conn
+                .prepare("SELECT name FROM sqlite_master ORDER BY name")
+                .unwrap();
+            stmt.query_map([], |row| row.get(0))
+                .unwrap()
+                .map(|row| row.unwrap())
+                .collect()
+        };
+        let version = |conn: &rusqlite::Connection| -> Option<String> {
+            conn.query_row(
+                "SELECT value FROM sync_state WHERE key = 'schema_version'",
+                [],
+                |row| row.get(0),
+            )
+            .ok()
+        };
+        let before = (schema(&conn), version(&conn));
+        drop(conn);
+
+        let err = Db::open(&path)
+            .err()
+            .unwrap_or_else(|| panic!("{name}: a bad schema version must fail closed"));
+        assert!(err.to_string().contains("schema version"), "{name}: {err}");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        assert_eq!(
+            (schema(&conn), version(&conn)),
+            before,
+            "{name}: a failed open must not change the database"
+        );
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 /// Queueing a write syncs it to disk, and leaves the writer at NORMAL after.
 ///
 /// The op row is what makes a staged blob reachable once `close()` has
