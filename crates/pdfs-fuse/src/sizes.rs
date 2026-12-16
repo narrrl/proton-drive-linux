@@ -46,6 +46,11 @@ impl Core {
         uid: &NodeUid,
         parent: u64,
     ) -> Option<Arc<SizeUpgrade>> {
+        // Offline the fetch cannot succeed, and the caller would wait out
+        // [`SizeUpgrade::WAIT`] for nothing.
+        if !self.is_online() {
+            return None;
+        }
         let provisional = |e: &Entry| {
             matches!(
                 &e.node.kind,
@@ -85,13 +90,7 @@ impl Core {
         // Returned, not awaited here: the caller is a `getattr` that must not
         // answer with a provisional size (`docs/BUGS.md` B14), and it parks its reply
         // on this batch rather than holding a thread until it lands.
-        let slot = self.upgrade_sizes(key, missing)?;
-        // A batch already running for the folder (the one its listing started,
-        // say) has its own order, and this node may sit chunks behind the
-        // waiter's deadline. Answering then put the ciphertext size in the
-        // kernel, which padded the file's reads out to it (`docs/BUGS.md` B328).
-        slot.want(uid);
-        Some(slot)
+        self.upgrade_sizes(key, missing, Some(uid))
     }
 
     /// Fill in the true sizes of files a `Light` enumeration returned without
@@ -113,7 +112,7 @@ impl Core {
     /// Single-flight per folder: a `stat` of every entry in a fresh listing is
     /// the normal case, and each one must not start its own upgrade.
     pub(super) fn spawn_size_upgrade(&self, folder_ino: u64, uids: Vec<NodeUid>) {
-        self.upgrade_sizes(folder_ino, uids);
+        self.upgrade_sizes(folder_ino, uids, None);
     }
 
     /// Start (or join) the size upgrade for `key`, returning the batch a caller
@@ -125,11 +124,33 @@ impl Core {
     /// for a job that can never be scheduled. `Lane::Transfer` would swap that
     /// for starvation behind bulk reads. One short-lived thread per folder,
     /// bounded by the single-flight, avoids both.
-    pub(super) fn upgrade_sizes(&self, key: u64, uids: Vec<NodeUid>) -> Option<Arc<SizeUpgrade>> {
+    ///
+    /// `wanted` is the node a parked `stat` waits on. A batch already running
+    /// or queued for `key` has its own order, and that node may sit chunks
+    /// behind the waiter's deadline. Answering then put the ciphertext size in
+    /// the kernel, which padded the file's reads out to it, so the batch
+    /// fetches it next (`docs/BUGS.md` B328). Recorded under the lock the
+    /// worker retires under, so it cannot land after the batch's last look.
+    pub(super) fn upgrade_sizes(
+        &self,
+        key: u64,
+        uids: Vec<NodeUid>,
+        wanted: Option<&NodeUid>,
+    ) -> Option<Arc<SizeUpgrade>> {
         if uids.is_empty() {
             return None;
         }
-        let claim = claim_size_upgrade(&mut self.sizes.size_upgrades.lock(), key, uids);
+        let claim = {
+            let mut in_flight = self.sizes.size_upgrades.lock();
+            let claim = claim_size_upgrade(&mut in_flight, key, uids);
+            // A batch this call starts already has the node first.
+            if let (SizeUpgradeClaim::Joined(slot) | SizeUpgradeClaim::Queued(slot), Some(uid)) =
+                (&claim, wanted)
+            {
+                slot.want(uid);
+            }
+            claim
+        };
         match claim {
             SizeUpgradeClaim::Joined(slot) | SizeUpgradeClaim::Queued(slot) => Some(slot),
             SizeUpgradeClaim::Start(slot, uids) => {
@@ -193,7 +214,7 @@ impl Core {
     /// a recursive walk touches (`docs/BUGS.md` B100).
     pub(super) fn run_size_upgrade(&self, key: u64, uids: Vec<NodeUid>, slot: Arc<SizeUpgrade>) {
         let (mut key, mut uids, mut slot) = (key, uids, slot);
-        loop {
+        'batch: loop {
             loop {
                 // A stop joins this job; the rest of the folder can wait for
                 // the next mount, which lists it afresh.
@@ -202,7 +223,14 @@ impl Core {
                 }
                 // The nodes a `stat` is waiting on first, then the folder in
                 // order (`docs/BUGS.md` B328).
-                let next = take_size_chunk(&mut uids, slot.take_wanted(), SIZE_UPGRADE_CHUNK);
+                // A node an earlier request resolved, the one in flight as its
+                // `stat` came in, say, is not fetched again.
+                let wanted = slot
+                    .take_wanted()
+                    .into_iter()
+                    .filter(|uid| self.size_is_provisional(uid))
+                    .collect();
+                let next = take_size_chunk(&mut uids, wanted, SIZE_UPGRADE_CHUNK);
                 if next.is_empty() {
                     break;
                 }
@@ -213,7 +241,15 @@ impl Core {
             }
             // Both of these must happen however the loop ended: a folder whose
             // upgrade failed has to be retryable, and its waiters released.
-            let next = next_size_upgrade(&mut self.sizes.size_upgrades.lock(), key);
+            let mut in_flight = self.sizes.size_upgrades.lock();
+            // A `stat` that joined after the last request was taken is served
+            // before the batch retires (`docs/BUGS.md` B328).
+            if !self.shutdown.is_stopping() && slot.has_wanted() {
+                drop(in_flight);
+                continue 'batch;
+            }
+            let next = next_size_upgrade(&mut in_flight, key);
+            drop(in_flight);
             slot.finish();
             let Some(next) = next else {
                 return;
@@ -290,9 +326,26 @@ impl Core {
                 })
                 .unwrap_or_default()
         };
-        if let Some(slot) = self.upgrade_sizes(ino, missing) {
+        if let Some(slot) = self.upgrade_sizes(ino, missing, None) {
             slot.wait_finished(Instant::now() + SizeUpgrade::WAIT);
         }
+    }
+
+    /// Whether the node `uid` is still in the tree with its ciphertext size.
+    fn size_is_provisional(&self, uid: &NodeUid) -> bool {
+        let st = self.state();
+        st.by_uid
+            .get(uid)
+            .and_then(|ino| st.entries.get(ino))
+            .is_some_and(|e| {
+                matches!(
+                    &e.node.kind,
+                    NodeKind::File {
+                        claimed_size: None,
+                        ..
+                    }
+                )
+            })
     }
 
     /// Whether `ino` has a real size — the condition a waiter is waiting on.
@@ -521,6 +574,11 @@ impl SizeUpgrade {
         if !wanted.contains(uid) {
             wanted.push(uid.clone());
         }
+    }
+
+    /// Whether a node was asked for since the last chunk.
+    fn has_wanted(&self) -> bool {
+        !self.wanted.lock().is_empty()
     }
 
     /// The nodes asked for since the last chunk, oldest first.

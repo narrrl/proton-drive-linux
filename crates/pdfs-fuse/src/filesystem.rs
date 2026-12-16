@@ -179,7 +179,7 @@ impl Filesystem for ProtonFs {
                 match st.entries.get(&ino) {
                     Some(e) => (fs.attr(ino, &e.node, e.access), attr_ttl(&e.node)),
                     // Forgotten while we waited.
-                    None => (attr, Duration::ZERO),
+                    None => (attr, PROVISIONAL_TTL),
                 }
             };
             reply.attr(&ttl, &attr);
@@ -1110,7 +1110,7 @@ impl ProtonFs {
             // which is no worse than what this path used to always send.
             let (attr, ttl) = {
                 let st = fs.core.state();
-                st.entries.get(&ino).map_or((attr, Duration::ZERO), |e| {
+                st.entries.get(&ino).map_or((attr, PROVISIONAL_TTL), |e| {
                     (fs.attr(ino, &e.node, e.access), attr_ttl(&e.node))
                 })
             };
@@ -1384,17 +1384,25 @@ impl ProtonFs {
     }
 }
 
+/// How long the kernel may keep the attributes of a file whose size is still
+/// the ciphertext one (`docs/BUGS.md` B328).
+///
+/// Not zero: in a `lookup` reply it is also how long the kernel keeps the
+/// name, and every walk to the file would look it up and wait on a size
+/// again.
+const PROVISIONAL_TTL: Duration = Duration::from_secs(1);
+
 /// How long the kernel may keep the attributes of `node`.
 ///
 /// A file whose size upgrade did not land in time is described with its
 /// ciphertext size, which is larger than the file. The kernel reads up to the
 /// size it holds and fills what the read did not return with zeros, so that
-/// size must not be cached: the next `stat` asks again (`docs/BUGS.md` B328).
+/// size is kept only briefly: the next `stat` asks again (`docs/BUGS.md` B328).
 fn attr_ttl(node: &Node) -> Duration {
     match &node.kind {
         NodeKind::File {
             claimed_size: None, ..
-        } => Duration::ZERO,
+        } => PROVISIONAL_TTL,
         _ => TTL,
     }
 }

@@ -456,7 +456,7 @@ fills the rest with zeros.
 **Fix.** A `lookup` or `getattr` that waits on an upgrade asks for its own node first: the
 upgrade fetches the nodes asked for in its next request, ahead of the rest of the folder, and
 requests are 32 nodes. A reply that still carries a ciphertext size, because the wait ran out
-anyway, is not cached by the kernel, so the next `stat` asks again.
+anyway, is kept by the kernel for 1 s instead of 30 s, so the next `stat` asks again.
 
 **Verified:** `sizes::tests::a_node_a_stat_waits_on_is_fetched_before_the_rest_of_its_folder` and
 `sizes::tests::a_wanted_node_outside_the_batch_is_fetched_too`. The acceptance run on test
