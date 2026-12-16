@@ -93,7 +93,7 @@ original wording.
 | [B64](#b64--stable-publishing-lacks-data-safety-and-recovery-gates-crit-12) | Stable publishing lacks data-safety and recovery gates (CRIT-12) | Recovery approval before a release |
 | [B63](#b63--release-version-identity-is-inconsistent-and-unenforced-high-20) | Release version identity is inconsistent and unenforced (HIGH-20) | Protocol version identity |
 | [B57](#b57--event-cursor-can-advance-past-unapplied-state-high-14) | Event cursor can advance past unapplied state (HIGH-14) | Database and apply fault tests |
-| [B56](#b56--database-schema-version-parsing-fails-open-high-13) | Database schema version parsing fails open (HIGH-13) | Malformed schema versions |
+| [B56](#b56--database-schema-version-parsing-fails-open-high-13) | Database schema version parsing fails open (HIGH-13) | Checking the tables against the version |
 | [B12](#b12--cold-enumeration-is-slow-per-entry-and-goes-superlinear-past-500) | Cold enumeration is slow per entry, and goes superlinear past ~500 | The attribute-invalidation follow-up is unverified |
 | [B8](#b8--no-way-to-complete-a-captcha-so-a-gated-sign-in-is-unrecoverable) | No way to complete a CAPTCHA, so a gated sign-in is unrecoverable | Not tested against a real verification request |
 | [B2](#b2--the-reported-mkv-went-to-trash-the-repro-vanished-entirely) | The reported .mkv went to trash, the repro vanished entirely | Where the trash came from is still unattributed |
@@ -8867,7 +8867,7 @@ duplicate replay, malformed events, and database-full conditions.
 
 ### B56 — Database schema version parsing fails open (HIGH-13)
 
-**Status:** Partly fixed — future schemas are refused; malformed-version handling remains open
+**Status:** Partly fixed — future, malformed and missing versions are refused; validating the schema itself remains open
 **Found:** 2026-07-22, 1.0 database audit
 **Where:** `crates/pdfs-core/src/db/migrations.rs`, `Db::migrate`
 
@@ -8879,6 +8879,14 @@ older binary can open a newer incompatible database.
 malformed/future versions without mutation and validate required schema. Test
 empty, malformed, negative, future, partial/interrupted migration, and upgrade
 fixtures from every released schema.
+
+**Fixed so far:** a version newer than the build's is refused (`refuses_a_schema_newer_than_the_running_build`).
+A version that is not a number of at least 1, or a database with tables but no version, is refused
+too, without changing the database; only a database with no tables yet is new. The version is read
+with `optional()`, so a database error is no longer taken for "no version" either. Test:
+`refuses_a_malformed_or_missing_schema_version_without_touching_it`, which failed on `main`: a
+database holding only `schema_version = 'abc'` opened and was migrated from the first version.
+Left: checking that the tables match the version, and upgrade fixtures from every released schema.
 
 ---
 

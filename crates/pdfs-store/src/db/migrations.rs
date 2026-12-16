@@ -23,15 +23,42 @@ impl Db {
             "CREATE TABLE IF NOT EXISTS sync_state (key TEXT PRIMARY KEY, value TEXT);",
         )?;
 
-        let current: i64 = conn
+        // Only a database with no tables yet is new. A version that is not
+        // one a release wrote, or tables with no version, is corrupt metadata:
+        // read as 0, it ran every migration from the first over the database
+        // (`docs/BUGS.md` B56).
+        let stored: Option<String> = conn
             .query_row(
                 "SELECT value FROM sync_state WHERE key = 'schema_version'",
                 [],
-                |row| row.get::<_, String>(0),
+                |row| row.get(0),
             )
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(0);
+            .optional()?;
+        let current: i64 = match stored {
+            Some(value) => match value.trim().parse::<i64>() {
+                Ok(version) if version >= 1 => version,
+                _ => {
+                    return Err(pdfs_core::Error::Other(format!(
+                        "database schema version {value:?} is not valid; refusing to open it to avoid corrupting user data"
+                    )));
+                }
+            },
+            None => {
+                let tables: i64 = conn.query_row(
+                    "SELECT COUNT(*) FROM sqlite_master
+                     WHERE type = 'table' AND name <> 'sync_state' AND name NOT LIKE 'sqlite_%'",
+                    [],
+                    |row| row.get(0),
+                )?;
+                if tables > 0 {
+                    return Err(pdfs_core::Error::Other(
+                        "database has tables but no schema version; refusing to open it to avoid corrupting user data"
+                            .into(),
+                    ));
+                }
+                0
+            }
+        };
 
         if current > SCHEMA_VERSION {
             return Err(pdfs_core::Error::Other(format!(
