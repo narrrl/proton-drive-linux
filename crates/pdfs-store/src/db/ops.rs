@@ -838,6 +838,11 @@ impl Db {
             params![id, real, landing.landed.1, OP_TRASH],
         )?;
         if withdrawn > 0 {
+            // The row's local id still named the placeholder, whose row the
+            // delete leaves for now, and a retry read the placeholder's uid
+            // back: a withdrawn create that never landed, so the node stayed
+            // on Drive (`docs/BUGS.md` B323).
+            fill_op_lids(&tx, id)?;
             tx.commit()?;
             return Ok(CreateRetired::Withdrawn { trash: id });
         }

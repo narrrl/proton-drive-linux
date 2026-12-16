@@ -11,6 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A file deleted right after it was made no longer stays on Drive when the link drops.** When
+  the file reached Drive after it was deleted and the first attempt to remove it got no answer,
+  the file stayed on Drive (B323).
+
 ## [4.4.0] — 2026-12-15
 
 Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:
