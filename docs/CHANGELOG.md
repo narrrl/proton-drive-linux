@@ -13,6 +13,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **`pdfs diagnose` reports a stopped or stuck sync engine.** It said "No problems found" while
+  the one thread that syncs every folder had stopped, or a pass had made no progress for 15
+  minutes. A stopped engine is now a failure, and a stuck pass or passes that panicked are
+  warnings (B268).
 - **A file renamed twice in quick succession no longer turns a new file into a conflict copy.**
   A new file made under the name the first rename used got a `(sync-conflict …)` name when the
   second rename had not reached Drive yet (B326).

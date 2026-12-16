@@ -309,6 +309,13 @@ pub(super) fn cmd_diagnose() -> Result<()> {
                     report.finding(level, &check, detail);
                 }
             }
+            if let Ok(CtlResponse::Diagnostics { diagnostics }) =
+                control_request(CtlRequest::Diagnostics)
+            {
+                for (level, check, detail) in engine_health(diagnostics.sync.as_ref()) {
+                    report.finding(level, check, detail);
+                }
+            }
             match await_integrity_check() {
                 Ok(CtlResponse::CacheReport {
                     integrity_problems,
@@ -511,6 +518,41 @@ mod diagnose_tests {
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].1.trim(), "synced folder [2]");
         assert!(findings[0].2.starts_with("/home/u/f2: sync error"));
+    }
+
+    /// A sync engine that stopped, or a pass stuck past the supervisor's
+    /// limit, or passes that panicked: each is reported. A running engine, idle
+    /// or making progress, and a daemon that does not report it say nothing.
+    #[test]
+    fn a_stopped_or_stuck_sync_engine_is_reported() {
+        use pdfs_core::control::{SYNC_STALL_AFTER_SECS, SyncEngineState};
+        let engine =
+            |running: bool, pass_folder: Option<i64>, idle: u64, panics: u64| SyncEngineState {
+                running,
+                pass_folder,
+                pass_age_secs: idle * 2,
+                pass_idle_secs: idle,
+                panics,
+                traces: Vec::new(),
+            };
+        assert!(engine_health(None).is_empty());
+        assert!(engine_health(Some(&engine(true, None, 0, 0))).is_empty());
+        assert!(
+            engine_health(Some(&engine(true, Some(3), SYNC_STALL_AFTER_SECS - 1, 0))).is_empty()
+        );
+
+        let stopped = engine_health(Some(&engine(false, None, 0, 0)));
+        assert_eq!(stopped.len(), 1);
+        assert!(matches!(stopped[0].0, DiagnoseLevel::Fail));
+
+        let stuck = engine_health(Some(&engine(true, Some(3), SYNC_STALL_AFTER_SECS, 0)));
+        assert_eq!(stuck.len(), 1);
+        assert!(matches!(stuck[0].0, DiagnoseLevel::Warn));
+        assert!(stuck[0].2.contains("folder [3]"), "{}", stuck[0].2);
+
+        let panicked = engine_health(Some(&engine(true, None, 0, 2)));
+        assert_eq!(panicked.len(), 1);
+        assert_eq!(panicked[0].1.trim(), "sync passes");
     }
 
     #[test]

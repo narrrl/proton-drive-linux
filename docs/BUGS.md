@@ -83,7 +83,6 @@ original wording.
 |---|---|---|
 | [B270](#b270--one-file-left-in-a-mirror-folder-clears-the-wipe-guard-for-all-the-others) | One file left in a mirror folder clears the wipe guard for all the others | A loss under nine in ten still goes through; no choice offered in the app |
 | [B269](#b269--a-restore-that-skipped-every-folder-reports-success) | A restore that skipped every folder reports success | The app shows the result only in the activity feed; no offer to replace or reset the folder in the way |
-| [B268](#b268--pdfs-diagnose-says-no-problems-found-while-sync-is-stuck) | `pdfs diagnose` says "No problems found" while sync is stuck | The sync engine's state is not checked |
 | [B263](#b263--a-mount-that-can-never-succeed-retries-every-5-s-and-tells-only-the-journal) | A mount that can never succeed retries every 5 s and tells only the journal | Errors no retry fixes back off like network errors |
 | [B262](#b262--watching-a-large-synced-folder-holds-up-the-sync-engine-and-a-failed-watch-is-never-retried) | Watching a large synced folder holds up the sync engine, and a failed watch is never retried | The first pass still waits for the watch; a failed watch is not shown in the app |
 | [B259](#b259--the-sync-engine-can-die-or-hang-and-nothing-shows-it-until-a-restart) | The sync engine can die or hang, and nothing shows it until a restart | No pass deadline; an ended engine is reported, not restarted; the trigger in #53 is not known |
@@ -106,6 +105,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B268](#b268--pdfs-diagnose-says-no-problems-found-while-sync-is-stuck) | `pdfs diagnose` says "No problems found" while sync is stuck |
 | [B326](#b326--a-name-a-rename-on-the-wire-landed-under-read-as-free-while-the-next-rename-waited) | A name a rename on the wire landed under read as free while the next rename waited |
 | [B322](#b322--a-write-queued-over-an-upload-that-was-not-read-back-forked-after-a-restart) | A write queued over an upload that was not read back forked after a restart |
 | [B324](#b324--a-new-file-deleted-while-open-came-back-under-its-name) | A new file deleted while open came back under its name |
@@ -2317,7 +2317,7 @@ the folder in the way.
 
 ### B268 — `pdfs diagnose` says "No problems found" while sync is stuck
 
-**Status:** Partly fixed. The sync engine's own state is not checked yet.
+**Status:** Fixed (unverified).
 **Found:** 2026-10-31, issue #53: a folder that never synced, and `diagnose` found nothing.
 **Where:** `diagnose` in `crates/pdfs-cli/src/main.rs`
 
@@ -2334,10 +2334,13 @@ the daemon does not answer.
 has waited a day or more to upload, a pause, and each synced folder in `error` or `conflict`
 (`sync_health` and `folder_health` in `crates/pdfs-cli/src/main.rs`). A control socket file
 that nothing listens on is a warning, not `[ok]`. Parked uploads are left out: a file still
-wearing a download's temporary name is normal. Not done: the sync engine's state, which
-`Diagnostics` reports once B259's change is in.
+wearing a download's temporary name is normal.
 
-**Test:** `a_stuck_queue_or_a_pause_is_reported` and `a_synced_folder_in_error_is_reported` in
+It also asks for `Diagnostics` and reports the sync engine (`engine_health`): a stopped engine
+is a failure, and a pass with no progress for `SYNC_STALL_AFTER_SECS` (15 minutes, the
+supervisor's limit, now shared from `pdfs-core`) or passes that panicked are warnings.
+
+**Test:** `a_stopped_or_stuck_sync_engine_is_reported`, `a_stuck_queue_or_a_pause_is_reported` and `a_synced_folder_in_error_is_reported` in
 `pdfs-cli`. On 2026-10-31 the new `diagnose` against a healthy 3.6.0 daemon still reported
 "No problems found".
 

@@ -2572,6 +2572,11 @@ pub struct UploadPathStat {
     pub longest_ms: u64,
 }
 
+/// How long a sync pass may go without reporting progress before the
+/// supervisor and `pdfs diagnose` call it out. One large file in a pass reports
+/// nothing until its whole transfer is done, so this is long.
+pub const SYNC_STALL_AFTER_SECS: u64 = 900;
+
 /// What the folder-sync engine is doing, for [`Diagnostics`].
 ///
 /// The engine is one thread that runs every synced folder's passes in turn.
