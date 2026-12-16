@@ -74,7 +74,6 @@ original wording.
 | [B91](#b91--the-daemon-hung-overnight-and-nothing-could-say-what-it-was-waiting-on) | The daemon hung overnight, and nothing could say what it was waiting on | The cause is not diagnosed; the daemon now reports where it is stuck and is restarted |
 | [B67](#b67--fresh-state-restore-can-silently-select-a-new-device-high-22) | Fresh-state restore can silently select a new device (HIGH-22) | An ambiguous device after a loss of local state is not asked about |
 | [B65](#b65--release-artifacts-lack-supply-chain-verification-med-11) | Release artifacts lack supply-chain verification (MED-11) | No SBOM, provenance or checksums |
-| [B15](#b15--an-empty-but-listed-folder-and-duplicated-folder-uids) | An empty-but-`listed` folder, and duplicated folder uids | Cause not attributed |
 | [B10](#b10--glib-critical-when-the-launcher-closes-over-an-in-flight-open) | GLib critical when the launcher closes over an in-flight open |  |
 
 ### Partly fixed
@@ -96,7 +95,6 @@ original wording.
 | [B56](#b56--database-schema-version-parsing-fails-open-high-13) | Database schema version parsing fails open (HIGH-13) | Checking the tables against the version |
 | [B12](#b12--cold-enumeration-is-slow-per-entry-and-goes-superlinear-past-500) | Cold enumeration is slow per entry, and goes superlinear past ~500 | The attribute-invalidation follow-up is unverified |
 | [B8](#b8--no-way-to-complete-a-captcha-so-a-gated-sign-in-is-unrecoverable) | No way to complete a CAPTCHA, so a gated sign-in is unrecoverable | Not tested against a real verification request |
-| [B2](#b2--the-reported-mkv-went-to-trash-the-repro-vanished-entirely) | The reported .mkv went to trash, the repro vanished entirely | Where the trash came from is still unattributed |
 
 ### Fixed, not verified live
 
@@ -331,7 +329,9 @@ a live account since.
 | [B87](#b87--a-revisions-block-geometry-is-learned-a-read-too-late) | A revision's block geometry is learned a read too late | Won't fix: a bounded cost, accepted |
 | [B36](#b36--unicode-normalization-discrepancy-nfc-vs-nfd-low-01) | Unicode normalization discrepancy (NFC vs NFD) (LOW-01) | Won't fix: NFC and NFD names stay distinct |
 | [B31](#b31--unimplemented-special-files--attribute-modifications-med-04) | Unimplemented special files & attribute modifications (MED-04) | Not a bug: by design |
+| [B15](#b15--an-empty-but-listed-folder-and-duplicated-folder-uids) | An empty-but-`listed` folder, and duplicated folder uids | Closed: the report was retracted; the side findings cannot be checked without the database of 2026-07-20 |
 | [B3](#b3--activity-log-timestamps-written-in-seconds-read-as-milliseconds) | ~~Activity log timestamps written in seconds, read as milliseconds~~ | Not a bug: investigator error |
+| [B2](#b2--the-reported-mkv-went-to-trash-the-repro-vanished-entirely) | The reported .mkv went to trash, the repro vanished entirely | Closed: cannot be attributed without the database of 2026-07-19; a trash from the mount is now logged |
 
 ### Fixed
 
@@ -10056,8 +10056,12 @@ switching back to `mirror` clears the baseline and restores the local copy.
 
 ### B15 — An empty-but-`listed` folder, and duplicated folder uids
 
-**Status:** Open (side finding, unattributed). Originally filed as "a sync-folder
-listing came back empty"; that part was investigated and retracted — see below.
+**Status:** Closed (2026-12-16). The report as filed was retracted (below). The two side findings
+came from one query on the live database of 2026-07-20, and no later entry reports either again.
+Unless that database was kept, there is nothing left to check them against. A folder that is
+`listed` with no children, or one folder under two uids, seen again is a new entry with its own
+database. Originally: Open (side finding, unattributed); filed as "a sync-folder listing came back
+empty".
 **Found:** 2026-07-20, while confirming B13.
 
 `ls ~/Music/Buunshin/not everythin is your fault (wav)/` returns `total 0` — no
@@ -11030,7 +11034,12 @@ been re-checked with correct scaling and it does hold: no row at 15:58.
 
 ### B2 — The reported .mkv went to trash, the repro vanished entirely
 
-**Status:** Partly resolved — `mv` exonerated; trash origin still unattributed
+**Status:** Closed (2026-12-16). The trash cannot be attributed without the activity rows and the
+database of 2026-07-19, which the next step below needs. What could be fixed is: `trash_child` now
+writes an activity row, as the other trash paths for files on the mount do (the control socket's
+`Delete`, the drain's queued trash, the conflict sweep). A file trashed from the mount again leaves
+a trace, and that is a new entry. Originally: Partly resolved — `mv` exonerated; trash origin still
+unattributed.
 **Found:** 2026-07-19, while chasing B1
 
 #### What was settled (2026-07-19)
