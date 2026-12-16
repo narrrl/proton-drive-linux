@@ -332,6 +332,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B327](#b327--listing-a-shared-folder-after-its-owner-renamed-something-in-it-panicked) | Listing a shared folder after its owner renamed something in it panicked |
 | [B309](#b309--a-file-renamed-while-its-create-was-read-back-went-back-to-its-old-name) | A file renamed while its create was read back went back to its old name |
 | [B308](#b308--a-write-opened-over-a-queued-edit-took-the-trees-older-size) | A write opened over a queued edit took the tree's older size |
 | [B295](#b295--a-resize-the-scratch-file-refused-still-succeeded) | A resize the scratch file refused still succeeded |
@@ -424,6 +425,35 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B327 — Listing a shared folder after its owner renamed something in it panicked
+
+**Status:** Fixed (2026-12-16)
+**Found:** 2026-12-16, the first two-account run of the acceptance suite (`shared editor folder`,
+`a rename by the owner while the member reads the file`). The member's `readdir` of the folder
+answered EIO for a minute; its log showed `panicked at crates/pdfs-fuse/src/listing.rs:320:36:
+foreign refresh has a generation` and `Reply not sent for operation …, replying with I/O error`
+for each try.
+**Where:** `Core::list_children` in `crates/pdfs-fuse/src/listing.rs`
+
+**Repro:** Account B shares a folder with A as editor. A lists it. B renames a file in it. Within
+a minute of A's listing, A lists the folder again: every `readdir` fails with EIO until the
+folder's 60 s freshness runs out.
+
+**Cause.** A shared folder's listing is published only if no newer one replaced it meanwhile,
+checked against a generation counter read before the fetch. The counter was read only when the
+fetch was a refresh of a stale listing. The owner's rename dropped A's cached listing while the
+folder was still fresh, so the next listing was a first listing of a shared folder: it carried no
+generation, and the check's `expect` panicked the mount thread.
+
+**Fix.** Every shared folder's fetch reads the generation, and the publication no longer unwraps
+it or the freshness key.
+
+**Verified:** `tests::a_shared_folder_listed_again_after_an_owner_change_does_not_panic`, and on
+2026-12-16 the acceptance suite's share cases on two test accounts with this build: all five
+passed, B34 and B34b too, and the daemon logged no panic.
+
+---
 
 ### B321 — A mirror folder waited two minutes after a reconnect for a change made on Drive
 

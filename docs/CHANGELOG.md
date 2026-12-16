@@ -11,6 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A folder shared with you lists again after its owner renames something in it.** Listing the
+  folder within a minute of the owner's change failed with an I/O error, because the daemon's
+  listing thread crashed on it (B327).
+
 ## [4.4.0] — 2026-12-15
 
 Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:
