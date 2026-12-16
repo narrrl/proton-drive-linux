@@ -295,8 +295,11 @@ impl Core {
             }
         };
 
-        let refresh_generation =
-            refresh_foreign.then(|| self.shared.shared_generation.load(Ordering::SeqCst));
+        // Every shared folder's publication is checked against the generation
+        // it was fetched under, a first listing as much as a refresh. Only a
+        // refresh used to read it, and a listing an owner's change had
+        // dropped from the cache panicked the mount thread (B327).
+        let generation = foreign.then(|| self.shared.shared_generation.load(Ordering::SeqCst));
         // The service asks Drive, inside the daemon's admission of cold
         // listings, and lays the queue over a folder of the account's own
         // (B132, B166). A shared folder's listing is published as Drive has it.
@@ -316,10 +319,8 @@ impl Core {
                 node.parent_uid = Some(folder_uid.clone());
             }
             let _publication = self.shared.shared_publication.lock();
-            if !refresh_generation_is_current(
-                refresh_generation.expect("foreign refresh has a generation"),
-                self.shared.shared_generation.load(Ordering::SeqCst),
-            ) {
+            let current = self.shared.shared_generation.load(Ordering::SeqCst);
+            if generation.is_some_and(|fetched| !refresh_generation_is_current(fetched, current)) {
                 return Err(Errno::EAGAIN);
             }
             let removed = self
@@ -359,11 +360,9 @@ impl Core {
             st.children.insert(ino, children);
             drop(st);
             self.flush_access_changes();
-            self.mark_shared_refresh_success(
-                foreign_key
-                    .as_deref()
-                    .expect("foreign refresh has a freshness key"),
-            );
+            if let Some(key) = foreign_key.as_deref() {
+                self.mark_shared_refresh_success(key);
+            }
             self.spawn_size_upgrade(ino, needs_size);
             return Ok(());
         }
