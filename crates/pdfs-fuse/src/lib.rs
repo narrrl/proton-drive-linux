@@ -3708,6 +3708,20 @@ mod tests {
     }
 
     #[test]
+    fn a_shared_folder_listed_again_after_an_owner_change_does_not_panic() {
+        // B327: an owner's rename dropped the member's cached listing while
+        // the folder was still fresh, so the next listing was not a refresh,
+        // carried no generation, and the mount thread panicked on it: every
+        // readdir in the folder answered EIO.
+        let list = function_source(CORE_SOURCE, "fn list_children(");
+        assert!(list.contains("let generation = foreign.then("));
+        assert!(
+            !list.contains(".expect("),
+            "a listing must not panic a mount thread"
+        );
+    }
+
+    #[test]
     fn a_folder_lists_from_the_db_while_the_link_is_down() {
         // A listing dropped as stale mid-run, then a drop: every create in that
         // folder looks the name up first, and answered EIO for want of it.
