@@ -70,8 +70,6 @@ original wording.
 |---|---|---|
 | [B307](#b307--a-write-in-the-echoes-simulation-can-wait-20-s-for-a-drive-call-that-never-answers) | A write in the echoes simulation can wait 20 s for a Drive call that never answers | Cause not found; seen once in CI |
 | [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy | Cause not found; seen once in CI |
-| [B273](#b273--a-restore-proposes-another-computers-paths-when-the-two-share-a-hostname) | A restore proposes another computer's paths when the two share a hostname | Not fixed |
-| [B267](#b267--a-key-failure-at-a-start-from-a-warm-cache-shows-as-offline-for-good) | A key failure at a start from a warm cache shows as offline for good | Not fixed |
 | [B134](#b134--a-file-deleted-online-while-the-drain-checks-its-write-is-kept-as-a-conflict-copy) | A file deleted online while the drain checks its write is kept as a conflict copy | Only with `local_first` off |
 | [B91](#b91--the-daemon-hung-overnight-and-nothing-could-say-what-it-was-waiting-on) | The daemon hung overnight, and nothing could say what it was waiting on | The cause is not diagnosed; the daemon now reports where it is stuck and is restarted |
 | [B67](#b67--fresh-state-restore-can-silently-select-a-new-device-high-22) | Fresh-state restore can silently select a new device (HIGH-22) | An ambiguous device after a loss of local state is not asked about |
@@ -109,6 +107,7 @@ a live account since.
 | Entry | Title |
 |---|---|
 | [B325](#b325--a-create-renamed-after-it-was-sent-left-a-name-free-that-its-trash-still-looked-under) | A create renamed after it was sent left a name free that its trash still looked under |
+| [B323](#b323--a-file-deleted-while-its-create-was-on-the-wire-stayed-on-drive-when-the-first-trash-failed) | A file deleted while its create was on the wire stayed on Drive when the first trash failed |
 | [B321](#b321--a-mirror-folder-waited-two-minutes-after-a-reconnect-for-a-change-made-on-drive) | A mirror folder waited two minutes after a reconnect for a change made on Drive |
 | [B320](#b320--a-write-after-one-whose-answer-was-lost-was-a-conflict-copy-of-the-users-own-file) | A write after one whose answer was lost was a conflict copy of the user's own file |
 | [B319](#b319--a-partial-write-over-a-create-whose-read-back-failed-was-a-conflict-copy-of-it) | A partial write over a create whose read-back failed was a conflict copy of it |
@@ -446,6 +445,33 @@ the file's name at the delete. The name it was sent under was free for a create,
 withdrawn create's node as its own lost answer.
 
 **Fix.** The wait also matches the folders and names the withdrawn create was sent with.
+
+**Verified:** the store test above.
+
+---
+
+### B323 — A file deleted while its create was on the wire stayed on Drive when the first trash failed
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-16, `three_clients_one_writer_each` (`three-clients`) seed 19, 4 runs in a night
+of replays under load: `a create landed after its file was deleted; trashing it … real=simvol~L8`,
+then `trashing a withdrawn create failed; queued … no answer`, and the retry logged `withdrawn
+create never landed; trash op satisfied uid=local~14`. Drive kept `b.txt` with the deleted file's
+bytes.
+**Where:** `Db::finish_create` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** `db::tests::a_withdrawn_create_s_trash_names_the_landed_node_while_the_placeholder_row_remains`:
+a create withdrawn while it uploads, with the placeholder's node row still there, and the trash
+sent at once failing. The retry claimed the trash under the placeholder's uid on `main`.
+
+**Cause.** B129 points the trash at the landed node by setting the row's `uid`, but the row's `lid`
+still named the placeholder, whose row the delete leaves for now. Every read of a queued op takes
+the uid through its `lid` first (`UID_NOW`), so the retry got the placeholder's uid back. A trash of
+a local uid is a withdrawn create's (B151), which looks for its node by name, did not find it, and
+was satisfied.
+
+**Fix.** `finish_create` recomputes the row's local ids after pointing it at the landed node, as the
+path that queues a new trash already did.
 
 **Verified:** the store test above.
 
