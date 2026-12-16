@@ -106,6 +106,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B322](#b322--a-write-queued-over-an-upload-that-was-not-read-back-forked-after-a-restart) | A write queued over an upload that was not read back forked after a restart |
 | [B324](#b324--a-new-file-deleted-while-open-came-back-under-its-name) | A new file deleted while open came back under its name |
 | [B325](#b325--a-create-renamed-after-it-was-sent-left-a-name-free-that-its-trash-still-looked-under) | A create renamed after it was sent left a name free that its trash still looked under |
 | [B323](#b323--a-file-deleted-while-its-create-was-on-the-wire-stayed-on-drive-when-the-first-trash-failed) | A file deleted while its create was on the wire stayed on Drive when the first trash failed |
@@ -426,6 +427,44 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B322 — A write queued over an upload that was not read back forked after a restart
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-15, `one_client_on_a_flaky_link` (`one-client-flaky`) seed 6 on `main` after
+#288, and 3 of the 10 seed-4 failures kept for B320: an upload logged `refreshing metadata after an
+upload failed`, the daemon restarted with a newer write of the file queued, and that write logged
+`queued write conflicts … based on revision rev2, remote now at rev6`.
+**Where:** `Drain::refresh_after_upload` and `revision_changed` in
+`crates/pdfs-vfs/src/drain/revision.rs`
+
+**Repro:** Write a file, hold its upload's read-back, write it again, lose the read-back, and
+restart before the newer write drains.
+`sim::daemon::tests::a_write_queued_over_an_upload_not_read_back_survives_a_restart` failed 5 of 5
+runs on `main`: Drive kept the upload's bytes and the newer write landed as `f (sync-conflict …).txt`.
+
+**Cause.** The newer write was queued while the upload was on the wire, so it is based on the
+revision before. When the read-back fails, only `DrainState::sealed_unread` says the revision Drive
+now holds is ours (B157), and that lives in memory. A restart forgot it, the write found a revision
+it did not know, and forked a copy of the user's own file.
+
+**Fix.** When the read-back fails and a newer write is queued, its sidecar is rebased onto the
+upload, in memory and in the database (`Drain::rebase_pending_onto`): the base is the upload's
+size and SHA-1, the only things known about the revision. `revision_changed` compares such a base,
+with no revision id, by the bytes Drive reports.
+
+**Also.** A newer write made while the upload was still on the wire replaces its op and discards
+its blob, but the upload may have read it all and land. With the blob gone, its bytes could not be
+hashed, so neither the note in memory nor the sidecar said the revision was ours, and the newer
+write forked at once (`one-client-flaky` seed 6, with the fix above applied). The upload now keeps
+a handle on what it sends and hashes through it. Repro:
+`sim::daemon::tests::a_write_that_replaced_an_upload_landing_unread_is_not_a_conflict`, which
+uses a new `FakeClient::hold_next_revision`; it failed 3 of 3 before this and passes 5 of 5.
+
+**Verified:** the sim test above passes 20 of 20 with the fix; a unit test,
+`a_base_known_only_by_its_bytes_is_compared_by_them`, covers the comparison.
+
+---
 
 ### B324 — A new file deleted while open came back under its name
 

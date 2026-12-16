@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A file saved twice on a bad link no longer gets a conflict copy of itself after a restart.**
+  When the first save reached Drive but could not be confirmed, and the service restarted before
+  the second save went out, the second save was kept as `name (sync-conflict …)` (B322).
 - **A new file deleted while still open no longer comes back.** A folder listing or a restart
   before the file was closed showed it again under its name, ahead of a new file of that name:
   renaming the name failed, or writes to the new file were lost (B324).
