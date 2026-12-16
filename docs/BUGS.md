@@ -108,6 +108,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B326](#b326--a-name-a-rename-on-the-wire-landed-under-read-as-free-while-the-next-rename-waited) | A name a rename on the wire landed under read as free while the next rename waited |
 | [B321](#b321--a-mirror-folder-waited-two-minutes-after-a-reconnect-for-a-change-made-on-drive) | A mirror folder waited two minutes after a reconnect for a change made on Drive |
 | [B320](#b320--a-write-after-one-whose-answer-was-lost-was-a-conflict-copy-of-the-users-own-file) | A write after one whose answer was lost was a conflict copy of the user's own file |
 | [B319](#b319--a-partial-write-over-a-create-whose-read-back-failed-was-a-conflict-copy-of-it) | A partial write over a create whose read-back failed was a conflict copy of it |
@@ -424,6 +425,32 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B326 — A name a rename on the wire landed under read as free while the next rename waited
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-16, `wifi` seed 14 in a night of replays with B322-B325 applied: `L4` was
+renamed to `e.md` and moved to another folder while that rename was on the wire. The first landed
+(`pending rename landed uid=simvol~L4 name=e.md`), and a new `e.md` made in the root found the name
+taken and landed as `e (sync-conflict …).md`, a second before the second rename moved `L4` away.
+**Where:** `Db::finish_rename` in `crates/pdfs-store/src/db/ops.rs`, `Drain::drain_rename` in
+`crates/pdfs-vfs/src/drain/rename.rs`
+
+**Repro:** `sim::daemon::tests::a_name_a_rename_on_the_wire_lands_under_waits_for_the_rename_behind_it`
+holds the node read each rename starts with. On `main` the new file became a conflict copy.
+`db::tests::a_rename_behind_one_that_landed_starts_where_that_one_put_the_node` holds the row.
+
+**Cause.** A rename does not replace one already claimed (`enqueue_op`), so a rename made while
+another is on the wire is a row of its own, and `enqueue_rename` gave it the claimed row's start.
+Once the claimed one landed, the node was under the name it put it, but the row behind still said
+it started under the name before. A create of the landed name asks `has_pending_move_from` whether
+a queued rename frees it, and that compares with the row's start: it did not wait.
+
+**Fix.** A rename that lands starts the node's queued rename from where it put the node.
+
+**Verified:** the two tests above.
+
+---
 
 ### B321 — A mirror folder waited two minutes after a reconnect for a change made on Drive
 

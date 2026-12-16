@@ -3373,6 +3373,53 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_name_a_rename_on_the_wire_lands_under_waits_for_the_rename_behind_it() {
+        // A file renamed to `e.md`, and moved away while that rename was on
+        // the wire. Once the first landed, a new `e.md` made where it had
+        // landed found the name taken and became a conflict copy, a moment
+        // before the second rename let go of it. Seen in `wifi` seed 14.
+        let drive = FakeDrive::new();
+        let dir = scratch("rename-behind-rename");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        std::fs::create_dir(mnt.join("docs")).unwrap();
+        daemon.write_new(&mnt.join("c.bin"), b"moved").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.pending().is_ok_and(|items| items.is_empty())
+                && drive.tree().get("c.bin") == Some(&Entry::File(Arc::new(b"moved".to_vec())))
+        }));
+        let uid = drive.lookup("c.bin").unwrap();
+
+        // The rename reads the node before it sends anything.
+        let first = daemon.client.hold_next_read(&uid);
+        std::fs::rename(mnt.join("c.bin"), mnt.join("e.md")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || first.reached()));
+        std::fs::rename(mnt.join("e.md"), mnt.join("docs/e.md")).unwrap();
+        let second = daemon.client.hold_next_read(&uid);
+        drop(first);
+        assert!(wait_until(Duration::from_secs(30), || second.reached()));
+        assert!(drive.tree().contains_key("e.md"), "{:?}", drive.tree());
+
+        daemon.write_new(&mnt.join("e.md"), b"new").unwrap();
+        std::thread::sleep(Duration::from_secs(3));
+        drop(second);
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.tree().get("e.md") == Some(&Entry::File(Arc::new(b"new".to_vec())))
+                    && drive.tree().get("docs/e.md")
+                        == Some(&Entry::File(Arc::new(b"moved".to_vec())))
+            }),
+            "{:?}",
+            drive.tree()
+        );
+        assert_eq!(drive.tree().len(), 3, "{:?}", drive.tree());
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_create_whose_answer_was_lost_lands_once() {
         // Drive made the file, but its answer was lost. The retry found the
         // name taken by a node holding the file's bytes, which was not empty

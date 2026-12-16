@@ -58,6 +58,9 @@ impl<H: DrainHost> Drain<'_, H> {
             info!(%uid, from = %node.name, to = %name,
                   "node moved remotely while its rename was queued");
         }
+        // Where the node is once this lands: the destination, unless that is
+        // gone and the node stays where it was.
+        let mut landed_in = parent.clone();
         let landed = if node.parent_uid.as_ref() == Some(&parent) {
             self.drain_rename_in_place(op, &uid, Some(&parent), &node.name, &name)?
         } else {
@@ -118,6 +121,9 @@ impl<H: DrainHost> Drain<'_, H> {
                 // wedge the queue.
                 Err(e) if is_gone(e.as_ref()) => {
                     warn!(%uid, name, %parent, "move destination is gone; leaving the node where it is");
+                    if let Some(stayed) = &node.parent_uid {
+                        landed_in = stayed.clone();
+                    }
                     let landed = match self.drain_rename_in_place(
                         op,
                         &uid,
@@ -142,7 +148,8 @@ impl<H: DrainHost> Drain<'_, H> {
                 Err(e) => return Err(e),
             }
         };
-        self.db.delete_op(op.id)?;
+        self.db
+            .finish_rename(op.id, &landed_in.to_string(), &landed)?;
         // An op that wanted the name this node let go of waits no longer.
         if let Some(from) = meta.and_then(|m| m.original_name)
             && from != landed

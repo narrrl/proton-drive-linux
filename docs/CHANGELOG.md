@@ -11,6 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A file renamed twice in quick succession no longer turns a new file into a conflict copy.**
+  A new file made under the name the first rename used got a `(sync-conflict …)` name when the
+  second rename had not reached Drive yet (B326).
+
 ## [4.4.0] — 2026-12-15
 
 Runs without systemd and ships as an AppImage. The idle daemon uses about half the CPU it did:

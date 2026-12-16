@@ -1563,6 +1563,42 @@ impl Db {
     }
 
     /// Drop a queued op, once its upload has actually landed.
+    /// Retire rename `id`, which landed with the node in `parent` under
+    /// `name`, and start the node's rename queued behind it from there.
+    ///
+    /// A rename made while an earlier one is on the wire is a row of its own,
+    /// and it kept where the earlier one started. Once that one landed, the
+    /// name it put the node under read as free: a create of it found it taken
+    /// and landed as a conflict copy, a moment before the later rename let go
+    /// of it (`docs/BUGS.md` B326).
+    pub fn finish_rename(&self, id: i64, parent: &str, name: &str) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        let node: Option<(String, Option<i64>)> = tx
+            .query_row(
+                "SELECT uid, lid FROM pending_op WHERE id = ?1 AND kind = ?2",
+                params![id, OP_RENAME],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        tx.execute("DELETE FROM pending_op WHERE id = ?1", params![id])?;
+        if let Some((uid, lid)) = node {
+            let meta = serde_json::to_string(&RenameMeta {
+                original_parent_uid: parent.to_string(),
+                original_name: Some(name.to_string()),
+            })?;
+            tx.execute(
+                &format!(
+                    "UPDATE pending_op SET meta_json = ?4 WHERE {} AND kind = ?2",
+                    on_node(3)
+                ),
+                params![uid, OP_RENAME, lid, meta],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn delete_op(&self, id: i64) -> Result<()> {
         let conn = self.conn.lock();
         conn.execute("DELETE FROM pending_op WHERE id = ?1", params![id])?;
