@@ -120,13 +120,15 @@ fn thread_cpu() -> Duration {
 mod tests {
     use super::*;
 
-    /// Keep this thread busy until it has had `cpu` of CPU time. Counted in
-    /// CPU time, not wall time: on a loaded machine the thread shares a core,
-    /// and 30 ms of wall time can hold much less than 20 ms of CPU.
+    /// Keep this thread busy until it has had `cpu` of CPU time and as much
+    /// wall time. Counted in CPU time: on a loaded machine the thread shares
+    /// a core, and 30 ms of wall time can hold much less than 20 ms of CPU.
+    /// And in wall time: the two clocks differ by a few microseconds, and
+    /// 30 ms of CPU once read as 29.9996 ms of wall time in CI.
     fn spin(cpu: Duration) {
-        let start = thread_cpu();
+        let (start, started) = (thread_cpu(), Instant::now());
         let mut x = 0u64;
-        while thread_cpu().saturating_sub(start) < cpu {
+        while thread_cpu().saturating_sub(start) < cpu || started.elapsed() < cpu {
             x = std::hint::black_box(x.wrapping_add(1));
         }
     }
