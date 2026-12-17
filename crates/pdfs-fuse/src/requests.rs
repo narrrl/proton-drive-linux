@@ -459,23 +459,29 @@ impl Core {
     }
 
     /// Copy a file or folder into `new_parent_rel` on Proton Drive, which copies
-    /// the content there: nothing is downloaded or uploaded. Both paths are
-    /// mountpoint-relative. A name already taken in the folder gets the next
+    /// the content there: nothing is downloaded or uploaded. `rel` is relative
+    /// to this mount and `new_parent_rel` to `dest`'s, which may be another
+    /// mount: Drive copies by node, so the two only have to be on Drive. A name already taken in the folder gets the next
     /// free ` (n)` suffix. Returns the copy's name.
     ///
     /// Drive copies what it holds, so the copy is refused offline and while the
     /// mount still owes Drive part of it: a node or folder only queued locally,
     /// a file with a queued upload or unsaved writes, or — for a folder, whose
     /// queued changes could sit anywhere below it — any queued op at all.
-    pub(super) fn copy_to(&self, rel: &Path, new_parent_rel: &Path) -> CoreResult<String> {
+    pub(super) fn copy_to(
+        &self,
+        rel: &Path,
+        dest: &Core,
+        new_parent_rel: &Path,
+    ) -> CoreResult<String> {
         let (ino, uid) = self.resolve(rel)?;
-        let (pino, new_parent_uid) = self
+        let (pino, new_parent_uid) = dest
             .resolve_path(new_parent_rel)
-            .map_err(|e| self.errno_error(e, "resolve new parent"))?;
-        self.ensure_children(pino)
-            .map_err(|e| self.errno_error(e, "enumerate"))?;
-        self.require_uid_writable(&new_parent_uid)
-            .map_err(|error| self.errno_error(error, "copy access"))?;
+            .map_err(|e| dest.errno_error(e, "resolve new parent"))?;
+        dest.ensure_children(pino)
+            .map_err(|e| dest.errno_error(e, "enumerate"))?;
+        dest.require_uid_writable(&new_parent_uid)
+            .map_err(|error| dest.errno_error(error, "copy access"))?;
         let (name, is_folder, unsaved) = {
             let st = self.state();
             let entry = st
@@ -530,10 +536,10 @@ impl Core {
                     .copy_node(&uid, &new_parent_uid, Some(&copy_name)),
             )
             .map_err(|e| CoreError::from_api(&e, "copy"))?;
-        let node = self
+        let node = dest
             .fetch_minted_node(&new_uid, &copy_name)
             .ok_or_else(|| minted_but_unlisted(&copy_name))?;
-        let mut st = self.state();
+        let mut st = dest.state();
         let copy_ino = st.intern(pino, node);
         if let Some(kids) = st.children.get_mut(&pino)
             && !kids.contains(&copy_ino)
@@ -541,7 +547,7 @@ impl Core {
             kids.push(copy_ino);
         }
         drop(st);
-        self.flush_access_changes();
+        dest.flush_access_changes();
         Ok(copy_name)
     }
 

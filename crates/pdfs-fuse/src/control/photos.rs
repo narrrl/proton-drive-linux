@@ -259,8 +259,8 @@ pub(super) fn answer(ask: &Ask<'_>, request: CtlRequest) -> CtlResponse {
                 message: "thumbnail requests cancelled".to_string(),
             }
         }
-        CtlRequest::StartThumbnailBuild { path } => match rel_to_mount(mountpoint, &path) {
-            Ok(rel) => match core.photos().start_thumbnail_build(rel) {
+        CtlRequest::StartThumbnailBuild { path } => match route_read(core, mountpoint, &path) {
+            Ok((routed, rel)) => match routed.photos().start_thumbnail_build(rel) {
                 Ok(status) => CtlResponse::ThumbnailBuild { status },
                 Err(error) => CtlResponse::error(error),
             },

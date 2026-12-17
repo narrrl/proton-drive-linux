@@ -5311,6 +5311,107 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn uploads_copies_and_moves_take_a_path_in_an_on_demand_folder() {
+        // An upload, a copy, a move given one relative path and the thumbnail
+        // build took only paths under the primary mount, so each answered "is
+        // not under the mountpoint" for an on-demand synced folder (B88).
+        let drive = FakeDrive::new();
+        let dir = scratch("changes-in-ondemand");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let ondemand = dir.join("ondemand");
+        sync_folder(&daemon, &ondemand, "ondemand");
+
+        std::fs::create_dir(ondemand.join("docs")).unwrap();
+        std::fs::write(ondemand.join("docs/notes.txt"), b"copied and moved").unwrap();
+        let settled = || {
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+            })
+        };
+        assert!(settled());
+        // The synced folder's own folder on Drive is under the device's.
+        let synced = |rel: &str| {
+            drive
+                .tree()
+                .into_iter()
+                .find(|(path, _)| path.ends_with(&format!("ondemand/{rel}")))
+                .map(|(_, entry)| entry)
+        };
+        let root = ondemand.canonicalize().unwrap();
+        let abs = |rel: &str| root.join(rel).to_string_lossy().into_owned();
+
+        // Into another folder of the same mount, and into My files. A copy
+        // waits until Drive has the file's last revision read back, which
+        // can trail the queue by a moment.
+        assert!(wait_until(Duration::from_secs(20), || {
+            daemon
+                .request(&Request::Copy {
+                    path: abs("docs/notes.txt"),
+                    new_parent: abs(""),
+                })
+                .is_ok()
+        }));
+        daemon
+            .request(&Request::Copy {
+                path: abs("docs/notes.txt"),
+                new_parent: String::new(),
+            })
+            .unwrap();
+        assert_eq!(
+            synced("notes.txt"),
+            Some(Entry::File(Arc::new(b"copied and moved".to_vec())))
+        );
+        assert_eq!(
+            drive.tree().get("notes.txt").cloned(),
+            Some(Entry::File(Arc::new(b"copied and moved".to_vec())))
+        );
+
+        let source = dir.join("upload.txt");
+        std::fs::write(&source, b"uploaded by its path").unwrap();
+        daemon
+            .request(&Request::UploadPaths {
+                parent: abs("docs"),
+                sources: vec![source.to_string_lossy().into_owned()],
+            })
+            .unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            synced("docs/upload.txt").is_some() && root.join("docs/upload.txt").exists()
+        }));
+
+        // A relative destination is in My files, as it always was.
+        std::fs::create_dir(daemon.mountpoint.join("moved")).unwrap();
+        assert!(settled());
+        daemon
+            .request(&Request::Move {
+                path: abs("docs/upload.txt"),
+                new_parent: "moved".into(),
+            })
+            .unwrap();
+        assert!(settled());
+        assert!(drive.lookup("moved/upload.txt").is_some());
+        assert!(synced("docs/upload.txt").is_none());
+
+        assert!(matches!(
+            daemon.request(&Request::StartThumbnailBuild { path: abs("docs") }),
+            Ok(Response::ThumbnailBuild { .. })
+        ));
+        // A path under no mount still says so.
+        let outside = dir.join("elsewhere").to_string_lossy().into_owned();
+        assert!(
+            daemon
+                .request(&Request::Copy {
+                    path: abs("docs/notes.txt"),
+                    new_parent: outside,
+                })
+                .is_err()
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn pinning_a_file_in_an_on_demand_folder_keeps_that_folders_copy() {
         // Keeping a file offline took only paths under the primary mount, so
         // the copy in an on-demand synced folder could not be kept, and a
