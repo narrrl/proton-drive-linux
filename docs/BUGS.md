@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B330](#b330--a-new-folder-whose-create-lands-while-its-parent-is-listed-loses-what-is-made-in-it) | A new folder whose create lands while its parent is listed loses what is made in it |
 | [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount |
 | [B329](#b329--a-file-moved-into-a-folder-not-yet-on-drive-can-lose-its-new-name-to-a-listing) | A file moved into a folder not yet on Drive can lose its new name to a listing |
 | [B314](#b314--a-proton-docs-document-fails-every-read-with-eio) | A Proton Docs document fails every read with `EIO` |
@@ -431,6 +432,44 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B330 — A new folder whose create lands while its parent is listed loses what is made in it
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-17, looping the simulation `one_client_on_a_slow_link` (profile
+`one-client-wifi`, seed 7) with B329 fixed. About one run in 1,200 failed with
+`rename z/y/d -> z/y/f.txt` answering `ENOENT`, a moment after the folder `z` landed.
+**Where:** `Core::list_children` in `crates/pdfs-fuse/src/listing.rs`
+
+**Repro:** Make the folder `z`, and `z/y` in it, while the create of `z` is on the wire. The
+root's listing is dropped by an event and listed again. It reads the queue while `z` is still
+queued, and the create of `z` lands before the listing is put in the tree. Making anything in
+`z` by its path then fails with "parent folder not found", and a lookup of `z/y` can fail.
+
+**Cause.** A listing of a folder of the account's own reads what the queue holds for it, then
+takes the tree's lock to put it in (B132, B166). A create that lands in between gives its node
+the real uid, first in its row (`Db::finish_create`), then in the tree (`Drain::retire_create`,
+`Drain::adopt_real_uid`). The listing still held the node under its stand-in uid, which the tree
+no longer knew. It was put in as a node of its own, under a new inode and a new row, and it
+replaced the folder in its parent. Lookups of `z` found that inode: what was made in `z` by its
+path went to a parent Drive never had. In the run that was kept, the landing put the real uid
+on the new inode and the old one was left with `z/y` in it, so `z/y/d` was not found.
+
+**Fix.** The drain counts each create that lands, right after its row has the real uid. A
+listing reads the count before it reads the queue. When the count has moved by the time the
+listing is put in the tree, and the listing holds a stand-in that has no row any more, the
+listing answers `EAGAIN`, and `ensure_children` takes it again (B159), which finds the node as
+it landed. A listing with no landing in between does not touch the database under the lock.
+
+**Verified:** `sim::daemon::tests::a_listing_taken_before_a_new_folder_lands_keeps_what_is_in_it`
+holds the root's listing after it has read the queue (`DriveApi::listed`, a new hook for a
+simulation, like `DriveApi::landing`), lets the create of `z` land, and makes a folder in `z`
+through the daemon. Without the fix that is refused with "parent folder not found" (2 of 2
+runs); with it the folder reaches `z` on Drive and the database lists `z` once, with both
+folders in it (4 of 4 runs). The seed-7 loop with the fix, eight at a time for two hours, had no
+`rename … ENOENT` in 2,299 runs, against 2 in 2,433 before it.
+
+---
 
 ### B329 — A file moved into a folder not yet on Drive can lose its new name to a listing
 

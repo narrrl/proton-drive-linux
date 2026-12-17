@@ -13,6 +13,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **What is made in a new folder stays in it.** A folder whose create reached Drive while the
+  folder above it was being listed could be listed again under the name it had before it
+  landed. Making a file or folder in it by its path then failed with "parent folder not found"
+  (B330).
 - **A file moved into a new folder is no longer lost.** A file moved into a folder made a moment
   before, while the folder was not on Drive yet, could be listed again under its old name. It was
   then not found under its new one, and a later change to the old name hit it instead (B329).
