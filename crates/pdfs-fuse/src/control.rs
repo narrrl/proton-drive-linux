@@ -308,6 +308,16 @@ fn rel_to_mount(mountpoint: &Path, path: &str) -> CoreResult<PathBuf> {
     }
 }
 
+/// A CLI-supplied path as an absolute one: an absolute path as it is, and a
+/// relative one under the primary `mountpoint`, refused if it leaves it.
+fn absolute_in(mountpoint: &Path, path: &str) -> CoreResult<PathBuf> {
+    if Path::new(path).is_absolute() {
+        Ok(PathBuf::from(path))
+    } else {
+        rel_to_mount(mountpoint, path).map(|rel| mountpoint.join(rel))
+    }
+}
+
 /// Handle one control-socket connection: read a single JSON request line,
 /// dispatch it against `core`, and write back a JSON response line.
 /// Refresh scopes being served right now, one entry per running refresh.
@@ -859,30 +869,16 @@ fn handle_control_conn(core: &Core, username: &str, mountpoint: &Path, stream: U
             },
             Err(e) => CtlResponse::error(e),
         },
-        // Two absolute paths may name two different locations, which only
-        // `move_between` can resolve; a relative pair keeps the old meaning.
-        Ok(CtlRequest::Move { path, new_parent })
-            if Path::new(&path).is_absolute() && Path::new(&new_parent).is_absolute() =>
-        {
-            match core.move_between(Path::new(&path), Path::new(&new_parent)) {
-                Ok(name) => {
-                    core.log_activity(ActivityKind::Move, &name, format!("to {new_parent}"), true);
-                    CtlResponse::Ok {
-                        message: format!("moved {name}"),
-                    }
-                }
-                Err(e) => {
-                    core.log_activity(ActivityKind::Move, &path, &e, false);
-                    CtlResponse::error(e)
-                }
-            }
-        }
+        // Either path may be in any location, which only `move_between` can
+        // resolve. A relative one is relative to the primary mount, as
+        // always, and a relative `move` of a path in an on-demand folder
+        // answered "is not under the mountpoint" (B88).
         Ok(CtlRequest::Move { path, new_parent }) => {
             match (
-                rel_to_mount(mountpoint, &path),
-                rel_to_mount(mountpoint, &new_parent),
+                absolute_in(mountpoint, &path),
+                absolute_in(mountpoint, &new_parent),
             ) {
-                (Ok(rel), Ok(parent_rel)) => match core.move_to(&rel, &parent_rel) {
+                (Ok(src), Ok(dest_parent)) => match core.move_between(&src, &dest_parent) {
                     Ok(name) => {
                         let dest = if new_parent.is_empty() {
                             "My files".to_string()
@@ -902,28 +898,37 @@ fn handle_control_conn(core: &Core, username: &str, mountpoint: &Path, stream: U
                 (Err(e), _) | (_, Err(e)) => CtlResponse::error(e),
             }
         }
+        // Drive copies by node, so the copy and its source may be in two
+        // mounts (B88).
         Ok(CtlRequest::Copy { path, new_parent }) => {
             match (
-                rel_to_mount(mountpoint, &path),
-                rel_to_mount(mountpoint, &new_parent),
+                route_read(core, mountpoint, &path),
+                route_change(core, mountpoint, &new_parent),
             ) {
-                (Ok(rel), Ok(parent_rel)) => match core.copy_to(&rel, &parent_rel) {
-                    Ok(name) => {
-                        let dest = if new_parent.is_empty() {
-                            "My files".to_string()
-                        } else {
-                            new_parent.clone()
-                        };
-                        core.log_activity(ActivityKind::Copy, &name, format!("to {dest}"), true);
-                        CtlResponse::Ok {
-                            message: format!("copied to {name}"),
+                (Ok((source, rel)), Ok((dest_core, parent_rel))) => {
+                    match source.copy_to(&rel, &dest_core, &parent_rel) {
+                        Ok(name) => {
+                            let dest = if new_parent.is_empty() {
+                                "My files".to_string()
+                            } else {
+                                new_parent.clone()
+                            };
+                            core.log_activity(
+                                ActivityKind::Copy,
+                                &name,
+                                format!("to {dest}"),
+                                true,
+                            );
+                            CtlResponse::Ok {
+                                message: format!("copied to {name}"),
+                            }
+                        }
+                        Err(e) => {
+                            core.log_activity(ActivityKind::Copy, &path, &e, false);
+                            CtlResponse::error(e)
                         }
                     }
-                    Err(e) => {
-                        core.log_activity(ActivityKind::Copy, &path, &e, false);
-                        CtlResponse::error(e)
-                    }
-                },
+                }
                 (Err(e), _) | (_, Err(e)) => CtlResponse::error(e),
             }
         }
@@ -965,13 +970,13 @@ fn handle_control_conn(core: &Core, username: &str, mountpoint: &Path, stream: U
             }
         }
         Ok(CtlRequest::UploadPaths { parent, sources }) => {
-            match rel_to_mount(mountpoint, &parent) {
+            match route_change(core, mountpoint, &parent) {
                 // Ack immediately and upload on a background thread: a directory tree
                 // far outlasts the socket read timeout. Progress and completion are
                 // observed through GetQueueStatus; the activity log gets the summary
                 // when the whole batch finishes.
-                Ok(parent_rel) => {
-                    let core = core.clone();
+                Ok((routed, parent_rel)) => {
+                    let core = routed;
                     let paths: Vec<PathBuf> = sources.into_iter().map(PathBuf::from).collect();
                     let n = paths.len();
                     if let Err(error) = core.services.clone().spawn_job("pdfs-upload", move || {

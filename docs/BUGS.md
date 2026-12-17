@@ -86,7 +86,6 @@ original wording.
 | [B263](#b263--a-mount-that-can-never-succeed-retries-every-5-s-and-tells-only-the-journal) | A mount that can never succeed retries every 5 s and tells only the journal | Errors no retry fixes back off like network errors |
 | [B262](#b262--watching-a-large-synced-folder-holds-up-the-sync-engine-and-a-failed-watch-is-never-retried) | Watching a large synced folder holds up the sync engine, and a failed watch is never retried | The first pass still waits for the watch; a failed watch is not shown in the app |
 | [B259](#b259--the-sync-engine-can-die-or-hang-and-nothing-shows-it-until-a-restart) | The sync engine can die or hang, and nothing shows it until a restart | No pass deadline; an ended engine is reported, not restarted; the trigger in #53 is not known |
-| [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount | Uploads, `copy`, a relative `move` and the thumbnail build |
 | [B72](#b72--pdfs-trash-never-returns) | `pdfs trash` never returns | The slowness of the first refresh is unmeasured |
 | [B71](#b71--conflict-sweep-is-not-production-ready-auto-trash-loop-crit-13) | Conflict sweep is not production-ready (auto-trash loop, CRIT-13) | Items 5 to 10 of the entry |
 | [B68](#b68--profile-backup-cannot-be-written-to-the-device-root) | Profile backup cannot be written to the device root | Backup health is not shown in the app; the restore was not re-run |
@@ -105,6 +104,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount |
 | [B328](#b328--a-file-in-a-freshly-listed-large-folder-read-back-with-zeros-after-its-end) | A file in a freshly listed large folder read back with zeros after its end |
 | [B314](#b314--a-proton-docs-document-fails-every-read-with-eio) | A Proton Docs document fails every read with `EIO` |
 | [B268](#b268--pdfs-diagnose-says-no-problems-found-while-sync-is-stuck) | `pdfs diagnose` says "No problems found" while sync is stuck |
@@ -7362,11 +7362,13 @@ in every version — but that was luck, and the next question of this shape may 
 
 ### B88 — `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount
 
-**Status:** Partly fixed. B86's fix covers `ls` and `refresh`. `move` takes paths in any location
+**Status:** Fixed (unverified). B86's fix covers `ls` and `refresh`. `move` takes paths in any location
 through `Core::move_between`. `rm`, `rename` and `mkdir` were fixed and verified live 2026-10-02.
 `pin` and `unpin` route since B281. A folder's size, opening a file, versions and sharing route
 since 2026-12-16. Uploads (`UploadPaths`), `copy`, a relative `move` and the thumbnail build
-(`StartThumbnailBuild`) are still open.
+(`StartThumbnailBuild`) route since 2026-12-17. Only `AttachSyncFolder` still reads its path
+against the primary mount, on purpose: it names the Drive folder to attach, by its place in My
+files.
 **Found:** 2026-08-17, while fixing B86.
 **Where:** `crates/pdfs-fuse/src/control.rs`, every handler still calling `rel_to_mount`.
 
@@ -7427,6 +7429,17 @@ mount's state, so only its lookup is routed. Test:
 `main` with "is not under the mountpoint". The fake Drive does not serve the folder-size,
 revision-list and share-list calls, so for those three the test checks that the call went out for the node in its
 own mount; opening the file is checked by its bytes.
+
+**Fix (uploads, copy, a relative move, thumbnails):** `UploadPaths` goes through `route_change`
+and uploads into the routed mount. `copy` reads its source through `route_read` and its
+destination through `route_change`; Drive copies by node, so `Core::copy_to` takes the source in
+one mount and the destination folder in another, and lists the copy in the destination's. `move`
+always goes through `Core::move_between`: a relative path is made absolute under the primary
+mount first, as it was always meant, so a pair of one absolute and one relative path no longer
+falls back to the primary-only reading. `StartThumbnailBuild` goes through `route_read`; the build
+lists folders through the routed mount and makes thumbnails by uid. Test:
+`sim::daemon::tests::uploads_copies_and_moves_take_a_path_in_an_on_demand_folder`. With each of
+the four handlers put back alone, it fails on that request with "is not under the mountpoint".
 
 ---
 
