@@ -105,7 +105,6 @@ a live account since.
 
 | Entry | Title |
 |---|---|
-| [B328](#b328--a-file-in-a-freshly-listed-large-folder-read-back-with-zeros-after-its-end) | A file in a freshly listed large folder read back with zeros after its end |
 | [B314](#b314--a-proton-docs-document-fails-every-read-with-eio) | A Proton Docs document fails every read with `EIO` |
 | [B268](#b268--pdfs-diagnose-says-no-problems-found-while-sync-is-stuck) | `pdfs diagnose` says "No problems found" while sync is stuck |
 | [B326](#b326--a-name-a-rename-on-the-wire-landed-under-read-as-free-while-the-next-rename-waited) | A name a rename on the wire landed under read as free while the next rename waited |
@@ -337,6 +336,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B328](#b328--a-file-in-a-freshly-listed-large-folder-read-back-with-zeros-after-its-end) | A file in a freshly listed large folder read back with zeros after its end |
 | [B327](#b327--listing-a-shared-folder-after-its-owner-renamed-something-in-it-panicked) | Listing a shared folder after its owner renamed something in it panicked |
 | [B309](#b309--a-file-renamed-while-its-create-was-read-back-went-back-to-its-old-name) | A file renamed while its create was read back went back to its old name |
 | [B308](#b308--a-write-opened-over-a-queued-edit-took-the-trees-older-size) | A write opened over a queued edit took the tree's older size |
@@ -433,7 +433,7 @@ Newest first.
 
 ### B328 — A file in a freshly listed large folder read back with zeros after its end
 
-**Status:** Fixed (unverified)
+**Status:** Fixed (2026-12-17)
 **Found:** 2026-12-16, the acceptance suite on test accounts (`My files`, `pdfs trash, restore
 and delete-forever round trip`): `trashed-831c6b97.bin after the restore: got 307266 bytes,
 expected 307207; got the expected content plus trailing data`. The case's Drive calls show three
@@ -459,8 +459,10 @@ requests are 32 nodes. A reply that still carries a ciphertext size, because the
 anyway, is kept by the kernel for 1 s instead of 30 s, so the next `stat` asks again.
 
 **Verified:** `sizes::tests::a_node_a_stat_waits_on_is_fetched_before_the_rest_of_its_folder` and
-`sizes::tests::a_wanted_node_outside_the_batch_is_fetched_too`. The acceptance run on test
-accounts is still to do.
+`sizes::tests::a_wanted_node_outside_the_batch_is_fetched_too`. On 2026-12-17 the acceptance
+suite passed on test accounts A and B with a release build of `368406b5` (194 passed, 34 skipped,
+none failed); `pdfs trash, restore and delete-forever round trip` read the restored file back at
+307207 bytes on `My files`.
 
 ---
 
