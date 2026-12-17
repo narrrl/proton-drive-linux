@@ -13,6 +13,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A write made while the one before it uploads is no longer a conflict copy.** When the upload
+  of a write had sent its last byte and a newer write came, and the answer to the upload was then
+  lost, the newer write was kept as a conflict copy of the user's own file, and Drive held the
+  older bytes (B275).
 - **A file moved into a new folder is no longer lost.** A file moved into a folder made a moment
   before, while the folder was not on Drive yet, could be listed again under its old name. It was
   then not found under its new one, and a later change to the old name hit it instead (B329).

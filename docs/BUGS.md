@@ -69,7 +69,6 @@ original wording.
 | Entry | Title | What is left |
 |---|---|---|
 | [B307](#b307--a-write-in-the-echoes-simulation-can-wait-20-s-for-a-drive-call-that-never-answers) | A write in the echoes simulation can wait 20 s for a Drive call that never answers | Cause not found; seen once in CI |
-| [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy | Cause not found; seen once in CI |
 | [B134](#b134--a-file-deleted-online-while-the-drain-checks-its-write-is-kept-as-a-conflict-copy) | A file deleted online while the drain checks its write is kept as a conflict copy | Only with `local_first` off |
 | [B91](#b91--the-daemon-hung-overnight-and-nothing-could-say-what-it-was-waiting-on) | The daemon hung overnight, and nothing could say what it was waiting on | The cause is not diagnosed; the daemon now reports where it is stuck and is restarted |
 | [B67](#b67--fresh-state-restore-can-silently-select-a-new-device-high-22) | Fresh-state restore can silently select a new device (HIGH-22) | An ambiguous device after a loss of local state is not asked about |
@@ -101,6 +100,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy |
 | [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount |
 | [B329](#b329--a-file-moved-into-a-folder-not-yet-on-drive-can-lose-its-new-name-to-a-listing) | A file moved into a folder not yet on Drive can lose its new name to a listing |
 | [B314](#b314--a-proton-docs-document-fails-every-read-with-eio) | A Proton Docs document fails every read with `EIO` |
@@ -2220,13 +2220,12 @@ counted, and the panic is.
 
 ### B275 — On a slow link, a file's last write can land only in a conflict copy
 
-**Status:** Open
+**Status:** Fixed (unverified)
 **Found:** 2026-10-31, CI on #60: `one_client_on_a_slow_link`, profile `one-client-wifi` seed 2,
 failed with `Drive does not hold what the clients wrote, 120s after the links came up`. The
 same seed passed 4 times locally, and #60 changes no daemon logic, so the failure depends on
 timing.
-**Where:** not located; the drain's conflict check in `crates/pdfs-fuse/src/drain.rs` is the
-first suspect
+**Where:** `Drain::drain_revision` in `crates/pdfs-vfs/src/drain/revision.rs`
 
 **Repro:** The first CI failure created `x/z/y/a.txt` (37 bytes), wrote 42
 bytes into it at offset 20, and brought every link up. Drive then held the file at its first
@@ -2238,12 +2237,31 @@ duplicated, and reordered events. A two-byte overwrite of `x/d` appeared only in
 conflict copy. Local replays passed. The simulation now retains its operation trace
 and daemon logs on failure. [CI run](https://github.com/narrrl/proton-drive-linux/actions/runs/44427290348)
 
-**Cause.** Not known. Nothing was lost, since the conflict copy holds the bytes, but the file
-conflicted with its own create. B183 and B184 found the same symptom after a lost create
-reply.
+On 2026-12-17, `one-client-wifi` seed 7 in a loop, eight at a time, failed this way 6 times in
+about 3,400 runs. Each daemon log has `upload abandoned; a newer write superseded it` for the
+file, and then `queued write conflicts … based on revision rev1, remote now at rev10` for the
+write after it. Drive held the abandoned upload's bytes.
 
-**Fix.** Not done. Needs a reproduction: run the seed in a loop under load and keep the state
-directory of a failing run.
+`sim::daemon::tests::a_write_over_a_superseded_upload_whose_answer_was_lost_is_not_a_conflict`
+failed 2 of 2 before the fix: Drive held `second` and the conflict copy `third`.
+
+**Cause.** A newer write cancels the upload of the write before it. The cancel stops the upload
+only when the upload next reads its bytes, so an upload that has sent its last byte goes on, and
+Drive makes the revision. When the answer to it is then lost, the upload fails, and the drain
+read the failure as the cancel: it dropped the upload as abandoned. It did not note the bytes as
+possibly ours, which it does for any other upload that fails this way (B320). The newer write,
+based on the revision before, found Drive at a revision it did not know and was kept as a
+conflict copy of the user's own file.
+
+**Fix.** A failed upload notes its bytes as possibly ours before it asks whether it was
+cancelled. A cancelled upload that Drive made chains the newer write onto it, as B320 does. One
+that Drive did not make is never matched, as B320 already allows.
+
+**Verified:** Seed-7 loop, six at a time for two hours: with #314 alone, 6 of 2,299 runs ended in
+this conflict copy; with this fix, B134 and #314, none of 1,706. The same seed-7 loop with all six
+fixes (#314, B134, B275, B331, B332, B333), six at a time for two hours, failed 1 of 1,820 runs, in
+a way none of them covers (a new `b.txt` landed as a conflict copy after `rename d -> b.txt`
+replaced the old one).
 
 ---
 

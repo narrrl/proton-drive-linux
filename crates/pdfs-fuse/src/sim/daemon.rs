@@ -4051,6 +4051,50 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_write_over_a_superseded_upload_whose_answer_was_lost_is_not_a_conflict() {
+        // As above, but the newer write came while the upload was on the
+        // wire, so it was cancelled. Drive made the revision and the answer
+        // was lost; the drain took that for the cancel and did not note the
+        // bytes as possibly ours. The newer write, based on the revision
+        // before, was kept as a conflict copy of the user's own file (B275).
+        // Seen in `one-client-wifi` seed 7.
+        let drive = FakeDrive::new();
+        let dir = scratch("superseded-upload-lost-reply");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = daemon.mountpoint.join("f.txt");
+        let file = |bytes: &[u8]| Some(Entry::File(Arc::new(bytes.to_vec())));
+
+        std::fs::write(&path, b"first").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.pending().is_ok_and(|items| items.is_empty())
+                && drive.tree().get("f.txt").cloned() == file(b"first")
+        }));
+        let uid = drive.lookup("f.txt").unwrap();
+        let upload = daemon.client.hold_next_revision(&uid);
+        daemon.client.lose_reply_to_next_revision();
+        std::fs::write(&path, b"second").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || upload.reached()));
+        // Queued while the upload is on the wire, which cancels it.
+        std::fs::write(&path, b"third").unwrap();
+        std::thread::sleep(Duration::from_secs(1));
+        drop(upload);
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.tree().get("f.txt").cloned() == file(b"third")
+            }),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+        assert_eq!(drive.tree().len(), 1, "{:?}", drive.tree());
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_pdfs_copy_copies_on_drive_and_waits_for_unsynced_changes() {
         let drive = FakeDrive::new();
         let dir = scratch("pdfs-copy");
