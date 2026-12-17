@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A file whose upload lost its answer is no longer uploaded twice.** When the upload of a new
+  file reached Drive but the answer was lost, a retry before Drive listed the file made a second
+  copy, or uploaded the file as a conflict copy (B333).
 - **A file moved into a new folder is no longer lost.** A file moved into a folder made a moment
   before, while the folder was not on Drive yet, could be listed again under its old name. It was
   then not found under its new one, and a later change to the old name hit it instead (B329).

@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B333](#b333--a-create-retried-before-drive-lists-its-node-lands-twice-or-as-a-conflict-copy) | A create retried before Drive lists its node lands twice, or as a conflict copy |
 | [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount |
 | [B329](#b329--a-file-moved-into-a-folder-not-yet-on-drive-can-lose-its-new-name-to-a-listing) | A file moved into a folder not yet on Drive can lose its new name to a listing |
 | [B314](#b314--a-proton-docs-document-fails-every-read-with-eio) | A Proton Docs document fails every read with `EIO` |
@@ -431,6 +432,45 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B333 — A create retried before Drive lists its node lands twice, or as a conflict copy
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-17, by looping `one_client_on_a_slow_link` (`one-client-wifi` seed 7). In
+about 2,300 runs, 2 left a renamed file on Drive under its old name (`z/f.txt: only in Drive`),
+and 1 landed a new file as `a (sync-conflict …).txt` next to an empty `a.txt`. In each, the file's
+create had lost its answer (`RequestTimeout`) and was retried a moment later. A run with a log
+line in `Drain::adoptable_twin` showed why: `none listed … name="f.txt" names=["b.txt=…"]`, the
+folder's listing did not have the node yet.
+**Where:** `Drain::create_local_node` in `crates/pdfs-vfs/src/drain/create.rs`
+
+**Repro:** `sim::daemon::tests::a_file_renamed_after_its_create_lost_its_answer_lands_once_before_it_is_listed`
+and `a_create_retried_before_its_node_is_listed_is_not_a_conflict`. Drive lists a new node 5 s
+after it answers. A create of `f.txt` reaches Drive and loses its answer; in the first test the
+file is then renamed to `g.txt`. Before the fix both failed 3 of 3: Drive held `f.txt` and
+`g.txt` with the same bytes, or `f.txt` and `f (sync-conflict …).txt`.
+
+**Cause.** The same as B315, on the create's retry. The retry looks for the node an earlier
+attempt made in the folder's listing (B127, B184), and Drive lists a new node a moment after it
+answers the create. The profile's listings lag by 800 ms, and the retry came sooner, after the
+link came back. Under a new name, it found no node where the file was sent before and made a
+second one. Under the same name, Drive refused the name, the listing had no node under it, and
+the retry took its own node for someone else's and landed under a conflict name.
+
+**Fix.** When the retry finds no earlier node, it asks the same question as the trash of a
+withdrawn create (`Drain::sent_create_unlisted`, split out of
+`Drain::withdrawn_create_unlisted`): is a name the create was sent under taken on Drive, with no
+node this mount knows listed under it, less than `UNLISTED_CREATE_WAIT` (60 s) after the create
+went out? Then it fails and retries, and adopts the node once it is listed. A listed node it
+would adopt under a name it was sent with before counts too; under the name it is sent with now,
+the create itself finds and adopts it.
+
+**Verified:** Seed-7 loop, six at a time for two hours: before the fix, 3 of about 2,300 runs ended
+this way; with all six fixes, none of 1,820. The same seed-7 loop with all six fixes (#314, B134,
+B275, B331, B332, B333), six at a time for two hours, failed 1 of 1,820 runs, in a way none of them
+covers (a new `b.txt` landed as a conflict copy after `rename d -> b.txt` replaced the old one).
+
+---
 
 ### B329 — A file moved into a folder not yet on Drive can lose its new name to a listing
 

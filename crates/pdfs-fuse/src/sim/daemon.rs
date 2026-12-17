@@ -3777,6 +3777,85 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_renamed_after_its_create_lost_its_answer_lands_once_before_it_is_listed() {
+        // As above, on a Drive that lists a new node only seconds after it
+        // answers. The retry found no node in the listing, made a second
+        // file under the new name, and left the first on Drive (B333).
+        let drive = FakeDrive::new();
+        let dir = scratch("lost-create-reply-renamed-unlisted");
+        let faults = Faults {
+            listing_lag: Duration::from_secs(5),
+            ..Faults::lan()
+        };
+        let daemon = Daemon::start(&dir, drive.client(1, faults)).unwrap();
+        let file = |bytes: &[u8]| Some(Entry::File(Arc::new(bytes.to_vec())));
+
+        daemon.client.lose_reply_to_next_create();
+        daemon
+            .write_new(&daemon.mountpoint.join("f.txt"), b"first")
+            .unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon
+                .pending()
+                .is_ok_and(|items| items.iter().any(|item| item.attempts > 0))
+        }));
+        std::fs::rename(
+            daemon.mountpoint.join("f.txt"),
+            daemon.mountpoint.join("g.txt"),
+        )
+        .unwrap();
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.tree().get("g.txt").cloned() == file(b"first")
+            }),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+        assert_eq!(drive.tree().len(), 1, "{:?}", drive.tree());
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_create_retried_before_its_node_is_listed_is_not_a_conflict() {
+        // A create reached Drive and lost its answer, on a Drive that lists a
+        // new node only seconds after it answers. The retry found the name
+        // taken and no node in the listing, took its own node for someone
+        // else's, and landed as a conflict copy (B333).
+        let drive = FakeDrive::new();
+        let dir = scratch("lost-create-reply-unlisted");
+        let faults = Faults {
+            listing_lag: Duration::from_secs(5),
+            ..Faults::lan()
+        };
+        let daemon = Daemon::start(&dir, drive.client(1, faults)).unwrap();
+        let file = |bytes: &[u8]| Some(Entry::File(Arc::new(bytes.to_vec())));
+
+        daemon.client.lose_reply_to_next_create();
+        daemon
+            .write_new(&daemon.mountpoint.join("f.txt"), b"first")
+            .unwrap();
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.tree().get("f.txt").cloned() == file(b"first")
+            }),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+        assert_eq!(drive.tree().len(), 1, "{:?}", drive.tree());
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_file_renamed_and_deleted_after_its_create_lost_its_answer_leaves_nothing() {
         // As above, and the file was deleted after the rename. The trash
         // looked for the file Drive made under the last name only, and left

@@ -160,6 +160,20 @@ impl<H: DrainHost> Drain<'_, H> {
     /// made since, says nothing about the create, and after the wait a taken
     /// name is someone else's: in both cases the trash is satisfied as before.
     pub fn withdrawn_create_unlisted(&self, op: &PendingOp) -> DrainResult<bool> {
+        self.sent_create_unlisted(op, |parent, name| {
+            Ok(self.withdrawn_twin_in(op, parent, name)?.is_some())
+        })
+    }
+
+    /// Whether create `op` may have made a node under a folder and name it was
+    /// sent to that Drive does not list yet ([`Drain::withdrawn_create_unlisted`]).
+    /// A node listed now that is not one this mount knows counts if `is_twin`
+    /// takes it for the create's.
+    pub fn sent_create_unlisted(
+        &self,
+        op: &PendingOp,
+        is_twin: impl Fn(&NodeUid, &str) -> DrainResult<bool>,
+    ) -> DrainResult<bool> {
         let targets = self.db.create_targets(op.id)?;
         if targets.is_empty() {
             return Ok(false);
@@ -181,7 +195,7 @@ impl<H: DrainHost> Drain<'_, H> {
                 // name says the create did not land under it: Drive keeps
                 // names unique in a folder, so there is nothing to wait for.
                 Some(false) => {
-                    if self.withdrawn_twin_in(op, &parent, &name)?.is_some() {
+                    if is_twin(&parent, &name)? {
                         return Ok(true);
                     }
                     continue;

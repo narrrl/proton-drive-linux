@@ -133,6 +133,26 @@ impl<H: DrainHost> Drain<'_, H> {
                 blob_landed = holds_blob;
                 Ok(twin)
             }
+            // Drive lists a new node a moment after it answers the create. A
+            // retry soon after a lost answer found no node in the listing and
+            // made a second file under the new name, or, under the same name,
+            // took its own node for someone else's and landed as a conflict
+            // copy. Drive's name check sees the node at once, so the retry
+            // waits for the listing, as the trash of a withdrawn create does
+            // (docs/BUGS.md B315, B333).
+            None if self.sent_create_unlisted(op, |was_in, was_named| {
+                Ok(
+                    (was_in.to_string().as_str(), was_named) != (parent_str, wanted.as_str())
+                        && self.adoptable_twin(op, was_in, was_named)?.is_some(),
+                )
+            })? =>
+            {
+                return Err(format!(
+                    "{wanted:?} may have landed under a name that is taken on Drive, but no node \
+                     under it is listed yet"
+                )
+                .into());
+            }
             None => self.create_drained_node(op, &parent, &name),
         };
         if real.as_ref().is_err_and(|e| is_already_exists(e.as_ref()))
