@@ -5378,18 +5378,30 @@ mod tests {
             synced("docs/upload.txt").is_some() && root.join("docs/upload.txt").exists()
         }));
 
-        // A relative destination is in My files, as it always was.
+        // A relative destination is in My files, as it always was, and an
+        // empty one is My files itself.
+        daemon
+            .request(&Request::Move {
+                path: abs("docs/upload.txt"),
+                new_parent: String::new(),
+            })
+            .unwrap();
+        assert!(settled());
+        assert!(drive.lookup("upload.txt").is_some());
+        assert!(synced("docs/upload.txt").is_none());
+
+        // Two relative paths are a move within My files.
         std::fs::create_dir(daemon.mountpoint.join("moved")).unwrap();
         assert!(settled());
         daemon
             .request(&Request::Move {
-                path: abs("docs/upload.txt"),
+                path: "upload.txt".into(),
                 new_parent: "moved".into(),
             })
             .unwrap();
         assert!(settled());
         assert!(drive.lookup("moved/upload.txt").is_some());
-        assert!(synced("docs/upload.txt").is_none());
+        assert!(drive.lookup("upload.txt").is_none());
 
         assert!(matches!(
             daemon.request(&Request::StartThumbnailBuild { path: abs("docs") }),

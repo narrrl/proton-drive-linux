@@ -975,8 +975,7 @@ fn handle_control_conn(core: &Core, username: &str, mountpoint: &Path, stream: U
                 // far outlasts the socket read timeout. Progress and completion are
                 // observed through GetQueueStatus; the activity log gets the summary
                 // when the whole batch finishes.
-                Ok((routed, parent_rel)) => {
-                    let core = routed;
+                Ok((core, parent_rel)) => {
                     let paths: Vec<PathBuf> = sources.into_iter().map(PathBuf::from).collect();
                     let n = paths.len();
                     if let Err(error) = core.services.clone().spawn_job("pdfs-upload", move || {
