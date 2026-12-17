@@ -103,6 +103,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B329](#b329--a-file-moved-into-a-folder-not-yet-on-drive-can-lose-its-new-name-to-a-listing) | A file moved into a folder not yet on Drive can lose its new name to a listing |
 | [B314](#b314--a-proton-docs-document-fails-every-read-with-eio) | A Proton Docs document fails every read with `EIO` |
 | [B268](#b268--pdfs-diagnose-says-no-problems-found-while-sync-is-stuck) | `pdfs diagnose` says "No problems found" while sync is stuck |
 | [B326](#b326--a-name-a-rename-on-the-wire-landed-under-read-as-free-while-the-next-rename-waited) | A name a rename on the wire landed under read as free while the next rename waited |
@@ -430,6 +431,41 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B329 — A file moved into a folder not yet on Drive can lose its new name to a listing
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-16, looping the simulation `one_client_on_a_slow_link` (profile
+`one-client-wifi`, seed 7). About one run in 800 failed with `ENOENT` on a file just renamed or
+moved: `truncate z/b.txt to 21`, `unlink a.txt`, `rename d -> b.txt`, `rename z/y/d -> z/y/f.txt`.
+**Where:** `Drain::queue_rename_authorized` in `crates/pdfs-vfs/src/drain/enqueue.rs`
+
+**Repro:** `c.bin` is on Drive. Make the folder `z` next to it and, before its create lands,
+`mv c.bin z/b.txt`. While the move is queued, the listing of the folder `c.bin` was in is dropped
+and listed again. `z/b.txt` is then not found, and `z/c.bin` is the moved file.
+
+**Cause.** The same as B135, on the queued path. A move into a folder that is not on Drive yet is
+queued, and the queue moves the node in the tree with `State::rename_in_place`. It took the inode
+lock directly (`tree.lock()`), not through the guard that writes what a mutation owes the
+database when the lock is released. So the queued rename op was in the database, but the node's
+row was still in its old folder under its old name, until some other thread released a guard.
+A listing of the old folder in that time reads what the queue holds for it
+(`Db::queued_children`): a node with a queued rename whose row is in the folder counts as moved
+in. The listing put the node back in the old folder under its old name, in the tree and in the
+database. The destination folder still held the inode, now under the old name. In the run that
+was kept, `z/b.txt` became `z/c.bin`, a new `z/c.bin` truncated it, and `unlink z/c.bin` sent it
+to the trash.
+
+**Fix.** The move goes through the guard, so the row has moved before the rename answers.
+
+**Verified:** `standalone::tests::a_queued_move_is_in_the_database_when_the_rename_returns`
+moves a file on Drive into a folder whose create is queued, and asks the database what the old
+folder holds. Without the fix it still lists the file under its old name; with it, the file is
+moved out. The
+simulation loop on seed 7, eight at a time for two hours each, failed with `ENOENT` 3 times in
+2431 runs before the fix and 0 times in 2428 runs after it.
+
+---
 
 ### B328 — A file in a freshly listed large folder read back with zeros after its end
 

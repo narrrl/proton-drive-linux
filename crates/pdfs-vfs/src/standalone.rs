@@ -932,4 +932,36 @@ mod tests {
         assert!(f.host.wait_drained(LANDS));
         assert_eq!(f.on_drive("b.txt"), file(b"after a stop"));
     }
+
+    /// A queued move is in the database when the rename returns. Before, the
+    /// node's row stayed in its old folder until another thread released a
+    /// guard, and a listing of that folder read the node back under its old
+    /// name and laid it over the move (B329).
+    #[test]
+    fn a_queued_move_is_in_the_database_when_the_rename_returns() {
+        let drive = FakeDrive::new();
+        let uid = drive.device().write("c.bin", b"moved");
+        let f = fixture("queued-move", drive);
+        let client = f.drive.client(4, Faults::none());
+        let node = f
+            ._rt
+            .block_on(DriveApi::get_node(&client, &uid))
+            .unwrap()
+            .expect("the file exists");
+        {
+            let mut st = StateGuard::new(f.tree.lock(), &f.db);
+            let ino = st.intern(f.root, node);
+            st.children.entry(f.root).or_default().push(ino);
+        }
+        // Not on Drive yet, so a move into it is queued.
+        let z = f.namespace.mkdir(f.root, "z").unwrap().ino;
+        f.namespace
+            .rename(f.root, "c.bin", z, "b.txt", RenameFlags::default())
+            .unwrap();
+
+        let (here, gone) = f.db.queued_children(&f.drive.root()).unwrap();
+        let names: Vec<&str> = here.iter().map(|node| node.name.as_str()).collect();
+        assert!(!names.contains(&"c.bin"), "the root still lists {names:?}");
+        assert!(gone.contains(&uid.to_string()));
+    }
 }

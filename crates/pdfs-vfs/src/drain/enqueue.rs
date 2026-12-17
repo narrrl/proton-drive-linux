@@ -96,8 +96,11 @@ impl<H: DrainHost> Drain<'_, H> {
         new_name: &str,
     ) -> DrainResult<()> {
         self.enqueue_rename(ino, uid, old_parent_uid, new_parent_uid, new_name)?;
-        self.tree
-            .lock()
+        // Through the guard, so the node's row has moved before the rename
+        // answers. Through the raw lock it stayed in its old folder until
+        // another thread released a guard, and a listing of that folder put
+        // the node back under its old name (`docs/BUGS.md` B329).
+        self.tree()
             .rename_in_place(ino, new_parent_ino, new_parent_uid, new_name);
         self.wake();
         debug!(%uid, %new_parent_uid, new_name, "renamed offline; queued");
