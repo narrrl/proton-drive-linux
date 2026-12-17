@@ -461,8 +461,9 @@ impl Core {
     /// Copy a file or folder into `new_parent_rel` on Proton Drive, which copies
     /// the content there: nothing is downloaded or uploaded. `rel` is relative
     /// to this mount and `new_parent_rel` to `dest`'s, which may be another
-    /// mount: Drive copies by node, so the two only have to be on Drive. A name already taken in the folder gets the next
-    /// free ` (n)` suffix. Returns the copy's name.
+    /// mount: Drive copies by node, so the two only have to be on Drive. A
+    /// name already taken in the folder gets the next free ` (n)` suffix.
+    /// Returns the copy's name.
     ///
     /// Drive copies what it holds, so the copy is refused offline and while the
     /// mount still owes Drive part of it: a node or folder only queued locally,
