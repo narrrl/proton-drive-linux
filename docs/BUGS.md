@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B331](#b331--a-deleted-files-trash-took-a-new-files-node-on-its-way-to-drive-for-its-own) | A deleted file's trash took a new file's node on its way to Drive for its own |
 | [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount |
 | [B329](#b329--a-file-moved-into-a-folder-not-yet-on-drive-can-lose-its-new-name-to-a-listing) | A file moved into a folder not yet on Drive can lose its new name to a listing |
 | [B314](#b314--a-proton-docs-document-fails-every-read-with-eio) | A Proton Docs document fails every read with `EIO` |
@@ -431,6 +432,40 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B331 — A deleted file's trash took a new file's node on its way to Drive for its own
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-17, by looping `one_client_on_a_slow_link` (`one-client-wifi` seed 7): 2 of
+about 2,300 runs failed with `z/y/d (sync-conflict …)` on Drive and no `z/y/d`. Both daemon logs
+have `a withdrawn create had landed unanswered; trashed it … twin=simvol~L16 name="f.txt"`, and
+then `pending create landed … real=simvol~L16 name="d"` for a new file sent as `f.txt` and
+renamed to `d`, whose next write found its node `trashed remotely`.
+**Where:** `Drain::withdrawn_twin_in` in `crates/pdfs-vfs/src/drain/trash.rs`
+
+**Repro:** `sim::daemon::tests::a_withdrawn_create_leaves_a_new_file_whose_create_is_on_the_wire`.
+A create is sent as `f.txt` and refused, and the file is renamed to `q`. A new, empty `f.txt` is
+sent, and its answer held. `q` is deleted, and its trash runs while the answer is held. Before
+the fix it failed 4 of 4: the new file's node went to the trash, and Drive held nothing.
+
+**Cause.** The trash of a deleted file whose create was sent looks in each folder and name the
+create was sent under for a node the create made without an answer, and trashes it. It takes an
+empty file made after the create was first sent for one. A new file sent under the same name
+whose answer is still on the way is exactly that: it is not in the tree yet, and nothing is
+queued for its uid. `adoptable_twin` already skips a name another create on the wire was sent
+under (B147); the trash did not.
+
+**Fix.** Both ask `Drain::another_create_sent_as`, and the trash leaves such a node alone.
+
+To hold the new file's answer, the fake drive's `hold_reply_to_next_create` now also holds the
+answer to an empty file's create, and a create Drive refuses no longer uses up the hold.
+
+**Verified:** Seed-7 loop, six at a time for two hours: with #314 alone, 2 of 2,299 runs ended this
+way; with all six fixes, none of 1,820. The same seed-7 loop with all six fixes (#314, B134, B275,
+B331, B332, B333), six at a time for two hours, failed 1 of 1,820 runs, in a way none of them covers
+(a new `b.txt` landed as a conflict copy after `rename d -> b.txt` replaced the old one).
+
+---
 
 ### B329 — A file moved into a folder not yet on Drive can lose its new name to a listing
 

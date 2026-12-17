@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A new file is no longer trashed by the cleanup of a deleted one.** When a file whose upload
+  had failed was renamed and then deleted, the cleanup could take a new file made under its old
+  name, still on its way to Drive, for the deleted file's and move it to the trash (B331).
 - **A file moved into a new folder is no longer lost.** A file moved into a folder made a moment
   before, while the folder was not on Drive yet, could be listed again under its old name. It was
   then not found under its new one, and a later change to the old name hit it instead (B329).

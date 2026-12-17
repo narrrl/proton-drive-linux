@@ -999,6 +999,27 @@ impl FakeClient {
         Held(state)
     }
 
+    /// The answer to a file create that `made` the node or failed: dropped,
+    /// held or lost as the test asked, for an empty file as for any other.
+    async fn answer_create(&self, made: Result<NodeUid>) -> Result<NodeUid> {
+        if made.is_ok() && self.0.drop_after_create.swap(false, Ordering::SeqCst) {
+            self.set_online(false);
+        }
+        // Taken only by a create that made its node: one Drive refused has
+        // no answer to hold, and left the hold to the next.
+        let held = match made {
+            Ok(_) => self.0.hold_create_reply.lock().take(),
+            Err(_) => None,
+        };
+        if let Some(state) = held {
+            wait_until_released(&state).await;
+        }
+        if made.is_ok() && self.0.lose_create_reply.swap(false, Ordering::SeqCst) {
+            return Err(no_answer());
+        }
+        made
+    }
+
     /// Wait here if `uids` is the read a [`Held`] in `slot` is for.
     async fn wait_if_held(&self, slot: &Mutex<Option<Arc<HoldState>>>, uids: &[NodeUid]) {
         let state = {
@@ -1443,10 +1464,12 @@ impl DriveApi for FakeClient {
         media_type: &str,
         contents: &[u8],
     ) -> Result<NodeUid> {
-        self.request(true, |server| {
-            server.new_file(parent_uid, name, media_type, contents.to_vec(), None)
-        })
-        .await
+        let made = self
+            .request(true, |server| {
+                server.new_file(parent_uid, name, media_type, contents.to_vec(), None)
+            })
+            .await;
+        self.answer_create(made).await
     }
 
     async fn upload_file_from_dyn(
@@ -1476,19 +1499,7 @@ impl DriveApi for FakeClient {
                 )
             })
             .await;
-        if made.is_ok() && self.0.drop_after_create.swap(false, Ordering::SeqCst) {
-            self.set_online(false);
-        }
-        let held = self.0.hold_create_reply.lock().take();
-        if made.is_ok()
-            && let Some(state) = held
-        {
-            wait_until_released(&state).await;
-        }
-        if made.is_ok() && self.0.lose_create_reply.swap(false, Ordering::SeqCst) {
-            return Err(no_answer());
-        }
-        made
+        self.answer_create(made).await
     }
 
     async fn upload_file_replacing_draft_from_dyn(

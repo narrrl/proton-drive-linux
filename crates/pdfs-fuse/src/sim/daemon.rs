@@ -3869,6 +3869,68 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_withdrawn_create_leaves_a_new_file_whose_create_is_on_the_wire() {
+        // A create was sent as f.txt and refused, and the file renamed to q.
+        // A new f.txt was then sent, and while its answer was on the way, q
+        // was deleted. Its trash looked for what the create may have made
+        // under f.txt, took the new file's node for it and trashed it, and the
+        // new file's next write was kept as a conflict copy (B331). Seen in
+        // `one-client-wifi` seed 7.
+        let drive = FakeDrive::new();
+        let dir = scratch("withdrawn-create-racing");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        let file = |bytes: &[u8]| Some(Entry::File(Arc::new(bytes.to_vec())));
+
+        // Room for an empty file, not for the first one.
+        drive.set_quota(3);
+        daemon.write_new(&mnt.join("f.txt"), b"deleted").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon
+                .pending()
+                .is_ok_and(|items| items.iter().any(|item| item.attempts > 0))
+        }));
+        std::fs::rename(mnt.join("f.txt"), mnt.join("q")).unwrap();
+
+        let reply = daemon.client.hold_reply_to_next_create();
+        std::fs::File::create(mnt.join("f.txt")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || reply.reached()));
+        // Past the lag with which the fake lists a new node.
+        std::thread::sleep(Duration::from_millis(500));
+        std::fs::remove_file(mnt.join("q")).unwrap();
+        // The trash goes once the create's backoff is over, and looks for what
+        // the create made while the new file's answer is still held.
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                daemon
+                    .pending()
+                    .is_ok_and(|items| !items.iter().any(|item| item.kind == "trash"))
+            }),
+            "{:?}",
+            daemon.pending()
+        );
+        drop(reply);
+        drive.set_quota(i64::MAX);
+        std::fs::write(mnt.join("f.txt"), b"kept").unwrap();
+
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.tree().get("f.txt").cloned() == file(b"kept")
+            }),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+        assert_eq!(drive.tree().len(), 1, "{:?}", drive.tree());
+        assert_eq!(std::fs::read(mnt.join("f.txt")).unwrap(), b"kept");
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_listing_taken_while_a_withdrawn_create_lands_does_not_keep_it() {
         // A file deleted while its create was on the wire. Drive made the node
         // and listed it before the drain had its answer, and a refresh then put

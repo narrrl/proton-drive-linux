@@ -387,6 +387,17 @@ impl<H: DrainHost> Drain<'_, H> {
         Ok(creating || self.db.has_pending_move_from(name)?)
     }
 
+    /// Whether a create other than `op` is on the wire, sent as `name` in
+    /// `parent`. A node under the name may be the one it is making, and not
+    /// one an unanswered attempt at `op` left (`docs/BUGS.md` B147, B331).
+    pub fn another_create_sent_as(&self, op: &PendingOp, parent: &NodeUid, name: &str) -> bool {
+        self.state
+            .creating
+            .lock()
+            .iter()
+            .any(|(id, (p, n))| *id != op.id && p == parent && n == name)
+    }
+
     /// When a queued create was first sent, or when it was queued if never.
     pub fn first_sent(&self, op: &PendingOp) -> i64 {
         match self.db.create_first_sent(op.id) {

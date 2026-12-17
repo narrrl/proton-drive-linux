@@ -332,13 +332,7 @@ impl<H: DrainHost> Drain<'_, H> {
         // create is on the wire. Taking it put both files on one node, and the
         // first one's rename took the second one's bytes along
         // (docs/BUGS.md B147).
-        let racing = self
-            .state
-            .creating
-            .lock()
-            .iter()
-            .any(|(id, (p, n))| *id != op.id && p == parent && n == name);
-        if racing {
+        if self.another_create_sent_as(op, parent, name) {
             return Ok(None);
         }
         let uids = self

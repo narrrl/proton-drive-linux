@@ -257,6 +257,12 @@ impl<H: DrainHost> Drain<'_, H> {
         if self.tree().by_uid.contains_key(&twin.uid) {
             return Ok(None);
         }
+        // Nor is a node another create on the wire was sent to make: a new
+        // file under the name, not in the tree until its answer comes. It was
+        // taken for the withdrawn create's and trashed (`docs/BUGS.md` B331).
+        if self.another_create_sent_as(op, parent, name) {
+            return Ok(None);
+        }
         let queued = twin.uid.to_string();
         for kind in [OP_RENAME, OP_REVISION, OP_TRASH] {
             if self.db.has_pending_op(&queued, kind)? {
