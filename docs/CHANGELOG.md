@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A file moved into a new folder is no longer lost.** A file moved into a folder made a moment
+  before, while the folder was not on Drive yet, could be listed again under its old name. It was
+  then not found under its new one, and a later change to the old name hit it instead (B329).
 - **Every request by path works in an on-demand synced folder.** A folder's size, its versions,
   its shares, opening a file, uploading into it, copying, a move given one relative path and
   making thumbnails each answered "is not under the mountpoint" for a path in a synced folder kept

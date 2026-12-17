@@ -74,7 +74,6 @@ original wording.
 | [B91](#b91--the-daemon-hung-overnight-and-nothing-could-say-what-it-was-waiting-on) | The daemon hung overnight, and nothing could say what it was waiting on | The cause is not diagnosed; the daemon now reports where it is stuck and is restarted |
 | [B67](#b67--fresh-state-restore-can-silently-select-a-new-device-high-22) | Fresh-state restore can silently select a new device (HIGH-22) | An ambiguous device after a loss of local state is not asked about |
 | [B65](#b65--release-artifacts-lack-supply-chain-verification-med-11) | Release artifacts lack supply-chain verification (MED-11) | No SBOM, provenance or checksums |
-| [B15](#b15--an-empty-but-listed-folder-and-duplicated-folder-uids) | An empty-but-`listed` folder, and duplicated folder uids | Cause not attributed |
 | [B10](#b10--glib-critical-when-the-launcher-closes-over-an-in-flight-open) | GLib critical when the launcher closes over an in-flight open |  |
 
 ### Partly fixed
@@ -90,12 +89,10 @@ original wording.
 | [B71](#b71--conflict-sweep-is-not-production-ready-auto-trash-loop-crit-13) | Conflict sweep is not production-ready (auto-trash loop, CRIT-13) | Items 5 to 10 of the entry |
 | [B68](#b68--profile-backup-cannot-be-written-to-the-device-root) | Profile backup cannot be written to the device root | Backup health is not shown in the app; the restore was not re-run |
 | [B64](#b64--stable-publishing-lacks-data-safety-and-recovery-gates-crit-12) | Stable publishing lacks data-safety and recovery gates (CRIT-12) | Recovery approval before a release |
-| [B63](#b63--release-version-identity-is-inconsistent-and-unenforced-high-20) | Release version identity is inconsistent and unenforced (HIGH-20) | Protocol version identity |
 | [B57](#b57--event-cursor-can-advance-past-unapplied-state-high-14) | Event cursor can advance past unapplied state (HIGH-14) | Database and apply fault tests |
 | [B56](#b56--database-schema-version-parsing-fails-open-high-13) | Database schema version parsing fails open (HIGH-13) | Checking the tables against the version |
 | [B12](#b12--cold-enumeration-is-slow-per-entry-and-goes-superlinear-past-500) | Cold enumeration is slow per entry, and goes superlinear past ~500 | The attribute-invalidation follow-up is unverified |
 | [B8](#b8--no-way-to-complete-a-captcha-so-a-gated-sign-in-is-unrecoverable) | No way to complete a CAPTCHA, so a gated sign-in is unrecoverable | Not tested against a real verification request |
-| [B2](#b2--the-reported-mkv-went-to-trash-the-repro-vanished-entirely) | The reported .mkv went to trash, the repro vanished entirely | Where the trash came from is still unattributed |
 
 ### Fixed, not verified live
 
@@ -105,7 +102,7 @@ a live account since.
 | Entry | Title |
 |---|---|
 | [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount |
-| [B328](#b328--a-file-in-a-freshly-listed-large-folder-read-back-with-zeros-after-its-end) | A file in a freshly listed large folder read back with zeros after its end |
+| [B329](#b329--a-file-moved-into-a-folder-not-yet-on-drive-can-lose-its-new-name-to-a-listing) | A file moved into a folder not yet on Drive can lose its new name to a listing |
 | [B314](#b314--a-proton-docs-document-fails-every-read-with-eio) | A Proton Docs document fails every read with `EIO` |
 | [B268](#b268--pdfs-diagnose-says-no-problems-found-while-sync-is-stuck) | `pdfs diagnose` says "No problems found" while sync is stuck |
 | [B326](#b326--a-name-a-rename-on-the-wire-landed-under-read-as-free-while-the-next-rename-waited) | A name a rename on the wire landed under read as free while the next rename waited |
@@ -331,12 +328,15 @@ a live account since.
 | [B87](#b87--a-revisions-block-geometry-is-learned-a-read-too-late) | A revision's block geometry is learned a read too late | Won't fix: a bounded cost, accepted |
 | [B36](#b36--unicode-normalization-discrepancy-nfc-vs-nfd-low-01) | Unicode normalization discrepancy (NFC vs NFD) (LOW-01) | Won't fix: NFC and NFD names stay distinct |
 | [B31](#b31--unimplemented-special-files--attribute-modifications-med-04) | Unimplemented special files & attribute modifications (MED-04) | Not a bug: by design |
+| [B15](#b15--an-empty-but-listed-folder-and-duplicated-folder-uids) | An empty-but-`listed` folder, and duplicated folder uids | Closed: the report was retracted; the side findings cannot be checked without the database of 2026-07-20 |
 | [B3](#b3--activity-log-timestamps-written-in-seconds-read-as-milliseconds) | ~~Activity log timestamps written in seconds, read as milliseconds~~ | Not a bug: investigator error |
+| [B2](#b2--the-reported-mkv-went-to-trash-the-repro-vanished-entirely) | The reported .mkv went to trash, the repro vanished entirely | Closed: cannot be attributed without the database of 2026-07-19; a trash from the mount is now logged |
 
 ### Fixed
 
 | Entry | Title |
 |---|---|
+| [B328](#b328--a-file-in-a-freshly-listed-large-folder-read-back-with-zeros-after-its-end) | A file in a freshly listed large folder read back with zeros after its end |
 | [B327](#b327--listing-a-shared-folder-after-its-owner-renamed-something-in-it-panicked) | Listing a shared folder after its owner renamed something in it panicked |
 | [B309](#b309--a-file-renamed-while-its-create-was-read-back-went-back-to-its-old-name) | A file renamed while its create was read back went back to its old name |
 | [B308](#b308--a-write-opened-over-a-queued-edit-took-the-trees-older-size) | A write opened over a queued edit took the tree's older size |
@@ -382,6 +382,7 @@ a live account since.
 | [B73](#b73--unimplemented-fuse-handlers-log-a-warn-per-probe) | Unimplemented FUSE handlers log a WARN per probe |
 | [B70](#b70--browser-in-flight-temp-files-uploaded-and-conflict-forked-on-the-on-demand-mount) | Browser in-flight temp files uploaded and conflict-forked on the on-demand mount |
 | [B69](#b69--spurious-sync-conflict-copies-from-mtime-keyed-revision-identity-b16b25-root-fix) | Spurious `(sync-conflict)` copies from mtime-keyed revision identity (B16/B25 root fix) |
+| [B63](#b63--release-version-identity-is-inconsistent-and-unenforced-high-20) | Release version identity is inconsistent and unenforced (HIGH-20) |
 | [B55](#b55--incomplete-local-scans-are-interpreted-as-deletions-crit-11) | Incomplete local scans are interpreted as deletions (CRIT-11) |
 | [B54](#b54--total-wipe-guard-does-not-protect-a-one-entry-baseline-crit-10) | Total-wipe guard does not protect a one-entry baseline (CRIT-10) |
 | [B53](#b53--superseding-a-pending-operation-is-not-transactional-crit-09) | Superseding a pending operation is not transactional (CRIT-09) |
@@ -431,9 +432,44 @@ a live account since.
 
 Newest first.
 
-### B328 — A file in a freshly listed large folder read back with zeros after its end
+### B329 — A file moved into a folder not yet on Drive can lose its new name to a listing
 
 **Status:** Fixed (unverified)
+**Found:** 2026-12-16, looping the simulation `one_client_on_a_slow_link` (profile
+`one-client-wifi`, seed 7). About one run in 800 failed with `ENOENT` on a file just renamed or
+moved: `truncate z/b.txt to 21`, `unlink a.txt`, `rename d -> b.txt`, `rename z/y/d -> z/y/f.txt`.
+**Where:** `Drain::queue_rename_authorized` in `crates/pdfs-vfs/src/drain/enqueue.rs`
+
+**Repro:** `c.bin` is on Drive. Make the folder `z` next to it and, before its create lands,
+`mv c.bin z/b.txt`. While the move is queued, the listing of the folder `c.bin` was in is dropped
+and listed again. `z/b.txt` is then not found, and `z/c.bin` is the moved file.
+
+**Cause.** The same as B135, on the queued path. A move into a folder that is not on Drive yet is
+queued, and the queue moves the node in the tree with `State::rename_in_place`. It took the inode
+lock directly (`tree.lock()`), not through the guard that writes what a mutation owes the
+database when the lock is released. So the queued rename op was in the database, but the node's
+row was still in its old folder under its old name, until some other thread released a guard.
+A listing of the old folder in that time reads what the queue holds for it
+(`Db::queued_children`): a node with a queued rename whose row is in the folder counts as moved
+in. The listing put the node back in the old folder under its old name, in the tree and in the
+database. The destination folder still held the inode, now under the old name. In the run that
+was kept, `z/b.txt` became `z/c.bin`, a new `z/c.bin` truncated it, and `unlink z/c.bin` sent it
+to the trash.
+
+**Fix.** The move goes through the guard, so the row has moved before the rename answers.
+
+**Verified:** `standalone::tests::a_queued_move_is_in_the_database_when_the_rename_returns`
+moves a file on Drive into a folder whose create is queued, and asks the database what the old
+folder holds. Without the fix it still lists the file under its old name; with it, the file is
+moved out. The
+simulation loop on seed 7, eight at a time for two hours each, failed with `ENOENT` 3 times in
+2431 runs before the fix and 0 times in 2428 runs after it.
+
+---
+
+### B328 — A file in a freshly listed large folder read back with zeros after its end
+
+**Status:** Fixed (2026-12-17)
 **Found:** 2026-12-16, the acceptance suite on test accounts (`My files`, `pdfs trash, restore
 and delete-forever round trip`): `trashed-831c6b97.bin after the restore: got 307266 bytes,
 expected 307207; got the expected content plus trailing data`. The case's Drive calls show three
@@ -459,8 +495,10 @@ requests are 32 nodes. A reply that still carries a ciphertext size, because the
 anyway, is kept by the kernel for 1 s instead of 30 s, so the next `stat` asks again.
 
 **Verified:** `sizes::tests::a_node_a_stat_waits_on_is_fetched_before_the_rest_of_its_folder` and
-`sizes::tests::a_wanted_node_outside_the_batch_is_fetched_too`. The acceptance run on test
-accounts is still to do.
+`sizes::tests::a_wanted_node_outside_the_batch_is_fetched_too`. On 2026-12-17 the acceptance
+suite passed on test accounts A and B with a release build of `368406b5` (194 passed, 34 skipped,
+none failed); `pdfs trash, restore and delete-forever round trip` read the restored file back at
+307207 bytes on `My files`.
 
 ---
 
@@ -8793,7 +8831,13 @@ upgrade tests, and explicit sign-off for every critical/high integrity issue.
 
 ### B63 — Release version identity is inconsistent and unenforced (HIGH-20)
 
-**Status:** Partly fixed — tag/workspace/PKGBUILD equality is enforced; protocol identity remains
+**Status:** Fixed (2026-12-17). Every crate takes its version from `[workspace.package]`. The
+identity sent to Proton is built from it (`APP_VERSION` and `USER_AGENT` in
+`crates/pdfs-core/src/config.rs`, checked by `the_client_identity_follows_the_release`), and an old
+config holding the fixed `0.1.0-alpha` identity follows the release too. A tag whose version differs
+from `Cargo.toml`, `packaging/PKGBUILD` or the RPM spec fails the release workflow, and the AppImage
+and Nix builds check `pdfs --version`. Originally: Partly fixed — tag/workspace/PKGBUILD equality is
+enforced; protocol identity remains.
 **Found:** 2026-07-22, 1.0 release audit
 **Where:** manifests, client identity constants, tags, release workflow
 
@@ -10069,8 +10113,12 @@ switching back to `mirror` clears the baseline and restores the local copy.
 
 ### B15 — An empty-but-`listed` folder, and duplicated folder uids
 
-**Status:** Open (side finding, unattributed). Originally filed as "a sync-folder
-listing came back empty"; that part was investigated and retracted — see below.
+**Status:** Closed (2026-12-16). The report as filed was retracted (below). The two side findings
+came from one query on the live database of 2026-07-20, and no later entry reports either again.
+Unless that database was kept, there is nothing left to check them against. A folder that is
+`listed` with no children, or one folder under two uids, seen again is a new entry with its own
+database. Originally: Open (side finding, unattributed); filed as "a sync-folder listing came back
+empty".
 **Found:** 2026-07-20, while confirming B13.
 
 `ls ~/Music/Buunshin/not everythin is your fault (wav)/` returns `total 0` — no
@@ -11043,7 +11091,12 @@ been re-checked with correct scaling and it does hold: no row at 15:58.
 
 ### B2 — The reported .mkv went to trash, the repro vanished entirely
 
-**Status:** Partly resolved — `mv` exonerated; trash origin still unattributed
+**Status:** Closed (2026-12-16). The trash cannot be attributed without the activity rows and the
+database of 2026-07-19, which the next step below needs. What could be fixed is: `trash_child` now
+writes an activity row, as the other trash paths for files on the mount do (the control socket's
+`Delete`, the drain's queued trash, the conflict sweep). A file trashed from the mount again leaves
+a trace, and that is a new entry. Originally: Partly resolved — `mv` exonerated; trash origin still
+unattributed.
 **Found:** 2026-07-19, while chasing B1
 
 #### What was settled (2026-07-19)
