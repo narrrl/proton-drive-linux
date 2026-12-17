@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B332](#b332--a-new-file-under-a-name-a-lost-create-was-sent-as-lands-as-a-conflict-copy) | A new file under a name a lost create was sent as lands as a conflict copy |
 | [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount |
 | [B329](#b329--a-file-moved-into-a-folder-not-yet-on-drive-can-lose-its-new-name-to-a-listing) | A file moved into a folder not yet on Drive can lose its new name to a listing |
 | [B314](#b314--a-proton-docs-document-fails-every-read-with-eio) | A Proton Docs document fails every read with `EIO` |
@@ -431,6 +432,47 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B332 — A new file under a name a lost create was sent as lands as a conflict copy
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-17, by looping `one_client_on_a_slow_link` (`one-client-wifi` seed 7): 3 of
+about 1,700 runs failed with `z/y/d (sync-conflict …)` on Drive and no `z/y/d`. In each kept
+daemon log another file's create had lost its answer (`RequestTimeout`), and a new `z/y/d` then
+logged `name is taken remotely; creating under a conflict name`. The steps show that file made
+in `z/y`, renamed to `d` and then away from it.
+**Where:** `Drain::drain_local_node` in `crates/pdfs-vfs/src/drain/create.rs`, and
+`wake_ops_waiting_for_tx` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** `sim::daemon::tests::a_new_file_under_the_name_a_lost_create_was_sent_as_keeps_it`.
+A create of `f.txt` reaches Drive and loses its answer. Offline, the file is renamed to `g.txt`
+and a new `f.txt` is written. Before the fix it failed 4 of 8 runs: Drive held `g.txt` and the
+new file as `f (sync-conflict …).txt`.
+
+**Cause.** The node the lost answer left keeps the name it was sent with until the retry adopts
+it and the rename follows (B184). Nothing told the new file's create so: the record of where a
+create was sent is only read for the op itself, and a create on the wire counts only while its
+attempt runs. So the new create was sent, found the name taken, and after its waits landed under
+a conflict name. Its waits went by in milliseconds, too, because its own failure woke it again
+(`Db::wake_ops_waiting_for` only knew of a queued trash or rename).
+
+**Fix.** A create is not sent while another queued create was sent under the same name
+(`Db::has_create_sent_as`), for as many attempts as it waits for a rename
+(`NAME_HOLD_ATTEMPTS`). Waking the ops that wait for a name leaves them alone while such a create
+is queued.
+
+The wait is before the create is sent, not after Drive refuses it. A first version that waited
+only after the refusal failed 1 run in 8 the other way: while the new create was on the wire,
+the retry left the node alone, as one the new create might be making (B147), and made a second
+file under the new name, so Drive held the old file twice.
+
+**Verified:** Seed-7 loop, six at a time for two hours: with #314, B134 and B275, 3 of 1,706 runs
+ended this way; with all six fixes, none of 1,820. The same seed-7 loop with all six fixes (#314,
+B134, B275, B331, B332, B333), six at a time for two hours, failed 1 of 1,820 runs, in a way none of
+them covers (a new `b.txt` landed as a conflict copy after `rename d -> b.txt` replaced the old
+one).
+
+---
 
 ### B329 — A file moved into a folder not yet on Drive can lose its new name to a listing
 

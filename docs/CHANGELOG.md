@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A new file is no longer a conflict copy when an old one's upload lost its answer.** When a
+  file's upload reached Drive but the answer was lost, and the file was renamed, a new file under
+  the old name was uploaded as a conflict copy (B332).
 - **A file moved into a new folder is no longer lost.** A file moved into a folder made a moment
   before, while the folder was not on Drive yet, could be listed again under its old name. It was
   then not found under its new one, and a later change to the old name hit it instead (B329).

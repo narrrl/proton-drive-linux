@@ -18,9 +18,9 @@ use proton_drive_rs::{Node, NodeKind};
 use tracing::{debug, info, warn};
 
 use super::{
-    Drain, DrainHost, EarlierTwin, LandingUpload, adoptable, held_by_queued_change, holds_bytes,
-    is_already_exists, is_gone, is_local_uid_str, keeps_landed_upload, now_millis, placed_in,
-    staged_sha1,
+    Drain, DrainHost, EarlierTwin, LandingUpload, NAME_HOLD_ATTEMPTS, adoptable,
+    held_by_queued_change, holds_bytes, is_already_exists, is_gone, is_local_uid_str,
+    keeps_landed_upload, now_millis, placed_in, staged_sha1,
 };
 use crate::nodes::apply_pending_sizes;
 use crate::open::PendingRevision;
@@ -76,9 +76,20 @@ impl<H: DrainHost> Drain<'_, H> {
         // Drive holds the name the create is sent with once it lands, whatever
         // became of the file meanwhile, until the rename or trash queued
         // behind it frees it (`Drain::name_is_held`).
-        if let (Some(parent), Some(name)) = (op.parent_uid.as_deref(), op.name.as_deref())
-            && let Some(parent) = parse_uid(parent)
+        if let (Some(parent_str), Some(name)) = (op.parent_uid.as_deref(), op.name.as_deref())
+            && let Some(parent) = parse_uid(parent_str)
         {
+            // Another create sent with the name and renamed since may have left
+            // its node under it, which its retry adopts and renames away. Sent
+            // first, this create took that node for someone else's and landed
+            // as a conflict copy. Waiting only after that refusal was not
+            // enough: while it was on the wire, the retry left the node to it
+            // and made a second file (docs/BUGS.md B332).
+            if op.attempts < NAME_HOLD_ATTEMPTS
+                && self.db.has_create_sent_as(parent_str, name, op.id)?
+            {
+                return Err(held_by_queued_change(name));
+            }
             self.state
                 .creating
                 .lock()

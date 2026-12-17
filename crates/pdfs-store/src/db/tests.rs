@@ -9154,3 +9154,77 @@ fn the_change_count_moves_only_when_a_row_changes() {
     db.state_i64("probe").unwrap();
     assert_eq!(db.changes(), after);
 }
+
+/// A create sent under one name and renamed before its retry holds the name
+/// it was sent with, for any other create: the node a lost answer left keeps
+/// it until the retry adopts it and the rename follows. A create of that name
+/// took it for someone else's and landed as a conflict copy
+/// (`docs/BUGS.md` B332).
+#[test]
+fn a_create_holds_the_name_it_was_sent_under_from_other_creates() {
+    let db = Db::open_in_memory().unwrap();
+    let parent = uid("parent").to_string();
+    let (id, _) = db
+        .enqueue_op(&PendingOp {
+            id: 0,
+            kind: OP_CREATE.to_string(),
+            uid: "local~sent".to_string(),
+            parent_uid: Some(parent.clone()),
+            name: Some("f.txt".to_string()),
+            blob_path: Some("/staging/sent".to_string()),
+            meta_json: Some("{}".to_string()),
+            created_at: 1,
+            attempts: 0,
+            last_error: None,
+            next_attempt_at: 0,
+        })
+        .unwrap();
+    assert!(!db.has_create_sent_as(&parent, "f.txt", -1).unwrap());
+    db.note_create_target(id, &parent, "f.txt", 5).unwrap();
+    db.record_op_failure(id, "no answer", 0).unwrap();
+    assert!(
+        db.rewrite_op_target("local~sent", &parent, "g.txt")
+            .unwrap()
+    );
+
+    assert!(db.has_create_sent_as(&parent, "f.txt", -1).unwrap());
+    assert!(!db.has_create_sent_as(&parent, "f.txt", id).unwrap());
+    assert!(!db.has_create_sent_as(&parent, "g.txt", -1).unwrap());
+    assert!(
+        !db.has_create_sent_as(&uid("other").to_string(), "f.txt", -1)
+            .unwrap()
+    );
+
+    // A create of the name that failed waiting for it is not woken for it.
+    let (waiting, _) = db
+        .enqueue_op(&PendingOp {
+            id: 0,
+            kind: OP_CREATE.to_string(),
+            uid: "local~new".to_string(),
+            parent_uid: Some(parent.clone()),
+            name: Some("f.txt".to_string()),
+            blob_path: Some("/staging/new".to_string()),
+            meta_json: Some("{}".to_string()),
+            created_at: 2,
+            attempts: 0,
+            last_error: None,
+            next_attempt_at: 0,
+        })
+        .unwrap();
+    db.note_create_target(waiting, &parent, "f.txt", 6).unwrap();
+    db.record_op_failure(waiting, "f.txt is still held", 1_000_000)
+        .unwrap();
+    db.wake_ops_waiting_for("f.txt").unwrap();
+    let due = |id| {
+        db.pending_ops()
+            .unwrap()
+            .into_iter()
+            .find(|op| op.id == id)
+            .unwrap()
+            .next_attempt_at
+    };
+    assert_eq!(due(waiting), 1_000_000);
+    db.delete_op(id).unwrap();
+    db.wake_ops_waiting_for("f.txt").unwrap();
+    assert_eq!(due(waiting), 0);
+}
