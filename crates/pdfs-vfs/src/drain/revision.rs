@@ -377,6 +377,13 @@ impl<H: DrainHost> Drain<'_, H> {
             return Err(super::read_back_pending());
         }
         if let Some(reason) = self.revision_conflict(&uid, &meta, &blob)? {
+            // An unlink sends its trash before it drops the write, and the
+            // check may have read the node in between. Asked before the queue
+            // below: the unlink lets go of the mark only once the write is
+            // gone (`docs/BUGS.md` B134).
+            if self.writes.is_trashing(&uid) {
+                return Err(super::trash_pending());
+            }
             // Trashing the file from the mount drops its queued write, but not
             // from under a worker already holding it. That worker then finds the
             // node trashed — by us — and would upload the withdrawn bytes as a

@@ -51,6 +51,11 @@ pub struct WriteState {
     /// Shared across forks like `pending`: the drain that records the change and
     /// the event task that consumes the echo are both per-daemon.
     self_changes: Arc<Mutex<HashMap<NodeUid, SelfChange>>>,
+    /// Nodes an unlink is trashing on Drive itself, from before the trash is
+    /// sent until their queued write is dropped ([`Trashing`]). A drain that
+    /// finds one trashed waits for the unlink instead of keeping the write as
+    /// a conflict copy (`docs/BUGS.md` B134).
+    trashing: Arc<Mutex<HashSet<NodeUid>>>,
 }
 
 impl WriteState {
@@ -59,7 +64,23 @@ impl WriteState {
             pending: Arc::new(Mutex::new(HashMap::new())),
             hidden: Arc::new(Mutex::new(HashSet::new())),
             self_changes: Arc::new(Mutex::new(HashMap::new())),
+            trashing: Arc::new(Mutex::new(HashSet::new())),
         }
+    }
+
+    /// Mark `uid` as being trashed by an unlink until the guard drops.
+    pub fn begin_trash(&self, uid: &NodeUid) -> Trashing {
+        self.trashing.lock().insert(uid.clone());
+        Trashing {
+            nodes: self.trashing.clone(),
+            uid: uid.clone(),
+        }
+    }
+
+    /// Whether an unlink is trashing `uid` on Drive and has not yet dropped
+    /// its queued write.
+    pub fn is_trashing(&self, uid: &NodeUid) -> bool {
+        self.trashing.lock().contains(uid)
     }
 
     /// The write queued for `uid`, if any: its staged blob is the file's
@@ -198,6 +219,19 @@ pub(crate) fn take_self_change(
         changes.remove(uid);
     }
     true
+}
+
+/// A node in [`WriteState`]'s trashing set while this lives
+/// ([`WriteState::begin_trash`]).
+pub struct Trashing {
+    nodes: Arc<Mutex<HashSet<NodeUid>>>,
+    uid: NodeUid,
+}
+
+impl Drop for Trashing {
+    fn drop(&mut self) {
+        self.nodes.lock().remove(&self.uid);
+    }
 }
 
 #[cfg(test)]

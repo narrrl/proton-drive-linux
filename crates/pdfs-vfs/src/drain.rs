@@ -477,6 +477,26 @@ impl std::fmt::Display for ReadBackPending {
 
 impl std::error::Error for ReadBackPending {}
 
+/// The error for a write to a file an unlink is trashing on Drive
+/// ([`TrashPending`]).
+pub fn trash_pending() -> Box<dyn std::error::Error> {
+    Box::new(TrashPending)
+}
+
+/// A write to a file whose unlink has trashed it on Drive and not yet dropped
+/// the write waits for the unlink, which ends in moments: retried soon, as a
+/// held name is (`docs/BUGS.md` B134).
+#[derive(Debug)]
+pub struct TrashPending;
+
+impl std::fmt::Display for TrashPending {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the file is being deleted")
+    }
+}
+
+impl std::error::Error for TrashPending {}
+
 /// A move refused because the node, or a folder on either side of it, is in
 /// the trash: the user has to restore it first.
 #[derive(Debug)]

@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A file deleted with `local_first` off leaves no conflict copy.** Deleting a file while its
+  last change was being sent could leave that change on Drive as a conflict copy of the deleted
+  file (B134).
 - **A file moved into a new folder is no longer lost.** A file moved into a folder made a moment
   before, while the folder was not on Drive yet, could be listed again under its old name. It was
   then not found under its new one, and a later change to the old name hit it instead (B329).

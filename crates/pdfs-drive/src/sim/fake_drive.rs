@@ -406,6 +406,7 @@ impl FakeDrive {
             hold: Mutex::new(None),
             hold_answer: Mutex::new(None),
             hold_trash: Mutex::new(None),
+            hold_trash_answer: Mutex::new(None),
             hold_download: Mutex::new(None),
             thumbnails: Mutex::new(HashMap::new()),
             content_read: AtomicU64::new(0),
@@ -715,6 +716,7 @@ struct ClientInner {
     hold_answer: Mutex<Option<Arc<HoldState>>>,
     /// The trash [`FakeClient::hold_next_trash`] is waiting for.
     hold_trash: Mutex<Option<Arc<HoldState>>>,
+    hold_trash_answer: Mutex<Option<Arc<HoldState>>>,
     /// The download [`FakeClient::hold_next_download`] is waiting for.
     hold_download: Mutex<Option<Arc<HoldState>>>,
     /// Thumbnails set by [`FakeClient::set_thumbnail`].
@@ -885,6 +887,18 @@ impl FakeClient {
             released: AtomicBool::new(false),
         });
         *self.0.hold_trash.lock() = Some(state.clone());
+        Held(state)
+    }
+
+    /// Trash `uid` on Drive at its next trash, then hold the answer until it
+    /// is dropped, as a slow link does.
+    pub fn hold_answer_to_next_trash(&self, uid: &NodeUid) -> Held {
+        let state = Arc::new(HoldState {
+            uid: uid.clone(),
+            reached: AtomicBool::new(false),
+            released: AtomicBool::new(false),
+        });
+        *self.0.hold_trash_answer.lock() = Some(state.clone());
         Held(state)
     }
 
@@ -1790,7 +1804,9 @@ impl DriveApi for FakeClient {
 
     async fn trash_nodes(&self, uids: &[NodeUid]) -> Result<NodeOutcomes> {
         self.wait_if_held(&self.0.hold_trash, uids).await;
-        self.batch(uids, trash_one).await
+        let trashed = self.batch(uids, trash_one).await;
+        self.wait_if_held(&self.0.hold_trash_answer, uids).await;
+        trashed
     }
 
     async fn restore_nodes(&self, uids: &[NodeUid]) -> Result<NodeOutcomes> {

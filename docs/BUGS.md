@@ -70,7 +70,6 @@ original wording.
 |---|---|---|
 | [B307](#b307--a-write-in-the-echoes-simulation-can-wait-20-s-for-a-drive-call-that-never-answers) | A write in the echoes simulation can wait 20 s for a Drive call that never answers | Cause not found; seen once in CI |
 | [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy | Cause not found; seen once in CI |
-| [B134](#b134--a-file-deleted-online-while-the-drain-checks-its-write-is-kept-as-a-conflict-copy) | A file deleted online while the drain checks its write is kept as a conflict copy | Only with `local_first` off |
 | [B91](#b91--the-daemon-hung-overnight-and-nothing-could-say-what-it-was-waiting-on) | The daemon hung overnight, and nothing could say what it was waiting on | The cause is not diagnosed; the daemon now reports where it is stuck and is restarted |
 | [B67](#b67--fresh-state-restore-can-silently-select-a-new-device-high-22) | Fresh-state restore can silently select a new device (HIGH-22) | An ambiguous device after a loss of local state is not asked about |
 | [B65](#b65--release-artifacts-lack-supply-chain-verification-med-11) | Release artifacts lack supply-chain verification (MED-11) | No SBOM, provenance or checksums |
@@ -101,6 +100,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B134](#b134--a-file-deleted-online-while-the-drain-checks-its-write-is-kept-as-a-conflict-copy) | A file deleted online while the drain checks its write is kept as a conflict copy |
 | [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount |
 | [B329](#b329--a-file-moved-into-a-folder-not-yet-on-drive-can-lose-its-new-name-to-a-listing) | A file moved into a folder not yet on Drive can lose its new name to a listing |
 | [B314](#b314--a-proton-docs-document-fails-every-read-with-eio) | A Proton Docs document fails every read with `EIO` |
@@ -5897,25 +5897,33 @@ fix, seed 1 of three-clients passes repeatedly with `PDFS_SIM_KNOWN=fail`.
 
 ### B134 — A file deleted online while the drain checks its write is kept as a conflict copy
 
-**Status:** Open, with `local_first` off only. By default an `unlink` drops the write and queues
-the trash in one step, and the drain sends the trash.
+**Status:** Fixed (unverified)
 **Found:** 2026-10-03, by the simulation runs (`sim::run`, profile three-clients, seed 3).
 `c.bin` was written, renamed to `f.txt` and deleted, all online. The drain logged "queued write
 conflicts; keeping a conflict copy" for `f.txt`, with "the file was trashed remotely". The copy
 was named after the file, not `recovered-…`, so the tree still placed the file when the drain
 looked. It did not come up again in five replays with debug logs.
 
-**Where:** `trash_child` in `crates/pdfs-fuse/src/filesystem.rs`, and `Core::drain_revision` in
-`crates/pdfs-fuse/src/drain.rs`.
+**Where:** `trash_child` in `crates/pdfs-vfs/src/namespace.rs`, and `Drain::drain_revision` in
+`crates/pdfs-vfs/src/drain/revision.rs`.
 
-**Cause.** An online `unlink` trashes the node on Drive first, and only then forgets it in the
-tree and drops its queued write (`discard_queued_ops`, or `withdraw_queued_ops` for an open
-file). A drain worker that has claimed the write and reads the node in between finds it trashed.
-B105's check asks whether the op is still queued, and it still is, so the drain keeps the write
-as a conflict copy of a file the user deleted. When the copy runs before the unlink discards the
-staged blob, it lands next to where the file was.
+**Cause.** With `local_first` off, an online `unlink` trashes the node on Drive first, and only
+then forgets it in the tree and drops its queued write (`drop_queued`). A drain worker that has
+claimed the write and reads the node in between finds it trashed. B105's check asks whether the
+op is still queued, and it still is, so the drain keeps the write as a conflict copy of a file
+the user deleted. The drain had no way to know that the trash was the daemon's own, still on its
+way.
 
-**Test:** none. The simulation runs mount with `local_first` on, so they no longer reach it.
+**Repro:** `sim::daemon::tests::a_file_deleted_while_the_drain_checks_its_write_leaves_no_copy`
+mounts with `local_first` off, holds the write's conflict check, deletes the file, and holds the
+answer to the trash. Before the fix it failed 6 of 6 with `a (sync-conflict …).txt` on Drive.
+
+**Fix.** The unlink marks the node as being trashed before it sends the trash, and lets go of
+the mark only after the queued write is dropped. A drain that finds the node trashed while the
+mark is held waits for the unlink, as a write waits for a read-back (B317), and then finds its
+op gone. The mark is asked before the queue, so the two cannot both miss it.
+
+**Test:** `a_file_deleted_while_the_drain_checks_its_write_leaves_no_copy`, 6 of 6 with the fix.
 
 ---
 
