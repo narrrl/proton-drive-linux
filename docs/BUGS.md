@@ -90,7 +90,6 @@ original wording.
 | [B71](#b71--conflict-sweep-is-not-production-ready-auto-trash-loop-crit-13) | Conflict sweep is not production-ready (auto-trash loop, CRIT-13) | Items 5 to 10 of the entry |
 | [B68](#b68--profile-backup-cannot-be-written-to-the-device-root) | Profile backup cannot be written to the device root | Backup health is not shown in the app; the restore was not re-run |
 | [B64](#b64--stable-publishing-lacks-data-safety-and-recovery-gates-crit-12) | Stable publishing lacks data-safety and recovery gates (CRIT-12) | Recovery approval before a release |
-| [B63](#b63--release-version-identity-is-inconsistent-and-unenforced-high-20) | Release version identity is inconsistent and unenforced (HIGH-20) | Protocol version identity |
 | [B57](#b57--event-cursor-can-advance-past-unapplied-state-high-14) | Event cursor can advance past unapplied state (HIGH-14) | Database and apply fault tests |
 | [B56](#b56--database-schema-version-parsing-fails-open-high-13) | Database schema version parsing fails open (HIGH-13) | Checking the tables against the version |
 | [B12](#b12--cold-enumeration-is-slow-per-entry-and-goes-superlinear-past-500) | Cold enumeration is slow per entry, and goes superlinear past ~500 | The attribute-invalidation follow-up is unverified |
@@ -383,6 +382,7 @@ a live account since.
 | [B73](#b73--unimplemented-fuse-handlers-log-a-warn-per-probe) | Unimplemented FUSE handlers log a WARN per probe |
 | [B70](#b70--browser-in-flight-temp-files-uploaded-and-conflict-forked-on-the-on-demand-mount) | Browser in-flight temp files uploaded and conflict-forked on the on-demand mount |
 | [B69](#b69--spurious-sync-conflict-copies-from-mtime-keyed-revision-identity-b16b25-root-fix) | Spurious `(sync-conflict)` copies from mtime-keyed revision identity (B16/B25 root fix) |
+| [B63](#b63--release-version-identity-is-inconsistent-and-unenforced-high-20) | Release version identity is inconsistent and unenforced (HIGH-20) |
 | [B55](#b55--incomplete-local-scans-are-interpreted-as-deletions-crit-11) | Incomplete local scans are interpreted as deletions (CRIT-11) |
 | [B54](#b54--total-wipe-guard-does-not-protect-a-one-entry-baseline-crit-10) | Total-wipe guard does not protect a one-entry baseline (CRIT-10) |
 | [B53](#b53--superseding-a-pending-operation-is-not-transactional-crit-09) | Superseding a pending operation is not transactional (CRIT-09) |
@@ -8818,7 +8818,13 @@ upgrade tests, and explicit sign-off for every critical/high integrity issue.
 
 ### B63 — Release version identity is inconsistent and unenforced (HIGH-20)
 
-**Status:** Partly fixed — tag/workspace/PKGBUILD equality is enforced; protocol identity remains
+**Status:** Fixed (2026-12-17). Every crate takes its version from `[workspace.package]`. The
+identity sent to Proton is built from it (`APP_VERSION` and `USER_AGENT` in
+`crates/pdfs-core/src/config.rs`, checked by `the_client_identity_follows_the_release`), and an old
+config holding the fixed `0.1.0-alpha` identity follows the release too. A tag whose version differs
+from `Cargo.toml`, `packaging/PKGBUILD` or the RPM spec fails the release workflow, and the AppImage
+and Nix builds check `pdfs --version`. Originally: Partly fixed — tag/workspace/PKGBUILD equality is
+enforced; protocol identity remains.
 **Found:** 2026-07-22, 1.0 release audit
 **Where:** manifests, client identity constants, tags, release workflow
 
