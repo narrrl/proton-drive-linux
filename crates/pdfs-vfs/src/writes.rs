@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
@@ -51,6 +52,10 @@ pub struct WriteState {
     /// Shared across forks like `pending`: the drain that records the change and
     /// the event task that consumes the echo are both per-daemon.
     self_changes: Arc<Mutex<HashMap<NodeUid, SelfChange>>>,
+    /// How many creates have landed: counted once a create's row has its real
+    /// uid, before the tree has it. A listing that read the queue before a
+    /// landing may hold the stand-in the landing retired ([`WriteState::landings`]).
+    landings: Arc<AtomicU64>,
 }
 
 impl WriteState {
@@ -59,7 +64,20 @@ impl WriteState {
             pending: Arc::new(Mutex::new(HashMap::new())),
             hidden: Arc::new(Mutex::new(HashSet::new())),
             self_changes: Arc::new(Mutex::new(HashMap::new())),
+            landings: Arc::new(AtomicU64::new(0)),
         }
+    }
+
+    /// Count a create that has landed: its row has its real uid now.
+    pub fn note_landing(&self) {
+        self.landings.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// How many creates have landed so far. A listing reads it before it
+    /// reads the queue: if it has moved by the time the listing is put in the
+    /// tree, a stand-in the listing holds may be one a landing retired.
+    pub fn landings(&self) -> u64 {
+        self.landings.load(Ordering::SeqCst)
     }
 
     /// The write queued for `uid`, if any: its staged blob is the file's
