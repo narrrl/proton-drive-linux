@@ -11,6 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Changed
+
+- **Signing in says the client is not Proton's.** The sign-in page and `pdfs login` show "This is
+  a third-party application not officially supported by Proton.", as Proton's usage guidelines for
+  apps it did not make ask, where the account is asked for.
+
 ### Fixed
 
 - **What is made in a new folder stays in it.** A folder whose create reached Drive while the
