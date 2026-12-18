@@ -176,6 +176,9 @@ impl<H: ListingsHost> Listings<H> {
         self.stamp_pending_sizes(&mut nodes);
         let hidden = self.writes.hidden();
         nodes.retain(|node| node_visible(node, folder, &hidden));
+        // A test drive's hook for the moment a listing is taken; a no-op
+        // otherwise.
+        self.drive.listed(folder);
         Ok(Fetched { listed, nodes })
     }
 

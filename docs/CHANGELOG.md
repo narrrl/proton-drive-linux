@@ -11,11 +11,28 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Changed
+
+- **Signing in says the client is not Proton's.** The sign-in page and `pdfs login` show "This is
+  a third-party application not officially supported by Proton.", as Proton's usage guidelines for
+  apps it did not make ask, where the account is asked for.
+
 ### Fixed
 
 - **A new file is no longer trashed by the cleanup of a deleted one.** When a file whose upload
   had failed was renamed and then deleted, the cleanup could take a new file made under its old
   name, still on its way to Drive, for the deleted file's and move it to the trash (B331).
+- **A file deleted with `local_first` off leaves no conflict copy.** Deleting a file while its
+  last change was being sent could leave that change on Drive as a conflict copy of the deleted
+  file (B134).
+- **A write made while the one before it uploads is no longer a conflict copy.** When the upload
+  of a write had sent its last byte and a newer write came, and the answer to the upload was then
+  lost, the newer write was kept as a conflict copy of the user's own file, and Drive held the
+  older bytes (B275).
+- **What is made in a new folder stays in it.** A folder whose create reached Drive while the
+  folder above it was being listed could be listed again under the name it had before it
+  landed. Making a file or folder in it by its path then failed with "parent folder not found"
+  (B330).
 - **A file moved into a new folder is no longer lost.** A file moved into a folder made a moment
   before, while the folder was not on Drive yet, could be listed again under its old name. It was
   then not found under its new one, and a later change to the old name hit it instead (B329).

@@ -484,6 +484,10 @@ impl<H: DrainHost> Drain<'_, H> {
             if let CreateRetired::Withdrawn { .. } = retired {
                 return Ok(retired);
             }
+            // The row has the real uid now, and the stand-in is gone: a
+            // listing that read it from the queue before must not put it in
+            // the tree (`docs/BUGS.md` B330).
+            self.writes.note_landing();
             pending.remove(local);
             if let CreateRetired::Newer { blob, meta } = &retired {
                 let meta: StagedWrite = serde_json::from_str(meta)?;

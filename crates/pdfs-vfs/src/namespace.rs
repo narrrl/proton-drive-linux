@@ -800,6 +800,10 @@ impl<H: NamespaceHost> Namespace<H> {
             return Ok(self.host.queue_trash(&uid, name, open_now)?);
         }
         self.host.require_uid_writable(&uid)?;
+        // Until the queued write is dropped below, a drain that finds the node
+        // trashed waits for this instead of keeping the write as a conflict
+        // copy (`docs/BUGS.md` B134).
+        let _trashing = self.writes.begin_trash(&uid);
         if !self.host.trash_remote(&uid, name)? {
             return Ok(self.host.queue_trash(&uid, name, open_now)?);
         }

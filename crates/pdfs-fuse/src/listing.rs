@@ -300,6 +300,9 @@ impl Core {
         // refresh used to read it, and a listing an owner's change had
         // dropped from the cache panicked the mount thread (B327).
         let generation = foreign.then(|| self.shared.shared_generation.load(Ordering::SeqCst));
+        // Read before the queue is: a create that lands from here on may retire
+        // a stand-in the listing holds (B330).
+        let landings = self.writes.landings();
         // The service asks Drive, inside the daemon's admission of cold
         // listings, and lays the queue over a folder of the account's own
         // (B132, B166). A shared folder's listing is published as Drive has it.
@@ -373,6 +376,16 @@ impl Core {
         if st.children.contains_key(&ino) {
             return Ok(());
         }
+        // A create that landed after the queue was read gave its node the real
+        // uid, in its row and in the tree. The stand-in the listing still
+        // holds was put in as a node of its own, under an inode nothing else
+        // knew, and what was made in the folder by its path afterwards was
+        // sent to a parent Drive never had. Taken again, the listing has the
+        // node as it landed (B330).
+        if self.writes.landings() != landings && lists_a_landed_stand_in(&self.db, &filtered_nodes)
+        {
+            return Err(Errno::EAGAIN);
+        }
         let mut child_inos = Vec::with_capacity(filtered_nodes.len());
         // Files whose real size the cheap enumeration could not read. Collected
         // before interning so the upgrade below has the uids without re-walking.
@@ -425,6 +438,15 @@ impl Core {
 
 /// Whether the listing stamped under `key` is older than `ttl`, or was never
 /// stamped.
+/// Whether `nodes`, a listing read from the queue, hold a stand-in whose row
+/// is gone: its create has landed, or it was deleted, since the queue was
+/// read.
+fn lists_a_landed_stand_in(db: &Db, nodes: &[Node]) -> bool {
+    nodes.iter().any(|node| {
+        is_local_uid(&node.uid) && matches!(db.node_by_uid(&node.uid.to_string()), Ok(None))
+    })
+}
+
 pub(crate) fn listing_stale(db: &Db, key: &str, ttl: Duration) -> bool {
     match db.state_i64(key).ok().flatten() {
         Some(ms) => now_ms().saturating_sub(ms) >= ttl.as_millis() as i64,

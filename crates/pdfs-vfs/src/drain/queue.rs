@@ -30,8 +30,8 @@ use proton_drive_rs::proton_sdk::ids::NodeUid;
 use tracing::{debug, error, info, warn};
 
 use super::{
-    DRAIN_BACKOFF_MAX, DRAIN_BACKOFF_MIN, Drain, DrainHost, NameHeld, ReadBackPending, TrashedMove,
-    is_local_uid_str, now_millis,
+    DRAIN_BACKOFF_MAX, DRAIN_BACKOFF_MIN, Drain, DrainHost, NameHeld, ReadBackPending,
+    TrashPending, TrashedMove, is_local_uid_str, now_millis,
 };
 
 /// How long the drain worker sleeps when it has nothing due. It is woken
@@ -338,8 +338,8 @@ impl<H: DrainHost> Drain<'_, H> {
                 // A name a change of ours is about to free is a wait, not a
                 // failure: the trash or rename holding it lands in moments.
                 let held = waits_for_name(e.as_ref());
-                let backoff =
-                    drain_backoff(attempts, held || waits_for_read_back(e.as_ref()), op.id);
+                let short = held || waits_for_read_back(e.as_ref()) || waits_for_trash(e.as_ref());
+                let backoff = drain_backoff(attempts, short, op.id);
                 warn!(uid = %op.uid, attempts, error = %err_str, "pending upload failed; will retry");
                 if let Err(e) = self.db.record_attempt_failure(
                     op.id,
@@ -778,6 +778,12 @@ pub fn waits_for_name(e: &(dyn std::error::Error + 'static)) -> bool {
 /// the file's last upload ([`ReadBackPending`]): a short wait, like a held name.
 pub fn waits_for_read_back(e: &(dyn std::error::Error + 'static)) -> bool {
     std::iter::successors(Some(e), |e| e.source()).any(|e| e.is::<ReadBackPending>())
+}
+
+/// Whether `e`, or an error it wraps, is a write waiting for an unlink that
+/// is trashing its file ([`TrashPending`]): a short wait, like a held name.
+pub fn waits_for_trash(e: &(dyn std::error::Error + 'static)) -> bool {
+    std::iter::successors(Some(e), |e| e.source()).any(|e| e.is::<TrashPending>())
 }
 
 /// How long an op waits after its `attempts`-th failure: doubling from
