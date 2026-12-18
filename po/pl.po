@@ -3832,14 +3832,14 @@ msgstr "niedostępne"
 
 #: crates/pdfs-gui/src/app/pages/login.rs:32
 msgid "This is a third-party application not officially supported by Proton."
-msgstr "To aplikacja innej firmy, która nie jest oficjalnie wspierana przez Proton."
+msgstr ""
+"To aplikacja innej firmy, która nie jest oficjalnie wspierana przez Proton."
 
 #: crates/pdfs-gui/src/app/pages/login.rs:35
-#, fuzzy
-#| msgid "Use your Proton account to connect Drive."
 msgid ""
 "Use your Proton account, or an account on an Axion server under Advanced."
-msgstr "Proszę użyć konta Proton, aby połączyć Drive."
+msgstr ""
+"Proszę użyć konta Proton lub, w sekcji Zaawansowane, konta na serwerze Axion."
 
 #: crates/pdfs-gui/src/app/pages/login.rs:37
 #: crates/pdfs-gui/src/app/pages/login.rs:77
@@ -3872,15 +3872,11 @@ msgid "Advanced"
 msgstr "Zaawansowane"
 
 #: crates/pdfs-gui/src/app/pages/login.rs:64
-#, fuzzy
-#| msgid ""
-#| "Sign in to a self-hosted server instead of Proton. Leave the address "
-#| "empty to use Proton."
 msgid ""
 "Sign in to an Axion server instead of Proton. Leave the address empty to use "
 "Proton."
 msgstr ""
-"Logowanie do własnego serwera zamiast do Proton. Aby użyć Proton, proszę "
+"Logowanie do serwera Axion zamiast do Proton. Aby użyć Proton, proszę "
 "zostawić adres pusty."
 
 #: crates/pdfs-gui/src/app/pages/login.rs:114
@@ -5816,16 +5812,18 @@ msgstr "Wygląd"
 
 #: crates/pdfs-gui/src/app/pages/status.rs:248
 msgid "Colors"
-msgstr ""
+msgstr "Kolory"
 
 #: crates/pdfs-gui/src/app/pages/status.rs:250
 msgid ""
 "Automatic uses Axion's colors on an Axion server and the system's on Proton"
 msgstr ""
+"Automatyczny używa kolorów Axion na serwerze Axion, a kolorów systemu w "
+"Proton"
 
 #: crates/pdfs-gui/src/app/pages/status.rs:252
 msgid "Automatic follows the system"
-msgstr ""
+msgstr "Automatyczny podąża za systemem"
 
 #: crates/pdfs-gui/src/app/pages/status.rs:258
 msgid "Street map for Places"
@@ -5958,22 +5956,18 @@ msgstr "Zmiana zostanie zastosowana przy następnym uruchomieniu Proton Drive"
 
 #. Translators: the colours setting; follow the desktop's theme and accent color.
 #: crates/pdfs-gui/src/app/pages/status.rs:549
-#, fuzzy
-#| msgid "System Default"
 msgid "System"
-msgstr "Domyślny systemu"
+msgstr "System"
 
 #. Translators: the colours setting; the Proton web apps' colors. A name, not translated.
 #: crates/pdfs-gui/src/app/pages/status.rs:551
-#, fuzzy
-#| msgid "Proton theme"
 msgid "Proton"
-msgstr "Motyw Proton"
+msgstr "Proton"
 
 #. Translators: the colours setting; the colors of Axion, a self-hosted Drive server. A name, not translated.
 #: crates/pdfs-gui/src/app/pages/status.rs:553
 msgid "Axion"
-msgstr ""
+msgstr "Axion"
 
 #: crates/pdfs-gui/src/app/pages/status.rs:611
 msgid "Transfers"
@@ -6202,7 +6196,7 @@ msgid "Can't open your files"
 msgstr "Nie można otworzyć plików"
 
 #: crates/pdfs-gui/src/app/pages/status.rs:1656
-#, fuzzy, rust-format
+#, rust-format
 msgid "Cached copies only · {error}"
 msgstr "Tylko kopie z pamięci podręcznej · {error}"
 
