@@ -230,6 +230,11 @@ pub trait DriveApi: Send + Sync {
     /// tree has the node, so a simulation can hold it there. Blocks the drain
     /// worker it is called on.
     fn landing(&self, _uid: &NodeUid) {}
+
+    /// Called by a listing of `folder` once it has read the queue and Drive
+    /// has answered, before the tree has the listing, so a simulation can hold
+    /// it there. Blocks the thread it is called on.
+    fn listed(&self, _folder: &NodeUid) {}
 }
 
 /// The generic signatures of the client, over the object-safe ones above.
