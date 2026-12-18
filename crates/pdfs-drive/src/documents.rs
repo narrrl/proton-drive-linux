@@ -584,6 +584,10 @@ impl DriveApi for Documents {
     fn landing(&self, uid: &NodeUid) {
         self.inner.landing(uid);
     }
+
+    fn listed(&self, folder: &NodeUid) {
+        self.inner.listed(folder);
+    }
 }
 
 #[cfg(all(test, feature = "sim"))]

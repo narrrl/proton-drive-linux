@@ -575,6 +575,10 @@ impl DriveApi for Counted {
     fn landing(&self, uid: &NodeUid) {
         self.inner.landing(uid);
     }
+
+    fn listed(&self, folder: &NodeUid) {
+        self.inner.listed(folder);
+    }
 }
 
 #[cfg(test)]

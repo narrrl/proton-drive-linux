@@ -102,6 +102,11 @@ a live account since.
 | Entry | Title |
 |---|---|
 | [B333](#b333--a-create-retried-before-drive-lists-its-node-lands-twice-or-as-a-conflict-copy) | A create retried before Drive lists its node lands twice, or as a conflict copy |
+| [B332](#b332--a-new-file-under-a-name-a-lost-create-was-sent-as-lands-as-a-conflict-copy) | A new file under a name a lost create was sent as lands as a conflict copy |
+| [B331](#b331--a-deleted-files-trash-took-a-new-files-node-on-its-way-to-drive-for-its-own) | A deleted file's trash took a new file's node on its way to Drive for its own |
+| [B134](#b134--a-file-deleted-online-while-the-drain-checks-its-write-is-kept-as-a-conflict-copy) | A file deleted online while the drain checks its write is kept as a conflict copy |
+| [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy |
+| [B330](#b330--a-new-folder-whose-create-lands-while-its-parent-is-listed-loses-what-is-made-in-it) | A new folder whose create lands while its parent is listed loses what is made in it |
 | [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount |
 | [B329](#b329--a-file-moved-into-a-folder-not-yet-on-drive-can-lose-its-new-name-to-a-listing) | A file moved into a folder not yet on Drive can lose its new name to a listing |
 | [B314](#b314--a-proton-docs-document-fails-every-read-with-eio) | A Proton Docs document fails every read with `EIO` |
@@ -469,6 +474,110 @@ the create itself finds and adopts it.
 this way; with all six fixes, none of 1,820. The same seed-7 loop with all six fixes (#314, B134,
 B275, B331, B332, B333), six at a time for two hours, failed 1 of 1,820 runs, in a way none of them
 covers (a new `b.txt` landed as a conflict copy after `rename d -> b.txt` replaced the old one).
+### B332 — A new file under a name a lost create was sent as lands as a conflict copy
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-17, by looping `one_client_on_a_slow_link` (`one-client-wifi` seed 7): 3 of
+about 1,700 runs failed with `z/y/d (sync-conflict …)` on Drive and no `z/y/d`. In each kept
+daemon log another file's create had lost its answer (`RequestTimeout`), and a new `z/y/d` then
+logged `name is taken remotely; creating under a conflict name`. The steps show that file made
+in `z/y`, renamed to `d` and then away from it.
+**Where:** `Drain::drain_local_node` in `crates/pdfs-vfs/src/drain/create.rs`, and
+`wake_ops_waiting_for_tx` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** `sim::daemon::tests::a_new_file_under_the_name_a_lost_create_was_sent_as_keeps_it`.
+A create of `f.txt` reaches Drive and loses its answer. Offline, the file is renamed to `g.txt`
+and a new `f.txt` is written. Before the fix it failed 4 of 8 runs: Drive held `g.txt` and the
+new file as `f (sync-conflict …).txt`.
+
+**Cause.** The node the lost answer left keeps the name it was sent with until the retry adopts
+it and the rename follows (B184). Nothing told the new file's create so: the record of where a
+create was sent is only read for the op itself, and a create on the wire counts only while its
+attempt runs. So the new create was sent, found the name taken, and after its waits landed under
+a conflict name. Its waits went by in milliseconds, too, because its own failure woke it again
+(`Db::wake_ops_waiting_for` only knew of a queued trash or rename).
+
+**Fix.** A create is not sent while another queued create was sent under the same name
+(`Db::has_create_sent_as`), for as many attempts as it waits for a rename
+(`NAME_HOLD_ATTEMPTS`). Waking the ops that wait for a name leaves them alone while such a create
+is queued.
+
+The wait is before the create is sent, not after Drive refuses it. A first version that waited
+only after the refusal failed 1 run in 8 the other way: while the new create was on the wire,
+the retry left the node alone, as one the new create might be making (B147), and made a second
+file under the new name, so Drive held the old file twice.
+
+**Verified:** Seed-7 loop, six at a time for two hours: with #314, B134 and B275, 3 of 1,706 runs
+ended this way; with all six fixes, none of 1,820. The same seed-7 loop with all six fixes (#314,
+B134, B275, B331, B332, B333), six at a time for two hours, failed 1 of 1,820 runs, in a way none of
+them covers (a new `b.txt` landed as a conflict copy after `rename d -> b.txt` replaced the old
+one).
+### B331 — A deleted file's trash took a new file's node on its way to Drive for its own
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-17, by looping `one_client_on_a_slow_link` (`one-client-wifi` seed 7): 2 of
+about 2,300 runs failed with `z/y/d (sync-conflict …)` on Drive and no `z/y/d`. Both daemon logs
+have `a withdrawn create had landed unanswered; trashed it … twin=simvol~L16 name="f.txt"`, and
+then `pending create landed … real=simvol~L16 name="d"` for a new file sent as `f.txt` and
+renamed to `d`, whose next write found its node `trashed remotely`.
+**Where:** `Drain::withdrawn_twin_in` in `crates/pdfs-vfs/src/drain/trash.rs`
+
+**Repro:** `sim::daemon::tests::a_withdrawn_create_leaves_a_new_file_whose_create_is_on_the_wire`.
+A create is sent as `f.txt` and refused, and the file is renamed to `q`. A new, empty `f.txt` is
+sent, and its answer held. `q` is deleted, and its trash runs while the answer is held. Before
+the fix it failed 4 of 4: the new file's node went to the trash, and Drive held nothing.
+
+**Cause.** The trash of a deleted file whose create was sent looks in each folder and name the
+create was sent under for a node the create made without an answer, and trashes it. It takes an
+empty file made after the create was first sent for one. A new file sent under the same name
+whose answer is still on the way is exactly that: it is not in the tree yet, and nothing is
+queued for its uid. `adoptable_twin` already skips a name another create on the wire was sent
+under (B147); the trash did not.
+
+**Fix.** Both ask `Drain::another_create_sent_as`, and the trash leaves such a node alone.
+
+To hold the new file's answer, the fake drive's `hold_reply_to_next_create` now also holds the
+answer to an empty file's create, and a create Drive refuses no longer uses up the hold.
+
+**Verified:** Seed-7 loop, six at a time for two hours: with #314 alone, 2 of 2,299 runs ended this
+way; with all six fixes, none of 1,820. The same seed-7 loop with all six fixes (#314, B134, B275,
+B331, B332, B333), six at a time for two hours, failed 1 of 1,820 runs, in a way none of them covers
+(a new `b.txt` landed as a conflict copy after `rename d -> b.txt` replaced the old one).
+### B330 — A new folder whose create lands while its parent is listed loses what is made in it
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-17, looping the simulation `one_client_on_a_slow_link` (profile
+`one-client-wifi`, seed 7) with B329 fixed. About one run in 1,200 failed with
+`rename z/y/d -> z/y/f.txt` answering `ENOENT`, a moment after the folder `z` landed.
+**Where:** `Core::list_children` in `crates/pdfs-fuse/src/listing.rs`
+
+**Repro:** Make the folder `z`, and `z/y` in it, while the create of `z` is on the wire. The
+root's listing is dropped by an event and listed again. It reads the queue while `z` is still
+queued, and the create of `z` lands before the listing is put in the tree. Making anything in
+`z` by its path then fails with "parent folder not found", and a lookup of `z/y` can fail.
+
+**Cause.** A listing of a folder of the account's own reads what the queue holds for it, then
+takes the tree's lock to put it in (B132, B166). A create that lands in between gives its node
+the real uid, first in its row (`Db::finish_create`), then in the tree (`Drain::retire_create`,
+`Drain::adopt_real_uid`). The listing still held the node under its stand-in uid, which the tree
+no longer knew. It was put in as a node of its own, under a new inode and a new row, and it
+replaced the folder in its parent. Lookups of `z` found that inode: what was made in `z` by its
+path went to a parent Drive never had. In the run that was kept, the landing put the real uid
+on the new inode and the old one was left with `z/y` in it, so `z/y/d` was not found.
+
+**Fix.** The drain counts each create that lands, right after its row has the real uid. A
+listing reads the count before it reads the queue. When the count has moved by the time the
+listing is put in the tree, and the listing holds a stand-in that has no row any more, the
+listing answers `EAGAIN`, and `ensure_children` takes it again (B159), which finds the node as
+it landed. A listing with no landing in between does not touch the database under the lock.
+
+**Verified:** `sim::daemon::tests::a_listing_taken_before_a_new_folder_lands_keeps_what_is_in_it`
+holds the root's listing after it has read the queue (`DriveApi::listed`, a new hook for a
+simulation, like `DriveApi::landing`), lets the create of `z` land, and makes a folder in `z`
+through the daemon. Without the fix that is refused with "parent folder not found" (2 of 2
+runs); with it the folder reaches `z` on Drive and the database lists `z` once, with both
+folders in it (4 of 4 runs). The seed-7 loop with the fix, eight at a time for two hours, had no
+`rename … ENOENT` in 2,299 runs, against 2 in 2,433 before it.
 
 ---
 
@@ -2260,13 +2369,12 @@ counted, and the panic is.
 
 ### B275 — On a slow link, a file's last write can land only in a conflict copy
 
-**Status:** Open
+**Status:** Fixed (unverified)
 **Found:** 2026-10-31, CI on #60: `one_client_on_a_slow_link`, profile `one-client-wifi` seed 2,
 failed with `Drive does not hold what the clients wrote, 120s after the links came up`. The
 same seed passed 4 times locally, and #60 changes no daemon logic, so the failure depends on
 timing.
-**Where:** not located; the drain's conflict check in `crates/pdfs-fuse/src/drain.rs` is the
-first suspect
+**Where:** `Drain::drain_revision` in `crates/pdfs-vfs/src/drain/revision.rs`
 
 **Repro:** The first CI failure created `x/z/y/a.txt` (37 bytes), wrote 42
 bytes into it at offset 20, and brought every link up. Drive then held the file at its first
@@ -2278,12 +2386,31 @@ duplicated, and reordered events. A two-byte overwrite of `x/d` appeared only in
 conflict copy. Local replays passed. The simulation now retains its operation trace
 and daemon logs on failure. [CI run](https://github.com/narrrl/proton-drive-linux/actions/runs/44427290348)
 
-**Cause.** Not known. Nothing was lost, since the conflict copy holds the bytes, but the file
-conflicted with its own create. B183 and B184 found the same symptom after a lost create
-reply.
+On 2026-12-17, `one-client-wifi` seed 7 in a loop, eight at a time, failed this way 6 times in
+about 3,400 runs. Each daemon log has `upload abandoned; a newer write superseded it` for the
+file, and then `queued write conflicts … based on revision rev1, remote now at rev10` for the
+write after it. Drive held the abandoned upload's bytes.
 
-**Fix.** Not done. Needs a reproduction: run the seed in a loop under load and keep the state
-directory of a failing run.
+`sim::daemon::tests::a_write_over_a_superseded_upload_whose_answer_was_lost_is_not_a_conflict`
+failed 2 of 2 before the fix: Drive held `second` and the conflict copy `third`.
+
+**Cause.** A newer write cancels the upload of the write before it. The cancel stops the upload
+only when the upload next reads its bytes, so an upload that has sent its last byte goes on, and
+Drive makes the revision. When the answer to it is then lost, the upload fails, and the drain
+read the failure as the cancel: it dropped the upload as abandoned. It did not note the bytes as
+possibly ours, which it does for any other upload that fails this way (B320). The newer write,
+based on the revision before, found Drive at a revision it did not know and was kept as a
+conflict copy of the user's own file.
+
+**Fix.** A failed upload notes its bytes as possibly ours before it asks whether it was
+cancelled. A cancelled upload that Drive made chains the newer write onto it, as B320 does. One
+that Drive did not make is never matched, as B320 already allows.
+
+**Verified:** Seed-7 loop, six at a time for two hours: with #314 alone, 6 of 2,299 runs ended in
+this conflict copy; with this fix, B134 and #314, none of 1,706. The same seed-7 loop with all six
+fixes (#314, B134, B275, B331, B332, B333), six at a time for two hours, failed 1 of 1,820 runs, in
+a way none of them covers (a new `b.txt` landed as a conflict copy after `rename d -> b.txt`
+replaced the old one).
 
 ---
 
@@ -5937,25 +6064,33 @@ fix, seed 1 of three-clients passes repeatedly with `PDFS_SIM_KNOWN=fail`.
 
 ### B134 — A file deleted online while the drain checks its write is kept as a conflict copy
 
-**Status:** Open, with `local_first` off only. By default an `unlink` drops the write and queues
-the trash in one step, and the drain sends the trash.
+**Status:** Fixed (unverified)
 **Found:** 2026-10-03, by the simulation runs (`sim::run`, profile three-clients, seed 3).
 `c.bin` was written, renamed to `f.txt` and deleted, all online. The drain logged "queued write
 conflicts; keeping a conflict copy" for `f.txt`, with "the file was trashed remotely". The copy
 was named after the file, not `recovered-…`, so the tree still placed the file when the drain
 looked. It did not come up again in five replays with debug logs.
 
-**Where:** `trash_child` in `crates/pdfs-fuse/src/filesystem.rs`, and `Core::drain_revision` in
-`crates/pdfs-fuse/src/drain.rs`.
+**Where:** `trash_child` in `crates/pdfs-vfs/src/namespace.rs`, and `Drain::drain_revision` in
+`crates/pdfs-vfs/src/drain/revision.rs`.
 
-**Cause.** An online `unlink` trashes the node on Drive first, and only then forgets it in the
-tree and drops its queued write (`discard_queued_ops`, or `withdraw_queued_ops` for an open
-file). A drain worker that has claimed the write and reads the node in between finds it trashed.
-B105's check asks whether the op is still queued, and it still is, so the drain keeps the write
-as a conflict copy of a file the user deleted. When the copy runs before the unlink discards the
-staged blob, it lands next to where the file was.
+**Cause.** With `local_first` off, an online `unlink` trashes the node on Drive first, and only
+then forgets it in the tree and drops its queued write (`drop_queued`). A drain worker that has
+claimed the write and reads the node in between finds it trashed. B105's check asks whether the
+op is still queued, and it still is, so the drain keeps the write as a conflict copy of a file
+the user deleted. The drain had no way to know that the trash was the daemon's own, still on its
+way.
 
-**Test:** none. The simulation runs mount with `local_first` on, so they no longer reach it.
+**Repro:** `sim::daemon::tests::a_file_deleted_while_the_drain_checks_its_write_leaves_no_copy`
+mounts with `local_first` off, holds the write's conflict check, deletes the file, and holds the
+answer to the trash. Before the fix it failed 6 of 6 with `a (sync-conflict …).txt` on Drive.
+
+**Fix.** The unlink marks the node as being trashed before it sends the trash, and lets go of
+the mark only after the queued write is dropped. A drain that finds the node trashed while the
+mark is held waits for the unlink, as a write waits for a read-back (B317), and then finds its
+op gone. The mark is asked before the queue, so the two cannot both miss it.
+
+**Test:** `a_file_deleted_while_the_drain_checks_its_write_leaves_no_copy`, 6 of 6 with the fix.
 
 ---
 
