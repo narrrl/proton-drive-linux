@@ -195,7 +195,14 @@ pub(super) fn wake_ops_waiting_for_tx(tx: &rusqlite::Transaction<'_>, name: &str
              WHERE name = ?2 AND kind IN (?3, ?4, ?1) AND attempts > 0
                AND next_attempt_at < ?5
                AND NOT EXISTS (SELECT 1 FROM pending_op WHERE kind = ?6 AND name = ?2)
-               AND NOT EXISTS (SELECT 1 FROM pending_op WHERE {MOVES_FROM})"
+               AND NOT EXISTS (SELECT 1 FROM pending_op WHERE {MOVES_FROM})
+               AND NOT EXISTS (
+                   SELECT 1 FROM pending_op AS other
+                   WHERE other.id <> pending_op.id AND other.kind IN (?3, ?4)
+                     AND json_valid(other.sent_to)
+                     AND EXISTS(
+                       SELECT 1 FROM json_each(other.sent_to) AS sent
+                       WHERE json_extract(sent.value, '$[1]') = ?2))"
         ),
         params![OP_RENAME, name, OP_CREATE, OP_MKDIR, PARK_UNTIL, OP_TRASH],
     )?;
@@ -576,6 +583,32 @@ impl Db {
         .map_err(Into::into)
     }
 
+    /// Whether a queued create other than `except` was sent to `parent_uid`
+    /// under `name` ([`Db::note_create_target`]).
+    ///
+    /// A rename while it waits rewrites its target, but a node a lost answer
+    /// left keeps the name it was sent with until the retry adopts it and the
+    /// rename follows (`docs/BUGS.md` B184). A create of that name waits for
+    /// it, and is not woken for it ([`Db::wake_ops_waiting_for`]): sent
+    /// first, it took the node for someone else's and landed as a conflict
+    /// copy (B332).
+    pub fn has_create_sent_as(&self, parent_uid: &str, name: &str, except: i64) -> Result<bool> {
+        let conn = self.read()?;
+        conn.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM pending_op
+                WHERE kind IN (?1, ?2) AND id <> ?5 AND json_valid(sent_to)
+                  AND EXISTS(
+                    SELECT 1 FROM json_each(sent_to) AS sent
+                    WHERE json_extract(sent.value, '$[0]') = ?3
+                      AND json_extract(sent.value, '$[1]') = ?4)
+             )",
+            params![OP_CREATE, OP_MKDIR, parent_uid, name, except],
+            |row| row.get(0),
+        )
+        .map_err(Into::into)
+    }
+
     /// Whether a queued rename moves a node away from `name`.
     ///
     /// Like a queued trash ([`Db::has_pending_trash_named`]) it frees the name
@@ -593,7 +626,8 @@ impl Db {
 
     /// Make the ops that failed because `name` was held due at once, now that
     /// what held it let go. Nothing changes while another queued trash or
-    /// rename still holds it, or for a parked op.
+    /// rename still holds it, or another queued create was sent with it
+    /// ([`Db::has_create_sent_as`]), or for a parked op.
     pub fn wake_ops_waiting_for(&self, name: &str) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;

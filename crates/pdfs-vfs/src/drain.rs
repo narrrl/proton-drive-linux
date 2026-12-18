@@ -387,6 +387,17 @@ impl<H: DrainHost> Drain<'_, H> {
         Ok(creating || self.db.has_pending_move_from(name)?)
     }
 
+    /// Whether a create other than `op` is on the wire, sent as `name` in
+    /// `parent`. A node under the name may be the one it is making, and not
+    /// one an unanswered attempt at `op` left (`docs/BUGS.md` B147, B331).
+    pub fn another_create_sent_as(&self, op: &PendingOp, parent: &NodeUid, name: &str) -> bool {
+        self.state
+            .creating
+            .lock()
+            .iter()
+            .any(|(id, (p, n))| *id != op.id && p == parent && n == name)
+    }
+
     /// When a queued create was first sent, or when it was queued if never.
     pub fn first_sent(&self, op: &PendingOp) -> i64 {
         match self.db.create_first_sent(op.id) {
@@ -476,6 +487,26 @@ impl std::fmt::Display for ReadBackPending {
 }
 
 impl std::error::Error for ReadBackPending {}
+
+/// The error for a write to a file an unlink is trashing on Drive
+/// ([`TrashPending`]).
+pub fn trash_pending() -> Box<dyn std::error::Error> {
+    Box::new(TrashPending)
+}
+
+/// A write to a file whose unlink has trashed it on Drive and not yet dropped
+/// the write waits for the unlink, which ends in moments: retried soon, as a
+/// held name is (`docs/BUGS.md` B134).
+#[derive(Debug)]
+pub struct TrashPending;
+
+impl std::fmt::Display for TrashPending {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the file is being deleted")
+    }
+}
+
+impl std::error::Error for TrashPending {}
 
 /// A move refused because the node, or a folder on either side of it, is in
 /// the trash: the user has to restore it first.

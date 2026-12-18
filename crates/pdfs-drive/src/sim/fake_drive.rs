@@ -406,6 +406,7 @@ impl FakeDrive {
             hold: Mutex::new(None),
             hold_answer: Mutex::new(None),
             hold_trash: Mutex::new(None),
+            hold_trash_answer: Mutex::new(None),
             hold_download: Mutex::new(None),
             thumbnails: Mutex::new(HashMap::new()),
             content_read: AtomicU64::new(0),
@@ -717,6 +718,7 @@ struct ClientInner {
     hold_answer: Mutex<Option<Arc<HoldState>>>,
     /// The trash [`FakeClient::hold_next_trash`] is waiting for.
     hold_trash: Mutex<Option<Arc<HoldState>>>,
+    hold_trash_answer: Mutex<Option<Arc<HoldState>>>,
     /// The download [`FakeClient::hold_next_download`] is waiting for.
     hold_download: Mutex<Option<Arc<HoldState>>>,
     /// Thumbnails set by [`FakeClient::set_thumbnail`].
@@ -920,6 +922,18 @@ impl FakeClient {
         Held(state)
     }
 
+    /// Trash `uid` on Drive at its next trash, then hold the answer until it
+    /// is dropped, as a slow link does.
+    pub fn hold_answer_to_next_trash(&self, uid: &NodeUid) -> Held {
+        let state = Arc::new(HoldState {
+            uid: uid.clone(),
+            reached: AtomicBool::new(false),
+            released: AtomicBool::new(false),
+        });
+        *self.0.hold_trash_answer.lock() = Some(state.clone());
+        Held(state)
+    }
+
     /// Hold the next download of `uid`'s content once Drive has answered it,
     /// before the bytes reach the daemon, until the answer is dropped.
     /// Give `uid` a server thumbnail, as an upload that carried one would.
@@ -1029,6 +1043,27 @@ impl FakeClient {
         });
         *self.0.hold_listing.lock() = Some((state.clone(), unrevised.clone()));
         Held(state)
+    }
+
+    /// The answer to a file create that `made` the node or failed: dropped,
+    /// held or lost as the test asked, for an empty file as for any other.
+    async fn answer_create(&self, made: Result<NodeUid>) -> Result<NodeUid> {
+        if made.is_ok() && self.0.drop_after_create.swap(false, Ordering::SeqCst) {
+            self.set_online(false);
+        }
+        // Taken only by a create that made its node: one Drive refused has
+        // no answer to hold, and left the hold to the next.
+        let held = match made {
+            Ok(_) => self.0.hold_create_reply.lock().take(),
+            Err(_) => None,
+        };
+        if let Some(state) = held {
+            wait_until_released(&state).await;
+        }
+        if made.is_ok() && self.0.lose_create_reply.swap(false, Ordering::SeqCst) {
+            return Err(no_answer());
+        }
+        made
     }
 
     /// Wait here if `uids` is the read a [`Held`] in `slot` is for.
@@ -1479,10 +1514,12 @@ impl DriveApi for FakeClient {
         media_type: &str,
         contents: &[u8],
     ) -> Result<NodeUid> {
-        self.request(true, |server| {
-            server.new_file(parent_uid, name, media_type, contents.to_vec(), None)
-        })
-        .await
+        let made = self
+            .request(true, |server| {
+                server.new_file(parent_uid, name, media_type, contents.to_vec(), None)
+            })
+            .await;
+        self.answer_create(made).await
     }
 
     async fn upload_file_from_dyn(
@@ -1512,19 +1549,7 @@ impl DriveApi for FakeClient {
                 )
             })
             .await;
-        if made.is_ok() && self.0.drop_after_create.swap(false, Ordering::SeqCst) {
-            self.set_online(false);
-        }
-        let held = self.0.hold_create_reply.lock().take();
-        if made.is_ok()
-            && let Some(state) = held
-        {
-            wait_until_released(&state).await;
-        }
-        if made.is_ok() && self.0.lose_create_reply.swap(false, Ordering::SeqCst) {
-            return Err(no_answer());
-        }
-        made
+        self.answer_create(made).await
     }
 
     async fn upload_file_replacing_draft_from_dyn(
@@ -1826,7 +1851,9 @@ impl DriveApi for FakeClient {
 
     async fn trash_nodes(&self, uids: &[NodeUid]) -> Result<NodeOutcomes> {
         self.wait_if_held(&self.0.hold_trash, uids).await;
-        self.batch(uids, trash_one).await
+        let trashed = self.batch(uids, trash_one).await;
+        self.wait_if_held(&self.0.hold_trash_answer, uids).await;
+        trashed
     }
 
     async fn restore_nodes(&self, uids: &[NodeUid]) -> Result<NodeOutcomes> {

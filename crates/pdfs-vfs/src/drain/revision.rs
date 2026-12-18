@@ -377,6 +377,13 @@ impl<H: DrainHost> Drain<'_, H> {
             return Err(super::read_back_pending());
         }
         if let Some(reason) = self.revision_conflict(&uid, &meta, &blob)? {
+            // An unlink sends its trash before it drops the write, and the
+            // check may have read the node in between. Asked before the queue
+            // below: the unlink lets go of the mark only once the write is
+            // gone (`docs/BUGS.md` B134).
+            if self.writes.is_trashing(&uid) {
+                return Err(super::trash_pending());
+            }
             // Trashing the file from the mount drops its queued write, but not
             // from under a worker already holding it. That worker then finds the
             // node trashed — by us — and would upload the withdrawn bytes as a
@@ -456,6 +463,21 @@ impl<H: DrainHost> Drain<'_, H> {
         );
         let took = started.elapsed();
         if let Err(e) = sent {
+            // Drive may have made the revision and lost only its answer. A
+            // retry of these bytes finds them there (B155), but a newer write
+            // that replaces this one before the retry is based on the revision
+            // before, and took this one for another device's: noted as ours
+            // like a read-back that went unanswered, it chains onto it
+            // (`docs/BUGS.md` B320). A refusal is Drive's answer: nothing
+            // landed, and the blob need not be read again to say so. Before
+            // the cancel below: a newer write that cancels an upload after its
+            // last byte was read does not stop it, and the error is then the
+            // lost answer, not the cancel (B275).
+            if !drive_refused(&e)
+                && let Ok(sha) = sent_sha1(&mut sent_bytes)
+            {
+                note_sealed_unread(&self.state.sealed_unread, &uid, sha);
+            }
             if cancel.cancelled() {
                 // Not a failure, and not this op's row to retire: the write that
                 // cancelled us deleted it and took ownership of the staged blob
@@ -464,18 +486,6 @@ impl<H: DrainHost> Drain<'_, H> {
                 // belongs to the newer op.
                 info!(%uid, "upload abandoned; a newer write superseded it");
                 return Ok(());
-            }
-            // Drive may have made the revision and lost only its answer. A
-            // retry of these bytes finds them there (B155), but a newer write
-            // that replaces this one before the retry is based on the revision
-            // before, and took this one for another device's: noted as ours
-            // like a read-back that went unanswered, it chains onto it
-            // (`docs/BUGS.md` B320). A refusal is Drive's answer: nothing
-            // landed, and the blob need not be read again to say so.
-            if !drive_refused(&e)
-                && let Ok(sha) = sent_sha1(&mut sent_bytes)
-            {
-                note_sealed_unread(&self.state.sealed_unread, &uid, sha);
             }
             return Err(e.into());
         }
