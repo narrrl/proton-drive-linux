@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: proton-drive-linux 2.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/narrrl/proton-drive-linux/issues\n"
-"POT-Creation-Date: 2026-12-15 10:44+0100\n"
+"POT-Creation-Date: 2026-12-18 18:56+0100\n"
 "PO-Revision-Date: 2026-09-23 12:00+0200\n"
 "Last-Translator: Proton Drive for Linux contributors\n"
 "Language-Team: German\n"
@@ -272,9 +272,9 @@ msgstr ""
 #: crates/pdfs-gui/src/app/pages/locations.rs:1653
 #: crates/pdfs-gui/src/app/pages/locations.rs:1697
 #: crates/pdfs-gui/src/app/pages/locations.rs:1747
-#: crates/pdfs-gui/src/app/pages/login.rs:581
-#: crates/pdfs-gui/src/app/pages/login.rs:695
-#: crates/pdfs-gui/src/app/pages/login.rs:741
+#: crates/pdfs-gui/src/app/pages/login.rs:585
+#: crates/pdfs-gui/src/app/pages/login.rs:699
+#: crates/pdfs-gui/src/app/pages/login.rs:745
 #: crates/pdfs-gui/src/app/pages/photos.rs:1109
 #: crates/pdfs-gui/src/app/pages/photos.rs:3117
 #: crates/pdfs-gui/src/app/pages/preferences_apps.rs:588
@@ -449,7 +449,7 @@ msgid "Copy Image"
 msgstr "Bild kopieren"
 
 #: crates/pdfs-gui/src/app/main.rs:1680
-#: crates/pdfs-gui/src/app/pages/login.rs:878
+#: crates/pdfs-gui/src/app/pages/login.rs:882
 #: crates/pdfs-gui/src/app/pages/shared.rs:1135
 #: crates/pdfs-gui/src/app/pages/status.rs:993
 msgid "Close"
@@ -606,7 +606,7 @@ msgstr "Nichts im aktuellen Protokoll entspricht diesem Filter."
 #: crates/pdfs-gui/src/app/pages/devices.rs:114
 #: crates/pdfs-gui/src/app/pages/locations.rs:194
 #: crates/pdfs-gui/src/app/pages/locations.rs:778
-#: crates/pdfs-gui/src/app/pages/login.rs:127
+#: crates/pdfs-gui/src/app/pages/login.rs:131
 #: crates/pdfs-gui/src/app/pages/photos.rs:604
 #: crates/pdfs-gui/src/app/pages/shared.rs:183
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:94
@@ -2923,8 +2923,8 @@ msgid "Gallery Options"
 msgstr "Galerieoptionen"
 
 #: crates/pdfs-gui/src/app/pages/drive_galleries.rs:727
-#: crates/pdfs-gui/src/app/pages/login.rs:582
-#: crates/pdfs-gui/src/app/pages/login.rs:635
+#: crates/pdfs-gui/src/app/pages/login.rs:586
+#: crates/pdfs-gui/src/app/pages/login.rs:639
 msgid "Unlock"
 msgstr "Entsperren"
 
@@ -3771,43 +3771,47 @@ msgid "not available"
 msgstr "nicht verfügbar"
 
 #: crates/pdfs-gui/src/app/pages/login.rs:32
-#: crates/pdfs-gui/src/app/pages/login.rs:73
-msgid "Sign in"
-msgstr "Anmelden"
+msgid "This is a third-party application not officially supported by Proton."
+msgstr "Dies ist eine Anwendung eines Drittanbieters, die von Proton nicht offiziell unterstützt wird."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:34
+#: crates/pdfs-gui/src/app/pages/login.rs:35
 #, fuzzy
 #| msgid "Use your Proton account to connect Drive."
 msgid ""
 "Use your Proton account, or an account on an Axion server under Advanced."
 msgstr "Mit dem Proton-Konto Drive verbinden."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:39
-msgid "Sign in to Proton"
-msgstr "Bei Proton anmelden"
+#: crates/pdfs-gui/src/app/pages/login.rs:37
+#: crates/pdfs-gui/src/app/pages/login.rs:77
+msgid "Sign in"
+msgstr "Anmelden"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:40
+#: crates/pdfs-gui/src/app/pages/login.rs:41
 msgid "Use your Proton account to connect Drive."
 msgstr "Mit dem Proton-Konto Drive verbinden."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:45
+#: crates/pdfs-gui/src/app/pages/login.rs:43
+msgid "Sign in to Proton"
+msgstr "Bei Proton anmelden"
+
+#: crates/pdfs-gui/src/app/pages/login.rs:49
 msgid "Email or username"
 msgstr "E-Mail oder Benutzername"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:48
+#: crates/pdfs-gui/src/app/pages/login.rs:52
 #: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1021
 msgid "Password"
 msgstr "Passwort"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:54
+#: crates/pdfs-gui/src/app/pages/login.rs:58
 msgid "Server address"
 msgstr "Serveradresse"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:58
+#: crates/pdfs-gui/src/app/pages/login.rs:62
 msgid "Advanced"
 msgstr "Erweitert"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:60
+#: crates/pdfs-gui/src/app/pages/login.rs:64
 #, fuzzy
 #| msgid ""
 #| "Sign in to a self-hosted server instead of Proton. Leave the address "
@@ -3819,26 +3823,26 @@ msgstr ""
 "Bei einem selbst gehosteten Server statt bei Proton anmelden. Für Proton die "
 "Adresse leer lassen."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:110
+#: crates/pdfs-gui/src/app/pages/login.rs:114
 msgid "Create account"
 msgstr "Konto erstellen"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:114
+#: crates/pdfs-gui/src/app/pages/login.rs:118
 msgid "Forgot password?"
 msgstr "Passwort vergessen?"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:125
+#: crates/pdfs-gui/src/app/pages/login.rs:129
 msgid ""
 "Couldn't read your saved sign-in. Unlock the system keyring, then try again."
 msgstr ""
 "Die gespeicherte Anmeldung konnte nicht gelesen werden. Entsperren Sie den "
 "Schlüsselbund und versuchen Sie es dann erneut."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:248
+#: crates/pdfs-gui/src/app/pages/login.rs:252
 msgid "Enter your email and password."
 msgstr "E-Mail-Adresse und Passwort eingeben."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:256
+#: crates/pdfs-gui/src/app/pages/login.rs:260
 msgid ""
 "Enter a server address that starts with https:// or http://, or leave it "
 "empty to use Proton."
@@ -3846,23 +3850,23 @@ msgstr ""
 "Bitte eine Serveradresse eingeben, die mit https:// oder http:// beginnt, "
 "oder das Feld für Proton leer lassen."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:263
+#: crates/pdfs-gui/src/app/pages/login.rs:267
 msgid "Signing in…"
 msgstr "Anmeldung läuft …"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:293
+#: crates/pdfs-gui/src/app/pages/login.rs:297
 msgid "Complete the verification to continue…"
 msgstr "Zum Fortfahren die Überprüfung abschließen …"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:328
+#: crates/pdfs-gui/src/app/pages/login.rs:332
 msgid "login cancelled"
 msgstr "Anmeldung abgebrochen"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:392
+#: crates/pdfs-gui/src/app/pages/login.rs:396
 msgid "Too many sign-in attempts. Wait a few minutes and try again."
 msgstr "Zu viele Anmeldeversuche. Einige Minuten warten und erneut versuchen."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:397
+#: crates/pdfs-gui/src/app/pages/login.rs:401
 msgid ""
 "Proton declined this sign-in (code 2028). Wait before trying again. If it "
 "persists, try signing in on the web and mention code 2028 when contacting "
@@ -3872,13 +3876,13 @@ msgstr ""
 "warten. Bleibt das Problem bestehen, die Anmeldung im Browser versuchen und "
 "dem Proton-Support den Code 2028 nennen."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:403
+#: crates/pdfs-gui/src/app/pages/login.rs:407
 msgid "Couldn't reach Proton. Check your internet connection and try again."
 msgstr ""
 "Proton ist nicht erreichbar. Bitte die Internetverbindung prüfen und erneut "
 "versuchen."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:406
+#: crates/pdfs-gui/src/app/pages/login.rs:410
 msgid ""
 "Signed in, but the session couldn't be saved to the system keyring. Make "
 "sure a keyring (GNOME Keyring or KWallet) is running and unlocked."
@@ -3887,19 +3891,19 @@ msgstr ""
 "gespeichert werden. Bitte sicherstellen, dass ein Schlüsselbund (GNOME "
 "Keyring oder KWallet) läuft und entsperrt ist."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:409
+#: crates/pdfs-gui/src/app/pages/login.rs:413
 msgid "Sign-in cancelled: no two-factor code was entered."
 msgstr "Anmeldung abgebrochen: Es wurde kein Zwei-Faktor-Code eingegeben."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:412
+#: crates/pdfs-gui/src/app/pages/login.rs:416
 msgid "Sign-in cancelled: no mailbox password was entered."
 msgstr "Anmeldung abgebrochen: Es wurde kein Postfach-Passwort eingegeben."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:415
+#: crates/pdfs-gui/src/app/pages/login.rs:419
 msgid "That mailbox password didn't unlock your account."
 msgstr "Das Postfach-Passwort hat Ihr Konto nicht entsperrt."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:418
+#: crates/pdfs-gui/src/app/pages/login.rs:422
 msgid ""
 "This account's only second factor is a security key, which this app can't "
 "use yet. Add an authenticator app in your Proton account settings, then sign "
@@ -3910,7 +3914,7 @@ msgstr ""
 "Kontoeinstellungen eine Authentifizierungs-App hinzu und melden Sie sich "
 "dann mit deren Code an."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:421
+#: crates/pdfs-gui/src/app/pages/login.rs:425
 msgid ""
 "Sign-in cancelled: the verification wasn't completed. Sign in again to get a "
 "new one."
@@ -3919,12 +3923,12 @@ msgstr ""
 "neue Überprüfung erneut anmelden."
 
 #. Translators: {error} is an error message, usually in English.
-#: crates/pdfs-gui/src/app/pages/login.rs:426
+#: crates/pdfs-gui/src/app/pages/login.rs:430
 #, rust-format
 msgid "Sign-in failed: {error}"
 msgstr "Anmeldung fehlgeschlagen: {error}"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:528
+#: crates/pdfs-gui/src/app/pages/login.rs:532
 #, rust-format
 msgid ""
 "Couldn't reach {server}. Check the address and that the server is running."
@@ -3932,31 +3936,31 @@ msgstr ""
 "{server} ist nicht erreichbar. Bitte die Adresse prüfen und ob der Server "
 "läuft."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:557
+#: crates/pdfs-gui/src/app/pages/login.rs:561
 msgid "That mailbox password didn't unlock your account. Try again."
 msgstr ""
 "Das Postfach-Passwort hat Ihr Konto nicht entsperrt. Versuchen Sie es erneut."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:559
+#: crates/pdfs-gui/src/app/pages/login.rs:563
 msgid ""
 "This account has a separate mailbox password. Enter it to unlock your files."
 msgstr ""
 "Dieses Konto hat ein separates Postfach-Passwort. Geben Sie es ein, um Ihre "
 "Dateien zu entsperren."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:562
+#: crates/pdfs-gui/src/app/pages/login.rs:566
 msgid "Mailbox Password"
 msgstr "Postfach-Passwort"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:568
+#: crates/pdfs-gui/src/app/pages/login.rs:572
 msgid "Mailbox password"
 msgstr "Postfach-Passwort"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:572
+#: crates/pdfs-gui/src/app/pages/login.rs:576
 msgid "Keep unlocked on this computer"
 msgstr "Auf diesem Computer entsperrt lassen"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:574
+#: crates/pdfs-gui/src/app/pages/login.rs:578
 msgid ""
 "Stores the unlock in the system keyring, so Proton Drive opens without "
 "asking after every login. Otherwise you enter the password once per session."
@@ -3965,44 +3969,44 @@ msgstr ""
 "nach jeder Anmeldung ohne Nachfrage öffnet. Andernfalls geben Sie das "
 "Passwort einmal pro Sitzung ein."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:634
+#: crates/pdfs-gui/src/app/pages/login.rs:638
 msgid "Proton Drive is locked. Enter your mailbox password to unlock it."
 msgstr ""
 "Proton Drive ist gesperrt. Geben Sie Ihr Postfach-Passwort ein, um es zu "
 "entsperren."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:663
+#: crates/pdfs-gui/src/app/pages/login.rs:667
 msgid "Unlocked."
 msgstr "Entsperrt."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:668
+#: crates/pdfs-gui/src/app/pages/login.rs:672
 msgid "Couldn't unlock"
 msgstr "Entsperren fehlgeschlagen"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:681
+#: crates/pdfs-gui/src/app/pages/login.rs:685
 msgid "Two-Factor Authentication"
 msgstr "Zwei-Faktor-Authentifizierung"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:683
+#: crates/pdfs-gui/src/app/pages/login.rs:687
 msgid ""
 "Enter the code from your authenticator app, or one of your recovery codes."
 msgstr ""
 "Den Code aus der Authentifizierungs-App oder einen der "
 "Wiederherstellungscodes eingeben."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:689
+#: crates/pdfs-gui/src/app/pages/login.rs:693
 msgid "Authentication code"
 msgstr "Authentifizierungscode"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:696
+#: crates/pdfs-gui/src/app/pages/login.rs:700
 msgid "Confirm"
 msgstr "Bestätigen"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:727
+#: crates/pdfs-gui/src/app/pages/login.rs:731
 msgid "Verify in Your Browser"
 msgstr "Im Browser überprüfen"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:729
+#: crates/pdfs-gui/src/app/pages/login.rs:733
 msgid ""
 "The verification page can't be shown in the app on this system. Open it in "
 "your browser, complete it there, then come back and choose Continue."
@@ -4011,15 +4015,15 @@ msgstr ""
 "werden. Öffne sie in deinem Browser, schließe sie dort ab, komm dann zurück "
 "und wähle „Weiter“."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:735
+#: crates/pdfs-gui/src/app/pages/login.rs:739
 msgid "Open Verification Page"
 msgstr "Überprüfungsseite öffnen"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:742
+#: crates/pdfs-gui/src/app/pages/login.rs:746
 msgid "Continue"
 msgstr "Weiter"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:802
+#: crates/pdfs-gui/src/app/pages/login.rs:806
 msgid ""
 "Proton Drive will disconnect and stop syncing until you sign in again. Files "
 "already on this computer stay where they are."
@@ -4028,7 +4032,7 @@ msgstr ""
 "nächsten Anmeldung. Dateien, die sich bereits auf diesem Computer befinden, "
 "bleiben, wo sie sind."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:807
+#: crates/pdfs-gui/src/app/pages/login.rs:811
 #, rust-format
 msgid ""
 "{n} change is not on Proton Drive yet. It stays on this computer and is sent "
@@ -4043,7 +4047,7 @@ msgstr[1] ""
 "{n} Änderungen sind noch nicht auf Proton Drive. Sie bleiben auf diesem "
 "Computer und werden gesendet, sobald Sie sich wieder anmelden."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:813
+#: crates/pdfs-gui/src/app/pages/login.rs:817
 msgid ""
 "The Proton Drive service didn't answer, so it isn't known whether changes "
 "are still waiting to be sent. Any that are stay on this computer and are "
@@ -4053,15 +4057,15 @@ msgstr ""
 "Änderungen auf das Senden warten. Solche Änderungen bleiben auf diesem "
 "Computer und werden nach der nächsten Anmeldung gesendet."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:821
+#: crates/pdfs-gui/src/app/pages/login.rs:825
 msgid "Sign Out?"
 msgstr "Abmelden?"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:823
+#: crates/pdfs-gui/src/app/pages/login.rs:827
 msgid "Sign Out"
 msgstr "Abmelden"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:858
+#: crates/pdfs-gui/src/app/pages/login.rs:862
 msgid ""
 "Signed out on this computer. Proton didn't confirm that the session ended; "
 "you can end it in your Proton account's security settings."
@@ -4070,11 +4074,11 @@ msgstr ""
 "beendet ist; du kannst sie in den Sicherheitseinstellungen deines Proton-"
 "Kontos beenden."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:871
+#: crates/pdfs-gui/src/app/pages/login.rs:875
 msgid "Sign-In Still Saved"
 msgstr "Anmeldung noch gespeichert"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:874
+#: crates/pdfs-gui/src/app/pages/login.rs:878
 #, rust-format
 msgid ""
 "Proton Drive stopped, but your sign-in couldn't be removed from this "
@@ -4090,7 +4094,7 @@ msgstr ""
 "womöglich wieder an. Entsperre deinen Schlüsselbund und versuche es dann "
 "erneut."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:879
+#: crates/pdfs-gui/src/app/pages/login.rs:883
 #: crates/pdfs-gui/src/app/pages/shared.rs:1136
 msgid "Try Again"
 msgstr "Erneut versuchen"

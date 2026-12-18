@@ -27,17 +27,22 @@ const RESET_PASSWORD_URL: &str = "https://account.proton.me/reset-password";
 /// in a clamp. The 2FA code is prompted lazily in a dialog (see [`prompt_2fa`])
 /// only when the account actually requires it.
 pub(crate) fn build_login_page() -> (gtk4::Widget, LoginState) {
+    // Proton asks apps it did not make to say so where they ask for the account
+    // (the usage guidelines of github.com/ProtonDriveApps/sdk).
+    let unofficial =
+        gettext("This is a third-party application not officially supported by Proton.");
     let group = if cfg!(feature = "axion") {
+        let use_account =
+            gettext("Use your Proton account, or an account on an Axion server under Advanced.");
         adw::PreferencesGroup::builder()
             .title(gettext("Sign in"))
-            .description(gettext(
-                "Use your Proton account, or an account on an Axion server under Advanced.",
-            ))
+            .description(format!("{use_account}\n{unofficial}"))
             .build()
     } else {
+        let use_account = gettext("Use your Proton account to connect Drive.");
         adw::PreferencesGroup::builder()
             .title(gettext("Sign in to Proton"))
-            .description(gettext("Use your Proton account to connect Drive."))
+            .description(format!("{use_account}\n{unofficial}"))
             .build()
     };
 

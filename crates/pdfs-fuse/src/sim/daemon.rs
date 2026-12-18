@@ -1959,6 +1959,97 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_listing_taken_before_a_new_folder_lands_keeps_what_is_in_it() {
+        // The root's listing read the queue while a new folder was still
+        // queued, and the folder's create landed before the tree had the
+        // listing. The listing put the folder back under its stand-in, as an
+        // inode of its own that nothing filled, and the folder made in it was
+        // gone (B330).
+        let drive = FakeDrive::new();
+        let dir = scratch("listed-before-mkdir-landed");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        let mkdir = daemon.client.hold_next_mkdir();
+        std::fs::create_dir(mnt.join("z")).unwrap();
+        std::fs::create_dir(mnt.join("z/y")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || mkdir.reached()));
+        // A file made on another device drops the root's listing with the
+        // next event poll.
+        drive.device().write("other.txt", b"elsewhere");
+        std::thread::sleep(crate::POLL_INTERVAL + Duration::from_secs(3));
+        let listing = daemon.client.hold_next_listed(&drive.root());
+        let lister = {
+            let root = mnt.clone();
+            std::thread::spawn(move || std::fs::read_dir(root).unwrap().count())
+        };
+        assert!(wait_until(Duration::from_secs(30), || listing.reached()));
+        drop(mkdir);
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.pending().is_ok_and(|items| items.is_empty()) && drive.lookup("z/y").is_some()
+        }));
+        drop(listing);
+        lister.join().unwrap();
+
+        let names: Vec<String> = std::fs::read_dir(mnt.join("z"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["y"], "z lost the folder made in it");
+        // The daemon's own listing, past what the kernel still holds.
+        let path = mnt.join("z").to_string_lossy().into_owned();
+        let Ok(Response::Entries { entries }) = daemon.request(&Request::ListDir { path }) else {
+            panic!("the daemon did not list z");
+        };
+        let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, ["y"], "the daemon lost the folder made in z");
+        // A folder made in z by its path goes into z on Drive.
+        let made = daemon.request(&Request::CreateFolder {
+            parent: mnt.join("z").to_string_lossy().into_owned(),
+            name: "w".into(),
+        });
+        assert!(matches!(made, Ok(Response::Ok { .. })), "{made:?}");
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.lookup("z/w").is_some()
+            }),
+            "w did not reach z on Drive: {:?}",
+            drive.tree().keys().collect::<Vec<_>>()
+        );
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+
+        // What the next start lists: z once, under the uid Drive gave it,
+        // with both folders in it.
+        let db = reopen(&dir);
+        let z = drive.lookup("z").unwrap();
+        let mut in_root: Vec<String> = db
+            .known_children(&drive.root())
+            .unwrap()
+            .into_iter()
+            .filter(|node| !pdfs_vfs::ids::is_virtual_uid(&node.uid))
+            .map(|node| format!("{}={}", node.name, node.uid))
+            .collect();
+        in_root.sort();
+        assert_eq!(
+            in_root,
+            [
+                format!("other.txt={}", drive.lookup("other.txt").unwrap()),
+                format!("z={z}")
+            ]
+        );
+        let mut in_z: Vec<String> = db
+            .known_children(&z)
+            .unwrap()
+            .into_iter()
+            .map(|node| node.name)
+            .collect();
+        in_z.sort();
+        assert_eq!(in_z, ["w", "y"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The database of a daemon just stopped, once the threads it left in a
     /// request have let go of it, as [`Daemon::start`] waits for them.
     fn reopen(dir: &Path) -> Db {
