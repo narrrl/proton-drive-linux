@@ -423,6 +423,8 @@ impl FakeDrive {
             unrevised_reads: Mutex::new(None),
             hold_listing: Mutex::new(None),
             hold_children: Mutex::new(None),
+            hold_listed: Mutex::new(None),
+            hold_mkdir: Mutex::new(None),
         }))
     }
 
@@ -752,6 +754,11 @@ struct ClientInner {
     /// The folder whose next listing [`FakeClient::hold_next_children_of`]
     /// is waiting for.
     hold_children: Mutex<Option<Arc<HoldState>>>,
+    /// The folder whose next listing [`FakeClient::hold_next_listed`] is
+    /// waiting for.
+    hold_listed: Mutex<Option<Arc<HoldState>>>,
+    /// The folder create [`FakeClient::hold_next_mkdir`] is waiting for.
+    hold_mkdir: Mutex<Option<Arc<HoldState>>>,
 }
 
 struct HoldState {
@@ -875,6 +882,31 @@ impl FakeClient {
             released: AtomicBool::new(false),
         });
         *self.0.hold_children.lock() = Some(state.clone());
+        Held(state)
+    }
+
+    /// Hold the next listing of `folder` once it has read the queue and Drive
+    /// has answered, before the tree has it (`DriveApi::listed`), until the
+    /// answer is dropped.
+    pub fn hold_next_listed(&self, folder: &NodeUid) -> Held {
+        let state = Arc::new(HoldState {
+            uid: folder.clone(),
+            reached: AtomicBool::new(false),
+            released: AtomicBool::new(false),
+        });
+        *self.0.hold_listed.lock() = Some(state.clone());
+        Held(state)
+    }
+
+    /// Hold the next folder create before it reaches Drive, until the answer
+    /// is dropped.
+    pub fn hold_next_mkdir(&self) -> Held {
+        let state = Arc::new(HoldState {
+            uid: self.0.drive.root(),
+            reached: AtomicBool::new(false),
+            released: AtomicBool::new(false),
+        });
+        *self.0.hold_mkdir.lock() = Some(state.clone());
         Held(state)
     }
 
@@ -1422,6 +1454,10 @@ impl DriveApi for FakeClient {
         name: &str,
         last_modification_time: Option<i64>,
     ) -> Result<NodeUid> {
+        let held = self.0.hold_mkdir.lock().take();
+        if let Some(state) = held {
+            wait_until_released(&state).await;
+        }
         self.request(true, |server| {
             if !server.is_folder(parent_uid) {
                 return Err(api(ResponseCode::DoesNotExist, "parent folder not found"));
@@ -1830,6 +1866,21 @@ impl DriveApi for FakeClient {
                     self.0.hold_any_landing.store(false, Ordering::SeqCst);
                     hold.take()
                 }
+                _ => None,
+            }
+        };
+        let Some(state) = state else { return };
+        state.reached.store(true, Ordering::SeqCst);
+        while !state.released.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn listed(&self, folder: &NodeUid) {
+        let state = {
+            let mut hold = self.0.hold_listed.lock();
+            match hold.as_ref() {
+                Some(state) if state.uid == *folder => hold.take(),
                 _ => None,
             }
         };

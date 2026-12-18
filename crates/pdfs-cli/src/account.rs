@@ -34,6 +34,9 @@ pub(super) fn cmd_login(
         }
     }
 
+    // Proton asks apps it did not make to say so where they ask for the account
+    // (the usage guidelines of github.com/ProtonDriveApps/sdk).
+    eprintln!("This is a third-party application not officially supported by Proton.");
     let username = match username {
         Some(u) => u,
         None if server.is_some() => prompt_line("Email or username")?,
