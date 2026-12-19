@@ -419,10 +419,12 @@ impl Core {
                         .collect()
                 })
                 .unwrap_or_default();
+            // Through the outbox, in turn with the tree's other writes. Written
+            // after the lock went, these rows could land after a rename's and
+            // take its name back (#320).
+            let files = updated.len();
+            st.write_through_all(updated);
             drop(st);
-            if let Err(e) = core.db.upsert_nodes(&updated) {
-                warn!(folder_ino, error = %e, "persisting upgraded sizes failed");
-            }
             // Without this the corrected size is invisible for the length of the
             // attr TTL: the kernel answers `stat` from the provisional attrs it
             // cached while the listing was being served, so `ls -l` reports the
@@ -442,7 +444,7 @@ impl Core {
                     }
                 }
             }
-            debug!(folder_ino, files = updated.len(), "filled in listing sizes");
+            debug!(folder_ino, files, "filled in listing sizes");
         }
     }
 }

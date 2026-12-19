@@ -101,6 +101,10 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B341](#b341--a-locked-keyring-left-the-daemon-waiting-forever-to-start-or-to-exit) | A locked keyring left the daemon waiting forever to start or to exit |
+| [B340](#b340--an-upload-read-back-while-drive-still-shows-the-revision-before-keeps-the-old-size) | An upload read back while Drive still shows the revision before keeps the old size |
+| [B339](#b339--a-file-moved-out-of-a-folder-as-the-folder-is-listed-comes-back-to-it) | A file moved out of a folder as the folder is listed comes back to it |
+| [B338](#b338--a-change-written-to-the-database-after-a-newer-one-can-undo-it) | A change written to the database after a newer one can undo it |
 | [B337](#b337--a-file-renamed-as-its-upload-lands-can-get-its-old-name-back) | A file renamed as its upload lands can get its old name back |
 | [B336](#b336--a-restart-during-a-sync-pass-showed-the-folder-as-a-sync-error) | A restart during a sync pass showed the folder as a sync error |
 | [B335](#b335--a-refresh-and-a-restore-left-the-kernel-showing-the-old-file-for-up-to-30-s) | A refresh and a restore left the kernel showing the old file for up to 30 s |
@@ -442,6 +446,136 @@ a live account since.
 
 Newest first.
 
+### B341 — A locked keyring left the daemon waiting forever to start or to exit
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-19, in the durability case of an acceptance run: the daemon was stopped and
+never exited, and the restart timed out after 3 minutes.
+**Where:** `keyring()` in `crates/pdfs-core/src/auth.rs`; `KeyringStore` in proton-auth-rs
+
+**Repro:** Lock the login keyring (or let gnome-keyring restart without the login password), then
+start the daemon, or stop one that has a session to save.
+
+**Cause.** gnome-keyring crashed (SIGABRT, `gkd_secret_service_get_pkcs11_session: assertion
+'client' failed`) while the stopping daemon saved its session. The keyring store saw the platform
+failure and reconnected (B285), and the restarted gnome-keyring had the login collection locked.
+The retried call asked the store, which showed the unlock prompt and waited for an answer for as
+long as the process ran. Nobody answered, so the daemon never exited. A daemon started then hung
+the same way reading its session, before it logged anything.
+
+**Fix.** proton-auth-rs 0.3.1 adds `KeyringStore::prompt_timeout`: a locked item, or the default
+collection, is unlocked first with a prompt that gives up after the timeout, and the call then
+fails as locked (`NoStorageAccess`) without asking the store. The daemon, the app and the CLI wait
+60 s, long enough to type the password. A daemon that cannot read its session at start waits and
+asks again, from 5 s up to every 2 minutes, where it used to exit. Tokens it could not save on the
+way out are kept in the kernel keyring (B61).
+
+**Verified:** unit tests in proton-auth-rs over the mock store: an unanswered unlock fails the
+call without connecting, and a reconnect unlocks again before it retries.
+`pdfs-daemon` `a_locked_keyring_is_waited_on_and_asked_less_often`.
+
+---
+
+### B340 — An upload read back while Drive still shows the revision before keeps the old size
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-19, running the full sim suite on 1dc7432: B334's
+`a_refresh_right_after_an_upload_keeps_the_revision_it_sealed` failed with `[("f.bin", 5)]` in
+place of `[("f.bin", 18)]`. It failed in 7 of 88 runs on a loaded machine, on `main` and with
+#325 and #326.
+**Where:** `Drain::refresh_after_upload` in `crates/pdfs-vfs/src/drain/revision.rs`;
+`DriveApi::upload_new_revision_from_dyn` in `crates/pdfs-drive/src/lib.rs`
+
+**Repro:**
+`sim::daemon::tests::an_upload_read_back_before_drive_shows_its_revision_keeps_the_new_size`.
+Drive answers the two reads after a file's second revision with the first. Before the fix the
+folder listed the file at 5 bytes, the first revision's size, in place of 18.
+
+**Cause.** After an upload the drain reads the file back and takes the answer for the revision it
+sealed: the tree, the cached content's stamp and B334's sealed note all come from it. Drive can
+answer that read with the revision before, as it does a listing half a second after a commit
+(B334). The drain could not tell: `upload_new_revision_from` dropped the revision id the SDK's
+`upload_new_revision_sealed` returns. The note then said the sealed revision was the one it
+replaced, so a listing still at that revision kept the old size. B334's test hit it when its
+`pending()` check returned while the read-back was still on the wire, and the read-back took one
+of the reads it set to answer behind.
+
+**Fix.**
+- `upload_new_revision_from` returns the `SealedUpload`, with the id Drive gave the revision.
+- The read-back asks again every 0.5 s, for up to 10 s, while Drive answers with another
+  revision. An answer still behind after that is handled like one that never came: the bytes
+  are noted as sealed and unread (B320), and the tree keeps its stamp.
+- B334's test waits for `drained()`, so its reads are answered behind only after the read-back.
+
+**Verified:** the new test fails 3 of 3 runs without the fix and passes 3 of 3 with it. B334's
+test passed 36 of 36 runs, three at a time, where it failed 1 of 36 before.
+
+---
+
+### B339 — A file moved out of a folder as the folder is listed comes back to it
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-18, looping the simulation `one_client_on_a_slow_link` (profile
+`one-client-wifi`, seed 7). One run in about 2,600 failed with `truncate z/b.txt` answering
+`ENOENT` a few seconds after `rename c.bin -> z/b.txt` succeeded. A debug line showed the listing
+of the old folder moving the node back, under its old name.
+**Where:** `Listings::fetch` in `crates/pdfs-vfs/src/listings.rs`
+
+**Repro:** Move a file into a folder that is not on Drive yet, so the move waits in the queue.
+The old folder is listed, and the move lands while Drive's answer is on the wire.
+
+**Cause.** A listing of a folder of the account lays the queue over Drive's answer (B132): files
+queued into the folder are added, and files queued away from it are taken out. It reads the queue
+before Drive is asked as well as after, so a create that lands meanwhile is kept (B166), but it
+only took out what was still queued away after Drive answered. A move that landed in between had
+left the queue by then, while Drive's answer was from before it landed and still had the file in
+the old folder. The tree took the listing and put the file back there, under its old name. The
+new path was not found, and the old one was back.
+
+**Fix.** A file queued away from the folder when Drive was asked, and no longer queued after, is
+taken out of the answer too if the database has it in another folder now. One moved back in the
+meantime is in this folder in the database, and is listed.
+
+**Verified:** `sim::daemon::tests::a_listing_taken_before_a_move_away_lands_leaves_the_file_moved`
+moves `f.txt` into a folder whose create is held, holds Drive's answer to the root's listing, and
+lets the move land before the answer goes on. Without the fix the root has `f.txt` again (3 of 3
+runs); with it, the file is only in `z` (3 of 3 runs).
+
+---
+
+### B338 — A change written to the database after a newer one can undo it
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-18, [issue #320](https://github.com/narrrl/proton-drive-linux/issues/320),
+looping the simulation `one_client_on_a_slow_link` (profile `one-client-wifi`, seed 7) with a check
+in `upsert_node_tx` that logged a row written with another name than the node's queued rename.
+**Where:** `StateGuard::drop` in `crates/pdfs-vfs/src/tree.rs`; `Core::apply_size_upgrade` in
+`crates/pdfs-fuse/src/sizes.rs`; `Drain::enqueue_staged_write` in
+`crates/pdfs-vfs/src/drain/commit.rs`
+
+**Repro:** A file's upload lands, or its folder's sizes are counted, while the file is renamed. With
+B337 fixed, a write put the old name in the node's row after the rename was queued in 6 of 2,585
+runs of the loop, and one of those runs ended with a conflict copy.
+
+**Cause.** A guard changes the tree under its lock and writes the rows it owes after it lets the
+lock go, so that a large listing does not hold the lock while SQLite writes. Two guards could then
+write in the other order than they changed the tree: the one that held the lock first could write
+last, and its row had the name from before the other's rename. Folder sizes and
+`enqueue_staged_write` did the same with nodes they copied under the lock and wrote after it,
+outside the guard. A listing of the folder lays the queued rows over Drive's answer (B166), so the
+old name came back, and a write to the new one made a conflict copy (B337 closed one way in).
+
+**Fix.** A guard with writes takes a turn under the lock and writes when the turns before it have.
+The lock is still let go before the writes; only writers wait for each other, and they already share
+one connection. Folder sizes write through the guard, and `enqueue_staged_write` through
+`StateGuard::finish_with`, which still returns the write's error.
+
+**Verified:** `tree::tests::guards_write_through_in_the_order_they_held_the_lock` lets a guard write
+5,000 rows and then a node, while a second guard writes the node after it. Without the fix the row
+keeps the first guard's name (5 of 5 runs); with it, the second's (5 of 5 runs).
+
+---
+
 ### B337 — A file renamed as its upload lands can get its old name back
 
 **Status:** Fixed (unverified)
@@ -601,6 +735,9 @@ the create itself finds and adopts it.
 this way; with all six fixes, none of 1,820. The same seed-7 loop with all six fixes (#314, B134,
 B275, B331, B332, B333), six at a time for two hours, failed 1 of 1,820 runs, in a way none of them
 covers (a new `b.txt` landed as a conflict copy after `rename d -> b.txt` replaced the old one).
+
+---
+
 ### B332 — A new file under a name a lost create was sent as lands as a conflict copy
 
 **Status:** Fixed (unverified)
@@ -639,6 +776,9 @@ ended this way; with all six fixes, none of 1,820. The same seed-7 loop with all
 B134, B275, B331, B332, B333), six at a time for two hours, failed 1 of 1,820 runs, in a way none of
 them covers (a new `b.txt` landed as a conflict copy after `rename d -> b.txt` replaced the old
 one).
+
+---
+
 ### B331 — A deleted file's trash took a new file's node on its way to Drive for its own
 
 **Status:** Fixed (unverified)
@@ -670,6 +810,9 @@ answer to an empty file's create, and a create Drive refuses no longer uses up t
 way; with all six fixes, none of 1,820. The same seed-7 loop with all six fixes (#314, B134, B275,
 B331, B332, B333), six at a time for two hours, failed 1 of 1,820 runs, in a way none of them covers
 (a new `b.txt` landed as a conflict copy after `rename d -> b.txt` replaced the old one).
+
+---
+
 ### B330 — A new folder whose create lands while its parent is listed loses what is made in it
 
 **Status:** Fixed (unverified)

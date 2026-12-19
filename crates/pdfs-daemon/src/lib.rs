@@ -76,6 +76,20 @@ where
                 sleep(delay);
                 attempts = attempts.saturating_add(1);
             }
+            // The unlock prompt was not answered. Ask again, less and less
+            // often: every check shows the prompt for up to a minute. Exiting
+            // left a daemon started before the keyring was unlocked down for
+            // good (`docs/BUGS.md` B341).
+            Err(e) if e.is_keyring_locked() => {
+                let delay = mount_retry_delay(attempts.saturating_add(1));
+                if attempts == 0 {
+                    tracing::warn!(error = %e, "the keyring is locked; waiting for it to be unlocked…");
+                } else {
+                    tracing::debug!(delay_secs = delay.as_secs(), "keyring still locked");
+                }
+                sleep(delay);
+                attempts = attempts.saturating_add(1);
+            }
             Err(e) => return Err(e.into()),
         }
     }
@@ -472,6 +486,26 @@ mod tests {
         wait_for_session(|| checks.pop().unwrap(), |_| slept += 1).unwrap();
 
         assert_eq!(slept, 3, "locked and signed-out are both waited out");
+    }
+
+    #[test]
+    fn a_locked_keyring_is_waited_on_and_asked_less_often() {
+        let locked = || {
+            Err(pdfs_core::Error::Keyring(
+                keyring_core::Error::NoStorageAccess("prompt not answered".into()),
+            ))
+        };
+        let mut checks = vec![Ok(()), locked(), locked(), locked()];
+        let mut slept = Vec::new();
+
+        wait_for_session(|| checks.pop().unwrap(), |delay| slept.push(delay)).unwrap();
+
+        assert_eq!(
+            slept.len(),
+            3,
+            "a locked keyring is waited out, not an exit"
+        );
+        assert!(slept.windows(2).all(|w| w[1] > w[0]), "{slept:?}");
     }
 
     #[test]

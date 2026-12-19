@@ -23,7 +23,7 @@ use proton_drive_rs::{
     Thumbnail, ThumbnailType, TrashedNode,
 };
 
-use crate::{DriveApi, NodeOutcomes, OutcomeStream, RevisionRead, RevisionUpload};
+use crate::{DriveApi, NodeOutcomes, OutcomeStream, RevisionRead, RevisionUpload, SealedUpload};
 
 /// Every kind of call [`DriveApi`] makes, one per method.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -379,7 +379,7 @@ impl DriveApi for Counted {
         intended_size: i64,
         thumbnails: Vec<Thumbnail>,
         last_modification_time: Option<i64>,
-    ) -> Result<()> {
+    ) -> Result<SealedUpload> {
         self.timed(
             DriveCall::UploadNewRevision,
             self.inner.upload_new_revision_from_dyn(

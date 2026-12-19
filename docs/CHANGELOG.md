@@ -11,8 +11,27 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Changed
+
+- **Thumbnails go to Drive as WebP.** A photo, video or song uploaded with a thumbnail sends it as
+  WebP without EXIF data, the format Proton asks apps to use, instead of JPEG. libwebp is built
+  in, so no new package is needed.
+
 ### Fixed
 
+- **A locked keyring no longer hangs the daemon.** With the login keyring locked, the unlock
+  prompt waited for an answer forever, and the daemon never started, or never exited. It now
+  gives up after 60 seconds and reports the keyring as locked (B341).
+- **A saved file keeps its new size when Drive is slow to show it.** Right after a file's new
+  version reached Drive, Drive could still answer with the version before, and the file could
+  show the old size until the folder was listed again. The client now knows which version it
+  saved and waits for Drive to show it (B340).
+- **A file moved out of a folder stays moved.** A move that reached Drive while the folder it
+  left was being listed could be undone by that listing: the file was back under its old name and
+  not found under the new one (B339).
+- **A rename is no longer undone by an older change.** A file renamed while its upload landed
+  or its folder's size was counted could get its old name back at the next listing of the folder
+  (issue #320, B338).
 - **A file renamed while it uploads keeps its new name.** A rename made just as the file's
   upload reached Drive could be undone by the next listing of the folder. A write to the new
   name then made a new file, kept as a conflict copy (B337).
