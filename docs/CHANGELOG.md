@@ -19,6 +19,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A keyring that restarts no longer hangs the daemon.** When gnome-keyring crashed and came
+  back locked just as the daemon read its session, the daemon could wait forever, without logging
+  anything. Every keyring call now gives up after the unlock prompt's 60 seconds and 15 more, and
+  the daemon waits for the keyring to be unlocked (B344).
 - **A file deleted as it finishes uploading stays deleted.** A folder listed just after such a
   file reached Drive could show it again until the client removed it there, and removing the
   folder then failed as not empty (B343).
