@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A new file renamed while it uploads keeps its new name.** A file renamed while its upload was
+  on the wire, and listed by Drive before the upload's answer came back, could show under its old
+  name again. A new file of the old name was then written into it (B342).
 - **A file renamed while it uploads keeps its new name.** A rename made just as the file's
   upload reached Drive could be undone by the next listing of the folder. A write to the new
   name then made a new file, kept as a conflict copy (B337).

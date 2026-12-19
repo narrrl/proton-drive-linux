@@ -946,7 +946,8 @@ const NODE_NOW: &str = "CASE WHEN p.uid IS NULL OR p.uid = n.parent_uid THEN n.n
 /// (`docs/BUGS.md` B120). The placeholder's own node, readdressed, stands in
 /// until the server's copy is upserted over it. A row the real uid already
 /// has is newer than the placeholder, so its node is kept, under the
-/// placeholder's `lid`: the node was known by that one first.
+/// placeholder's `lid`: the node was known by that one first. Its name and
+/// parent are the ones a rename queued here gives it.
 pub(super) fn adopt_placeholder_row_tx(
     tx: &Transaction<'_>,
     local: &str,
@@ -1003,13 +1004,38 @@ pub(super) fn adopt_placeholder_row_tx(
         "UPDATE nodes SET uid = ?2 WHERE lid = ?1",
         params![lid, real],
     )?;
-    let json = known.and_then(|(_, known_json)| known_json).or(json);
-    let (Some(json), Some(real)) = (json, parse_node_uid(real)) else {
+    let listed = known.and_then(|(_, known_json)| known_json);
+    let from_listing = listed.is_some();
+    let (Some(json), Some(real)) = (listed.or(json), parse_node_uid(real)) else {
         return Ok(());
     };
     let mut node: Node = serde_json::from_str(&json)?;
     node.uid = real;
+    if from_listing && let Some((parent, name)) = queued_move_tx(tx, lid)? {
+        // The listing is newer for what Drive holds, but it was taken before a
+        // rename queued here reached Drive. The rename says where the node is
+        // going, and the folder lists the node there (`overlay_queued`): with
+        // the listed name the row showed it under both (`docs/BUGS.md` B342).
+        node.name = name;
+        if let Some(parent) = parent.as_deref().and_then(parse_node_uid) {
+            node.parent_uid = Some(parent);
+        }
+    }
     upsert_node_tx(tx, &node)
+}
+
+/// The parent and name the newest rename queued on row `lid` gives it.
+fn queued_move_tx(tx: &Transaction<'_>, lid: i64) -> Result<Option<(Option<String>, String)>> {
+    Ok(tx
+        .query_row(
+            "SELECT COALESCE((SELECT uid FROM nodes WHERE lid = pending_op.parent_lid), parent_uid),
+                    name
+             FROM pending_op WHERE lid = ?1 AND kind = ?2 AND name IS NOT NULL
+             ORDER BY id DESC LIMIT 1",
+            params![lid, OP_RENAME],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?)
 }
 
 /// Link the rows that name `uid` as their parent to its new row `lid`: they
