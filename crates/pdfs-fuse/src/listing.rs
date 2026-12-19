@@ -436,8 +436,6 @@ impl Core {
     }
 }
 
-/// Whether the listing stamped under `key` is older than `ttl`, or was never
-/// stamped.
 /// Whether `nodes`, a listing read from the queue, hold a stand-in whose row
 /// is gone: its create has landed, or it was deleted, since the queue was
 /// read.
@@ -447,6 +445,8 @@ fn lists_a_landed_stand_in(db: &Db, nodes: &[Node]) -> bool {
     })
 }
 
+/// Whether the listing stamped under `key` is older than `ttl`, or was never
+/// stamped.
 pub(crate) fn listing_stale(db: &Db, key: &str, ttl: Duration) -> bool {
     match db.state_i64(key).ok().flatten() {
         Some(ms) => now_ms().saturating_sub(ms) >= ttl.as_millis() as i64,

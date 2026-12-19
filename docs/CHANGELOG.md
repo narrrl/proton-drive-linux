@@ -11,8 +11,22 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+## [4.4.1] — 2026-12-19
+
+Fewer conflict copies, lost renames and files that come back on a slow or dropping link. Proton
+Docs documents open, a locked keyring no longer hangs the daemon, and the sign-in says the client
+is not Proton's, as Proton's guidelines ask. Thumbnails go to Drive as WebP.
+
+Most of the fixes in this release are by André J ([@ajnadox](https://github.com/ajnadox)),
+found by running the sync simulations over and over. Thank you.
+
+Schema: **52**, unchanged.
+
 ### Changed
 
+- **Signing in says the client is not Proton's.** The sign-in page and `pdfs login` show "This is
+  a third-party application not officially supported by Proton.", as Proton's usage guidelines for
+  apps it did not make ask, where the account is asked for.
 - **Thumbnails go to Drive as WebP.** A photo, video or song uploaded with a thumbnail sends it as
   WebP without EXIF data, the format Proton asks apps to use, instead of JPEG. libwebp is built
   in, so no new package is needed.
@@ -54,15 +68,6 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A file refreshed right after it was saved keeps its new size.** A refresh of the folder less
   than a second after a file's new version reached Drive could show the file at the old version's
   size, empty for a new file, until the folder was listed again (B334).
-
-### Changed
-
-- **Signing in says the client is not Proton's.** The sign-in page and `pdfs login` show "This is
-  a third-party application not officially supported by Proton.", as Proton's usage guidelines for
-  apps it did not make ask, where the account is asked for.
-
-### Fixed
-
 - **A file whose upload lost its answer is no longer uploaded twice.** When the upload of a new
   file reached Drive but the answer was lost, a retry before Drive listed the file made a second
   copy, or uploaded the file as a conflict copy (B333).
@@ -3058,6 +3063,8 @@ First stable release: FUSE files-on-demand mount, sync daemon under `proton-driv
 - The outstanding FUSE defects tracked in `docs/BUGS.md`, plus a truncate defect, validated
   by a new POSIX compliance suite for the filesystem.
 
+[4.4.1]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.4.1
+[4.4.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.4.0
 [4.3.1]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.3.1
 [4.3.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.3.0
 [4.2.0]: https://github.com/narrrl/proton-drive-linux/releases/tag/v4.2.0
