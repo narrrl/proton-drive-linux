@@ -107,6 +107,21 @@ impl WriteState {
         );
     }
 
+    /// Lay what this mount knows and Drive may not list yet over `nodes`: a
+    /// revision sealed moments ago ([`WriteState::lay_sealed_over`], B334), then
+    /// the size of a queued write. A node from Drive, or from its DB row,
+    /// carries the size of the revision Drive holds, which for a file with a
+    /// write still queued is the size before it, often 0 for a file created
+    /// moments ago. A file that stats as 0 bytes is one the kernel never reads
+    /// (`docs/BUGS.md` B11).
+    pub fn stamp_listed(&self, nodes: &mut [Node]) {
+        self.lay_sealed_over(nodes);
+        let sizes = self.queued_sizes();
+        if !sizes.is_empty() {
+            crate::nodes::apply_pending_sizes(nodes, &sizes);
+        }
+    }
+
     /// Stop laying the revision this mount sealed over listings of `uid`: its
     /// content was replaced another way, as by a restore.
     pub fn forget_sealed(&self, uid: &NodeUid) {
