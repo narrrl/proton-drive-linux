@@ -475,6 +475,9 @@ queued rename about once in 44 runs before the fix, and 6 times in 2,585 runs af
 those 6 came from a landing and two from folder sizes (`apply_size_upgrade`). Each had read the
 tree before the rename and reached the database after the rename was queued, which is issue #320
 and not this window. One run failed for it.
+
+---
+
 ### B336 — A restart during a sync pass showed the folder as a sync error
 
 **Status:** Fixed (unverified)
