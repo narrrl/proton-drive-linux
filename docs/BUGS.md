@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B342](#b342--a-file-deleted-as-its-upload-lands-can-be-listed-again) | A file deleted as its upload lands can be listed again |
 | [B341](#b341--a-locked-keyring-left-the-daemon-waiting-forever-to-start-or-to-exit) | A locked keyring left the daemon waiting forever to start or to exit |
 | [B340](#b340--an-upload-read-back-while-drive-still-shows-the-revision-before-keeps-the-old-size) | An upload read back while Drive still shows the revision before keeps the old size |
 | [B339](#b339--a-file-moved-out-of-a-folder-as-the-folder-is-listed-comes-back-to-it) | A file moved out of a folder as the folder is listed comes back to it |
@@ -445,6 +446,36 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B342 — A file deleted as its upload lands can be listed again
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-19, in acceptance run 6 on the integration of #328 and #331, in an on-demand
+sync folder: the B48 case listed `moved in.txt` again after it was unlinked and the folder was
+refreshed, and in the other folder `rm -rf` of the wide directory failed with `Directory not
+empty`.
+**Where:** `Listings::fetch` in `crates/pdfs-vfs/src/listings.rs`; `Db::queued_trashes_in` in
+`crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** Create a file and delete it while its create is on the wire, then list its folder
+before the create's answer arrives.
+
+**Cause.** A create that a delete withdrew after it was sent may already have made its node on
+Drive. The drain hides that node and trashes it once the create's answer lands (B129, B303). A
+listing taken after Drive made the node and before the answer arrived had it under a uid nothing
+here knew, and laid nothing over it: the queue held only the trash, under the create's stand-in
+uid. The deleted file was listed again until the trash landed, so `rm -rf` found the folder not
+empty.
+
+**Fix.** A listing of an own folder leaves out every node a queued trash takes by uid, and a node
+nothing here knows under a name a withdrawn create holds in the folder, under its name now or one
+it was sent with. The queue is read before the hidden set, so the node is covered from the moment
+it is deleted until its trash is retired.
+
+**Verified:** `pdfs-vfs` `a_withdrawn_create_drive_already_made_is_not_listed` and
+`a_node_a_queued_trash_takes_is_not_listed`, both failing without the fix.
+
+---
 
 ### B341 — A locked keyring left the daemon waiting forever to start or to exit
 

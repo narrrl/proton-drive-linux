@@ -19,6 +19,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A file deleted as it finishes uploading stays deleted.** A folder listed just after such a
+  file reached Drive could show it again until the client removed it there, and removing the
+  folder then failed as not empty (B342).
 - **A locked keyring no longer hangs the daemon.** With the login keyring locked, the unlock
   prompt waited for an answer forever, and the daemon never started, or never exited. It now
   gives up after 60 seconds and reports the keyring as locked (B341).

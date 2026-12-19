@@ -156,6 +156,7 @@ impl<H: ListingsHost> Listings<H> {
             .map_err(|e| self.failed(&e, folder, "enumerate nodes failed"))?;
         drop(admitted);
         if own {
+            self.drop_withdrawn(folder, &mut nodes);
             match self.db.queued_children(folder) {
                 Ok((mut queued, mut gone)) => {
                     if let Some((before, gone_before)) = queued_before {
@@ -185,6 +186,40 @@ impl<H: ListingsHost> Listings<H> {
         })?;
         self.stamp_pending_sizes(&mut nodes);
         Ok(nodes)
+    }
+
+    /// Leave out of Drive's answer for `folder` what a queued trash takes
+    /// away: a node it names by uid, and a node nothing here knows under a
+    /// name a withdrawn create holds.
+    ///
+    /// A file deleted while its create was on the wire is on Drive before the
+    /// create's answer arrives and the drain hides it. A listing taken in
+    /// between listed the deleted file again (`docs/BUGS.md` B342). Read
+    /// before [`WriteState::hidden`]: the trash holds the name until the
+    /// answer lands, the uid until it is retired, and the node is hidden
+    /// before then.
+    fn drop_withdrawn(&self, folder: &NodeUid, nodes: &mut Vec<Node>) {
+        let (names, uids) = match self.db.queued_trashes_in(&folder.to_string()) {
+            Ok(found) => found,
+            Err(e) => {
+                warn!(%folder, error = %e, "db queued_trashes_in failed");
+                return;
+            }
+        };
+        if names.is_empty() && uids.is_empty() {
+            return;
+        }
+        nodes.retain(|node| {
+            let uid = node.uid.to_string();
+            if uids.contains(&uid) {
+                return false;
+            }
+            if !names.contains(&node.name) {
+                return true;
+            }
+            // Known here, it is not the withdrawn create's node.
+            matches!(self.db.node_by_uid(&uid), Ok(Some(_)))
+        });
     }
 
     /// The nodes of `before`, queued in `folder` when its listing was asked
@@ -306,7 +341,7 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use pdfs_drive::sim::fake_drive::{FakeClient, FakeDrive, Faults};
-    use pdfs_store::db::{OP_CREATE, PendingOp};
+    use pdfs_store::db::{OP_CREATE, OP_TRASH, PendingOp};
     use proton_drive_rs::proton_sdk::ids::{LinkId, VolumeId};
 
     use super::*;
@@ -474,6 +509,48 @@ mod tests {
         assert_eq!(names(&fetched.nodes), ["a.txt", "b.txt", "draft.txt"]);
         assert_eq!(fetched.listed.len(), 2, "Drive does not have it yet");
         assert!(fetched.nodes.iter().any(|n| n.uid == stand_in));
+    }
+
+    /// A file deleted while its create was on the wire: Drive made it, and
+    /// its answer has not landed yet. A listing taken then leaves it out
+    /// (`docs/BUGS.md` B342).
+    #[test]
+    fn a_withdrawn_create_drive_already_made_is_not_listed() {
+        let f = fixture();
+        let stand_in = f.queue_create("gone.txt");
+        let op = f.db.pending_ops().unwrap()[0].id;
+        f.db.record_op_failure(op, "on the wire", 0).unwrap();
+        f.drive.device().write("docs/gone.txt", b"made");
+        f.db.delete_ops_for_uid(&stand_in.to_string()).unwrap();
+
+        let fetched = f.listings.fetch(&f.folder, true).unwrap();
+        assert_eq!(names(&fetched.nodes), ["a.txt", "b.txt"]);
+        assert_eq!(fetched.listed.len(), 3, "Drive has it");
+    }
+
+    /// Once the answer lands the trash names the node by its real uid, until
+    /// it is retired (B342).
+    #[test]
+    fn a_node_a_queued_trash_takes_is_not_listed() {
+        let f = fixture();
+        let made = f.drive.device().write("docs/gone.txt", b"made");
+        f.db.enqueue_op(&PendingOp {
+            id: 0,
+            kind: OP_TRASH.to_string(),
+            uid: made.to_string(),
+            parent_uid: None,
+            name: Some("gone.txt".to_string()),
+            blob_path: None,
+            meta_json: None,
+            created_at: 1,
+            attempts: 0,
+            last_error: None,
+            next_attempt_at: 0,
+        })
+        .unwrap();
+
+        let fetched = f.listings.fetch(&f.folder, true).unwrap();
+        assert_eq!(names(&fetched.nodes), ["a.txt", "b.txt"]);
     }
 
     #[test]
