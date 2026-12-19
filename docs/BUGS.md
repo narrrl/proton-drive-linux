@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B344](#b344--a-daemon-started-while-gnome-keyring-restarted-could-wait-forever) | A daemon started while gnome-keyring restarted could wait forever |
 | [B343](#b343--a-file-deleted-as-its-upload-lands-can-be-listed-again) | A file deleted as its upload lands can be listed again |
 | [B342](#b342--a-file-renamed-while-its-create-is-sent-takes-its-old-name-back-when-it-lands) | A file renamed while its create is sent takes its old name back when it lands |
 | [B341](#b341--a-locked-keyring-left-the-daemon-waiting-forever-to-start-or-to-exit) | A locked keyring left the daemon waiting forever to start or to exit |
@@ -447,6 +448,34 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B344 — A daemon started while gnome-keyring restarted could wait forever
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-19, acceptance run 7 on 4be48f9: gnome-keyring crashed (SIGABRT, `assertion
+'client' failed`) during the durability restart. The new daemon logged nothing at all, and the run
+stopped early when it never came back.
+**Where:** `KeyringStore` in proton-auth-rs; `with_keyring` in `crates/pdfs-core/src/auth.rs`
+
+**Repro:** Make gnome-keyring restart, so it comes back with the login keyring locked, as a daemon
+starts and reads its session.
+
+**Cause.** B341 bounded the unlock prompt that `KeyringStore` shows itself before a call. While
+gnome-keyring was restarting, that unlock failed for another reason, which was logged at debug
+level only, and the call went on to the store. By then the item was locked, so the store showed its
+own unlock prompt, and dbus-secret-service waits a year for that one. The daemon read its session
+before it logged anything, and sat there.
+
+**Fix.** proton-auth-rs 0.4.0 runs every keyring call on its own thread when a prompt timeout is
+set. A call that has not answered after the timeout and 15 s more fails as locked, and the
+connection is dropped. The daemon then waits for the keyring as B341 set up: it says the keyring is
+locked and asks again later.
+
+**Verified:** proton-auth-rs `a_call_the_keyring_does_not_answer_in_time_fails_as_locked` and
+`a_call_answered_in_time_goes_through`. A daemon started by hand against the locked keyring warned
+after 60 s and kept waiting.
+
+---
 
 ### B343 — A file deleted as its upload lands can be listed again
 
