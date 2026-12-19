@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B342](#b342--a-file-renamed-while-its-create-is-sent-takes-its-old-name-back-when-it-lands) | A file renamed while its create is sent takes its old name back when it lands |
 | [B341](#b341--a-locked-keyring-left-the-daemon-waiting-forever-to-start-or-to-exit) | A locked keyring left the daemon waiting forever to start or to exit |
 | [B340](#b340--an-upload-read-back-while-drive-still-shows-the-revision-before-keeps-the-old-size) | An upload read back while Drive still shows the revision before keeps the old size |
 | [B339](#b339--a-file-moved-out-of-a-folder-as-the-folder-is-listed-comes-back-to-it) | A file moved out of a folder as the folder is listed comes back to it |
@@ -445,6 +446,39 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B342 — A file renamed while its create is sent takes its old name back when it lands
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-19, looping the simulation `one_client_on_a_slow_link` (profile
+`one-client-wifi`, seed 7) with B337 to B339 fixed. One run in about 1,000 failed: `unlink
+z/y/b.txt` answered `Permission denied`. A debug line in `upsert_node_tx` showed the row of the
+file written as `b.txt` while a rename to `d` was queued, from `Db::finish_create`.
+**Where:** `adopt_placeholder_row_tx` in `crates/pdfs-store/src/db/nodes.rs`
+
+**Repro:** Create `b.txt`, and while its create is on the wire, rename it to `d`. Drive lists the
+folder before the create's answer comes back, with the new file as `b.txt`. When the create is
+retired, the file is listed as `b.txt` again, and `d` is gone.
+
+**Cause.** A rename of a file whose create is still queued only rewrites the create (B142). When
+the create was already sent, `Db::finish_create` queues a rename to the new name, and
+`adopt_placeholder_row_tx` hands the placeholder's row to the uid Drive gave the file. A listing
+taken before the create's answer had already stored that uid, as Drive had it: under the name it
+was sent with. `adopt_placeholder_row_tx` keeps that row's node, as newer than the placeholder's,
+name and parent included. The row then had the old name while the rename to the new one was
+queued, and a folder lists a node a rename put there as its row has it (B164). In the run that
+found it, a new `b.txt` was written into the landed file, its later rename and trash were sent
+against a node already in Drive's trash, and the unlink of the new `b.txt` was refused.
+
+**Fix.** `adopt_placeholder_row_tx` still keeps the listed node, but gives it the parent and name
+of the newest rename queued on the row: the listing was taken before that rename reached Drive.
+
+**Verified:** `db::tests::a_create_renamed_on_the_wire_and_listed_first_keeps_its_new_name`
+renames a file whose create was claimed, stores Drive's listing of it under the sent name, and
+retires the create. Without the fix the row is `b.txt` while the rename to `d` is queued (3 of 3
+runs); with it, `d` (3 of 3 runs).
+
+---
 
 ### B341 — A locked keyring left the daemon waiting forever to start or to exit
 

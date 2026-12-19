@@ -4416,6 +4416,61 @@ fn a_restart_finds_a_node_under_its_landed_folder() {
     assert_eq!(child.node.parent_uid, Some(uid("dir")));
 }
 
+/// A file renamed here while its create was on the wire, and listed by Drive
+/// under the name it was sent with before the create's answer came: the
+/// landing row keeps the name it has here, which the queued rename gives it
+/// on Drive. It took the listed name, so the folder showed the file under
+/// both and a new file of the old name was written into it (B342).
+#[test]
+fn a_create_renamed_on_the_wire_and_listed_first_keeps_its_new_name() {
+    let db = Db::open_in_memory().unwrap();
+    db.upsert_node(&folder("parent", None, "My Files")).unwrap();
+    let parent = uid("parent").to_string();
+    let lid = db.add_local_row(&parent, "b.txt", false, 1).unwrap();
+    let local = local_uid(lid);
+    let real = uid("real").to_string();
+    let (id, _) = db
+        .enqueue_op(&op_on(OP_CREATE, &local, Some(&parent)))
+        .unwrap();
+    db.rewrite_op_target(&local, &parent, "b.txt").unwrap();
+    db.claim_next_due_op(1).unwrap().unwrap();
+    // Renamed here while the create is sent as b.txt.
+    assert!(db.rewrite_op_target(&local, &parent, "d").unwrap());
+    let mut renamed = file("unused", "parent", "d", 8);
+    renamed.uid = NodeUid::new(VolumeId::from("local"), LinkId::from(lid.to_string()));
+    db.upsert_node(&renamed).unwrap();
+    // Drive lists the new file, under the name it was sent with.
+    db.upsert_node(&file("real", "parent", "b.txt", 8)).unwrap();
+
+    db.finish_create(
+        id,
+        Some("/staging/create"),
+        &landing(&local, &real, &parent, "b.txt"),
+        |_| None,
+    )
+    .unwrap();
+
+    let ops = db.pending_ops().unwrap();
+    assert!(
+        ops.iter()
+            .any(|op| op.kind == OP_RENAME && op.uid == real && op.name.as_deref() == Some("d")),
+        "the rename to d is queued: {ops:?}"
+    );
+    assert_eq!(
+        db.node_by_uid(&real)
+            .unwrap()
+            .map(|node| node.name)
+            .as_deref(),
+        Some("d"),
+        "the landed row has the name the file has here"
+    );
+    assert_eq!(
+        db.lid_of(&real).unwrap(),
+        Some(lid),
+        "one row, the one made here"
+    );
+}
+
 /// A rename queued against the row Drive listed for a folder still landing
 /// follows the folder when that row is merged into the landing one (B140).
 #[test]
