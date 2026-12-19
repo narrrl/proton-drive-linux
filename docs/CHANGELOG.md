@@ -13,6 +13,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A saved file keeps its new size when Drive is slow to show it.** Right after a file's new
+  version reached Drive, Drive could still answer with the version before, and the file could
+  show the old size until the folder was listed again. The client now knows which version it
+  saved and waits for Drive to show it (B340).
 - **A file renamed while it uploads keeps its new name.** A rename made just as the file's
   upload reached Drive could be undone by the next listing of the folder. A write to the new
   name then made a new file, kept as a conflict copy (B337).

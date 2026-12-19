@@ -1634,7 +1634,7 @@ impl DriveApi for FakeClient {
         _intended_size: i64,
         _thumbnails: Vec<Thumbnail>,
         last_modification_time: Option<i64>,
-    ) -> Result<()> {
+    ) -> Result<SealedUpload> {
         let content = Arc::new(read_all(reader)?);
         let held = {
             let mut hold = self.0.hold_revision.lock();
@@ -1647,33 +1647,37 @@ impl DriveApi for FakeClient {
         if let Some(state) = held {
             wait_until_released(&state).await;
         }
-        self.request(true, |server| {
-            let Some(mut remote) = server.current(file_uid).cloned() else {
-                return Err(api(ResponseCode::DoesNotExist, "file not found"));
-            };
-            if remote.file.is_none() {
-                return Err(api(ResponseCode::InvalidRequirements, "not a file"));
-            }
-            server.make_room(content.len())?;
-            let revision = server.mint_revision();
-            let blocks = server.blocks_of(content.len() as u64);
-            let file = remote.file.as_mut().expect("checked above");
-            file.revisions.push((revision.clone(), content.clone()));
-            file.revision = revision;
-            file.content = content;
-            file.block_sizes = blocks;
-            remote.modified = last_modification_time.unwrap_or_else(now_secs);
-            server.put(file_uid, Some(remote));
-            Ok(())
-        })
-        .await?;
+        let revision_id = self
+            .request(true, |server| {
+                let Some(mut remote) = server.current(file_uid).cloned() else {
+                    return Err(api(ResponseCode::DoesNotExist, "file not found"));
+                };
+                if remote.file.is_none() {
+                    return Err(api(ResponseCode::InvalidRequirements, "not a file"));
+                }
+                server.make_room(content.len())?;
+                let revision = server.mint_revision();
+                let blocks = server.blocks_of(content.len() as u64);
+                let file = remote.file.as_mut().expect("checked above");
+                file.revisions.push((revision.clone(), content.clone()));
+                file.revision = revision.clone();
+                file.content = content;
+                file.block_sizes = blocks;
+                remote.modified = last_modification_time.unwrap_or_else(now_secs);
+                server.put(file_uid, Some(remote));
+                Ok(revision)
+            })
+            .await?;
         if self.0.lose_revision_reply.swap(false, Ordering::SeqCst) {
             return Err(no_answer());
         }
         if self.0.lose_revision_read_back.swap(false, Ordering::SeqCst) {
             *self.0.lose_read.lock() = Some(file_uid.clone());
         }
-        Ok(())
+        Ok(SealedUpload {
+            node_uid: file_uid.clone(),
+            revision_id,
+        })
     }
 
     async fn upload_new_revision_over_dyn(

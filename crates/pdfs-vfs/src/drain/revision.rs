@@ -466,33 +466,36 @@ impl<H: DrainHost> Drain<'_, H> {
                 .upload_new_revision_from(&uid, reader, meta.len as i64, thumbnails, None),
         );
         let took = started.elapsed();
-        if let Err(e) = sent {
-            // Drive may have made the revision and lost only its answer. A
-            // retry of these bytes finds them there (B155), but a newer write
-            // that replaces this one before the retry is based on the revision
-            // before, and took this one for another device's: noted as ours
-            // like a read-back that went unanswered, it chains onto it
-            // (`docs/BUGS.md` B320). A refusal is Drive's answer: nothing
-            // landed, and the blob need not be read again to say so. Before
-            // the cancel below: a newer write that cancels an upload after its
-            // last byte was read does not stop it, and the error is then the
-            // lost answer, not the cancel (B275).
-            if !drive_refused(&e)
-                && let Ok(sha) = sent_sha1(&mut sent_bytes)
-            {
-                note_sealed_unread(&self.state.sealed_unread, &uid, sha);
+        let sealed = match sent {
+            Ok(sealed) => sealed.revision_id,
+            Err(e) => {
+                // Drive may have made the revision and lost only its answer. A
+                // retry of these bytes finds them there (B155), but a newer write
+                // that replaces this one before the retry is based on the revision
+                // before, and took this one for another device's: noted as ours
+                // like a read-back that went unanswered, it chains onto it
+                // (`docs/BUGS.md` B320). A refusal is Drive's answer: nothing
+                // landed, and the blob need not be read again to say so. Before
+                // the cancel below: a newer write that cancels an upload after its
+                // last byte was read does not stop it, and the error is then the
+                // lost answer, not the cancel (B275).
+                if !drive_refused(&e)
+                    && let Ok(sha) = sent_sha1(&mut sent_bytes)
+                {
+                    note_sealed_unread(&self.state.sealed_unread, &uid, sha);
+                }
+                if cancel.cancelled() {
+                    // Not a failure, and not this op's row to retire: the write that
+                    // cancelled us deleted it and took ownership of the staged blob
+                    // when it superseded this revision. Leaving the blob alone here
+                    // is the whole point — it is either already unlinked or it
+                    // belongs to the newer op.
+                    info!(%uid, "upload abandoned; a newer write superseded it");
+                    return Ok(());
+                }
+                return Err(e.into());
             }
-            if cancel.cancelled() {
-                // Not a failure, and not this op's row to retire: the write that
-                // cancelled us deleted it and took ownership of the staged blob
-                // when it superseded this revision. Leaving the blob alone here
-                // is the whole point — it is either already unlinked or it
-                // belongs to the newer op.
-                info!(%uid, "upload abandoned; a newer write superseded it");
-                return Ok(());
-            }
-            return Err(e.into());
-        }
+        };
         drop(cancel);
         drop(guard);
         // Only a completed upload times how long this file takes to send, which
@@ -521,13 +524,24 @@ impl<H: DrainHost> Drain<'_, H> {
         // B119). Adopted by link, not by value: the blob is the whole file, and
         // a video read into a `Vec` here is an OOM. `discard_staged` below drops
         // the staging name only — the cache keeps the inode.
-        self.refresh_after_upload(&uid, &blob, &mut sent_bytes, replaced, |mtime, size| {
-            if size == meta.len
-                && keeps_landed_upload(self.cache.is_pinned(&uid), meta.len, self.cache.budget())
-            {
-                let _ = self.cache.store_file(&uid, mtime, meta.len, &blob);
-            }
-        });
+        self.refresh_after_upload(
+            &uid,
+            &blob,
+            &mut sent_bytes,
+            replaced,
+            &sealed,
+            |mtime, size| {
+                if size == meta.len
+                    && keeps_landed_upload(
+                        self.cache.is_pinned(&uid),
+                        meta.len,
+                        self.cache.budget(),
+                    )
+                {
+                    let _ = self.cache.store_file(&uid, mtime, meta.len, &blob);
+                }
+            },
+        );
         self.cache.discard_staged(&blob);
         self.host
             .log_activity(ActivityKind::Upload, &name, "uploaded", true);
@@ -541,6 +555,26 @@ impl<H: DrainHost> Drain<'_, H> {
             "pending upload landed"
         );
         Ok(())
+    }
+
+    /// Read `uid` back after its upload sealed `sealed`. Drive can answer with
+    /// the revision before for a moment after it seals one, so an answer at
+    /// another revision is asked again every [`READ_BACK_POLL`], for up to
+    /// [`READ_BACK_WAIT`]. Returns the last answer.
+    fn read_back(&self, uid: &NodeUid, sealed: &str) -> Result<Option<Node>, ProtonError> {
+        let started = Instant::now();
+        loop {
+            let fetched = self.fetch_node_remote(uid);
+            match &fetched {
+                Ok(Some(node))
+                    if is_late(node, sealed)
+                        && started.elapsed() + READ_BACK_POLL < READ_BACK_WAIT =>
+                {
+                    std::thread::sleep(READ_BACK_POLL);
+                }
+                _ => return fetched,
+            }
+        }
     }
 
     /// The revision the tree has for `uid`.
@@ -595,6 +629,7 @@ impl<H: DrainHost> Drain<'_, H> {
         blob: &Path,
         sent: &mut File,
         replaced: Option<String>,
+        sealed: &str,
         adopt: impl FnOnce(i64, u64),
     ) -> Option<Node> {
         // Asked before the read-back: the op went before it, so a rename queued
@@ -605,24 +640,33 @@ impl<H: DrainHost> Drain<'_, H> {
             .db
             .has_pending_op(&uid.to_string(), OP_RENAME)
             .unwrap_or(false);
-        let fetched = self.fetch_node_remote(uid);
-        if fetched.is_ok() {
+        let fetched = self.read_back(uid, sealed);
+        let late = matches!(&fetched, Ok(Some(node)) if is_late(node, sealed));
+        if fetched.is_ok() && !late {
             self.state.sealed_unread.lock().remove(uid);
         }
         // This upload went after any write based on the create's placeholder.
         self.state.placeholders.lock().remove(uid);
         let node = match fetched {
-            Ok(Some(node)) => node,
+            Ok(Some(node)) if !late => node,
             // Trashed or deleted under us: the tree will hear it from the event
             // sync, which is better placed to unhook the inode than we are.
             Ok(None) => {
                 self.release_pending(uid, blob);
                 return None;
             }
-            Err(e) => {
-                warn!(%uid, error = %e,
-                      "refreshing metadata after an upload failed; \
-                       the next write to this file may conflict with itself");
+            unread => {
+                match unread {
+                    Err(e) => warn!(%uid, error = %e,
+                                    "refreshing metadata after an upload failed; \
+                                     the next write to this file may conflict with itself"),
+                    // Taken as is, the older revision was noted as the one this
+                    // upload sealed, and a listing still at it kept its size
+                    // (`docs/BUGS.md` B340).
+                    _ => warn!(%uid, revision = sealed,
+                               "Drive still answers with the revision before this upload's; \
+                                the next write to this file may conflict with itself"),
+                }
                 // A blob that cannot be hashed leaves the bytes of an earlier
                 // upload noted here, which may still be the ones Drive holds
                 // (`docs/BUGS.md` B320).
@@ -964,6 +1008,18 @@ pub fn note_sealed_unread(
         let extra = shas.len() - SEALED_UNREAD_KEPT;
         shas.drain(..extra);
     }
+}
+
+/// How long the read-back after an upload asks again while Drive answers with
+/// another revision than the one the upload sealed ([`Drain::read_back`]).
+const READ_BACK_WAIT: Duration = Duration::from_secs(10);
+/// How often it asks meanwhile.
+const READ_BACK_POLL: Duration = Duration::from_millis(500);
+
+/// Whether `node`, read back after an upload sealed `sealed`, is at another
+/// revision. A read that does not carry the revision is taken as it is.
+fn is_late(node: &Node, sealed: &str) -> bool {
+    node_revision_id(node).is_some_and(|revision| revision != sealed)
 }
 
 /// How many unread revisions [`note_sealed_unread`] keeps per file.

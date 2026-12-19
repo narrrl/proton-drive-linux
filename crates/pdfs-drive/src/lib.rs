@@ -114,6 +114,8 @@ pub trait DriveApi: Send + Sync {
         aead: bool,
     ) -> Result<NodeUid>;
 
+    /// A new revision of `file_uid`, and the id Drive gave it: a read right
+    /// after can still answer with the revision before.
     async fn upload_new_revision_from_dyn(
         &self,
         file_uid: &NodeUid,
@@ -121,7 +123,7 @@ pub trait DriveApi: Send + Sync {
         intended_size: i64,
         thumbnails: Vec<Thumbnail>,
         last_modification_time: Option<i64>,
-    ) -> Result<()>;
+    ) -> Result<SealedUpload>;
 
     /// A new revision of `file_uid`, only over the revision `expected`. See
     /// [`ProtonDriveClient::upload_new_revision_over`].
@@ -296,7 +298,7 @@ impl dyn DriveApi {
         intended_size: i64,
         thumbnails: Vec<Thumbnail>,
         last_modification_time: Option<i64>,
-    ) -> Result<()> {
+    ) -> Result<SealedUpload> {
         self.upload_new_revision_from_dyn(
             file_uid,
             &mut reader,
@@ -496,8 +498,8 @@ impl DriveApi for ProtonDriveClient {
         intended_size: i64,
         thumbnails: Vec<Thumbnail>,
         last_modification_time: Option<i64>,
-    ) -> Result<()> {
-        ProtonDriveClient::upload_new_revision_from(
+    ) -> Result<SealedUpload> {
+        ProtonDriveClient::upload_new_revision_sealed(
             self,
             file_uid,
             reader,
