@@ -11,6 +11,23 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+## [4.4.3] — 2026-12-19
+
+Files open faster. Thanks to André J ([@ajnadox](https://github.com/ajnadox)) for the change in
+proton-sdk 0.15.6 behind it.
+
+Schema: **52**, unchanged.
+
+### Changed
+
+- **Files open in about a third of the time.** New files and folders get keys that unlock in well
+  under a millisecond instead of about 170 ms: they are locked the way Proton's own clients lock
+  them. Their passphrase is 32 random bytes, so this costs no protection. Reading a file now
+  unlocks only the half of its key that decrypts, which halves the cost for files uploaded
+  before. Opening a file whose current revision the client already knows asks the server for
+  its details and its block list at the same time instead of one after the other. On André's
+  account a file took 710 ms to open before and 255 ms after.
+
 ## [4.4.2] — 2026-12-19
 
 Accounts with Proton's post-quantum encryption turned on sync again.
