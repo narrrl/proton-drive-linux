@@ -11,6 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Changed
+
+- **Thumbnails go to Drive as WebP.** A photo, video or song uploaded with a thumbnail sends it as
+  WebP without EXIF data, the format Proton asks apps to use, instead of JPEG. libwebp is built
+  in, so no new package is needed.
+
 ### Fixed
 
 - **A file moved out of a folder stays moved.** A move that reached Drive while the folder it

@@ -65,6 +65,10 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # the song's thumbnail. Its default feature is required: 0.25 does not build
 # without it.
 lofty = "0.26"
+# Lossy WebP for the thumbnails an upload carries: Proton asks for WebP, and
+# `image` only writes lossless WebP, several times over the size limit at
+# 512 px. libwebp is built from source and linked in, as SQLite is.
+webp = { version = "0.3", default-features = false }
 rusqlite = { version = "0.43", features = ["bundled"] }
 # keyring 4 split into `keyring-core` plus per-platform stores. The libdbus
 # Secret Service store is the one keyring 3's `sync-secret-service` wrapped, and
