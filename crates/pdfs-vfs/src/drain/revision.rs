@@ -652,6 +652,15 @@ impl<H: DrainHost> Drain<'_, H> {
             }
         };
         adopt(node.modification_time, node_size(&node));
+        // The revision this one replaced, as the tree has it until the node is
+        // placed below: a listing that still shows it is a late one (B334).
+        let mut replaced = None;
+        self.with_tree(|st| {
+            if let Some(entry) = st.by_uid.get(uid).and_then(|ino| st.entries.get(ino)) {
+                replaced = node_revision_id(&entry.node);
+            }
+        });
+        self.writes.note_sealed(&node, replaced);
         // This function's whole job is to bring the tree level with the revision
         // we just sealed, so the feed's report of that revision has nothing left
         // to tell us. Claimed here rather than at the upload call so it is only

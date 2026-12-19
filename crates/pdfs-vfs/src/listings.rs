@@ -132,7 +132,11 @@ impl<H: ListingsHost> Listings<H> {
     /// Drive holds, which for a file with a write still queued is the size
     /// before it, often 0 for a file created moments ago. A file that stats as
     /// 0 bytes is one the kernel never reads (`docs/BUGS.md` B11).
+    ///
+    /// A file whose revision this mount sealed moments ago is first given that
+    /// revision, if Drive still lists the one before (B334).
     pub fn stamp_pending_sizes(&self, nodes: &mut [Node]) {
+        self.writes.lay_sealed_over(nodes);
         let sizes = self.writes.queued_sizes();
         if !sizes.is_empty() {
             apply_pending_sizes(nodes, &sizes);

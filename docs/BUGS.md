@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B334](#b334--a-refresh-right-after-an-upload-can-show-the-file-at-its-old-size) | A refresh right after an upload can show the file at its old size |
 | [B333](#b333--a-create-retried-before-drive-lists-its-node-lands-twice-or-as-a-conflict-copy) | A create retried before Drive lists its node lands twice, or as a conflict copy |
 | [B332](#b332--a-new-file-under-a-name-a-lost-create-was-sent-as-lands-as-a-conflict-copy) | A new file under a name a lost create was sent as lands as a conflict copy |
 | [B331](#b331--a-deleted-files-trash-took-a-new-files-node-on-its-way-to-drive-for-its-own) | A deleted file's trash took a new file's node on its way to Drive for its own |
@@ -437,6 +438,39 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B334 — A refresh right after an upload can show the file at its old size
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-19, in the account run before 4.4.1. `a write made while the daemon is frozen
+lands once it thaws` failed on one on-demand folder of four: "the file is 0 bytes after the thaw,
+expected 3145735". The daemon log has the revision committed at 00:18:56.958 (`pending upload
+landed … len=3145735`), and the case's `pdfs refresh` listing the folder 0.5 s later.
+**Where:** `Listings::stamp_pending_sizes` in `crates/pdfs-vfs/src/listings.rs`, and
+`WriteState` in `crates/pdfs-vfs/src/writes.rs`
+
+**Repro:** `sim::daemon::tests::a_refresh_right_after_an_upload_keeps_the_revision_it_sealed`.
+A file's second revision lands; the next reads of it answer with the first, and the folder is
+refreshed. Before the fix the daemon listed it at 5 bytes, the first revision's size, instead of
+18.
+
+**Cause.** Drive answered the listing with the revision before the one it had just committed.
+The read-back after the upload saw the new revision (B317), but a refresh drops the folder's
+listing and takes it again, and the new listing put the old revision's size in the tree. The
+file then read back short, here empty, until the folder was listed again. A queued write's size is
+laid over a listing (B11), but nothing covered a revision that had already landed.
+
+**Fix.** When an upload lands, `WriteState::note_sealed` keeps the node as read back and the
+revision it replaced, for `SEALED_LISTING_WAIT` (60 s). Every listing goes through
+`stamp_pending_sizes`, which now first calls `WriteState::lay_sealed_over`: a file listed at the
+replaced revision, or with none, gets the sealed revision's size and stamp. A file listed at the
+sealed revision, or at a revision this mount does not know, which is another device's write, is
+left as Drive lists it, and the note is dropped.
+
+The fake drive's `answer_reads_one_revision_behind` answers reads of a file with the revision
+before its newest.
+
+---
 
 ### B333 — A create retried before Drive lists its node lands twice, or as a conflict copy
 

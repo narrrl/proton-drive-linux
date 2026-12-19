@@ -3,9 +3,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
+use pdfs_drive::node_revision_id;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
+use proton_drive_rs::{Node, NodeKind};
 
 use pdfs_store::cache::Baseline;
 
@@ -61,6 +64,22 @@ pub struct WriteState {
     /// uid, before the tree has it. A listing that read the queue before a
     /// landing may hold the stand-in the landing retired ([`WriteState::landings`]).
     landings: Arc<AtomicU64>,
+    /// Revisions this mount sealed in the last [`SEALED_LISTING_WAIT`], with
+    /// the revision each replaced. Drive can answer a listing taken moments
+    /// after it committed a revision with the one before, and a refresh put
+    /// that size in the tree (`docs/BUGS.md` B334).
+    sealed: Arc<Mutex<HashMap<NodeUid, Sealed>>>,
+}
+
+/// How long a listing that still shows the revision this mount replaced is
+/// taken for a late one ([`WriteState::lay_sealed_over`]).
+pub const SEALED_LISTING_WAIT: Duration = Duration::from_secs(60);
+
+/// A revision this mount sealed ([`WriteState::note_sealed`]).
+struct Sealed {
+    node: Node,
+    replaced: Option<String>,
+    at: Instant,
 }
 
 impl WriteState {
@@ -71,6 +90,48 @@ impl WriteState {
             self_changes: Arc::new(Mutex::new(HashMap::new())),
             trashing: Arc::new(Mutex::new(HashSet::new())),
             landings: Arc::new(AtomicU64::new(0)),
+            sealed: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    /// Remember `node`, read back after this mount sealed its revision, and
+    /// `replaced`, the revision it took the place of.
+    pub fn note_sealed(&self, node: &Node, replaced: Option<String>) {
+        self.sealed.lock().insert(
+            node.uid.clone(),
+            Sealed {
+                node: node.clone(),
+                replaced,
+                at: Instant::now(),
+            },
+        );
+    }
+
+    /// Put the revision this mount sealed over a listed file that still shows
+    /// the revision it replaced, or none, within [`SEALED_LISTING_WAIT`] of
+    /// sealing it. A file listed at the sealed revision, or at one this mount
+    /// does not know (another device's), is left as listed, and forgotten
+    /// here.
+    pub fn lay_sealed_over(&self, nodes: &mut [Node]) {
+        let mut sealed = self.sealed.lock();
+        if sealed.is_empty() {
+            return;
+        }
+        sealed.retain(|_, s| s.at.elapsed() < SEALED_LISTING_WAIT);
+        for node in nodes {
+            let Some(ours) = sealed.get(&node.uid) else {
+                continue;
+            };
+            if !matches!(node.kind, NodeKind::File { .. }) {
+                continue;
+            }
+            let listed = node_revision_id(node);
+            if listed.is_none() || listed == ours.replaced {
+                node.kind = ours.node.kind.clone();
+                node.modification_time = ours.node.modification_time;
+            } else {
+                sealed.remove(&node.uid);
+            }
         }
     }
 
@@ -256,6 +317,83 @@ impl Drop for Trashing {
 mod tests {
     use super::*;
     use proton_drive_rs::proton_sdk::ids::{LinkId, VolumeId};
+
+    fn file_at(link: &str, revision: Option<&str>, size: i64) -> Node {
+        Node {
+            uid: NodeUid::new(VolumeId::from("vol"), LinkId::from(link)),
+            parent_uid: None,
+            kind: NodeKind::File {
+                media_type: "application/octet-stream".into(),
+                total_size_on_storage: 0,
+                active_revision_state: None,
+                active_revision_id: revision.map(str::to_owned),
+                content_sha1: None,
+                claimed_size: Some(size),
+                claimed_modification_time: None,
+            },
+            name: link.into(),
+            creation_time: 100,
+            modification_time: 100,
+            trashed: false,
+            is_shared: false,
+            is_shared_publicly: false,
+            signature_email: None,
+            membership: None,
+            photo: None,
+            album: None,
+            verification: Default::default(),
+            direct_role: None,
+            share_id: None,
+        }
+    }
+
+    fn listed_size(node: &Node) -> Option<i64> {
+        match &node.kind {
+            NodeKind::File { claimed_size, .. } => *claimed_size,
+            NodeKind::Folder => None,
+        }
+    }
+
+    #[test]
+    fn a_listing_behind_a_sealed_revision_gets_it() {
+        let writes = WriteState::new();
+        writes.note_sealed(&file_at("f", Some("r2"), 18), Some("r1".into()));
+        let mut nodes = vec![file_at("f", Some("r1"), 5), file_at("g", Some("r1"), 7)];
+        writes.lay_sealed_over(&mut nodes);
+        assert_eq!(listed_size(&nodes[0]), Some(18));
+        assert_eq!(node_revision_id(&nodes[0]).as_deref(), Some("r2"));
+        assert_eq!(
+            listed_size(&nodes[1]),
+            Some(7),
+            "another file is left alone"
+        );
+        // A listing without a revision is as far behind.
+        let mut nodes = vec![file_at("f", None, 0)];
+        writes.lay_sealed_over(&mut nodes);
+        assert_eq!(listed_size(&nodes[0]), Some(18));
+    }
+
+    #[test]
+    fn another_devices_revision_is_listed_as_drive_has_it() {
+        let writes = WriteState::new();
+        writes.note_sealed(&file_at("f", Some("r2"), 18), Some("r1".into()));
+        let mut nodes = vec![file_at("f", Some("r3"), 30)];
+        writes.lay_sealed_over(&mut nodes);
+        assert_eq!(listed_size(&nodes[0]), Some(30));
+        // And forgotten: a later late listing is no longer covered.
+        let mut nodes = vec![file_at("f", Some("r1"), 5)];
+        writes.lay_sealed_over(&mut nodes);
+        assert_eq!(listed_size(&nodes[0]), Some(5));
+    }
+
+    #[test]
+    fn a_listing_that_caught_up_forgets_the_sealed_revision() {
+        let writes = WriteState::new();
+        writes.note_sealed(&file_at("f", Some("r2"), 18), Some("r1".into()));
+        let mut nodes = vec![file_at("f", Some("r2"), 18)];
+        writes.lay_sealed_over(&mut nodes);
+        assert!(writes.sealed.lock().is_empty());
+    }
 
     /// An event feed carries no revision id, so the only thing that tells a
     /// remote change apart from the echo of one this daemon just made is this

@@ -1529,6 +1529,64 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_refresh_right_after_an_upload_keeps_the_revision_it_sealed() {
+        // Drive answered a listing taken half a second after it committed a
+        // revision with the revision before it. The refresh put that size in
+        // the tree, and the file read back empty until the folder was listed
+        // again (B334, seen in the account run).
+        let drive = FakeDrive::new();
+        let dir = scratch("refresh-after-own-revision");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        std::fs::create_dir(mnt.join("d")).unwrap();
+        daemon.write_new(&mnt.join("d/f.bin"), b"first").unwrap();
+        let landed = |bytes: &[u8]| {
+            let bytes = bytes.to_vec();
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.tree().get("d/f.bin") == Some(&Entry::File(Arc::new(bytes.clone())))
+            })
+        };
+        assert!(
+            landed(b"first"),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+        std::fs::write(mnt.join("d/f.bin"), b"second, and longer").unwrap();
+        assert!(
+            landed(b"second, and longer"),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+
+        let uid = drive.lookup("d/f.bin").unwrap();
+        daemon.client.answer_reads_one_revision_behind(&uid, 4);
+        let path = mnt.join("d").to_string_lossy().into_owned();
+        let refresh = Request::Refresh {
+            scope: RefreshScope::Dir { path: path.clone() },
+        };
+        assert!(matches!(daemon.request(&refresh), Ok(Response::Ok { .. })));
+        let Ok(Response::Entries { entries }) = daemon.request(&Request::ListDir { path }) else {
+            panic!("the daemon did not list d");
+        };
+        let sizes: Vec<_> = entries
+            .iter()
+            .map(|entry| (entry.name.as_str(), entry.size))
+            .collect();
+        assert_eq!(sizes, [("f.bin", 18)]);
+        assert_eq!(
+            std::fs::read(mnt.join("d/f.bin")).unwrap(),
+            b"second, and longer"
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_folder_whose_mkdir_is_queued_lists_after_a_refresh() {
         // Once its listing was dropped, the folder was asked of Drive by its
         // stand-in, and every listing and lookup in it failed with EIO until
