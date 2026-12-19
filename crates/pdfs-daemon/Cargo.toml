@@ -16,3 +16,6 @@ pdfs-fuse.workspace = true
 tokio.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+keyring-core.workspace = true

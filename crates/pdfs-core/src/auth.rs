@@ -218,18 +218,29 @@ fn with_keyring<T>(op: impl Fn(&Entry) -> keyring_core::Result<T>) -> Result<T> 
     Ok(keyring().with_entry(KEYRING_USER, op)?)
 }
 
+/// How long a keyring call waits for the user to answer the unlock prompt
+/// before it fails as locked. Long enough to type a password.
+#[cfg(not(test))]
+const KEYRING_PROMPT_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// The process's keyring, connected on first use.
 ///
 /// One connection for the whole process; when the Secret Service fails it
 /// (a restarted provider forgets the session, `docs/BUGS.md` B285), the call
 /// reconnects and is made once more. A changed session replaces its item
 /// instead of editing it (B291). Both live in `proton-auth-rs`.
+///
+/// A locked keyring is unlocked with a prompt that gives up after
+/// [`KEYRING_PROMPT_TIMEOUT`]. Without it, the prompt waited for an answer as
+/// long as the process ran, and a daemon that found the keyring locked never
+/// started, or never exited (B341).
 fn keyring() -> &'static KeyringStore {
     static STORE: std::sync::OnceLock<KeyringStore> = std::sync::OnceLock::new();
     STORE.get_or_init(|| {
         #[cfg(not(test))]
         {
             KeyringStore::new(crate::config::keyring_service())
+                .prompt_timeout(KEYRING_PROMPT_TIMEOUT)
         }
         #[cfg(test)]
         {

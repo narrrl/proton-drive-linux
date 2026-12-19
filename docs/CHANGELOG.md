@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A locked keyring no longer hangs the daemon.** With the login keyring locked, the unlock
+  prompt waited for an answer forever, and the daemon never started, or never exited. It now
+  gives up after 60 seconds and reports the keyring as locked (B341).
 - **A file renamed while it uploads keeps its new name.** A rename made just as the file's
   upload reached Drive could be undone by the next listing of the folder. A write to the new
   name then made a new file, kept as a conflict copy (B337).
