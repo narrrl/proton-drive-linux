@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B337](#b337--a-file-renamed-as-its-upload-lands-can-get-its-old-name-back) | A file renamed as its upload lands can get its old name back |
 | [B334](#b334--a-refresh-right-after-an-upload-can-show-the-file-at-its-old-size) | A refresh right after an upload can show the file at its old size |
 | [B333](#b333--a-create-retried-before-drive-lists-its-node-lands-twice-or-as-a-conflict-copy) | A create retried before Drive lists its node lands twice, or as a conflict copy |
 | [B332](#b332--a-new-file-under-a-name-a-lost-create-was-sent-as-lands-as-a-conflict-copy) | A new file under a name a lost create was sent as lands as a conflict copy |
@@ -438,6 +439,42 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B337 — A file renamed as its upload lands can get its old name back
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-18, looping the simulation `one_client_on_a_slow_link` (profile
+`one-client-wifi`, seed 7) with B329 to B333 fixed. About one run in 1,200 failed the no-loss
+check: `b.txt` on Drive kept the old content, and the new one was in a conflict copy.
+**Where:** `Drain::queue_rename_authorized` in `crates/pdfs-vfs/src/drain/enqueue.rs`
+
+**Repro:** Write `d`, and while its upload is on the wire, `mv d b.txt` over an older `b.txt`.
+The upload lands a few milliseconds after the rename is queued. The folder is listed again after
+the rename has landed, and a write to `b.txt` then makes a new file, kept as a conflict copy.
+
+**Cause.** A queued rename put its op in the queue first, and moved the node in the tree after,
+under the tree's lock. An upload that landed in between held the lock, saw the rename queued, and
+kept the name the tree still had as the user's (`Drain::place_landed`, B146, B172): the old one.
+It wrote that name to the node's row when it let the lock go, and that write could reach the
+database after the rename had written the new name. The row then had the old name while the
+rename was queued, and after it landed. A listing of the folder lays what the queue held when it
+began over Drive's answer (B166). Drive had the new name, but the listing took the row's, and
+put the file back under `d`. `b.txt` was then not found, and the next write to it made a new
+file, which Drive refused under that name and kept as a conflict copy.
+
+**Fix.** The rename op is queued under the same guard that moves the node in the tree, so whoever
+holds the lock sees both or neither.
+
+**Verified:** `standalone::tests::a_queued_rename_is_queued_and_in_the_tree_at_once` holds the
+tree's lock while a rename is queued over a queued one, and compares the queued name with the
+tree's. Without the fix the queue has `b.txt` while the tree still has `c` (fails every run);
+with it they agree (5 of 5 runs). In the loop that found it, a write put the old name over a
+queued rename about once in 44 runs before the fix, and 6 times in 2,585 runs after it. Four of
+those 6 came from a landing and two from folder sizes (`apply_size_upgrade`). Each had read the
+tree before the rename and reached the database after the rename was queued, which is issue #320
+and not this window. One run failed for it.
+
+---
 
 ### B334 — A refresh right after an upload can show the file at its old size
 
