@@ -32,7 +32,8 @@ use proton_drive_rs::{
 use sha1::{Digest, Sha1};
 
 use crate::{
-    DriveApi, NodeOutcomes, OutcomeStream, RevisionRead, RevisionUpload, digest::hex_lower,
+    DriveApi, NodeOutcomes, OutcomeStream, RevisionRead, RevisionUpload, SealedUpload,
+    digest::hex_lower,
 };
 
 /// What the media type of every document starts with.
@@ -364,7 +365,7 @@ impl DriveApi for Documents {
         intended_size: i64,
         thumbnails: Vec<Thumbnail>,
         last_modification_time: Option<i64>,
-    ) -> Result<()> {
+    ) -> Result<SealedUpload> {
         self.refuse_document(file_uid).await?;
         self.inner
             .upload_new_revision_from_dyn(

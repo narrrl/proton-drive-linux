@@ -19,6 +19,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A saved file keeps its new size when Drive is slow to show it.** Right after a file's new
+  version reached Drive, Drive could still answer with the version before, and the file could
+  show the old size until the folder was listed again. The client now knows which version it
+  saved and waits for Drive to show it (B340).
 - **A file moved out of a folder stays moved.** A move that reached Drive while the folder it
   left was being listed could be undone by that listing: the file was back under its old name and
   not found under the new one (B339).
