@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A restart during a sync no longer shows a sync error.** A synced folder whose pass the daemon
+  stopped in the middle, for a restart or a shutdown, showed "sync error" until its next pass
+  ended. It now shows "waiting to resume sync" (B336).
 - **Refresh shows changes at once.** Refreshing a folder, from `pdfs refresh` or the app, left
   sizes and versions the system already knew for up to 30 seconds. A restored version showed the
   same delay, and could show the version it replaced until then (B335).

@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B336](#b336--a-restart-during-a-sync-pass-showed-the-folder-as-a-sync-error) | A restart during a sync pass showed the folder as a sync error |
 | [B335](#b335--a-refresh-and-a-restore-left-the-kernel-showing-the-old-file-for-up-to-30-s) | A refresh and a restore left the kernel showing the old file for up to 30 s |
 | [B334](#b334--a-refresh-right-after-an-upload-can-show-the-file-at-its-old-size) | A refresh right after an upload can show the file at its old size |
 | [B333](#b333--a-create-retried-before-drive-lists-its-node-lands-twice-or-as-a-conflict-copy) | A create retried before Drive lists its node lands twice, or as a conflict copy |
@@ -439,6 +440,29 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B336 — A restart during a sync pass showed the folder as a sync error
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-19, in the account run before 4.4.1. A restart case stopped the daemon while a
+mirror pass was uploading an 8 MiB file. The shutdown waited its 10 s for the pass and went on
+without it, and the next start logged `sync: folders left syncing by the last run set to error`.
+The run took the folder's `error` for a failed pass and stopped.
+**Where:** `Db::sync_folders_reset_syncing` in `crates/pdfs-store/src/db/sync.rs`, called when
+the engine starts in `crates/pdfs-sync/src/mirror/engine.rs`
+
+**Cause.** B294 made the engine move a folder left in `syncing` out of that state when it starts,
+since its next pass can be hours away. It chose `error`. A pass cut short by a restart, or by a
+shutdown that did not wait for it, has not failed: the next pass carries on from where it
+stopped. Until then the app showed "sync error", the folder counted as one that needs attention,
+and `pdfs diagnose` warned about it. A real error in the next pass did not notify either, as the
+folder was already in `error`.
+
+**Fix.** The engine sets such a folder to `interrupted`. The app shows "waiting to resume sync",
+and the folder does not count as needing attention. It is not `idle`, so a switch to on-demand
+still waits for a pass that finishes.
+
+---
 
 ### B335 — A refresh and a restore left the kernel showing the old file for up to 30 s
 

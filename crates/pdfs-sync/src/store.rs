@@ -262,7 +262,10 @@ mod tests {
         store.sync_folder_set_state(id, "syncing", 9).unwrap();
         assert_eq!(store.sync_folders_reset_syncing().unwrap(), 1);
         let folder = store.sync_folder_get(id).unwrap().unwrap();
-        assert_eq!((folder.state.as_str(), folder.last_sync), ("error", 9));
+        assert_eq!(
+            (folder.state.as_str(), folder.last_sync),
+            ("interrupted", 9)
+        );
 
         for rel in ["a.txt", "d", "d/b.txt"] {
             store.sync_entry_upsert(id, &entry(rel)).unwrap();
