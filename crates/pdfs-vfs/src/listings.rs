@@ -23,7 +23,7 @@ use proton_drive_rs::proton_sdk::ids::NodeUid;
 use proton_drive_rs::{Node, NodeKind};
 use tracing::{error, warn};
 
-use crate::nodes::{apply_pending_sizes, node_visible, overlay_queued};
+use crate::nodes::{node_visible, overlay_queued};
 use crate::writes::WriteState;
 
 /// How many files one exact-size fetch asks Drive about at once.
@@ -126,21 +126,9 @@ impl<H: ListingsHost> Listings<H> {
         }
     }
 
-    /// Re-apply the optimistic size of any queued write to `nodes`.
-    ///
-    /// A node from Drive, or from its DB row, carries the size of the revision
-    /// Drive holds, which for a file with a write still queued is the size
-    /// before it, often 0 for a file created moments ago. A file that stats as
-    /// 0 bytes is one the kernel never reads (`docs/BUGS.md` B11).
-    ///
-    /// A file whose revision this mount sealed moments ago is first given that
-    /// revision, if Drive still lists the one before (B334).
+    /// Lay what this mount knows over a listing ([`WriteState::stamp_listed`]).
     pub fn stamp_pending_sizes(&self, nodes: &mut [Node]) {
-        self.writes.lay_sealed_over(nodes);
-        let sizes = self.writes.queued_sizes();
-        if !sizes.is_empty() {
-            apply_pending_sizes(nodes, &sizes);
-        }
+        self.writes.stamp_listed(nodes);
     }
 
     /// Ask Drive for `folder`'s children. For a folder of the account's own

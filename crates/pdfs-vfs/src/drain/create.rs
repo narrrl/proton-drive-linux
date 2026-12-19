@@ -22,7 +22,6 @@ use super::{
     held_by_queued_change, holds_bytes, is_already_exists, is_gone, is_local_uid_str,
     keeps_landed_upload, now_millis, placed_in, staged_sha1,
 };
-use crate::nodes::apply_pending_sizes;
 use crate::open::PendingRevision;
 
 type DrainResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -823,12 +822,8 @@ impl<H: DrainHost> Drain<'_, H> {
         }
     }
 
-    /// Re-apply the optimistic size of any queued write to `nodes`
-    /// (`Listings::stamp_pending_sizes`).
+    /// Lay what this mount knows over `nodes` ([`WriteState::stamp_listed`]).
     pub fn stamp_pending_sizes(&self, nodes: &mut [Node]) {
-        let sizes = self.writes.queued_sizes();
-        if !sizes.is_empty() {
-            apply_pending_sizes(nodes, &sizes);
-        }
+        self.writes.stamp_listed(nodes);
     }
 }

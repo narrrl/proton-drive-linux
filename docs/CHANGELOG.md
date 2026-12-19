@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **Refresh shows changes at once.** Refreshing a folder, from `pdfs refresh` or the app, left
+  sizes and versions the system already knew for up to 30 seconds. A restored version showed the
+  same delay, and could show the version it replaced until then (B335).
 - **A file refreshed right after it was saved keeps its new size.** A refresh of the folder less
   than a second after a file's new version reached Drive could show the file at the old version's
   size, empty for a new file, until the folder was listed again (B334).

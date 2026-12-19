@@ -107,6 +107,21 @@ impl WriteState {
         );
     }
 
+    /// Lay what this mount knows and Drive may not list yet over `nodes`: a
+    /// revision sealed moments ago ([`WriteState::lay_sealed_over`], B334), then
+    /// the size of a queued write. A node from Drive, or from its DB row,
+    /// carries the size of the revision Drive holds, which for a file with a
+    /// write still queued is the size before it, often 0 for a file created
+    /// moments ago. A file that stats as 0 bytes is one the kernel never reads
+    /// (`docs/BUGS.md` B11).
+    pub fn stamp_listed(&self, nodes: &mut [Node]) {
+        self.lay_sealed_over(nodes);
+        let sizes = self.queued_sizes();
+        if !sizes.is_empty() {
+            crate::nodes::apply_pending_sizes(nodes, &sizes);
+        }
+    }
+
     /// Stop laying the revision this mount sealed over listings of `uid`: its
     /// content was replaced another way, as by a restore.
     pub fn forget_sealed(&self, uid: &NodeUid) {
@@ -115,9 +130,10 @@ impl WriteState {
 
     /// Put the revision this mount sealed over a listed file that still shows
     /// the revision it replaced, or none, within [`SEALED_LISTING_WAIT`] of
-    /// sealing it. A file listed at the sealed revision, or at one this mount
-    /// does not know (another device's), is left as listed, and forgotten
-    /// here.
+    /// sealing it. A file listed at the sealed revision is left as listed,
+    /// and the note kept: Drive can answer the next listing with the older
+    /// revision again. A file listed at a revision this mount does not know
+    /// (another device's) is left as listed, and forgotten here.
     pub fn lay_sealed_over(&self, nodes: &mut [Node]) {
         let mut sealed = self.sealed.lock();
         if sealed.is_empty() {
@@ -132,6 +148,9 @@ impl WriteState {
                 continue;
             }
             let listed = node_revision_id(node);
+            if listed.is_some() && listed == node_revision_id(&ours.node) {
+                continue;
+            }
             if listed.is_none() || listed == ours.replaced {
                 node.kind = ours.node.kind.clone();
                 node.modification_time = ours.node.modification_time;
@@ -393,12 +412,14 @@ mod tests {
     }
 
     #[test]
-    fn a_listing_that_caught_up_forgets_the_sealed_revision() {
+    fn a_listing_behind_one_that_caught_up_still_gets_the_sealed_revision() {
         let writes = WriteState::new();
         writes.note_sealed(&file_at("f", Some("r2"), 18), Some("r1".into()));
-        let mut nodes = vec![file_at("f", Some("r2"), 18)];
-        writes.lay_sealed_over(&mut nodes);
-        assert!(writes.sealed.lock().is_empty());
+        let mut caught_up = vec![file_at("f", Some("r2"), 18)];
+        writes.lay_sealed_over(&mut caught_up);
+        let mut behind = vec![file_at("f", Some("r1"), 5)];
+        writes.lay_sealed_over(&mut behind);
+        assert_eq!(listed_size(&behind[0]), Some(18));
     }
 
     /// An event feed carries no revision id, so the only thing that tells a
