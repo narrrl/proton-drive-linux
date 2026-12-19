@@ -232,13 +232,14 @@ pub fn run(core: Syncer, rx: Receiver<SyncMsg>) {
     let health = core.engine.clone();
     let _running = Running::start(&health);
     // No pass runs before this thread starts one, so a folder in `syncing` was
-    // left there by a daemon that was killed mid-pass. It would read as busy
-    // until its next pass ends, which on a large folder is hours away.
+    // left there by a daemon that stopped mid-pass. It would read as busy
+    // until its next pass ends, which on a large folder is hours away. Not an
+    // error: a shutdown that waited out its limit leaves one there too (B336).
     match core.store.sync_folders_reset_syncing() {
         Ok(0) => {}
         Ok(n) => info!(
             folders = n,
-            "sync: folders left syncing by the last run set to error"
+            "sync: folders left syncing by the last run set to interrupted"
         ),
         Err(e) => warn!(error = ?e, "sync: cannot reset folders left syncing"),
     }

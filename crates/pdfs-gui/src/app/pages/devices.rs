@@ -651,6 +651,8 @@ fn never_synced(folder: &SyncFolderInfo) -> bool {
 pub(crate) fn sync_state_label(state: &str, never_synced: bool) -> String {
     match state {
         "syncing" => gettext("syncing…"),
+        // A pass a restart cut short; the next one carries on (B336).
+        "interrupted" => gettext("waiting to resume sync"),
         "error" => gettext("sync error"),
         "conflict" => gettext("needs attention"),
         _ if never_synced => gettext("waiting for first sync"),
@@ -1404,6 +1406,19 @@ mod tests {
             ..new
         };
         assert_eq!(this_computer_subtitle(&[on_demand]), "1 folder backed up");
+    }
+
+    /// A pass a restart cut short has not failed (`docs/BUGS.md` B336).
+    #[test]
+    fn an_interrupted_pass_is_not_a_sync_error() {
+        assert_eq!(
+            sync_state_label("interrupted", false),
+            "waiting to resume sync"
+        );
+        assert_eq!(
+            this_computer_subtitle(&[folder("interrupted")]),
+            "1 folder backed up"
+        );
     }
 
     #[test]

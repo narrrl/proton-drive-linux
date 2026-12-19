@@ -1247,7 +1247,7 @@ pub struct SyncFolderInfo {
     /// heading there — the request was accepted, not rejected.
     #[serde(default)]
     pub pending_mode: Option<String>,
-    /// `idle` | `syncing` | `error` | `conflict`.
+    /// `idle` | `syncing` | `interrupted` | `error` | `conflict`.
     pub state: String,
     /// Last successful sync, epoch seconds; `0` if never.
     pub last_sync: i64,

@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: proton-drive-linux 2.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/narrrl/proton-drive-linux/issues\n"
-"POT-Creation-Date: 2026-12-18 18:56+0100\n"
+"POT-Creation-Date: 2026-12-19 04:48+0100\n"
 "PO-Revision-Date: 2026-09-23 12:00+0200\n"
 "Last-Translator: Proton Drive for Linux contributors\n"
 "Language-Team: Spanish\n"
@@ -258,21 +258,21 @@ msgstr ""
 #: crates/pdfs-gui/src/app/pages/browser.rs:2030
 #: crates/pdfs-gui/src/app/pages/browser.rs:2152
 #: crates/pdfs-gui/src/app/pages/browser.rs:2653
-#: crates/pdfs-gui/src/app/pages/devices.rs:839
-#: crates/pdfs-gui/src/app/pages/devices.rs:1005
-#: crates/pdfs-gui/src/app/pages/devices.rs:1077
-#: crates/pdfs-gui/src/app/pages/devices.rs:1129
-#: crates/pdfs-gui/src/app/pages/devices.rs:1173
-#: crates/pdfs-gui/src/app/pages/devices.rs:1213
-#: crates/pdfs-gui/src/app/pages/devices.rs:1276
+#: crates/pdfs-gui/src/app/pages/devices.rs:841
+#: crates/pdfs-gui/src/app/pages/devices.rs:1007
+#: crates/pdfs-gui/src/app/pages/devices.rs:1079
+#: crates/pdfs-gui/src/app/pages/devices.rs:1131
+#: crates/pdfs-gui/src/app/pages/devices.rs:1175
+#: crates/pdfs-gui/src/app/pages/devices.rs:1215
+#: crates/pdfs-gui/src/app/pages/devices.rs:1278
 #: crates/pdfs-gui/src/app/pages/locations.rs:941
 #: crates/pdfs-gui/src/app/pages/locations.rs:1156
 #: crates/pdfs-gui/src/app/pages/locations.rs:1653
 #: crates/pdfs-gui/src/app/pages/locations.rs:1697
 #: crates/pdfs-gui/src/app/pages/locations.rs:1747
-#: crates/pdfs-gui/src/app/pages/login.rs:585
-#: crates/pdfs-gui/src/app/pages/login.rs:699
-#: crates/pdfs-gui/src/app/pages/login.rs:745
+#: crates/pdfs-gui/src/app/pages/login.rs:586
+#: crates/pdfs-gui/src/app/pages/login.rs:700
+#: crates/pdfs-gui/src/app/pages/login.rs:746
 #: crates/pdfs-gui/src/app/pages/photos.rs:1109
 #: crates/pdfs-gui/src/app/pages/photos.rs:3117
 #: crates/pdfs-gui/src/app/pages/preferences_apps.rs:588
@@ -377,7 +377,7 @@ msgstr "Restablecer el tamaño de las miniaturas"
 #: crates/pdfs-gui/src/app/pages/albums.rs:322
 #: crates/pdfs-gui/src/app/pages/browser.rs:2009
 #: crates/pdfs-gui/src/app/pages/browser.rs:2031
-#: crates/pdfs-gui/src/app/pages/devices.rs:1078
+#: crates/pdfs-gui/src/app/pages/devices.rs:1080
 #: crates/pdfs-gui/src/app/widgets/details.rs:161
 msgid "Rename"
 msgstr "Renombrar"
@@ -447,7 +447,7 @@ msgid "Copy Image"
 msgstr "Copiar imagen"
 
 #: crates/pdfs-gui/src/app/main.rs:1680
-#: crates/pdfs-gui/src/app/pages/login.rs:882
+#: crates/pdfs-gui/src/app/pages/login.rs:883
 #: crates/pdfs-gui/src/app/pages/shared.rs:1135
 #: crates/pdfs-gui/src/app/pages/status.rs:993
 msgid "Close"
@@ -603,7 +603,7 @@ msgstr "Nada del registro reciente coincide con este filtro."
 #: crates/pdfs-gui/src/app/pages/devices.rs:114
 #: crates/pdfs-gui/src/app/pages/locations.rs:194
 #: crates/pdfs-gui/src/app/pages/locations.rs:778
-#: crates/pdfs-gui/src/app/pages/login.rs:131
+#: crates/pdfs-gui/src/app/pages/login.rs:132
 #: crates/pdfs-gui/src/app/pages/photos.rs:604
 #: crates/pdfs-gui/src/app/pages/shared.rs:183
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:94
@@ -815,7 +815,7 @@ msgid "Couldn't add a sync folder"
 msgstr "No se pudo añadir una carpeta sincronizada"
 
 #: crates/pdfs-gui/src/app/pages/activity_text.rs:58
-#: crates/pdfs-gui/src/app/pages/devices.rs:874
+#: crates/pdfs-gui/src/app/pages/devices.rs:876
 msgid "Couldn't restore folders"
 msgstr "No se pudieron restaurar las carpetas"
 
@@ -1404,12 +1404,12 @@ msgstr "No se pudieron cargar los álbumes"
 #: crates/pdfs-gui/src/app/pages/browser.rs:1986
 #: crates/pdfs-gui/src/app/pages/browser.rs:2613
 #: crates/pdfs-gui/src/app/pages/browser.rs:2933
-#: crates/pdfs-gui/src/app/pages/devices.rs:742
-#: crates/pdfs-gui/src/app/pages/devices.rs:782
-#: crates/pdfs-gui/src/app/pages/devices.rs:935
-#: crates/pdfs-gui/src/app/pages/devices.rs:1252
-#: crates/pdfs-gui/src/app/pages/devices.rs:1313
-#: crates/pdfs-gui/src/app/pages/devices.rs:1342
+#: crates/pdfs-gui/src/app/pages/devices.rs:744
+#: crates/pdfs-gui/src/app/pages/devices.rs:784
+#: crates/pdfs-gui/src/app/pages/devices.rs:937
+#: crates/pdfs-gui/src/app/pages/devices.rs:1254
+#: crates/pdfs-gui/src/app/pages/devices.rs:1315
+#: crates/pdfs-gui/src/app/pages/devices.rs:1344
 #: crates/pdfs-gui/src/app/pages/duplicates.rs:221
 #: crates/pdfs-gui/src/app/pages/locations.rs:589
 #: crates/pdfs-gui/src/app/pages/locations.rs:884
@@ -2052,7 +2052,7 @@ msgid "{status}. {message}"
 msgstr "{status}. {message}"
 
 #: crates/pdfs-gui/src/app/pages/browser.rs:2013
-#: crates/pdfs-gui/src/app/pages/devices.rs:1071
+#: crates/pdfs-gui/src/app/pages/devices.rs:1073
 msgid "New name"
 msgstr "Nombre nuevo"
 
@@ -2077,7 +2077,7 @@ msgstr "Elija la carpeta de destino."
 
 #: crates/pdfs-gui/src/app/pages/browser.rs:2102
 #: crates/pdfs-gui/src/app/pages/browser.rs:2107
-#: crates/pdfs-gui/src/app/pages/devices.rs:1277
+#: crates/pdfs-gui/src/app/pages/devices.rs:1279
 msgid "Move Here"
 msgstr "Mover aquí"
 
@@ -2434,69 +2434,73 @@ msgstr[1] "{folders} · {n} requieren atención"
 msgid "syncing…"
 msgstr "sincronizando…"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:654
+#: crates/pdfs-gui/src/app/pages/devices.rs:655
+msgid "waiting to resume sync"
+msgstr "esperando para reanudar la sincronización"
+
+#: crates/pdfs-gui/src/app/pages/devices.rs:656
 msgid "sync error"
 msgstr "error de sincronización"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:655
+#: crates/pdfs-gui/src/app/pages/devices.rs:657
 msgid "needs attention"
 msgstr "requiere atención"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:656
+#: crates/pdfs-gui/src/app/pages/devices.rs:658
 msgid "waiting for first sync"
 msgstr "esperando la primera sincronización"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:657
+#: crates/pdfs-gui/src/app/pages/devices.rs:659
 msgid "up to date"
 msgstr "actualizado"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:667
+#: crates/pdfs-gui/src/app/pages/devices.rs:669
 msgid "checking for changes…"
 msgstr "buscando cambios…"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:673
+#: crates/pdfs-gui/src/app/pages/devices.rs:675
 #, rust-format
 msgid "checking for changes — {n} item checked"
 msgid_plural "checking for changes — {n} items checked"
 msgstr[0] "buscando cambios: {n} elemento revisado"
 msgstr[1] "buscando cambios: {n} elementos revisados"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:680
+#: crates/pdfs-gui/src/app/pages/devices.rs:682
 #, rust-format
 msgid "checking for changes — {done} of {total}"
 msgstr "buscando cambios: {done} de {total}"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:692
+#: crates/pdfs-gui/src/app/pages/devices.rs:694
 #, rust-format
 msgid "syncing {done} of {total}"
 msgstr "sincronizando {done} de {total}"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:698
+#: crates/pdfs-gui/src/app/pages/devices.rs:700
 #, rust-format
 msgid "syncing {file} — {done} of {total}"
 msgstr "sincronizando {file}: {done} de {total}"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:710
+#: crates/pdfs-gui/src/app/pages/devices.rs:712
 msgid "Add Folder to Sync"
 msgstr "Añadir carpeta para sincronizar"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:734
+#: crates/pdfs-gui/src/app/pages/devices.rs:736
 #: crates/pdfs-gui/src/app/pages/locations.rs:1675
 #: crates/pdfs-gui/src/app/pages/locations.rs:1802
 msgid "Syncing folder…"
 msgstr "Sincronizando la carpeta…"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:737
-#: crates/pdfs-gui/src/app/pages/devices.rs:741
+#: crates/pdfs-gui/src/app/pages/devices.rs:739
+#: crates/pdfs-gui/src/app/pages/devices.rs:743
 msgid "Couldn't add folder"
 msgstr "No se pudo añadir la carpeta"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:775
-#: crates/pdfs-gui/src/app/pages/devices.rs:781
+#: crates/pdfs-gui/src/app/pages/devices.rs:777
+#: crates/pdfs-gui/src/app/pages/devices.rs:783
 msgid "Couldn't list folders to restore"
 msgstr "No se pudieron listar las carpetas para restaurar"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:807
+#: crates/pdfs-gui/src/app/pages/devices.rs:809
 msgid ""
 "Tick the folders to sync to this machine, and adjust where each one should "
 "live."
@@ -2504,19 +2508,19 @@ msgstr ""
 "Marque las carpetas que sincronizar con esta máquina y ajuste dónde debe "
 "estar cada una."
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:833
+#: crates/pdfs-gui/src/app/pages/devices.rs:835
 msgid "Restore Folders"
 msgstr "Restaurar carpetas"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:840
+#: crates/pdfs-gui/src/app/pages/devices.rs:842
 msgid "Restore"
 msgstr "Restaurar"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:873
+#: crates/pdfs-gui/src/app/pages/devices.rs:875
 msgid "Restoring folders…"
 msgstr "Restaurando carpetas…"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:885
+#: crates/pdfs-gui/src/app/pages/devices.rs:887
 #, rust-format
 msgid ""
 "These folders are backed up from “{name}”. Restored folders keep syncing "
@@ -2525,36 +2529,36 @@ msgstr ""
 "Estas carpetas tienen copia de seguridad desde “{name}”. Las carpetas "
 "restauradas siguen sincronizándose con la copia de ese equipo."
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:888
+#: crates/pdfs-gui/src/app/pages/devices.rs:890
 msgid "These folders are backed up under this computer in Proton Drive."
 msgstr ""
 "Estas carpetas tienen copia de seguridad bajo este equipo en Proton Drive."
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:897
+#: crates/pdfs-gui/src/app/pages/devices.rs:899
 #, rust-format
 msgid "Nothing to restore — “{name}”'s folders are all synced here."
 msgstr ""
 "Nada que restaurar: todas las carpetas de “{name}” ya se sincronizan aquí."
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:900
+#: crates/pdfs-gui/src/app/pages/devices.rs:902
 msgid "Nothing to restore — this computer's folders are all synced here."
 msgstr ""
 "Nada que restaurar: todas las carpetas de este equipo ya se sincronizan aquí."
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:924
+#: crates/pdfs-gui/src/app/pages/devices.rs:926
 msgid "Folder will switch to online only"
 msgstr "La carpeta pasará a solo en línea"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:926
+#: crates/pdfs-gui/src/app/pages/devices.rs:928
 msgid "Folder will download and stay synced"
 msgstr "La carpeta se descargará y permanecerá sincronizada"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:930
-#: crates/pdfs-gui/src/app/pages/devices.rs:934
+#: crates/pdfs-gui/src/app/pages/devices.rs:932
+#: crates/pdfs-gui/src/app/pages/devices.rs:936
 msgid "Couldn't change mode"
 msgstr "No se pudo cambiar el modo"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:971
+#: crates/pdfs-gui/src/app/pages/devices.rs:973
 #, rust-format
 msgid ""
 "Stop syncing “{path}”? Both the local files and the folder in My files are "
@@ -2563,7 +2567,7 @@ msgstr ""
 "¿Dejar de sincronizar “{path}”? Se conservan tanto los archivos locales como "
 "la carpeta en Mis archivos."
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:977
+#: crates/pdfs-gui/src/app/pages/devices.rs:979
 #, rust-format
 msgid ""
 "Stop syncing “{path}”?\n"
@@ -2580,7 +2584,7 @@ msgstr ""
 "Para conservar una copia local, cancele, cambie la carpeta a Sincronizada y "
 "espere a que termine la descarga antes de quitarla."
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:983
+#: crates/pdfs-gui/src/app/pages/devices.rs:985
 #, rust-format
 msgid ""
 "Stop syncing “{path}”?\n"
@@ -2593,87 +2597,87 @@ msgstr ""
 "Los archivos locales permanecen en este disco y simplemente dejan de "
 "sincronizarse. Elija si quiere eliminar también la copia en Proton Drive."
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:988
-#: crates/pdfs-gui/src/app/pages/devices.rs:1019
+#: crates/pdfs-gui/src/app/pages/devices.rs:990
+#: crates/pdfs-gui/src/app/pages/devices.rs:1021
 msgid "Stop Syncing Folder?"
 msgstr "¿Dejar de sincronizar la carpeta?"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:993
+#: crates/pdfs-gui/src/app/pages/devices.rs:995
 msgid "Also delete from Proton Drive"
 msgstr "Eliminar también de Proton Drive"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:995
+#: crates/pdfs-gui/src/app/pages/devices.rs:997
 msgid "Deletes the only copy of these files."
 msgstr "Elimina la única copia de estos archivos."
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:997
+#: crates/pdfs-gui/src/app/pages/devices.rs:999
 msgid "The local copy is unaffected."
 msgstr "La copia local no se ve afectada."
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1006
-#: crates/pdfs-gui/src/app/pages/devices.rs:1026
+#: crates/pdfs-gui/src/app/pages/devices.rs:1008
+#: crates/pdfs-gui/src/app/pages/devices.rs:1028
 msgid "Stop Syncing"
 msgstr "Dejar de sincronizar"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1017
+#: crates/pdfs-gui/src/app/pages/devices.rs:1019
 msgid "Stop Syncing and Delete Folder?"
 msgstr "¿Dejar de sincronizar y eliminar la carpeta?"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1024
+#: crates/pdfs-gui/src/app/pages/devices.rs:1026
 msgid "Stop Syncing and Delete"
 msgstr "Dejar de sincronizar y eliminar"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1039
+#: crates/pdfs-gui/src/app/pages/devices.rs:1041
 msgid "Stopped syncing and moved the folder in Proton Drive to the trash"
 msgstr ""
 "Se dejó de sincronizar y la carpeta de Proton Drive se movió a la papelera"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1040
+#: crates/pdfs-gui/src/app/pages/devices.rs:1042
 msgid "Couldn't stop syncing and delete the folder"
 msgstr "No se pudo dejar de sincronizar ni eliminar la carpeta"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1044
+#: crates/pdfs-gui/src/app/pages/devices.rs:1046
 msgid "Stopped syncing folder"
 msgstr "Se dejó de sincronizar la carpeta"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1045
+#: crates/pdfs-gui/src/app/pages/devices.rs:1047
 msgid "Couldn't stop syncing the folder"
 msgstr "No se pudo dejar de sincronizar la carpeta"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1065
+#: crates/pdfs-gui/src/app/pages/devices.rs:1067
 msgid "Rename Computer"
 msgstr "Renombrar equipo"
 
 #. Translators: {name} is the computer's current name.
-#: crates/pdfs-gui/src/app/pages/devices.rs:1067
+#: crates/pdfs-gui/src/app/pages/devices.rs:1069
 #, rust-format
 msgid "Rename “{name}”."
 msgstr "Renombrar “{name}”."
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1092
-#: crates/pdfs-gui/src/app/pages/devices.rs:1104
+#: crates/pdfs-gui/src/app/pages/devices.rs:1094
+#: crates/pdfs-gui/src/app/pages/devices.rs:1106
 msgid "Couldn't rename the computer"
 msgstr "No se pudo renombrar el equipo"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1093
+#: crates/pdfs-gui/src/app/pages/devices.rs:1095
 msgid "A name is required."
 msgstr "Se necesita un nombre."
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1103
+#: crates/pdfs-gui/src/app/pages/devices.rs:1105
 msgid "Computer renamed"
 msgstr "Equipo renombrado"
 
 #. Translators: {name} is the computer's name, which the user must type.
-#: crates/pdfs-gui/src/app/pages/devices.rs:1116
+#: crates/pdfs-gui/src/app/pages/devices.rs:1118
 #, rust-format
 msgid "Type “{name}” to confirm"
 msgstr "Escriba “{name}” para confirmar"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1121
+#: crates/pdfs-gui/src/app/pages/devices.rs:1123
 msgid "Remove Computer?"
 msgstr "¿Quitar el equipo?"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1124
+#: crates/pdfs-gui/src/app/pages/devices.rs:1126
 #, rust-format
 msgid ""
 "Remove “{name}” from this account?\n"
@@ -2687,7 +2691,7 @@ msgstr ""
 "Todo lo que respaldó en Proton Drive se eliminará con él. Los archivos de "
 "ese equipo no se tocan, pero esto no se puede deshacer desde aquí."
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1130
+#: crates/pdfs-gui/src/app/pages/devices.rs:1132
 #: crates/pdfs-gui/src/app/pages/preferences_apps.rs:473
 #: crates/pdfs-gui/src/app/pages/preferences_sync.rs:302
 #: crates/pdfs-gui/src/app/pages/shared.rs:1162
@@ -2695,19 +2699,19 @@ msgstr ""
 msgid "Remove"
 msgstr "Quitar"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1147
+#: crates/pdfs-gui/src/app/pages/devices.rs:1149
 msgid "Computer removed"
 msgstr "Equipo quitado"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1148
+#: crates/pdfs-gui/src/app/pages/devices.rs:1150
 msgid "Couldn't remove the computer"
 msgstr "No se pudo quitar el equipo"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1166
+#: crates/pdfs-gui/src/app/pages/devices.rs:1168
 msgid "Continue This Backup Here?"
 msgstr "¿Continuar esta copia de seguridad aquí?"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1169
+#: crates/pdfs-gui/src/app/pages/devices.rs:1171
 #, rust-format
 msgid ""
 "This computer takes over the backup of “{name}”, for example after a "
@@ -2726,25 +2730,25 @@ msgstr ""
 "no se mueven. Después, use “Restaurar en este equipo” para recuperar lo que "
 "“{name}” sincronizaba."
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1174
+#: crates/pdfs-gui/src/app/pages/devices.rs:1176
 msgid "Continue Here"
 msgstr "Continuar aquí"
 
 #. Translators: {name} is the name of the computer whose backup this one took over.
-#: crates/pdfs-gui/src/app/pages/devices.rs:1181
+#: crates/pdfs-gui/src/app/pages/devices.rs:1183
 #, rust-format
 msgid "Now backing up as “{name}”"
 msgstr "Ahora se hace copia de seguridad como “{name}”"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1190
+#: crates/pdfs-gui/src/app/pages/devices.rs:1192
 msgid "Couldn't continue that backup here"
 msgstr "No se pudo continuar esa copia de seguridad aquí"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1206
+#: crates/pdfs-gui/src/app/pages/devices.rs:1208
 msgid "Sync With This Computer?"
 msgstr "¿Sincronizar con este equipo?"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1209
+#: crates/pdfs-gui/src/app/pages/devices.rs:1211
 #, rust-format
 msgid ""
 "This computer and “{name}” keep the same folders in step. A change or a "
@@ -2761,25 +2765,25 @@ msgstr ""
 "Proton Drive. Las carpetas ya sincronizadas aquí se quedan donde están. A "
 "continuación, elija qué carpetas suyas sincronizar aquí."
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1214
+#: crates/pdfs-gui/src/app/pages/devices.rs:1216
 msgid "Sync Here"
 msgstr "Sincronizar aquí"
 
 #. Translators: {name} is the name of the other computer this one now syncs with.
-#: crates/pdfs-gui/src/app/pages/devices.rs:1221
+#: crates/pdfs-gui/src/app/pages/devices.rs:1223
 #, rust-format
 msgid "Now syncing with “{name}”"
 msgstr "Ahora se sincroniza con “{name}”"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1237
+#: crates/pdfs-gui/src/app/pages/devices.rs:1239
 msgid "Couldn't sync with that computer"
 msgstr "No se pudo sincronizar con ese equipo"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1269
+#: crates/pdfs-gui/src/app/pages/devices.rs:1271
 msgid "Move Backup to This Computer?"
 msgstr "¿Mover la copia de seguridad a este equipo?"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1272
+#: crates/pdfs-gui/src/app/pages/devices.rs:1274
 #, rust-format
 msgid ""
 "The folders backed up by “{name}” move into this computer's backup in Proton "
@@ -2796,12 +2800,12 @@ msgstr ""
 "carpetas."
 
 #. Translators: {name} is the name of the computer whose folders moved to this one.
-#: crates/pdfs-gui/src/app/pages/devices.rs:1284
+#: crates/pdfs-gui/src/app/pages/devices.rs:1286
 #, rust-format
 msgid "Moved the backup of “{name}”"
 msgstr "Se movió la copia de seguridad de “{name}”"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1298
+#: crates/pdfs-gui/src/app/pages/devices.rs:1300
 msgid "Couldn't move that backup"
 msgstr "No se pudo mover esa copia de seguridad"
 
@@ -2906,8 +2910,8 @@ msgid "Gallery Options"
 msgstr "Opciones de la galería"
 
 #: crates/pdfs-gui/src/app/pages/drive_galleries.rs:727
-#: crates/pdfs-gui/src/app/pages/login.rs:586
-#: crates/pdfs-gui/src/app/pages/login.rs:639
+#: crates/pdfs-gui/src/app/pages/login.rs:587
+#: crates/pdfs-gui/src/app/pages/login.rs:640
 msgid "Unlock"
 msgstr "Desbloquear"
 
@@ -3744,47 +3748,47 @@ msgstr "en pausa"
 msgid "not available"
 msgstr "no disponible"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:32
+#: crates/pdfs-gui/src/app/pages/login.rs:33
 msgid "This is a third-party application not officially supported by Proton."
 msgstr "Esta es una aplicación de terceros que Proton no admite oficialmente."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:35
+#: crates/pdfs-gui/src/app/pages/login.rs:36
 msgid ""
 "Use your Proton account, or an account on an Axion server under Advanced."
 msgstr ""
 "Use su cuenta de Proton o, en Avanzado, una cuenta en un servidor Axion."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:37
-#: crates/pdfs-gui/src/app/pages/login.rs:77
+#: crates/pdfs-gui/src/app/pages/login.rs:38
+#: crates/pdfs-gui/src/app/pages/login.rs:78
 msgid "Sign in"
 msgstr "Iniciar sesión"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:41
+#: crates/pdfs-gui/src/app/pages/login.rs:42
 msgid "Use your Proton account to connect Drive."
 msgstr "Use su cuenta de Proton para conectar Drive."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:43
+#: crates/pdfs-gui/src/app/pages/login.rs:44
 msgid "Sign in to Proton"
 msgstr "Iniciar sesión en Proton"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:49
+#: crates/pdfs-gui/src/app/pages/login.rs:50
 msgid "Email or username"
 msgstr "Correo electrónico o nombre de usuario"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:52
+#: crates/pdfs-gui/src/app/pages/login.rs:53
 #: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1021
 msgid "Password"
 msgstr "Contraseña"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:58
+#: crates/pdfs-gui/src/app/pages/login.rs:59
 msgid "Server address"
 msgstr "Dirección del servidor"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:62
+#: crates/pdfs-gui/src/app/pages/login.rs:63
 msgid "Advanced"
 msgstr "Avanzado"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:64
+#: crates/pdfs-gui/src/app/pages/login.rs:65
 msgid ""
 "Sign in to an Axion server instead of Proton. Leave the address empty to use "
 "Proton."
@@ -3792,26 +3796,26 @@ msgstr ""
 "Inicie sesión en un servidor Axion en lugar de Proton. Deje la dirección "
 "vacía para usar Proton."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:114
+#: crates/pdfs-gui/src/app/pages/login.rs:115
 msgid "Create account"
 msgstr "Crear cuenta"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:118
+#: crates/pdfs-gui/src/app/pages/login.rs:119
 msgid "Forgot password?"
 msgstr "¿Olvidó la contraseña?"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:129
+#: crates/pdfs-gui/src/app/pages/login.rs:130
 msgid ""
 "Couldn't read your saved sign-in. Unlock the system keyring, then try again."
 msgstr ""
 "No se pudo leer el inicio de sesión guardado. Desbloquee el depósito de "
 "claves y vuelva a intentarlo."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:252
+#: crates/pdfs-gui/src/app/pages/login.rs:253
 msgid "Enter your email and password."
 msgstr "Introduzca su correo electrónico y su contraseña."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:260
+#: crates/pdfs-gui/src/app/pages/login.rs:261
 msgid ""
 "Enter a server address that starts with https:// or http://, or leave it "
 "empty to use Proton."
@@ -3819,25 +3823,25 @@ msgstr ""
 "Introduzca una dirección de servidor que empiece por https:// o http://, o "
 "déjela vacía para usar Proton."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:267
+#: crates/pdfs-gui/src/app/pages/login.rs:268
 msgid "Signing in…"
 msgstr "Iniciando sesión…"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:297
+#: crates/pdfs-gui/src/app/pages/login.rs:298
 msgid "Complete the verification to continue…"
 msgstr "Complete la verificación para continuar…"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:332
+#: crates/pdfs-gui/src/app/pages/login.rs:333
 msgid "login cancelled"
 msgstr "inicio de sesión cancelado"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:396
+#: crates/pdfs-gui/src/app/pages/login.rs:397
 msgid "Too many sign-in attempts. Wait a few minutes and try again."
 msgstr ""
 "Demasiados intentos de inicio de sesión. Espere unos minutos e inténtelo de "
 "nuevo."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:401
+#: crates/pdfs-gui/src/app/pages/login.rs:402
 msgid ""
 "Proton declined this sign-in (code 2028). Wait before trying again. If it "
 "persists, try signing in on the web and mention code 2028 when contacting "
@@ -3847,13 +3851,13 @@ msgstr ""
 "volver a intentarlo. Si el problema persiste, prueba a iniciar sesión en la "
 "web y menciona el código 2028 al contactar con el soporte de Proton."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:407
+#: crates/pdfs-gui/src/app/pages/login.rs:408
 msgid "Couldn't reach Proton. Check your internet connection and try again."
 msgstr ""
 "No se pudo contactar con Proton. Compruebe su conexión a Internet e "
 "inténtelo de nuevo."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:410
+#: crates/pdfs-gui/src/app/pages/login.rs:411
 msgid ""
 "Signed in, but the session couldn't be saved to the system keyring. Make "
 "sure a keyring (GNOME Keyring or KWallet) is running and unlocked."
@@ -3862,20 +3866,20 @@ msgstr ""
 "sistema. Asegúrese de que un depósito de claves (GNOME Keyring o KWallet) "
 "esté en ejecución y desbloqueado."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:413
+#: crates/pdfs-gui/src/app/pages/login.rs:414
 msgid "Sign-in cancelled: no two-factor code was entered."
 msgstr ""
 "Inicio de sesión cancelado: no se introdujo ningún código de dos factores."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:416
+#: crates/pdfs-gui/src/app/pages/login.rs:417
 msgid "Sign-in cancelled: no mailbox password was entered."
 msgstr "Inicio de sesión cancelado: no se introdujo la contraseña del buzón."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:419
+#: crates/pdfs-gui/src/app/pages/login.rs:420
 msgid "That mailbox password didn't unlock your account."
 msgstr "Esa contraseña del buzón no desbloqueó tu cuenta."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:422
+#: crates/pdfs-gui/src/app/pages/login.rs:423
 msgid ""
 "This account's only second factor is a security key, which this app can't "
 "use yet. Add an authenticator app in your Proton account settings, then sign "
@@ -3885,7 +3889,7 @@ msgstr ""
 "aplicación aún no puede usar. Añade una aplicación de autenticación en los "
 "ajustes de tu cuenta de Proton y luego inicia sesión con su código."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:425
+#: crates/pdfs-gui/src/app/pages/login.rs:426
 msgid ""
 "Sign-in cancelled: the verification wasn't completed. Sign in again to get a "
 "new one."
@@ -3894,12 +3898,12 @@ msgstr ""
 "sesión para obtener una nueva."
 
 #. Translators: {error} is an error message, usually in English.
-#: crates/pdfs-gui/src/app/pages/login.rs:430
+#: crates/pdfs-gui/src/app/pages/login.rs:431
 #, rust-format
 msgid "Sign-in failed: {error}"
 msgstr "Falló el inicio de sesión: {error}"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:532
+#: crates/pdfs-gui/src/app/pages/login.rs:533
 #, rust-format
 msgid ""
 "Couldn't reach {server}. Check the address and that the server is running."
@@ -3907,30 +3911,30 @@ msgstr ""
 "No se pudo contactar con {server}. Compruebe la dirección y que el servidor "
 "esté en marcha."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:561
+#: crates/pdfs-gui/src/app/pages/login.rs:562
 msgid "That mailbox password didn't unlock your account. Try again."
 msgstr "Esa contraseña del buzón no desbloqueó tu cuenta. Inténtalo de nuevo."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:563
+#: crates/pdfs-gui/src/app/pages/login.rs:564
 msgid ""
 "This account has a separate mailbox password. Enter it to unlock your files."
 msgstr ""
 "Esta cuenta tiene una contraseña del buzón independiente. Introdúcela para "
 "desbloquear tus archivos."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:566
+#: crates/pdfs-gui/src/app/pages/login.rs:567
 msgid "Mailbox Password"
 msgstr "Contraseña del buzón"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:572
+#: crates/pdfs-gui/src/app/pages/login.rs:573
 msgid "Mailbox password"
 msgstr "Contraseña del buzón"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:576
+#: crates/pdfs-gui/src/app/pages/login.rs:577
 msgid "Keep unlocked on this computer"
 msgstr "Mantener desbloqueado en este equipo"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:578
+#: crates/pdfs-gui/src/app/pages/login.rs:579
 msgid ""
 "Stores the unlock in the system keyring, so Proton Drive opens without "
 "asking after every login. Otherwise you enter the password once per session."
@@ -3939,44 +3943,44 @@ msgstr ""
 "abra sin preguntar después de cada inicio de sesión. De lo contrario, "
 "introduces la contraseña una vez por sesión."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:638
+#: crates/pdfs-gui/src/app/pages/login.rs:639
 msgid "Proton Drive is locked. Enter your mailbox password to unlock it."
 msgstr ""
 "Proton Drive está bloqueado. Introduce la contraseña del buzón para "
 "desbloquearlo."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:667
+#: crates/pdfs-gui/src/app/pages/login.rs:668
 msgid "Unlocked."
 msgstr "Desbloqueado."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:672
+#: crates/pdfs-gui/src/app/pages/login.rs:673
 msgid "Couldn't unlock"
 msgstr "No se pudo desbloquear"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:685
+#: crates/pdfs-gui/src/app/pages/login.rs:686
 msgid "Two-Factor Authentication"
 msgstr "Autenticación en dos pasos"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:687
+#: crates/pdfs-gui/src/app/pages/login.rs:688
 msgid ""
 "Enter the code from your authenticator app, or one of your recovery codes."
 msgstr ""
 "Introduzca el código de su aplicación de autenticación o uno de sus códigos "
 "de recuperación."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:693
+#: crates/pdfs-gui/src/app/pages/login.rs:694
 msgid "Authentication code"
 msgstr "Código de autenticación"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:700
+#: crates/pdfs-gui/src/app/pages/login.rs:701
 msgid "Confirm"
 msgstr "Confirmar"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:731
+#: crates/pdfs-gui/src/app/pages/login.rs:732
 msgid "Verify in Your Browser"
 msgstr "Verificar en el navegador"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:733
+#: crates/pdfs-gui/src/app/pages/login.rs:734
 msgid ""
 "The verification page can't be shown in the app on this system. Open it in "
 "your browser, complete it there, then come back and choose Continue."
@@ -3985,15 +3989,15 @@ msgstr ""
 "sistema. Ábrala en su navegador, complétela allí y luego vuelva y elija "
 "“Continuar”."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:739
+#: crates/pdfs-gui/src/app/pages/login.rs:740
 msgid "Open Verification Page"
 msgstr "Abrir página de verificación"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:746
+#: crates/pdfs-gui/src/app/pages/login.rs:747
 msgid "Continue"
 msgstr "Continuar"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:806
+#: crates/pdfs-gui/src/app/pages/login.rs:807
 msgid ""
 "Proton Drive will disconnect and stop syncing until you sign in again. Files "
 "already on this computer stay where they are."
@@ -4002,7 +4006,7 @@ msgstr ""
 "iniciar sesión. Los archivos que ya están en este equipo se quedan donde "
 "están."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:811
+#: crates/pdfs-gui/src/app/pages/login.rs:812
 #, rust-format
 msgid ""
 "{n} change is not on Proton Drive yet. It stays on this computer and is sent "
@@ -4017,7 +4021,7 @@ msgstr[1] ""
 "{n} cambios aún no están en Proton Drive. Se quedan en este equipo y se "
 "envían cuando vuelva a iniciar sesión."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:817
+#: crates/pdfs-gui/src/app/pages/login.rs:818
 msgid ""
 "The Proton Drive service didn't answer, so it isn't known whether changes "
 "are still waiting to be sent. Any that are stay on this computer and are "
@@ -4027,15 +4031,15 @@ msgstr ""
 "cambios por enviar. Los que haya se quedan en este equipo y se envían cuando "
 "vuelvas a iniciar sesión."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:825
+#: crates/pdfs-gui/src/app/pages/login.rs:826
 msgid "Sign Out?"
 msgstr "¿Cerrar la sesión?"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:827
+#: crates/pdfs-gui/src/app/pages/login.rs:828
 msgid "Sign Out"
 msgstr "Cerrar la sesión"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:862
+#: crates/pdfs-gui/src/app/pages/login.rs:863
 msgid ""
 "Signed out on this computer. Proton didn't confirm that the session ended; "
 "you can end it in your Proton account's security settings."
@@ -4043,11 +4047,11 @@ msgstr ""
 "Sesión cerrada en este equipo. Proton no confirmó que la sesión terminara; "
 "puedes terminarla en la configuración de seguridad de tu cuenta de Proton."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:875
+#: crates/pdfs-gui/src/app/pages/login.rs:876
 msgid "Sign-In Still Saved"
 msgstr "El inicio de sesión sigue guardado"
 
-#: crates/pdfs-gui/src/app/pages/login.rs:878
+#: crates/pdfs-gui/src/app/pages/login.rs:879
 #, rust-format
 msgid ""
 "Proton Drive stopped, but your sign-in couldn't be removed from this "
@@ -4062,7 +4066,7 @@ msgstr ""
 "Mientras no se quite, Proton Drive podría volver a iniciar sesión en el "
 "próximo arranque. Desbloquea tu llavero e inténtalo de nuevo."
 
-#: crates/pdfs-gui/src/app/pages/login.rs:883
+#: crates/pdfs-gui/src/app/pages/login.rs:884
 #: crates/pdfs-gui/src/app/pages/shared.rs:1136
 msgid "Try Again"
 msgstr "Intentar de nuevo"
