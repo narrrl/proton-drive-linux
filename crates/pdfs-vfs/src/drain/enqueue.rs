@@ -95,13 +95,21 @@ impl<H: DrainHost> Drain<'_, H> {
         new_parent_uid: &NodeUid,
         new_name: &str,
     ) -> DrainResult<()> {
-        self.enqueue_rename(ino, uid, old_parent_uid, new_parent_uid, new_name)?;
         // Through the guard, so the node's row has moved before the rename
         // answers. Through the raw lock it stayed in its old folder until
         // another thread released a guard, and a listing of that folder put
         // the node back under its old name (`docs/BUGS.md` B329).
-        self.tree()
-            .rename_in_place(ino, new_parent_ino, new_parent_uid, new_name);
+        //
+        // The op is queued under the same guard. A landing that saw the op
+        // before the entry moved kept the old name as the user's, and wrote
+        // it to the node's row after the rename had written the new one. A
+        // listing then took the row's name over Drive's (`docs/BUGS.md` B337).
+        {
+            let mut st = self.tree();
+            let original_name = st.entries.get(&ino).map(|entry| entry.node.name.clone());
+            self.enqueue_rename_from(uid, old_parent_uid, new_parent_uid, new_name, original_name)?;
+            st.rename_in_place(ino, new_parent_ino, new_parent_uid, new_name);
+        }
         self.wake();
         debug!(%uid, %new_parent_uid, new_name, "renamed offline; queued");
         Ok(())
@@ -123,6 +131,24 @@ impl<H: DrainHost> Drain<'_, H> {
         new_parent_uid: &NodeUid,
         new_name: &str,
     ) -> DrainResult<()> {
+        let original_name = self
+            .tree
+            .lock()
+            .entries
+            .get(&ino)
+            .map(|entry| entry.node.name.clone());
+        self.enqueue_rename_from(uid, old_parent_uid, new_parent_uid, new_name, original_name)
+    }
+
+    /// [`Self::enqueue_rename`] for a node the tree has under `original_name`.
+    fn enqueue_rename_from(
+        &self,
+        uid: &NodeUid,
+        old_parent_uid: &NodeUid,
+        new_parent_uid: &NodeUid,
+        new_name: &str,
+        original_name: Option<String>,
+    ) -> DrainResult<()> {
         // A rename that replaces a queued one keeps where the node started.
         let meta = match self.db.pending_op_meta(&uid.to_string(), OP_RENAME) {
             Ok(Some(json)) => serde_json::from_str::<RenameMeta>(&json).map_err(|error| {
@@ -131,12 +157,7 @@ impl<H: DrainHost> Drain<'_, H> {
             })?,
             Ok(None) => RenameMeta {
                 original_parent_uid: old_parent_uid.to_string(),
-                original_name: self
-                    .tree
-                    .lock()
-                    .entries
-                    .get(&ino)
-                    .map(|entry| entry.node.name.clone()),
+                original_name,
             },
             Err(error) => {
                 error!(%uid, %error, "reading queued rename authority failed");
