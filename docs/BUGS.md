@@ -68,6 +68,7 @@ original wording.
 
 | Entry | Title | What is left |
 |---|---|---|
+| [B339](#b339--a-file-moved-out-of-a-folder-as-the-folder-is-listed-comes-back-to-it) | A file moved out of a folder as the folder is listed comes back to it |
 | [B338](#b338--a-change-written-to-the-database-after-a-newer-one-can-undo-it) | A change written to the database after a newer one can undo it |
 | [B307](#b307--a-write-in-the-echoes-simulation-can-wait-20-s-for-a-drive-call-that-never-answers) | A write in the echoes simulation can wait 20 s for a Drive call that never answers | Cause not found; seen once in CI |
 | [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy | Cause not found; seen once in CI |
@@ -442,6 +443,37 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B339 — A file moved out of a folder as the folder is listed comes back to it
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-18, looping the simulation `one_client_on_a_slow_link` (profile
+`one-client-wifi`, seed 7). One run in about 2,600 failed with `truncate z/b.txt` answering
+`ENOENT` a few seconds after `rename c.bin -> z/b.txt` succeeded. A debug line showed the listing
+of the old folder moving the node back, under its old name.
+**Where:** `Listings::fetch` in `crates/pdfs-vfs/src/listings.rs`
+
+**Repro:** Move a file into a folder that is not on Drive yet, so the move waits in the queue.
+The old folder is listed, and the move lands while Drive's answer is on the wire.
+
+**Cause.** A listing of a folder of the account lays the queue over Drive's answer (B132): files
+queued into the folder are added, and files queued away from it are taken out. It reads the queue
+before Drive is asked as well as after, so a create that lands meanwhile is kept (B166), but it
+only took out what was still queued away after Drive answered. A move that landed in between had
+left the queue by then, while Drive's answer was from before it landed and still had the file in
+the old folder. The tree took the listing and put the file back there, under its old name. The
+new path was not found, and the old one was back.
+
+**Fix.** A file queued away from the folder when Drive was asked, and no longer queued after, is
+taken out of the answer too if the database has it in another folder now. One moved back in the
+meantime is in this folder in the database, and is listed.
+
+**Verified:** `sim::daemon::tests::a_listing_taken_before_a_move_away_lands_leaves_the_file_moved`
+moves `f.txt` into a folder whose create is held, holds Drive's answer to the root's listing, and
+lets the move land before the answer goes on. Without the fix the root has `f.txt` again (3 of 3
+runs); with it, the file is only in `z` (3 of 3 runs).
+
+---
 
 ### B338 — A change written to the database after a newer one can undo it
 

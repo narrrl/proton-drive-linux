@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A file moved out of a folder stays moved.** A move that reached Drive while the folder it
+  left was being listed could be undone by that listing: the file was back under its old name and
+  not found under the new one (B339).
 - **A rename is no longer undone by an older change.** A file renamed while its upload landed
   or its folder's size was counted could get its old name back at the next listing of the folder
   (issue #320, B338).
