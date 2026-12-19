@@ -18,6 +18,17 @@ use crate::util::{
     write_durable,
 };
 
+/// Paths removed when this goes out of scope, if they exist.
+struct RemoveOnDrop(Vec<std::path::PathBuf>);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 /// Operations the filesystem does not implement must fail cleanly, not hang.
 ///
 /// Every one of these is probed by ordinary tools: git, rsync, `cp -a`, `df`,
@@ -28,6 +39,16 @@ pub fn unsupported_operations(ctx: &mut Ctx) -> Result<()> {
     let target = ctx.path("link-target");
     write_durable(&target, b"link-target")?;
     let link = ctx.path("symlink");
+    // A sync folder never sends a symlink, fifo or device node, so one left in
+    // a mirror folder is only on this disk, and switching the folder to
+    // on-demand rightly refuses to delete it (B196). That stopped the account
+    // run at its next pairing.
+    let _leftovers = RemoveOnDrop(vec![
+        link.clone(),
+        ctx.path("hardlink"),
+        ctx.path("fifo"),
+        ctx.path("node"),
+    ]);
     ctx.probe("symlink", || {
         std::os::unix::fs::symlink("link-target", &link)
     })?;

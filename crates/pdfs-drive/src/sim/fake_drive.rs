@@ -147,6 +147,17 @@ impl Server {
             .and_then(|i| versions[i].1.clone())
     }
 
+    /// The file as it was before its newest revision: the latest version that
+    /// held another revision, if it is still kept.
+    fn before_newest_revision(&self, uid: &NodeUid) -> Option<Remote> {
+        let versions = self.nodes.get(uid)?;
+        let newest = versions.last()?.1.as_ref()?.file.as_ref()?.revision.clone();
+        versions.iter().rev().find_map(|(_, remote)| {
+            let remote = remote.as_ref()?;
+            (remote.file.as_ref()?.revision != newest).then(|| remote.clone())
+        })
+    }
+
     fn live_child_named(&self, parent: &NodeUid, name: &str) -> Option<NodeUid> {
         self.nodes.iter().find_map(|(uid, versions)| {
             let remote = versions.last()?.1.as_ref()?;
@@ -421,6 +432,7 @@ impl FakeDrive {
             lose_revision_read_back: AtomicBool::new(false),
             lose_read: Mutex::new(None),
             unrevised_reads: Mutex::new(None),
+            behind_reads: Mutex::new(None),
             hold_listing: Mutex::new(None),
             hold_children: Mutex::new(None),
             hold_listed: Mutex::new(None),
@@ -748,6 +760,9 @@ struct ClientInner {
     /// Set by [`FakeClient::answer_reads_unrevised`]: the file and how many
     /// more of its reads are answered without an active revision.
     unrevised_reads: Mutex<Option<(NodeUid, usize)>>,
+    /// The file [`FakeClient::answer_reads_one_revision_behind`] answers as
+    /// it was before its newest revision, and how many more reads of it may.
+    behind_reads: Mutex<Option<(NodeUid, usize)>>,
     /// The listing [`FakeClient::hold_answer_to_next_listing`] is waiting
     /// for, and the file it lists without an active revision.
     hold_listing: Mutex<Option<(Arc<HoldState>, NodeUid)>>,
@@ -1030,6 +1045,29 @@ impl FakeClient {
     /// no size.
     pub fn answer_reads_unrevised(&self, uid: &NodeUid, reads: usize) {
         *self.0.unrevised_reads.lock() = Some((uid.clone(), reads));
+    }
+
+    /// Answer the next `reads` reads of file `uid`, alone or in a listing, with
+    /// the file as it was before its newest revision, as Drive answered a
+    /// listing half a second after it committed a revision (B334).
+    pub fn answer_reads_one_revision_behind(&self, uid: &NodeUid, reads: usize) {
+        *self.0.behind_reads.lock() = Some((uid.clone(), reads));
+    }
+
+    /// The node to answer for `uid` in place of `node`, if
+    /// [`FakeClient::answer_reads_one_revision_behind`] holds it back.
+    fn behind(&self, server: &Server, uid: &NodeUid, light: bool) -> Option<Node> {
+        let mut behind = self.0.behind_reads.lock();
+        let (held, left) = behind.as_mut()?;
+        if held != uid {
+            return None;
+        }
+        let before = server.before_newest_revision(uid)?;
+        *left -= 1;
+        if *left == 0 {
+            *behind = None;
+        }
+        Some(to_node(uid, &before, light))
     }
 
     /// Answer the next listing of `folder`'s nodes with what Drive holds now,
@@ -1334,7 +1372,13 @@ impl DriveApi for FakeClient {
                 let now = Instant::now();
                 Ok(uids
                     .iter()
-                    .filter_map(|uid| Some(to_node(uid, &server.visible(uid, lag, now)?, false)))
+                    .filter_map(|uid| {
+                        let remote = server.visible(uid, lag, now)?;
+                        Some(
+                            self.behind(server, uid, false)
+                                .unwrap_or_else(|| to_node(uid, &remote, false)),
+                        )
+                    })
                     .collect())
             })
             .await?;
@@ -1364,7 +1408,13 @@ impl DriveApi for FakeClient {
                 let now = Instant::now();
                 Ok(uids
                     .iter()
-                    .filter_map(|uid| Some(to_node(uid, &server.visible(uid, lag, now)?, true)))
+                    .filter_map(|uid| {
+                        let remote = server.visible(uid, lag, now)?;
+                        Some(
+                            self.behind(server, uid, true)
+                                .unwrap_or_else(|| to_node(uid, &remote, true)),
+                        )
+                    })
                     .collect())
             })
             .await?;

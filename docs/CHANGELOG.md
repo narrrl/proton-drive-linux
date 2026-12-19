@@ -11,6 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A file refreshed right after it was saved keeps its new size.** A refresh of the folder less
+  than a second after a file's new version reached Drive could show the file at the old version's
+  size, empty for a new file, until the folder was listed again (B334).
+
 ### Changed
 
 - **Signing in says the client is not Proton's.** The sign-in page and `pdfs login` show "This is
