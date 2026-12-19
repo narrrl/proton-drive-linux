@@ -194,7 +194,7 @@ impl<H: ListingsHost> Listings<H> {
     ///
     /// A file deleted while its create was on the wire is on Drive before the
     /// create's answer arrives and the drain hides it. A listing taken in
-    /// between listed the deleted file again (`docs/BUGS.md` B342). Read
+    /// between listed the deleted file again (`docs/BUGS.md` B343). Read
     /// before [`WriteState::hidden`]: the trash holds the name until the
     /// answer lands, the uid until it is retired, and the node is hidden
     /// before then.
@@ -513,7 +513,7 @@ mod tests {
 
     /// A file deleted while its create was on the wire: Drive made it, and
     /// its answer has not landed yet. A listing taken then leaves it out
-    /// (`docs/BUGS.md` B342).
+    /// (`docs/BUGS.md` B343).
     #[test]
     fn a_withdrawn_create_drive_already_made_is_not_listed() {
         let f = fixture();
@@ -529,7 +529,7 @@ mod tests {
     }
 
     /// Once the answer lands the trash names the node by its real uid, until
-    /// it is retired (B342).
+    /// it is retired (B343).
     #[test]
     fn a_node_a_queued_trash_takes_is_not_listed() {
         let f = fixture();

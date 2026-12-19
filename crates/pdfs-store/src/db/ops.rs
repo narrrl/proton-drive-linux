@@ -590,7 +590,7 @@ impl Db {
     /// A create withdrawn while it was on the wire may have made its node on
     /// Drive before its answer arrived. A listing taken then has that node
     /// under a uid nothing here knows yet, and the file the user deleted
-    /// came back (`docs/BUGS.md` B342). Once the answer lands the trash holds
+    /// came back (`docs/BUGS.md` B343). Once the answer lands the trash holds
     /// the node's real uid until it is retired.
     pub fn queued_trashes_in(
         &self,

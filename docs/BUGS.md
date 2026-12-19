@@ -101,7 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
-| [B342](#b342--a-file-deleted-as-its-upload-lands-can-be-listed-again) | A file deleted as its upload lands can be listed again |
+| [B343](#b343--a-file-deleted-as-its-upload-lands-can-be-listed-again) | A file deleted as its upload lands can be listed again |
 | [B341](#b341--a-locked-keyring-left-the-daemon-waiting-forever-to-start-or-to-exit) | A locked keyring left the daemon waiting forever to start or to exit |
 | [B340](#b340--an-upload-read-back-while-drive-still-shows-the-revision-before-keeps-the-old-size) | An upload read back while Drive still shows the revision before keeps the old size |
 | [B339](#b339--a-file-moved-out-of-a-folder-as-the-folder-is-listed-comes-back-to-it) | A file moved out of a folder as the folder is listed comes back to it |
@@ -447,7 +447,7 @@ a live account since.
 
 Newest first.
 
-### B342 — A file deleted as its upload lands can be listed again
+### B343 — A file deleted as its upload lands can be listed again
 
 **Status:** Fixed (unverified)
 **Found:** 2026-12-19, in acceptance run 6 on the integration of #328 and #331, in an on-demand
