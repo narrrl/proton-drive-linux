@@ -543,7 +543,7 @@ version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa"
 dependencies = [
- "hybrid-array",
+ "hybrid-array 0.4.15",
 ]
 
 [[package]]
@@ -1065,7 +1065,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 dependencies = [
  "getrandom 0.4.3",
- "hybrid-array",
+ "hybrid-array 0.4.15",
  "rand_core 0.10.1",
 ]
 
@@ -1691,7 +1691,7 @@ dependencies = [
  "pkg-config",
  "ref-cast",
  "smallvec",
- "zerocopy",
+ "zerocopy 0.8.66",
 ]
 
 [[package]]
@@ -2198,7 +2198,7 @@ checksum = "6ea2d84b969582b4b1864a92dc5d27cd2b77b622a8d79306834f1be5ba20d84b"
 dependencies = [
  "cfg-if",
  "crunchy",
- "zerocopy",
+ "zerocopy 0.8.66",
 ]
 
 [[package]]
@@ -2311,6 +2311,25 @@ name = "httpdate"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
+
+[[package]]
+name = "hybrid-array"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f2d35805454dc9f8662a98d6d61886ffe26bd465f5960e0e55345c70d5c0d2a9"
+dependencies = [
+ "typenum",
+]
+
+[[package]]
+name = "hybrid-array"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "891d15931895091dea5c47afa5b3c9a01ba634b311919fd4d41388fa0e3d76af"
+dependencies = [
+ "typenum",
+ "zeroize",
+]
 
 [[package]]
 name = "hybrid-array"
@@ -2625,7 +2644,7 @@ version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9"
 dependencies = [
- "hybrid-array",
+ "hybrid-array 0.4.15",
 ]
 
 [[package]]
@@ -2793,6 +2812,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cb26cec98cce3a3d96cbb7bced3c4b16e3d13f27ec56dbd62cbc8f39cfb9d653"
 dependencies = [
  "cpufeatures 0.2.17",
+]
+
+[[package]]
+name = "kem"
+version = "0.3.0-pre.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b8645470337db67b01a7f966decf7d0bafedbae74147d33e641c67a91df239f"
+dependencies = [
+ "rand_core 0.6.4",
+ "zeroize",
 ]
 
 [[package]]
@@ -3149,6 +3178,35 @@ dependencies = [
  "log",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "ml-dsa"
+version = "0.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac4a46643af2001eafebcc37031fc459eb72d45057aac5d7a15b00046a2ad6db"
+dependencies = [
+ "const-oid 0.9.6",
+ "hybrid-array 0.3.1",
+ "num-traits",
+ "pkcs8",
+ "rand_core 0.6.4",
+ "sha3",
+ "signature",
+ "zeroize",
+]
+
+[[package]]
+name = "ml-kem"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8de49b3df74c35498c0232031bb7e85f9389f913e2796169c8ab47a53993a18f"
+dependencies = [
+ "hybrid-array 0.2.3",
+ "kem",
+ "rand_core 0.6.4",
+ "sha3",
+ "zeroize",
 ]
 
 [[package]]
@@ -3711,7 +3769,7 @@ checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
 
 [[package]]
 name = "pdfs-acceptance"
-version = "4.4.1"
+version = "4.4.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -3727,7 +3785,7 @@ dependencies = [
 
 [[package]]
 name = "pdfs-cli"
-version = "4.4.1"
+version = "4.4.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -3747,7 +3805,7 @@ dependencies = [
 
 [[package]]
 name = "pdfs-core"
-version = "4.4.1"
+version = "4.4.2"
 dependencies = [
  "async-trait",
  "axion-client",
@@ -3778,7 +3836,7 @@ dependencies = [
 
 [[package]]
 name = "pdfs-daemon"
-version = "4.4.1"
+version = "4.4.2"
 dependencies = [
  "anyhow",
  "keyring-core",
@@ -3791,7 +3849,7 @@ dependencies = [
 
 [[package]]
 name = "pdfs-drive"
-version = "4.4.1"
+version = "4.4.2"
 dependencies = [
  "async-trait",
  "futures",
@@ -3806,7 +3864,7 @@ dependencies = [
 
 [[package]]
 name = "pdfs-fuse"
-version = "4.4.1"
+version = "4.4.2"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -3848,7 +3906,7 @@ dependencies = [
 
 [[package]]
 name = "pdfs-gui"
-version = "4.4.1"
+version = "4.4.2"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -3873,7 +3931,7 @@ dependencies = [
 
 [[package]]
 name = "pdfs-sched"
-version = "4.4.1"
+version = "4.4.2"
 dependencies = [
  "libc",
  "parking_lot 0.13.0",
@@ -3882,7 +3940,7 @@ dependencies = [
 
 [[package]]
 name = "pdfs-store"
-version = "4.4.1"
+version = "4.4.2"
 dependencies = [
  "libc",
  "parking_lot 0.13.0",
@@ -3898,7 +3956,7 @@ dependencies = [
 
 [[package]]
 name = "pdfs-sync"
-version = "4.4.1"
+version = "4.4.2"
 dependencies = [
  "notify",
  "parking_lot 0.13.0",
@@ -3914,7 +3972,7 @@ dependencies = [
 
 [[package]]
 name = "pdfs-vfs"
-version = "4.4.1"
+version = "4.4.2"
 dependencies = [
  "libc",
  "parking_lot 0.13.0",
@@ -3988,6 +4046,8 @@ dependencies = [
  "log",
  "md-5",
  "memchr",
+ "ml-dsa",
+ "ml-kem",
  "nom",
  "num-bigint-dig",
  "num-traits",
@@ -4005,6 +4065,7 @@ dependencies = [
  "sha2 0.10.9",
  "sha3",
  "signature",
+ "slh-dsa",
  "smallvec",
  "snafu",
  "subtle",
@@ -4098,7 +4159,7 @@ version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85eae3c4ed2f50dcfe72643da4befc30deadb458a9b590d720cde2f2b1e97da9"
 dependencies = [
- "zerocopy",
+ "zerocopy 0.8.66",
 ]
 
 [[package]]
@@ -4175,9 +4236,9 @@ dependencies = [
 
 [[package]]
 name = "proton-drive-rs"
-version = "0.15.4"
+version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9a942f6d26df6d288d7dd0686ad51dd407fd30c75e5095cc277cf57d89d815e8"
+checksum = "e92793a38cdfadf0c372d18199c11f72c5d62f872109c671a18c124c72447697"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4314,9 +4375,9 @@ dependencies = [
 
 [[package]]
 name = "proton-sdk"
-version = "0.15.4"
+version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b2d07eee69e22ab02643c2ea38ff0f01ad7537794a55e7f71b1d706c2169e02f"
+checksum = "3b4484c252ccf87ec08abaa2c2a76a9dc4abe3bc90d6e1d716a0ecabf0632780"
 dependencies = [
  "aes-gcm 0.11.1",
  "async-trait",
@@ -5210,6 +5271,25 @@ name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
+
+[[package]]
+name = "slh-dsa"
+version = "0.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bd2f20f4049197e03db1104a6452f4d9e96665d79f880198dce4a7026ba5f267"
+dependencies = [
+ "const-oid 0.9.6",
+ "digest 0.10.7",
+ "hmac 0.12.1",
+ "hybrid-array 0.3.1",
+ "pkcs8",
+ "rand_core 0.6.4",
+ "sha2 0.10.9",
+ "sha3",
+ "signature",
+ "typenum",
+ "zerocopy 0.7.35",
+]
 
 [[package]]
 name = "smallvec"
@@ -6519,11 +6599,32 @@ dependencies = [
 
 [[package]]
 name = "zerocopy"
+version = "0.7.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b9b4fd18abc82b8136838da5d50bae7bdea537c574d8dc1a34ed098d6c166f0"
+dependencies = [
+ "byteorder",
+ "zerocopy-derive 0.7.35",
+]
+
+[[package]]
+name = "zerocopy"
 version = "0.8.66"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cba8a86aee14fc8cc6c208af60854b3d4ab7185a9a369a12c648faa2716ff42a"
 dependencies = [
- "zerocopy-derive",
+ "zerocopy-derive 0.8.66",
+]
+
+[[package]]
+name = "zerocopy-derive"
+version = "0.7.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fa4f8080344d4671fb4e831a13ad1e68092748387dfc4f55e356242fae12ce3e"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
