@@ -16,6 +16,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A file renamed while it uploads keeps its new name.** A rename made just as the file's
   upload reached Drive could be undone by the next listing of the folder. A write to the new
   name then made a new file, kept as a conflict copy (B337).
+- **A restart during a sync no longer shows a sync error.** A synced folder whose pass the daemon
+  stopped in the middle, for a restart or a shutdown, showed "sync error" until its next pass
+  ended. It now shows "waiting to resume sync" (B336).
+- **Refresh shows changes at once.** Refreshing a folder, from `pdfs refresh` or the app, left
+  sizes and versions the system already knew for up to 30 seconds. A restored version showed the
+  same delay, and could show the version it replaced until then (B335).
 - **A file refreshed right after it was saved keeps its new size.** A refresh of the folder less
   than a second after a file's new version reached Drive could show the file at the old version's
   size, empty for a new file, until the folder was listed again (B334).

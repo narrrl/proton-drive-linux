@@ -8609,10 +8609,10 @@ fn baseline_rows_are_counted_per_folder() {
     assert_eq!(counts.get(&empty), None);
 }
 
-/// A daemon killed mid-pass leaves its folder in `syncing`; the next start
-/// says `error` instead and keeps the time of the last finished pass.
+/// A daemon stopped mid-pass leaves its folder in `syncing`; the next start
+/// says `interrupted` instead and keeps the time of the last finished pass.
 #[test]
-fn folders_left_syncing_are_reset_to_error() {
+fn folders_left_syncing_are_reset_to_interrupted() {
     let db = Db::open_in_memory().unwrap();
     let busy = db.sync_folder_add("/home/me/Busy", "v~busy", "s").unwrap();
     let idle = db.sync_folder_add("/home/me/Idle", "v~idle", "s").unwrap();
@@ -8620,7 +8620,7 @@ fn folders_left_syncing_are_reset_to_error() {
     db.sync_folder_set_state(idle, "idle", 200).unwrap();
     assert_eq!(db.sync_folders_reset_syncing().unwrap(), 1);
     let busy = db.sync_folder_get(busy).unwrap().unwrap();
-    assert_eq!((busy.state.as_str(), busy.last_sync), ("error", 100));
+    assert_eq!((busy.state.as_str(), busy.last_sync), ("interrupted", 100));
     let idle = db.sync_folder_get(idle).unwrap().unwrap();
     assert_eq!((idle.state.as_str(), idle.last_sync), ("idle", 200));
 }

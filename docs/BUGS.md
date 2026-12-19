@@ -102,6 +102,8 @@ a live account since.
 | Entry | Title |
 |---|---|
 | [B337](#b337--a-file-renamed-as-its-upload-lands-can-get-its-old-name-back) | A file renamed as its upload lands can get its old name back |
+| [B336](#b336--a-restart-during-a-sync-pass-showed-the-folder-as-a-sync-error) | A restart during a sync pass showed the folder as a sync error |
+| [B335](#b335--a-refresh-and-a-restore-left-the-kernel-showing-the-old-file-for-up-to-30-s) | A refresh and a restore left the kernel showing the old file for up to 30 s |
 | [B334](#b334--a-refresh-right-after-an-upload-can-show-the-file-at-its-old-size) | A refresh right after an upload can show the file at its old size |
 | [B333](#b333--a-create-retried-before-drive-lists-its-node-lands-twice-or-as-a-conflict-copy) | A create retried before Drive lists its node lands twice, or as a conflict copy |
 | [B332](#b332--a-new-file-under-a-name-a-lost-create-was-sent-as-lands-as-a-conflict-copy) | A new file under a name a lost create was sent as lands as a conflict copy |
@@ -473,6 +475,55 @@ queued rename about once in 44 runs before the fix, and 6 times in 2,585 runs af
 those 6 came from a landing and two from folder sizes (`apply_size_upgrade`). Each had read the
 tree before the rename and reached the database after the rename was queued, which is issue #320
 and not this window. One run failed for it.
+### B336 — A restart during a sync pass showed the folder as a sync error
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-19, in the account run before 4.4.1. A restart case stopped the daemon while a
+mirror pass was uploading an 8 MiB file. The shutdown waited its 10 s for the pass and went on
+without it, and the next start logged `sync: folders left syncing by the last run set to error`.
+The run took the folder's `error` for a failed pass and stopped.
+**Where:** `Db::sync_folders_reset_syncing` in `crates/pdfs-store/src/db/sync.rs`, called when
+the engine starts in `crates/pdfs-sync/src/mirror/engine.rs`
+
+**Cause.** B294 made the engine move a folder left in `syncing` out of that state when it starts,
+since its next pass can be hours away. It chose `error`. A pass cut short by a restart, or by a
+shutdown that did not wait for it, has not failed: the next pass carries on from where it
+stopped. Until then the app showed "sync error", the folder counted as one that needs attention,
+and `pdfs diagnose` warned about it. A real error in the next pass did not notify either, as the
+folder was already in `error`.
+
+**Fix.** The engine sets such a folder to `interrupted`. The app shows "waiting to resume sync",
+and the folder does not count as needing attention. It is not `idle`, so a switch to on-demand
+still waits for a pass that finishes.
+
+---
+
+### B335 — A refresh and a restore left the kernel showing the old file for up to 30 s
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-19, reading why `pdfs versions lists and restores an earlier revision` took 34 s
+in the account run before 4.4.1. The restore went out at 23:58:42; the daemon downloaded the file
+once, 0.4 s later, and then neither listed the folder nor read the file again until 23:59:07,
+though the case ran `pdfs refresh` and read the file about once a second.
+**Where:** `Core::refresh_dir` in `crates/pdfs-fuse/src/requests.rs`; `Revisions::restore` and
+`Core::content_replaced` in `crates/pdfs-fuse/src/revisions.rs`
+
+**Repro:** `sim::daemon::tests::a_refresh_shows_another_devices_revision_at_once`. Another device
+writes a longer revision of a file this mount has read; no event brings it, and the folder is
+refreshed. Before the fix a stat of the file still gave the old size, 5 bytes instead of 31.
+
+**Cause.** Two gaps.
+- `pdfs refresh` (and the app's Refresh) dropped the daemon's listing of the folder only. The
+  kernel keeps entries and attributes for `TTL` (30 s), so a stat or open of a name it knew never
+  reached the daemon, and the folder was not listed again until the entry expired.
+- Drive applies a restore in the background. The read right after the restore got the old
+  content, which was cached again, and the tree and the kernel kept the old size.
+
+**Fix.** A refresh drops the kernel's entries of the folder's children too, so their next lookup
+lists the folder again. A restore asks Drive for the file's active revision before it sends the
+restore, and afterwards waits up to 10 s, asking every 0.5 s, for a different one. It then drops
+the cached content, the parent's listing and the kernel's entry of the file. If Drive has not
+applied it by then, the event of the swap still brings it, as before.
 
 ---
 

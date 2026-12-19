@@ -707,13 +707,16 @@ impl Db {
         Ok(())
     }
 
-    /// Mark folders a killed daemon left in `syncing` as `error`, keeping
-    /// their last sync time. Nothing else moves a folder out of `syncing`
-    /// until its next pass ends, and that can be hours away (B294).
+    /// Mark folders a stopped daemon left in `syncing` as `interrupted`,
+    /// keeping their last sync time. Nothing else moves a folder out of
+    /// `syncing` until its next pass ends, and that can be hours away (B294).
+    /// Not `error`: nothing failed, and the next pass picks up where this one
+    /// stopped (B336). Not `idle` either, which would let a switch to
+    /// on-demand evict a copy the pass had not finished sending.
     pub fn sync_folders_reset_syncing(&self) -> Result<usize> {
         let conn = self.conn.lock();
         Ok(conn.execute(
-            "UPDATE sync_folder SET state = 'error' WHERE state = 'syncing'",
+            "UPDATE sync_folder SET state = 'interrupted' WHERE state = 'syncing'",
             [],
         )?)
     }

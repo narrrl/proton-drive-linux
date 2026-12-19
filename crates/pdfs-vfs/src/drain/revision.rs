@@ -455,6 +455,10 @@ impl<H: DrainHost> Drain<'_, H> {
         // blob: Drive may still make the revision (`docs/BUGS.md` B322).
         let mut sent_bytes = File::open(&blob)?;
         let reader = CountingReader::new(File::open(&blob)?, &guard).with_cancel(cancel.flag());
+        // The revision this one replaces: a listing that still shows it after
+        // the upload is a late one (B334). Read before the upload, since the
+        // event sync may put the new revision in the tree before the read-back.
+        let replaced = self.tree_revision(&uid);
         let started = Instant::now();
         let sent = self.host.block_on_within(
             self.host.upload_limit(meta.len),
@@ -517,7 +521,7 @@ impl<H: DrainHost> Drain<'_, H> {
         // B119). Adopted by link, not by value: the blob is the whole file, and
         // a video read into a `Vec` here is an OOM. `discard_staged` below drops
         // the staging name only — the cache keeps the inode.
-        self.refresh_after_upload(&uid, &blob, &mut sent_bytes, |mtime, size| {
+        self.refresh_after_upload(&uid, &blob, &mut sent_bytes, replaced, |mtime, size| {
             if size == meta.len
                 && keeps_landed_upload(self.cache.is_pinned(&uid), meta.len, self.cache.budget())
             {
@@ -537,6 +541,17 @@ impl<H: DrainHost> Drain<'_, H> {
             "pending upload landed"
         );
         Ok(())
+    }
+
+    /// The revision the tree has for `uid`.
+    fn tree_revision(&self, uid: &NodeUid) -> Option<String> {
+        let mut revision = None;
+        self.with_tree(|st| {
+            if let Some(entry) = st.by_uid.get(uid).and_then(|ino| st.entries.get(ino)) {
+                revision = node_revision_id(&entry.node);
+            }
+        });
+        revision
     }
 
     /// Adopt the server's metadata for a node we have just uploaded a revision
@@ -579,6 +594,7 @@ impl<H: DrainHost> Drain<'_, H> {
         uid: &NodeUid,
         blob: &Path,
         sent: &mut File,
+        replaced: Option<String>,
         adopt: impl FnOnce(i64, u64),
     ) -> Option<Node> {
         // Asked before the read-back: the op went before it, so a rename queued
@@ -652,14 +668,6 @@ impl<H: DrainHost> Drain<'_, H> {
             }
         };
         adopt(node.modification_time, node_size(&node));
-        // The revision this one replaced, as the tree has it until the node is
-        // placed below: a listing that still shows it is a late one (B334).
-        let mut replaced = None;
-        self.with_tree(|st| {
-            if let Some(entry) = st.by_uid.get(uid).and_then(|ino| st.entries.get(ino)) {
-                replaced = node_revision_id(&entry.node);
-            }
-        });
         self.writes.note_sealed(&node, replaced);
         // This function's whole job is to bring the tree level with the revision
         // we just sealed, so the feed's report of that revision has nothing left
