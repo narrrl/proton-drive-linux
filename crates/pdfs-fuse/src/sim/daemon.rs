@@ -1543,7 +1543,7 @@ mod tests {
         let landed = |bytes: &[u8]| {
             let bytes = bytes.to_vec();
             wait_until(Duration::from_secs(30), || {
-                daemon.pending().is_ok_and(|items| items.is_empty())
+                daemon.drained()
                     && drive.tree().get("d/f.bin") == Some(&Entry::File(Arc::new(bytes.clone())))
             })
         };
@@ -1571,6 +1571,66 @@ mod tests {
         assert!(wait_until(Duration::from_secs(30), || size_in_tree() == Some(18)));
         let uid = drive.lookup("d/f.bin").unwrap();
         daemon.client.answer_reads_one_revision_behind(&uid, 4);
+        let refresh = Request::Refresh {
+            scope: RefreshScope::Dir { path: path.clone() },
+        };
+        assert!(matches!(daemon.request(&refresh), Ok(Response::Ok { .. })));
+        let Ok(Response::Entries { entries }) = daemon.request(&Request::ListDir { path }) else {
+            panic!("the daemon did not list d");
+        };
+        let sizes: Vec<_> = entries
+            .iter()
+            .map(|entry| (entry.name.as_str(), entry.size))
+            .collect();
+        assert_eq!(sizes, [("f.bin", 18)]);
+        assert_eq!(
+            std::fs::read(mnt.join("d/f.bin")).unwrap(),
+            b"second, and longer"
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn an_upload_read_back_before_drive_shows_its_revision_keeps_the_new_size() {
+        // Drive answered the read-back right after an upload with the revision
+        // before. The drain noted that revision as the one it sealed, and a
+        // listing still at it kept the old size (B340).
+        let drive = FakeDrive::new();
+        let dir = scratch("read-back-behind");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        std::fs::create_dir(mnt.join("d")).unwrap();
+        daemon.write_new(&mnt.join("d/f.bin"), b"first").unwrap();
+        let landed = |bytes: &[u8]| {
+            let bytes = bytes.to_vec();
+            wait_until(Duration::from_secs(30), || {
+                daemon.drained()
+                    && drive.tree().get("d/f.bin") == Some(&Entry::File(Arc::new(bytes.clone())))
+            })
+        };
+        assert!(
+            landed(b"first"),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+
+        // A file with one revision has none before it, so no read is answered
+        // behind until the upload below seals the second.
+        let uid = drive.lookup("d/f.bin").unwrap();
+        daemon.client.answer_reads_one_revision_behind(&uid, 2);
+        std::fs::write(mnt.join("d/f.bin"), b"second, and longer").unwrap();
+        assert!(
+            landed(b"second, and longer"),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+
+        let path = mnt.join("d").to_string_lossy().into_owned();
         let refresh = Request::Refresh {
             scope: RefreshScope::Dir { path: path.clone() },
         };

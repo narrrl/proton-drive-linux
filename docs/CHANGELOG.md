@@ -13,6 +13,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A saved file keeps its new size when Drive is slow to show it.** Right after a file's new
+  version reached Drive, Drive could still answer with the version before, and the file could
+  show the old size until the folder was listed again. The client now knows which version it
+  saved and waits for Drive to show it (B340).
 - **A restart during a sync no longer shows a sync error.** A synced folder whose pass the daemon
   stopped in the middle, for a restart or a shutdown, showed "sync error" until its next pass
   ended. It now shows "waiting to resume sync" (B336).

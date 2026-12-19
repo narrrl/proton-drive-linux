@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B340](#b340--an-upload-read-back-while-drive-still-shows-the-revision-before-keeps-the-old-size) | An upload read back while Drive still shows the revision before keeps the old size |
 | [B336](#b336--a-restart-during-a-sync-pass-showed-the-folder-as-a-sync-error) | A restart during a sync pass showed the folder as a sync error |
 | [B335](#b335--a-refresh-and-a-restore-left-the-kernel-showing-the-old-file-for-up-to-30-s) | A refresh and a restore left the kernel showing the old file for up to 30 s |
 | [B334](#b334--a-refresh-right-after-an-upload-can-show-the-file-at-its-old-size) | A refresh right after an upload can show the file at its old size |
@@ -440,6 +441,42 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B340 — An upload read back while Drive still shows the revision before keeps the old size
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-19, running the full sim suite on 1dc7432: B334's
+`a_refresh_right_after_an_upload_keeps_the_revision_it_sealed` failed with `[("f.bin", 5)]` in
+place of `[("f.bin", 18)]`. It failed in 7 of 88 runs on a loaded machine, on `main` and with
+#325 and #326.
+**Where:** `Drain::refresh_after_upload` in `crates/pdfs-vfs/src/drain/revision.rs`;
+`DriveApi::upload_new_revision_from_dyn` in `crates/pdfs-drive/src/lib.rs`
+
+**Repro:**
+`sim::daemon::tests::an_upload_read_back_before_drive_shows_its_revision_keeps_the_new_size`.
+Drive answers the two reads after a file's second revision with the first. Before the fix the
+folder listed the file at 5 bytes, the first revision's size, in place of 18.
+
+**Cause.** After an upload the drain reads the file back and takes the answer for the revision it
+sealed: the tree, the cached content's stamp and B334's sealed note all come from it. Drive can
+answer that read with the revision before, as it does a listing half a second after a commit
+(B334). The drain could not tell: `upload_new_revision_from` dropped the revision id the SDK's
+`upload_new_revision_sealed` returns. The note then said the sealed revision was the one it
+replaced, so a listing still at that revision kept the old size. B334's test hit it when its
+`pending()` check returned while the read-back was still on the wire, and the read-back took one
+of the reads it set to answer behind.
+
+**Fix.**
+- `upload_new_revision_from` returns the `SealedUpload`, with the id Drive gave the revision.
+- The read-back asks again every 0.5 s, for up to 10 s, while Drive answers with another
+  revision. An answer still behind after that is handled like one that never came: the bytes
+  are noted as sealed and unread (B320), and the tree keeps its stamp.
+- B334's test waits for `drained()`, so its reads are answered behind only after the read-back.
+
+**Verified:** the new test fails 3 of 3 runs without the fix and passes 3 of 3 with it. B334's
+test passed 36 of 36 runs, three at a time, where it failed 1 of 36 before.
+
+---
 
 ### B336 — A restart during a sync pass showed the folder as a sync error
 

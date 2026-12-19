@@ -586,21 +586,21 @@ impl Syncer {
         ));
         let size = meta.len() as i64;
         let uploaded = match seen.revision.as_deref() {
-            Some(expected) => self
-                .drive
-                .upload_new_revision_over(uid, expected, reader, size, thumbnails, Some(mtime))
-                .await
-                .map(Some),
+            Some(expected) => {
+                self.drive
+                    .upload_new_revision_over(uid, expected, reader, size, thumbnails, Some(mtime))
+                    .await
+            }
             None => self
                 .drive
                 .upload_new_revision_from(uid, reader, size, thumbnails, Some(mtime))
                 .await
-                .map(|()| None),
+                .map(pdfs_drive::RevisionUpload::Sealed),
         };
         match uploaded {
-            Ok(None | Some(pdfs_drive::RevisionUpload::Sealed(_))) => {}
-            Ok(Some(pdfs_drive::RevisionUpload::Moved)) => return Err(moved_on_drive(rel)),
-            Ok(Some(pdfs_drive::RevisionUpload::Trashed)) => return Err(gone_from_drive(rel)),
+            Ok(pdfs_drive::RevisionUpload::Sealed(_)) => {}
+            Ok(pdfs_drive::RevisionUpload::Moved) => return Err(moved_on_drive(rel)),
+            Ok(pdfs_drive::RevisionUpload::Trashed) => return Err(gone_from_drive(rel)),
             Err(e) => {
                 self.note_sent(folder_id, rel, "upload-revision", &sent.digest());
                 return Err(format!("upload revision {rel}: {e}"));
