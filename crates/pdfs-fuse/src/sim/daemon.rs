@@ -1561,9 +1561,16 @@ mod tests {
             drive.tree()
         );
 
+        let path = mnt.join("d").to_string_lossy().into_owned();
+        // The queue empties before the read-back after the upload is done,
+        // and the fault below must not meet the read-back.
+        let size_in_tree = || match daemon.request(&Request::ListDir { path: path.clone() }) {
+            Ok(Response::Entries { entries }) => entries.first().map(|entry| entry.size),
+            _ => None,
+        };
+        assert!(wait_until(Duration::from_secs(30), || size_in_tree() == Some(18)));
         let uid = drive.lookup("d/f.bin").unwrap();
         daemon.client.answer_reads_one_revision_behind(&uid, 4);
-        let path = mnt.join("d").to_string_lossy().into_owned();
         let refresh = Request::Refresh {
             scope: RefreshScope::Dir { path: path.clone() },
         };
@@ -1579,6 +1586,48 @@ mod tests {
         assert_eq!(
             std::fs::read(mnt.join("d/f.bin")).unwrap(),
             b"second, and longer"
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_refresh_shows_another_devices_revision_at_once() {
+        // A refresh dropped the daemon's listing, but the kernel kept the
+        // folder's entries and sizes for up to `TTL`, so a stat of a name it
+        // knew never asked: the account run's restore case waited 25 s for
+        // its refresh to show the restored version.
+        let drive = FakeDrive::new();
+        let dir = scratch("refresh-reaches-kernel");
+        // No event brings the change: only the refresh can.
+        let faults = Faults {
+            event_delay: Duration::from_secs(120),
+            ..Faults::lan()
+        };
+        drive.device().mkdir("d");
+        drive.device().write("d/f.txt", b"short");
+        let daemon = Daemon::start(&dir, drive.client(1, faults)).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        assert_eq!(std::fs::read(mnt.join("d/f.txt")).unwrap(), b"short");
+
+        drive
+            .device()
+            .write("d/f.txt", b"a longer version from elsewhere");
+        let path = mnt.join("d").to_string_lossy().into_owned();
+        let refresh = Request::Refresh {
+            scope: RefreshScope::Dir { path },
+        };
+        assert!(matches!(daemon.request(&refresh), Ok(Response::Ok { .. })));
+        assert_eq!(
+            std::fs::metadata(mnt.join("d/f.txt")).unwrap().len(),
+            31,
+            "the kernel still had the size from before the refresh"
+        );
+        assert_eq!(
+            std::fs::read(mnt.join("d/f.txt")).unwrap(),
+            b"a longer version from elsewhere"
         );
 
         assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));

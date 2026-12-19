@@ -781,7 +781,26 @@ impl Core {
     /// [`CtlRequest::Refresh`] with a [`RefreshScope::Dir`] scope.
     pub(super) fn refresh_dir(&self, rel: &Path) -> CoreResult<()> {
         let (ino, _uid) = self.resolve(rel)?;
-        self.state().invalidate_listing(ino);
+        // Dropping the listing alone left the kernel serving the folder's
+        // entries and their sizes for up to `TTL`: a lookup of a name it knew
+        // never reached the daemon, so a refresh did not show a new revision
+        // until the entry expired (the account run's restore case waited
+        // 25 s). The entries go too, and their next lookup lists the folder.
+        self.for_each_mount(|st, notify| {
+            let names: Vec<String> = st
+                .children
+                .get(&ino)
+                .into_iter()
+                .flatten()
+                .filter_map(|child| st.entries.get(child))
+                .map(|entry| entry.node.name.clone())
+                .collect();
+            st.invalidate_listing(ino);
+            notify.inval_inode(ino);
+            for name in names {
+                notify.inval_entry(ino, name);
+            }
+        });
         Ok(())
     }
 

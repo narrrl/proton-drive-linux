@@ -33,6 +33,12 @@ use proton_drive_rs::ProtonDriveClient;
 
 use super::Core;
 use crate::drive::DriveApi;
+use pdfs_drive::node_revision_id;
+
+/// How long a restore waits for Drive to apply it ([`Revisions::restore`]).
+const RESTORE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// How often it asks meanwhile.
+const RESTORE_POLL: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// A [`Revision`] as the control protocol reports it.
 fn revision_info(revision: Revision) -> RevisionInfo {
@@ -87,6 +93,23 @@ impl RevisionsHost for Core {
         self.writes.forget_sealed(uid);
         self.cache.evict(uid);
         self.evict_reader(uid);
+        // The tree and the kernel still hold the old revision's size: the
+        // folder is listed again at the next lookup of the file.
+        self.for_each_mount(|st, notify| {
+            let Some(&ino) = st.by_uid.get(uid) else {
+                return;
+            };
+            let Some((parent, name)) = st
+                .entries
+                .get(&ino)
+                .map(|entry| (entry.parent, entry.node.name.clone()))
+            else {
+                return;
+            };
+            st.invalidate_listing(parent);
+            notify.inval_inode(ino);
+            notify.inval_entry(parent, name);
+        });
         // A file kept offline gets the restored content back on disk, and
         // again when the event of the swap arrives (`docs/BUGS.md` B282).
         if self.cache.is_pinned(uid) {
@@ -124,6 +147,7 @@ impl Revisions {
         // Restoring rewrites the file's content: the same authority a write
         // needs, not the one a read needs.
         self.host.require_writable(uid, "restore revision")?;
+        let before = self.active_revision(uid);
         if let Err(e) = self
             .rt
             .block_on(self.client.restore_revision(uid, revision_id))
@@ -137,6 +161,12 @@ impl Revisions {
             );
             return Err(error);
         }
+        // Drive applies a restore in the background. A read in between got
+        // the old content, which was then cached, and a refresh showed it
+        // until an event or an expired entry said otherwise. Waited for here,
+        // so that what is dropped below is not filled again with the revision
+        // being replaced.
+        self.wait_for_revision_after(uid, before.as_deref());
         // The active revision is changing behind our back — anything describing
         // the old one (cached blocks, an open reader, the size in a listing) is
         // stale from here on, and the server may not have applied the swap yet.
@@ -149,6 +179,30 @@ impl Revisions {
         );
         info!(%uid, revision_id, name, "restored an earlier revision");
         Ok(())
+    }
+
+    /// The file's active revision as Drive answers now, if it answers.
+    fn active_revision(&self, uid: &NodeUid) -> Option<String> {
+        let nodes = self
+            .rt
+            .block_on(self.drive.enumerate_nodes(std::slice::from_ref(uid)))
+            .ok()?;
+        nodes.first().and_then(node_revision_id)
+    }
+
+    /// Wait up to [`RESTORE_WAIT`] for Drive to answer `uid` with an active
+    /// revision other than `before`. Gives up quietly: the event of the swap
+    /// still brings it.
+    fn wait_for_revision_after(&self, uid: &NodeUid, before: Option<&str>) {
+        let Some(before) = before else { return };
+        let started = std::time::Instant::now();
+        while started.elapsed() < RESTORE_WAIT {
+            match self.active_revision(uid) {
+                Some(now) if now != before => return,
+                _ => std::thread::sleep(RESTORE_POLL),
+            }
+        }
+        info!(%uid, "Drive has not applied the restore yet; the event of it will");
     }
 
     pub(crate) fn delete(&self, uid: &NodeUid, revision_id: &str, name: &str) -> CoreResult<()> {
