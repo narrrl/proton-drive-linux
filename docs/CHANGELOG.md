@@ -11,6 +11,20 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+## [4.4.2] — 2026-12-19
+
+Accounts with Proton's post-quantum encryption turned on sync again.
+
+Schema: **52**, unchanged.
+
+### Fixed
+
+- **Accounts with post-quantum encryption turned on open again.** Turning it on in Proton's
+  settings gives the account new address keys of a post-quantum kind. The client could not read
+  them, so it skipped them, and the sync stopped with "cryptography error: failed to decrypt:
+  missing key". proton-sdk 0.15.5 reads these keys
+  ([#330](https://github.com/narrrl/proton-drive-linux/issues/330)).
+
 ## [4.4.1] — 2026-12-19
 
 Fewer conflict copies, lost renames and files that come back on a slow or dropping link. Proton
