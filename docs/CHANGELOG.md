@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A rename is no longer undone by an older change.** A file renamed while its upload landed
+  or its folder's size was counted could get its old name back at the next listing of the folder
+  (issue #320, B338).
 - **A restart during a sync no longer shows a sync error.** A synced folder whose pass the daemon
   stopped in the middle, for a restart or a shutdown, showed "sync error" until its next pass
   ended. It now shows "waiting to resume sync" (B336).

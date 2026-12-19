@@ -140,6 +140,47 @@ pub struct State {
     /// used to wait behind it for no reason: the maps were already updated
     /// before the first row was written.
     outbox: Vec<DbWrite>,
+    /// The turn the next guard with writes takes, handed out under the lock.
+    next_turn: u64,
+    /// Where guards wait for their turn to write.
+    turns: Arc<WriteTurns>,
+}
+
+/// Puts the write-throughs in the order of the changes that owed them.
+///
+/// A guard writes after it lets the lock go, so without turns two guards can
+/// write in the other order than they changed the tree. The row then keeps
+/// what the earlier change wrote, such as a name a rename just replaced. A
+/// guard takes its turn under the lock and writes once the turns before it
+/// have, so only writers wait for each other, never the lock.
+#[derive(Default)]
+struct WriteTurns {
+    served: parking_lot::Mutex<u64>,
+    done: parking_lot::Condvar,
+}
+
+/// One guard's place in [`WriteTurns`]. Dropping it waits for the turn, if it
+/// has not come yet, and passes it on: a turn is never skipped.
+struct WriteTurn {
+    turns: Arc<WriteTurns>,
+    turn: u64,
+}
+
+impl WriteTurn {
+    fn wait(&self) {
+        let mut served = self.turns.served.lock();
+        while *served != self.turn {
+            self.turns.done.wait(&mut served);
+        }
+    }
+}
+
+impl Drop for WriteTurn {
+    fn drop(&mut self) {
+        self.wait();
+        *self.turns.served.lock() = self.turn + 1;
+        self.turns.done.notify_all();
+    }
 }
 
 /// A write-through queued by a `State` mutation, applied after the lock drops.
@@ -219,15 +260,45 @@ impl Drop for StateGuard<'_> {
             return;
         };
         let writes = std::mem::take(&mut guard.outbox);
+        if writes.is_empty() {
+            return;
+        }
+        let turn = guard.take_turn();
         // The lock goes before the writes do. That ordering is the feature.
         drop(guard);
+        turn.wait();
         for write in writes {
             write.apply(self.db);
         }
     }
 }
 
+impl StateGuard<'_> {
+    /// Release the lock, then write the outbox and `node`, in turn with the
+    /// other guards. For a write whose failure the caller has to report.
+    pub fn finish_with(mut self, node: &Node) -> pdfs_core::Result<()> {
+        let mut guard = self.guard.take().expect("held until drop");
+        let writes = std::mem::take(&mut guard.outbox);
+        let turn = guard.take_turn();
+        drop(guard);
+        turn.wait();
+        for write in writes {
+            write.apply(self.db);
+        }
+        self.db.upsert_node(node)
+    }
+}
+
 impl State {
+    fn take_turn(&mut self) -> WriteTurn {
+        let turn = self.next_turn;
+        self.next_turn += 1;
+        WriteTurn {
+            turns: self.turns.clone(),
+            turn,
+        }
+    }
+
     /// Retire the last resident reference to an unlinked inode without touching its
     /// persisted node row. The namespace path already chose whether that row is
     /// disposable or retained as queued-trash authority.
@@ -284,6 +355,8 @@ impl State {
             share_access,
             db,
             outbox: Vec::new(),
+            next_turn: 0,
+            turns: Arc::default(),
         }
     }
     /// Make `root` the root of a session and return its inode, which comes
@@ -786,6 +859,14 @@ impl State {
         self.outbox.push(DbWrite::Upsert(vec![node]));
     }
 
+    /// Write `nodes` through as they are, in one transaction, in order with the
+    /// tree's other changes.
+    pub fn write_through_all(&mut self, nodes: Vec<Node>) {
+        if !nodes.is_empty() {
+            self.outbox.push(DbWrite::Upsert(nodes));
+        }
+    }
+
     pub fn intern(&mut self, parent: u64, mut node: Node) -> u64 {
         self.keep_revision_mtime(&mut node);
         self.outbox.push(DbWrite::Upsert(vec![node.clone()]));
@@ -1237,10 +1318,11 @@ impl State {
     /// the stale size and the file reads as truncated — or empty — while its
     /// bytes sit safely in staging.
     /// Returns the node to persist rather than queueing it in the outbox, and is
-    /// the one mutation here whose write-through the caller must do itself:
-    /// failure has to be reported, not logged. Dropping the row silently means
-    /// the daemon acknowledged a write and then serves the old size for it, so
-    /// the caller has to be able to turn it into a failed `release`.
+    /// the one mutation here whose write-through the caller must do itself,
+    /// through [`StateGuard::finish_with`]: failure has to be reported, not
+    /// logged. Dropping the row silently means the daemon acknowledged a write
+    /// and then serves the old size for it, so the caller has to be able to turn
+    /// it into a failed `release`.
     pub fn record_pending_write(&mut self, ino: u64, size: u64, mtime: i64) -> Option<Node> {
         self.set_size(ino, size);
         self.touch_mtime(ino, mtime);
@@ -1528,6 +1610,43 @@ mod tests {
         assert!(
             db.node_by_uid(&root).unwrap().is_some(),
             "…and must be written by the time the guard is gone"
+        );
+    }
+
+    /// Two guards that change the same row write it in the order they held the
+    /// lock. Written as each guard pleased, the guard that let the lock go first
+    /// could write last, and the row kept the older change: a name a rename had
+    /// just replaced (#320).
+    #[test]
+    fn guards_write_through_in_the_order_they_held_the_lock() {
+        let (st, _dir) = state();
+        let db = st.db.clone();
+        let state = pdfs_core::lockrank::Ranked::new(pdfs_core::lockrank::Rank::State, st);
+        // A listing's worth of rows, so the first guard is still writing when
+        // the second one lets the lock go.
+        let listing: Vec<Node> = (0..5000)
+            .map(|i| node(&format!("g{i}"), "root", &format!("g{i}"), false))
+            .collect();
+        let (first_holds, second_may_lock) = std::sync::mpsc::channel::<()>();
+        std::thread::scope(|scope| {
+            let (state, db) = (&state, &db);
+            scope.spawn(move || {
+                let mut guard = StateGuard::new(state.lock(), db);
+                guard.write_through_all(listing);
+                guard.write_through(node("f", "root", "old", false));
+                first_holds.send(()).unwrap();
+            });
+            // A rename after it, which must be what the row ends up with.
+            scope.spawn(move || {
+                second_may_lock.recv().unwrap();
+                let mut guard = StateGuard::new(state.lock(), db);
+                guard.write_through(node("f", "root", "new", false));
+            });
+        });
+        let row = db.node_by_uid(&uid("f").to_string()).unwrap().unwrap();
+        assert_eq!(
+            row.name, "new",
+            "the row kept the change the lock saw first"
         );
     }
 

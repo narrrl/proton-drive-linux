@@ -433,18 +433,19 @@ impl<H: DrainHost> Drain<'_, H> {
         // Reflect the write in the tree straight away: `ls` must show the new
         // size and mtime even though the remote still holds the old revision.
         let now = pdfs_core::timestamp::now_secs();
-        let updated = {
-            let mut st = self.tree();
-            st.record_pending_write(ino, len, now)
-        };
         // The only record that the file is as long as the caller was told. If it
         // cannot be written the write did not fully take, and saying so beats
         // acknowledging a `close(2)` and then serving the old size — the bytes
-        // themselves are already staged and queued either way. Written out here
-        // rather than inside `State` so the commit does not hold the inode lock.
-        let recorded = match updated {
-            Some(node) => self.db.upsert_node(&node),
-            None => Ok(()),
+        // themselves are already staged and queued either way. Written after
+        // the lock goes, but in turn with the tree's other writes, so it cannot
+        // land after a rename's and take the name back (#320).
+        let mut st = self.tree();
+        let recorded = match st.record_pending_write(ino, len, now) {
+            Some(node) => st.finish_with(&node),
+            None => {
+                drop(st);
+                Ok(())
+            }
         };
         // Cached blobs and open readers describe the superseded revision. Reads
         // come from the staged blob until the op drains, so just drop them.

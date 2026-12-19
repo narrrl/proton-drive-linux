@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B338](#b338--a-change-written-to-the-database-after-a-newer-one-can-undo-it) | A change written to the database after a newer one can undo it |
 | [B336](#b336--a-restart-during-a-sync-pass-showed-the-folder-as-a-sync-error) | A restart during a sync pass showed the folder as a sync error |
 | [B335](#b335--a-refresh-and-a-restore-left-the-kernel-showing-the-old-file-for-up-to-30-s) | A refresh and a restore left the kernel showing the old file for up to 30 s |
 | [B334](#b334--a-refresh-right-after-an-upload-can-show-the-file-at-its-old-size) | A refresh right after an upload can show the file at its old size |
@@ -440,6 +441,39 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B338 — A change written to the database after a newer one can undo it
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-18, [issue #320](https://github.com/narrrl/proton-drive-linux/issues/320),
+looping the simulation `one_client_on_a_slow_link` (profile `one-client-wifi`, seed 7) with a check
+in `upsert_node_tx` that logged a row written with another name than the node's queued rename.
+**Where:** `StateGuard::drop` in `crates/pdfs-vfs/src/tree.rs`; `Core::apply_size_upgrade` in
+`crates/pdfs-fuse/src/sizes.rs`; `Drain::enqueue_staged_write` in
+`crates/pdfs-vfs/src/drain/commit.rs`
+
+**Repro:** A file's upload lands, or its folder's sizes are counted, while the file is renamed. With
+B337 fixed, a write put the old name in the node's row after the rename was queued in 6 of 2,585
+runs of the loop, and one of those runs ended with a conflict copy.
+
+**Cause.** A guard changes the tree under its lock and writes the rows it owes after it lets the
+lock go, so that a large listing does not hold the lock while SQLite writes. Two guards could then
+write in the other order than they changed the tree: the one that held the lock first could write
+last, and its row had the name from before the other's rename. Folder sizes and
+`enqueue_staged_write` did the same with nodes they copied under the lock and wrote after it,
+outside the guard. A listing of the folder lays the queued rows over Drive's answer (B166), so the
+old name came back, and a write to the new one made a conflict copy (B337 closed one way in).
+
+**Fix.** A guard with writes takes a turn under the lock and writes when the turns before it have.
+The lock is still let go before the writes; only writers wait for each other, and they already share
+one connection. Folder sizes write through the guard, and `enqueue_staged_write` through
+`StateGuard::finish_with`, which still returns the write's error.
+
+**Verified:** `tree::tests::guards_write_through_in_the_order_they_held_the_lock` lets a guard write
+5,000 rows and then a node, while a second guard writes the node after it. Without the fix the row
+keeps the first guard's name (5 of 5 runs); with it, the second's (5 of 5 runs).
+
+---
 
 ### B336 — A restart during a sync pass showed the folder as a sync error
 
