@@ -183,6 +183,9 @@ impl SyncPair {
             if current["mode"] == mode {
                 continue;
             }
+            if mode == "ondemand" && current["mode"] == "mirror" {
+                remove_finished_roots(path)?;
+            }
             if mode == "ondemand" {
                 // Uploaded after the mount's last listing of the folder, if an
                 // earlier pairing had it on-demand: that listing is stale.
@@ -379,4 +382,21 @@ impl SyncPair {
             }
         }
     }
+}
+
+/// Remove the contract roots an earlier pairing left in mirror folder `path`.
+///
+/// Their cases are done, and they hold what a sync folder never sends: a
+/// workload's `.git`, which is excluded from sync, or a symlink. A switch to
+/// on-demand rightly refuses to delete what is only on this disk (B196), and
+/// it stopped the account run. Removed here, the forced pass that follows
+/// takes the rest off Drive, and the janitor purges them from the trash.
+fn remove_finished_roots(path: &Path) -> Result<()> {
+    for entry in sys!(std::fs::read_dir(path))? {
+        let entry = sys!(entry)?;
+        if crate::janitor::is_suite_root(&entry.file_name().to_string_lossy()) {
+            sys!(std::fs::remove_dir_all(entry.path()))?;
+        }
+    }
+    Ok(())
 }
