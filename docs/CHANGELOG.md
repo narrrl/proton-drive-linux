@@ -19,6 +19,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A file deleted as it finishes uploading stays deleted.** A folder listed just after such a
+  file reached Drive could show it again until the client removed it there, and removing the
+  folder then failed as not empty (B343).
 - **A new file renamed while it uploads keeps its new name.** A file renamed while its upload was
   on the wire, and listed by Drive before the upload's answer came back, could show under its old
   name again. A new file of the old name was then written into it (B342).
