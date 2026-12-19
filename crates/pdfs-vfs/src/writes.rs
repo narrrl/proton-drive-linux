@@ -107,6 +107,12 @@ impl WriteState {
         );
     }
 
+    /// Stop laying the revision this mount sealed over listings of `uid`: its
+    /// content was replaced another way, as by a restore.
+    pub fn forget_sealed(&self, uid: &NodeUid) {
+        self.sealed.lock().remove(uid);
+    }
+
     /// Put the revision this mount sealed over a listed file that still shows
     /// the revision it replaced, or none, within [`SEALED_LISTING_WAIT`] of
     /// sealing it. A file listed at the sealed revision, or at one this mount

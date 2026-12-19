@@ -81,6 +81,10 @@ impl RevisionsHost for Core {
     }
 
     fn content_replaced(&self, uid: &NodeUid) {
+        // A restore may bring back the very revision an upload of ours
+        // replaced, which a listing would otherwise take for a late one
+        // (`docs/BUGS.md` B334).
+        self.writes.forget_sealed(uid);
         self.cache.evict(uid);
         self.evict_reader(uid);
         // A file kept offline gets the restored content back on disk, and

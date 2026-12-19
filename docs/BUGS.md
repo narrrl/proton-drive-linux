@@ -465,7 +465,9 @@ revision it replaced, for `SEALED_LISTING_WAIT` (60 s). Every listing goes throu
 `stamp_pending_sizes`, which now first calls `WriteState::lay_sealed_over`: a file listed at the
 replaced revision, or with none, gets the sealed revision's size and stamp. A file listed at the
 sealed revision, or at a revision this mount does not know, which is another device's write, is
-left as Drive lists it, and the note is dropped.
+left as Drive lists it, and the note is dropped. A restore of an earlier version from this
+mount drops it too, since it may bring back the replaced revision. One from another device within
+the 60 s shows once the note expires.
 
 The fake drive's `answer_reads_one_revision_behind` answers reads of a file with the revision
 before its newest.
