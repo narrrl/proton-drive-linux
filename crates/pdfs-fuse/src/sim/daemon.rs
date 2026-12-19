@@ -2239,6 +2239,62 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_listing_taken_before_a_move_away_lands_leaves_the_file_moved() {
+        // The root's listing read the queue while a move out of the root was
+        // still queued, and the move landed before the listing read it again.
+        // Drive's answer had the file in the root and the queue no longer said
+        // it had left, so the listing put it back there: `z/f.txt` was not
+        // found and the root had `f.txt` again (B339).
+        let drive = FakeDrive::new();
+        let dir = scratch("listed-before-move-landed");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        daemon.write_new(&mnt.join("f.txt"), b"moved").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.pending().is_ok_and(|items| items.is_empty()) && drive.lookup("f.txt").is_some()
+        }));
+        // Into a folder not on Drive yet, so the move waits in the queue.
+        let mkdir = daemon.client.hold_next_mkdir();
+        std::fs::create_dir(mnt.join("z")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || mkdir.reached()));
+        std::fs::rename(mnt.join("f.txt"), mnt.join("z/f.txt")).unwrap();
+        // A file made on another device drops the root's listing with the
+        // next event poll.
+        drive.device().write("other.txt", b"elsewhere");
+        std::thread::sleep(crate::POLL_INTERVAL + Duration::from_secs(3));
+        // Drive answers with the file still in the root. No node is the
+        // root itself, so none is listed unrevised.
+        let root = drive.root();
+        let listing = daemon.client.hold_answer_to_next_listing(&root, &root);
+        let lister = {
+            let root = mnt.clone();
+            std::thread::spawn(move || std::fs::read_dir(root).unwrap().count())
+        };
+        assert!(wait_until(Duration::from_secs(30), || listing.reached()));
+        drop(mkdir);
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.pending().is_ok_and(|items| items.is_empty())
+                && drive.lookup("z/f.txt").is_some()
+        }));
+        drop(listing);
+        lister.join().unwrap();
+
+        let path = mnt.to_string_lossy().into_owned();
+        let Ok(Response::Entries { entries }) = daemon.request(&Request::ListDir { path }) else {
+            panic!("the daemon did not list the root");
+        };
+        let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        assert!(
+            !names.contains(&"f.txt"),
+            "the listing put f.txt back in the root: {names:?}"
+        );
+        assert_eq!(std::fs::read(mnt.join("z/f.txt")).unwrap(), b"moved");
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn close_syncs_a_written_file_and_fsync_accepts_a_read_only_one() {
         // `close` is answered by flush, which now syncs the scratch file so a
         // failure reaches the program; `fsync` on a descriptor opened for

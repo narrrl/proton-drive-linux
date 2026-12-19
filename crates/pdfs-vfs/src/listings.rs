@@ -141,7 +141,8 @@ impl<H: ListingsHost> Listings<H> {
     pub fn fetch(&self, folder: &NodeUid, own: bool) -> Result<Fetched, ListError> {
         // What is queued before Drive is asked: a create that lands while the
         // listing is on the wire is in neither Drive's answer nor the queue
-        // read after it (`docs/BUGS.md` B166).
+        // read after it (`docs/BUGS.md` B166). A move away that lands is still
+        // in Drive's answer, and no longer in the queue read after it (B339).
         let queued_before = own.then(|| self.db.queued_children(folder).ok()).flatten();
         // The admission covers the two calls to Drive.
         let admitted = self.rt.block_on(self.host.admit_listing());
@@ -156,9 +157,10 @@ impl<H: ListingsHost> Listings<H> {
         drop(admitted);
         if own {
             match self.db.queued_children(folder) {
-                Ok((mut queued, gone)) => {
-                    if let Some((before, _)) = queued_before {
+                Ok((mut queued, mut gone)) => {
+                    if let Some((before, gone_before)) = queued_before {
                         queued.extend(self.landed_meanwhile(folder, before, &queued));
+                        gone.extend(self.moved_meanwhile(folder, gone_before, &gone));
                     }
                     overlay_queued(&mut nodes, queued, &gone);
                 }
@@ -211,6 +213,32 @@ impl<H: ListingsHost> Listings<H> {
                 Vec::new()
             }
         }
+    }
+
+    /// The uids of `before`, queued away from `folder` when its listing was
+    /// asked of Drive, that are no longer queued in `after` and that the DB
+    /// has somewhere else now.
+    ///
+    /// Their move landed while the listing was on the wire, after Drive took
+    /// it, so Drive's answer still has them here and the queue no longer says
+    /// they left. One moved back meanwhile is here in the DB, and stays.
+    fn moved_meanwhile(
+        &self,
+        folder: &NodeUid,
+        before: HashSet<String>,
+        after: &HashSet<String>,
+    ) -> Vec<String> {
+        before
+            .into_iter()
+            .filter(|uid| !after.contains(uid))
+            .filter(|uid| match self.db.node_by_uid(uid) {
+                Ok(row) => row.is_none_or(|node| node.parent_uid.as_ref() != Some(folder)),
+                Err(e) => {
+                    warn!(%folder, error = %e, "db node_by_uid failed");
+                    false
+                }
+            })
+            .collect()
     }
 
     /// The nodes of `uids` with their exact sizes, asked of Drive in one call

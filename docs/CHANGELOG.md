@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A file moved out of a folder stays moved.** A move that reached Drive while the folder it
+  left was being listed could be undone by that listing: the file was back under its old name and
+  not found under the new one (B339).
 - **A restart during a sync no longer shows a sync error.** A synced folder whose pass the daemon
   stopped in the middle, for a restart or a shutdown, showed "sync error" until its next pass
   ended. It now shows "waiting to resume sync" (B336).
