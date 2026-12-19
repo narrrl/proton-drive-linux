@@ -68,10 +68,6 @@ original wording.
 
 | Entry | Title | What is left |
 |---|---|---|
-| [B341](#b341--a-locked-keyring-left-the-daemon-waiting-forever-to-start-or-to-exit) | A locked keyring left the daemon waiting forever to start or to exit |
-| [B340](#b340--an-upload-read-back-while-drive-still-shows-the-revision-before-keeps-the-old-size) | An upload read back while Drive still shows the revision before keeps the old size |
-| [B339](#b339--a-file-moved-out-of-a-folder-as-the-folder-is-listed-comes-back-to-it) | A file moved out of a folder as the folder is listed comes back to it |
-| [B338](#b338--a-change-written-to-the-database-after-a-newer-one-can-undo-it) | A change written to the database after a newer one can undo it |
 | [B307](#b307--a-write-in-the-echoes-simulation-can-wait-20-s-for-a-drive-call-that-never-answers) | A write in the echoes simulation can wait 20 s for a Drive call that never answers | Cause not found; seen once in CI |
 | [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy | Cause not found; seen once in CI |
 | [B134](#b134--a-file-deleted-online-while-the-drain-checks-its-write-is-kept-as-a-conflict-copy) | A file deleted online while the drain checks its write is kept as a conflict copy | Only with `local_first` off |
@@ -105,6 +101,10 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B341](#b341--a-locked-keyring-left-the-daemon-waiting-forever-to-start-or-to-exit) | A locked keyring left the daemon waiting forever to start or to exit |
+| [B340](#b340--an-upload-read-back-while-drive-still-shows-the-revision-before-keeps-the-old-size) | An upload read back while Drive still shows the revision before keeps the old size |
+| [B339](#b339--a-file-moved-out-of-a-folder-as-the-folder-is-listed-comes-back-to-it) | A file moved out of a folder as the folder is listed comes back to it |
+| [B338](#b338--a-change-written-to-the-database-after-a-newer-one-can-undo-it) | A change written to the database after a newer one can undo it |
 | [B337](#b337--a-file-renamed-as-its-upload-lands-can-get-its-old-name-back) | A file renamed as its upload lands can get its old name back |
 | [B336](#b336--a-restart-during-a-sync-pass-showed-the-folder-as-a-sync-error) | A restart during a sync pass showed the folder as a sync error |
 | [B335](#b335--a-refresh-and-a-restore-left-the-kernel-showing-the-old-file-for-up-to-30-s) | A refresh and a restore left the kernel showing the old file for up to 30 s |
@@ -735,6 +735,9 @@ the create itself finds and adopts it.
 this way; with all six fixes, none of 1,820. The same seed-7 loop with all six fixes (#314, B134,
 B275, B331, B332, B333), six at a time for two hours, failed 1 of 1,820 runs, in a way none of them
 covers (a new `b.txt` landed as a conflict copy after `rename d -> b.txt` replaced the old one).
+
+---
+
 ### B332 — A new file under a name a lost create was sent as lands as a conflict copy
 
 **Status:** Fixed (unverified)
@@ -773,6 +776,9 @@ ended this way; with all six fixes, none of 1,820. The same seed-7 loop with all
 B134, B275, B331, B332, B333), six at a time for two hours, failed 1 of 1,820 runs, in a way none of
 them covers (a new `b.txt` landed as a conflict copy after `rename d -> b.txt` replaced the old
 one).
+
+---
+
 ### B331 — A deleted file's trash took a new file's node on its way to Drive for its own
 
 **Status:** Fixed (unverified)
@@ -804,6 +810,9 @@ answer to an empty file's create, and a create Drive refuses no longer uses up t
 way; with all six fixes, none of 1,820. The same seed-7 loop with all six fixes (#314, B134, B275,
 B331, B332, B333), six at a time for two hours, failed 1 of 1,820 runs, in a way none of them covers
 (a new `b.txt` landed as a conflict copy after `rename d -> b.txt` replaced the old one).
+
+---
+
 ### B330 — A new folder whose create lands while its parent is listed loses what is made in it
 
 **Status:** Fixed (unverified)
