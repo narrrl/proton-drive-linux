@@ -727,6 +727,7 @@ mod tests {
     use crate::files::Files;
     use crate::namespace::{Namespace, RenameFlags};
     use crate::tree::StateGuard;
+    use pdfs_store::db::OP_RENAME;
 
     struct Scratch(std::path::PathBuf);
 
@@ -963,5 +964,61 @@ mod tests {
         let names: Vec<&str> = here.iter().map(|node| node.name.as_str()).collect();
         assert!(!names.contains(&"c.bin"), "the root still lists {names:?}");
         assert!(gone.contains(&uid.to_string()));
+    }
+
+    /// A queued rename is in the queue and in the tree at once, for whoever
+    /// holds the tree's lock. The op used to go in first: a landing that held
+    /// the lock in between saw the rename queued, kept the name the tree still
+    /// had as the user's, and wrote it to the node's row over the new one.
+    /// A listing then laid that row over Drive's answer, and the next write
+    /// to the new name made a conflict copy (B337). A rename queued over a
+    /// queued one shows it without a race: it reads no name from the tree
+    /// before it queues.
+    #[test]
+    fn a_queued_rename_is_queued_and_in_the_tree_at_once() {
+        let drive = FakeDrive::new();
+        let uid = drive.device().write("d", b"renamed");
+        let f = fixture("rename-at-once", drive);
+        let client = f.drive.client(4, Faults::none());
+        let node = f
+            ._rt
+            .block_on(DriveApi::get_node(&client, &uid))
+            .unwrap()
+            .expect("the file exists");
+        let ino = {
+            let mut st = StateGuard::new(f.tree.lock(), &f.db);
+            let ino = st.intern(f.root, node);
+            st.children.entry(f.root).or_default().push(ino);
+            ino
+        };
+        let root = f.drive.root();
+        f.host
+            .queue_rename(ino, &uid, &root, f.root, &root, "c", true)
+            .unwrap();
+
+        let queued_name = || {
+            f.db.pending_ops()
+                .unwrap()
+                .into_iter()
+                .find(|op| op.kind == OP_RENAME && op.uid == uid.to_string())
+                .and_then(|op| op.name)
+        };
+        std::thread::scope(|scope| {
+            let st = StateGuard::new(f.tree.lock(), &f.db);
+            let renaming = scope.spawn(|| {
+                f.host
+                    .queue_rename(ino, &uid, &root, f.root, &root, "b.txt", true)
+            });
+            std::thread::sleep(Duration::from_millis(300));
+            assert_eq!(
+                queued_name().as_deref(),
+                Some(st.entries[&ino].node.name.as_str()),
+                "the queue and the tree disagree on the name"
+            );
+            drop(st);
+            renaming.join().unwrap().unwrap();
+        });
+        assert_eq!(queued_name().as_deref(), Some("b.txt"));
+        assert_eq!(f.child(f.root, "b.txt"), ino);
     }
 }
