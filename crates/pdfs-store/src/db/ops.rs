@@ -583,6 +583,59 @@ impl Db {
         .map_err(Into::into)
     }
 
+    /// What a listing of `parent_uid` must leave out for the queued trashes:
+    /// the names a withdrawn create holds there ([`Db::has_withdrawn_create`])
+    /// and the uid of every node a queued trash takes away.
+    ///
+    /// A create withdrawn while it was on the wire may have made its node on
+    /// Drive before its answer arrived. A listing taken then has that node
+    /// under a uid nothing here knows yet, and the file the user deleted
+    /// came back (`docs/BUGS.md` B343). Once the answer lands the trash holds
+    /// the node's real uid until it is retired.
+    pub fn queued_trashes_in(
+        &self,
+        parent_uid: &str,
+    ) -> Result<(
+        std::collections::HashSet<String>,
+        std::collections::HashSet<String>,
+    )> {
+        let conn = self.read()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT uid, {PARENT_NOW}, name, sent_to FROM pending_op WHERE kind = ?1"
+        ))?;
+        let rows = stmt.query_map(params![OP_TRASH], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?,
+            ))
+        })?;
+        let mut names = std::collections::HashSet::new();
+        let mut uids = std::collections::HashSet::new();
+        let local = format!("{LOCAL_VOLUME}~");
+        for row in rows {
+            let (uid, parent, name, sent_to) = row?;
+            if !uid.starts_with(&local) {
+                uids.insert(uid);
+                continue;
+            }
+            if parent.as_deref() == Some(parent_uid)
+                && let Some(name) = name
+            {
+                names.insert(name);
+            }
+            names.extend(
+                parse_sent_to(sent_to.as_deref())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|target| target.parent == parent_uid)
+                    .map(|target| target.name),
+            );
+        }
+        Ok((names, uids))
+    }
+
     /// Whether a queued create other than `except` was sent to `parent_uid`
     /// under `name` ([`Db::note_create_target`]).
     ///
