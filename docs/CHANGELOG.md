@@ -19,6 +19,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A locked keyring no longer hangs the daemon.** With the login keyring locked, the unlock
+  prompt waited for an answer forever, and the daemon never started, or never exited. It now
+  gives up after 60 seconds and reports the keyring as locked (B341).
 - **A saved file keeps its new size when Drive is slow to show it.** Right after a file's new
   version reached Drive, Drive could still answer with the version before, and the file could
   show the old size until the folder was listed again. The client now knows which version it

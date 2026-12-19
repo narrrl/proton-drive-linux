@@ -68,6 +68,7 @@ original wording.
 
 | Entry | Title | What is left |
 |---|---|---|
+| [B341](#b341--a-locked-keyring-left-the-daemon-waiting-forever-to-start-or-to-exit) | A locked keyring left the daemon waiting forever to start or to exit |
 | [B340](#b340--an-upload-read-back-while-drive-still-shows-the-revision-before-keeps-the-old-size) | An upload read back while Drive still shows the revision before keeps the old size |
 | [B339](#b339--a-file-moved-out-of-a-folder-as-the-folder-is-listed-comes-back-to-it) | A file moved out of a folder as the folder is listed comes back to it |
 | [B338](#b338--a-change-written-to-the-database-after-a-newer-one-can-undo-it) | A change written to the database after a newer one can undo it |
@@ -444,6 +445,36 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B341 — A locked keyring left the daemon waiting forever to start or to exit
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-19, in the durability case of an acceptance run: the daemon was stopped and
+never exited, and the restart timed out after 3 minutes.
+**Where:** `keyring()` in `crates/pdfs-core/src/auth.rs`; `KeyringStore` in proton-auth-rs
+
+**Repro:** Lock the login keyring (or let gnome-keyring restart without the login password), then
+start the daemon, or stop one that has a session to save.
+
+**Cause.** gnome-keyring crashed (SIGABRT, `gkd_secret_service_get_pkcs11_session: assertion
+'client' failed`) while the stopping daemon saved its session. The keyring store saw the platform
+failure and reconnected (B285), and the restarted gnome-keyring had the login collection locked.
+The retried call asked the store, which showed the unlock prompt and waited for an answer for as
+long as the process ran. Nobody answered, so the daemon never exited. A daemon started then hung
+the same way reading its session, before it logged anything.
+
+**Fix.** proton-auth-rs 0.3.1 adds `KeyringStore::prompt_timeout`: a locked item, or the default
+collection, is unlocked first with a prompt that gives up after the timeout, and the call then
+fails as locked (`NoStorageAccess`) without asking the store. The daemon, the app and the CLI wait
+60 s, long enough to type the password. A daemon that cannot read its session at start waits and
+asks again, from 5 s up to every 2 minutes, where it used to exit. Tokens it could not save on the
+way out are kept in the kernel keyring (B61).
+
+**Verified:** unit tests in proton-auth-rs over the mock store: an unanswered unlock fails the
+call without connecting, and a reconnect unlocks again before it retries.
+`pdfs-daemon` `a_locked_keyring_is_waited_on_and_asked_less_often`.
+
+---
 
 ### B340 — An upload read back while Drive still shows the revision before keeps the old size
 

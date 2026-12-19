@@ -84,6 +84,17 @@ impl Error {
 }
 
 impl Error {
+    /// Whether the OS keyring is locked and was not unlocked: the unlock
+    /// prompt was dismissed or not answered in time (`docs/BUGS.md` B341).
+    pub fn is_keyring_locked(&self) -> bool {
+        matches!(
+            self,
+            Error::Keyring(keyring_core::Error::NoStorageAccess(_))
+        )
+    }
+}
+
+impl Error {
     /// Whether a control-socket round-trip gave up waiting for the reply: the
     /// daemon is running but stuck, as opposed to not running at all.
     pub fn is_timeout(&self) -> bool {

@@ -3781,6 +3781,7 @@ name = "pdfs-daemon"
 version = "4.4.0"
 dependencies = [
  "anyhow",
+ "keyring-core",
  "pdfs-core",
  "pdfs-fuse",
  "pdfs-store",
@@ -4148,9 +4149,9 @@ dependencies = [
 
 [[package]]
 name = "proton-auth-rs"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1db062e470cb5afb5df1f17485c9107cbde933fdf3b737aae597e57e32728f72"
+checksum = "962b664d3fc281ad6ec2ee90780f4c90885a463f9489e7516d0a1555fe2bc8c3"
 dependencies = [
  "apple-native-keyring-store",
  "dbus-secret-service",
