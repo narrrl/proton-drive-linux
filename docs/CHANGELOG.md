@@ -22,6 +22,15 @@ Schema: **53**. A saved walk of a mirror folder records which files are Proton D
 - **One request fewer for each upload of a changed file.** proton-sdk 0.15.7 refuses a revision
   over a Proton Docs document from the details the upload already reads, so the client no longer
   looks the file up first ([#305](https://github.com/narrrl/proton-drive-linux/issues/305)).
+- **Thumbnails of many files come in two requests per 150.** proton-sdk 0.16 reads the details of
+  up to 150 files at once and asks for their thumbnails by revision, where it sent a request per
+  file before.
+- **A slow upload slows down instead of failing.** When Proton's storage cuts a block upload that
+  takes too long (408, 499 or 504), the upload goes on with one block at a time; a 499 used to end
+  it.
+- **rPGP 0.23.** proton-sdk 0.17 moves to rPGP 0.23. Its ML-DSA code fixes three advisories:
+  GHSA-hcp2-x6j4-29j7, GHSA-5x2r-hc65-25f9 and GHSA-h37v-hp6w-2pp8, all in the checks of
+  post-quantum (ML-DSA) signatures.
 
 ### Added
 
