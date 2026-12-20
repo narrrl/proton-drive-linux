@@ -1655,6 +1655,17 @@ impl DriveApi for FakeClient {
                 if remote.file.is_none() {
                     return Err(api(ResponseCode::InvalidRequirements, "not a file"));
                 }
+                // As the SDK does from the link it reads first (proton-drive-rs
+                // 0.15.7): a document's content is no revision of file bytes.
+                if remote
+                    .file
+                    .as_ref()
+                    .is_some_and(|file| proton_drive_rs::is_proton_document(&file.media_type))
+                {
+                    return Err(ProtonError::invalid_operation(
+                        "this is a Proton Docs document; edit it in the browser",
+                    ));
+                }
                 server.make_room(content.len())?;
                 let revision = server.mint_revision();
                 let blocks = server.blocks_of(content.len() as u64);

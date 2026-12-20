@@ -13,6 +13,16 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 Schema: **53**. A saved walk of a mirror folder records which files are Proton Docs documents.
 
+### Changed
+
+- **Files open in about a third of the time.** proton-sdk 0.15.6 locks new node keys the way
+  Proton's own clients do, and unlocks a file's keys only when they are needed. Opening a file made
+  before took 255 ms instead of 710 ms in André J's ([@ajnadox](https://github.com/ajnadox))
+  measurements, and a file made after it 182 ms instead of 552 ms.
+- **One request fewer for each upload of a changed file.** proton-sdk 0.15.7 refuses a revision
+  over a Proton Docs document from the details the upload already reads, so the client no longer
+  looks the file up first ([#305](https://github.com/narrrl/proton-drive-linux/issues/305)).
+
 ### Fixed
 
 - **A new file no longer lands as a conflict copy while a rename is only slow.** A file made
