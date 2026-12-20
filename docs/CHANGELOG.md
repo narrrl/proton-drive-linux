@@ -11,6 +11,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+Schema: **53**. A saved walk of a mirror folder records which files are Proton Docs documents.
+
 ### Fixed
 
 - **A new file no longer lands as a conflict copy while a rename is only slow.** A file made
@@ -19,6 +21,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   `name (sync-conflict …)` a moment before the name was free. It now waits up to about a minute
   for a rename that is not itself waiting for a name; two files swapping names still end after four
   attempts (B345, [#298](https://github.com/narrrl/proton-drive-linux/issues/298)).
+- **An edit of a Proton Docs document in a mirror folder is kept as a conflict copy.** Writing into
+  a document's `.protondoc` link file in a mirror folder was refused on every pass, and the folder
+  reported it as blocked. The edit is now kept as a conflict copy and the link is put back (B346,
+  [#305](https://github.com/narrrl/proton-drive-linux/issues/305)).
 
 ## [4.4.2] — 2026-12-19
 

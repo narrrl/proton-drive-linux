@@ -8737,6 +8737,7 @@ fn walked(rel: &str, is_dir: bool) -> SavedWalkItem {
         size: 2,
         revision: (!is_dir).then(|| "r".into()),
         sha1: None,
+        document: false,
     }
 }
 

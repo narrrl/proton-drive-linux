@@ -11,7 +11,7 @@ use super::Db;
 use pdfs_core::Result;
 
 /// Current schema version. Bump on every forward migration added below.
-pub(super) const SCHEMA_VERSION: i64 = 52;
+pub(super) const SCHEMA_VERSION: i64 = 53;
 
 impl Db {
     pub(super) fn migrate(&self) -> Result<()> {
@@ -603,6 +603,16 @@ impl Db {
             )?;
             if has_intents && !has_column {
                 tx.execute_batch(MIGRATION_V52)?;
+            }
+        }
+        if current < 53 {
+            let has_column: bool = tx.query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('sync_walk_item') WHERE name = 'document'",
+                [],
+                |row| row.get::<_, i64>(0).map(|n| n > 0),
+            )?;
+            if !has_column {
+                tx.execute_batch(MIGRATION_V53)?;
             }
         }
         tx.execute(
@@ -1674,6 +1684,12 @@ END;
 /// digest is how a later pass knows the file on Drive for its own.
 const MIGRATION_V52: &str = "
 ALTER TABLE sync_intent ADD COLUMN sent_sha1s TEXT;
+";
+
+/// v53: whether a saved walk's item is a Proton Docs document or sheet, so a
+/// walk resumed from it still keeps a local edit of one as a conflict copy.
+const MIGRATION_V53: &str = "
+ALTER TABLE sync_walk_item ADD COLUMN document INTEGER NOT NULL DEFAULT 0;
 ";
 
 /// See [`MIGRATION_V49_COLUMNS`].

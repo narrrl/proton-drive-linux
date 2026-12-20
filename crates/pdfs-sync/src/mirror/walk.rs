@@ -188,6 +188,7 @@ impl Syncer {
                     size: item.size,
                     revision: item.revision.clone(),
                     sha1: item.sha1.clone(),
+                    document: item.document,
                 });
                 if item.is_dir {
                     walk.dirs.insert(rel.clone(), item.uid.clone());
@@ -210,6 +211,7 @@ impl Syncer {
                     size: 0,
                     revision: None,
                     sha1: None,
+                    document: false,
                 });
                 walk.gaps.unread(rel);
             }
@@ -526,6 +528,7 @@ impl Syncer {
                         size: 0,
                         revision: None,
                         sha1: None,
+                        document: false,
                     },
                 ));
                 continue;
@@ -557,6 +560,7 @@ impl Syncer {
                 rel,
                 RemoteItem {
                     revision: pdfs_drive::node_revision_id(&node),
+                    document: pdfs_drive::documents::is_document(&node),
                     uid: node.uid,
                     is_dir: false,
                     mtime: node.modification_time,
