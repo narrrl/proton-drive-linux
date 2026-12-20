@@ -3177,6 +3177,61 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_mirror_edit_of_a_proton_document_is_kept_as_a_conflict_copy() {
+        // A document takes no revision of file bytes, so an edit of its link
+        // in a mirror folder was refused on every pass, for good (#305).
+        use crate::drive::DriveApi;
+        let drive = FakeDrive::new();
+        let dir = scratch("mirror-document-edit");
+        let (daemon, folder, _client) = start_mirror(&drive, &dir, &[]);
+        let local = dir.join("local");
+        let mirrored = drive.lookup("mirrored").unwrap();
+        tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(drive.client(2, Faults::none()).upload_file(
+                &mirrored,
+                "notes",
+                "application/vnd.proton.doc",
+                b"",
+            ))
+            .unwrap();
+        daemon
+            .request(&Request::SyncNow { id: Some(folder) })
+            .unwrap();
+        let doc = local.join("notes.protondoc");
+        assert!(wait_until(Duration::from_secs(30), || doc.exists()));
+        let link = std::fs::read(&doc).unwrap();
+        assert!(wait_for_pass(&daemon, folder, 0));
+
+        std::fs::write(&doc, b"typed over the link").unwrap();
+        daemon
+            .request(&Request::SyncNow { id: Some(folder) })
+            .unwrap();
+
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                std::fs::read(&doc).is_ok_and(|b| b == link)
+                    && conflict_copies(&local, "notes").len() == 1
+                    && drive
+                        .tree()
+                        .keys()
+                        .any(|k| k.starts_with("mirrored/notes (sync-conflict "))
+            }),
+            "{:?} {:?}",
+            std::fs::read_dir(&local)
+                .map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>()),
+            drive.tree().keys().collect::<Vec<_>>()
+        );
+        assert_eq!(
+            std::fs::read(&conflict_copies(&local, "notes")[0]).unwrap(),
+            b"typed over the link"
+        );
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_mirror_edit_whose_reply_was_lost_is_not_kept_as_a_conflict() {
         // Drive made the revision, but the answer never came back. The next
         // pass saw both sides changed since the baseline and kept a conflict

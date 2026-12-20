@@ -833,6 +833,21 @@ impl Syncer {
                 }
                 FilePlan::UploadRevision => {
                     let remote = r.expect("upload revision requires a remote file");
+                    // A document takes no revision of file bytes: Drive refuses
+                    // it on every pass. Keep the edit as a conflict copy and
+                    // put the document's link back (#305).
+                    if remote.document {
+                        info!(
+                            rel,
+                            "sync: a Proton Docs document was edited here; keeping the edit as a conflict copy"
+                        );
+                        batch.push(Pending::Conflict {
+                            rel: rel.clone(),
+                            uid: remote.uid.clone(),
+                            seen: RemoteSeen::from(remote),
+                        });
+                        continue;
+                    }
                     batch.push(Pending::UploadRevision {
                         rel: rel.clone(),
                         uid: remote.uid.clone(),
@@ -852,7 +867,9 @@ impl Syncer {
                 }
                 FilePlan::Conflict => {
                     let remote = r.expect("conflict requires a remote file");
-                    if self.landed_unanswered(folder_id, rel, remote.sha1.as_deref()) {
+                    if !remote.document
+                        && self.landed_unanswered(folder_id, rel, remote.sha1.as_deref())
+                    {
                         info!(
                             rel,
                             "sync: the file on Drive is an upload of ours that went unanswered; sending the newer local bytes as a revision of it"
@@ -1451,6 +1468,7 @@ fn restore_walk(saved: &SavedWalk, walk: &mut RemoteWalk<'_>) -> Option<Restored
                 size: item.size,
                 revision: item.revision.clone(),
                 sha1: item.sha1.clone(),
+                document: item.document,
             },
         );
     }
@@ -1820,6 +1838,7 @@ mod tests {
             size: 1,
             revision: None,
             sha1: None,
+            document: false,
         }
     }
 

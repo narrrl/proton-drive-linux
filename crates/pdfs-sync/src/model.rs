@@ -91,6 +91,9 @@ pub struct RemoteItem {
     /// enumerated in full (no baseline, or a moved mtime). `None` is never
     /// proof of anything.
     pub sha1: Option<String>,
+    /// A Proton Docs document or sheet. Its content is not a file revision, so
+    /// a local edit of it is kept as a conflict copy, never uploaded over it.
+    pub document: bool,
 }
 
 /// What a pass saw of a remote file: the signature its baseline records once

@@ -694,6 +694,7 @@ mod file_plan_tests {
             size,
             revision: None,
             sha1: None,
+            document: false,
         }
     }
 
@@ -1224,6 +1225,7 @@ mod delete_window_tests {
             size: 1,
             revision: None,
             sha1: None,
+            document: false,
         };
         let row = |rel: &str| StoredSyncEntry {
             rel_path: rel.into(),

@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B346](#b346--an-edit-of-a-proton-docs-document-in-a-mirror-folder-is-refused-on-every-pass) | An edit of a Proton Docs document in a mirror folder is refused on every pass |
 | [B345](#b345--a-create-gives-up-on-a-queued-rename-that-is-only-slow-and-lands-as-a-conflict-copy) | A create gives up on a queued rename that is only slow, and lands as a conflict copy |
 | [B344](#b344--a-daemon-started-while-gnome-keyring-restarted-could-wait-forever) | A daemon started while gnome-keyring restarted could wait forever |
 | [B343](#b343--a-file-deleted-as-its-upload-lands-can-be-listed-again) | A file deleted as its upload lands can be listed again |
@@ -449,6 +450,30 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B346 — An edit of a Proton Docs document in a mirror folder is refused on every pass
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-16, by André J while reviewing #299
+([#305](https://github.com/narrrl/proton-drive-linux/issues/305)).
+**Where:** `MirrorEngine` planning in `crates/pdfs-sync/src/mirror.rs`; `RemoteItem` in
+`crates/pdfs-sync/src/model.rs`
+
+**Repro:** Mirror a folder that holds a Proton Docs document. Its link file appears as
+`notes.protondoc`. Write something else into that file.
+
+**Cause.** The planner saw a local edit of a file and planned a new revision of it. Drive refuses a
+revision of file bytes over a document, so the upload failed on every pass, and after five failures
+the folder reported it as blocked. Nothing ever settled it.
+
+**Fix.** The walk records which remote files are documents, and a saved walk keeps that (schema 53).
+The planner keeps a local edit of a document as a conflict copy and puts the document's link back,
+as for any other conflict. The edit is kept, and the folder matches Drive again.
+
+**Verified:** the simulation test `a_mirror_edit_of_a_proton_document_is_kept_as_a_conflict_copy`,
+which fails without the fix.
+
+---
 
 ### B345 — A create gives up on a queued rename that is only slow, and lands as a conflict copy
 
