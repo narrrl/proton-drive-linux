@@ -6,11 +6,12 @@
 
 use std::fs;
 use std::io::Cursor;
+use std::sync::atomic::AtomicU32;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
 
-use crate::case::{Ctx, skip};
+use crate::case::{Ctx, on_first_targets, skip};
 use crate::daemon::Daemon;
 use crate::util::{check_bytes, hex_id, pattern};
 
@@ -93,8 +94,11 @@ struct Made {
 /// thumbnail, opens to the bytes uploaded, takes and drops a favorite, goes
 /// into an album and out again, and leaves the timeline when trashed.
 pub fn photo_round_trip(ctx: &mut Ctx) -> Result<()> {
+    // The timeline is the account's, the same from every target.
+    static RUNS: AtomicU32 = AtomicU32::new(0);
     let daemon = ctx.require_daemon()?;
     page(&daemon, &["photos", "--limit", "1"])?;
+    on_first_targets(&RUNS, 1)?;
 
     let id = hex_id(8);
     let dir = std::env::temp_dir().join(format!("pdfs-acceptance-photo-{id}"));
@@ -239,8 +243,10 @@ fn clean_up(daemon: &Daemon, uid: &str, made: &Made) -> Result<()> {
 /// On a large library this is the refresh that never finished on a slow CPU
 /// (`docs/BUGS.md` B347); its time is worth comparing from release to release.
 pub fn timeline_full_refresh(ctx: &mut Ctx) -> Result<()> {
+    static RUNS: AtomicU32 = AtomicU32::new(0);
     let daemon = ctx.require_daemon()?;
     page(&daemon, &["photos", "--limit", "1"])?;
+    on_first_targets(&RUNS, 1)?;
     let started = Instant::now();
     daemon.command(&["refresh", "photos", "--full"])?;
     let seconds = started.elapsed().as_secs_f64();
