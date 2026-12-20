@@ -12,7 +12,7 @@ use std::io::{Read as _, Write as _};
 use std::os::unix::fs::{FileExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Once, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -37,8 +37,8 @@ use super::events::EventHub;
 use super::shutdown::Shutdown;
 use super::transfers::{CountingWriter, TransferRegistry};
 use super::{
-    Core, PHOTOS_AVAILABLE, PHOTOS_SYNCED_MS, TIMELINE_ENRICH_CHUNK, ThumbnailMissCaches,
-    WriteAuthority, link, node_size, now_ms, parse_uid,
+    Core, PHOTOS_AVAILABLE, PHOTOS_SYNCED_MS, TIMELINE_ENRICH_CHUNK, TIMELINE_ENRICH_MIN_CHUNK,
+    TIMELINE_RETRY_MAX, ThumbnailMissCaches, WriteAuthority, link, node_size, now_ms, parse_uid,
 };
 use pdfs_core::control::TransferDirection;
 use pdfs_core::control::{ActivityKind, DirEntry};
@@ -253,6 +253,16 @@ pub(crate) struct PhotoJobs {
     /// as `(done, total)` photos; `None` when no refresh is resolving any. The
     /// Places view shows it while a library's locations are first read.
     pub(crate) timeline_progress: Arc<Mutex<Option<(usize, usize)>>>,
+    /// How many photos one metadata request of the timeline refresh asks for.
+    /// It halves when a request runs out of time and grows back when requests
+    /// come back quickly, so a slow machine or link settles on a size it can
+    /// finish (#347).
+    pub(crate) timeline_chunk: Arc<AtomicUsize>,
+    /// Failed background timeline refreshes in a row, and when the next one
+    /// may start. The event loop asks for a refresh every poll while photos
+    /// still need metadata; without this pause, a refresh that always fails
+    /// redid the same work every few seconds (#347).
+    pub(crate) timeline_retry: Arc<Mutex<(u32, Option<Instant>)>>,
     /// The same, for the album listing.
     pub(crate) albums_refreshing: Arc<AtomicBool>,
     /// True while the similar-photo pass hashes thumbnails (see
@@ -294,6 +304,8 @@ impl PhotoJobs {
         Self {
             timeline_refreshing: Arc::new(AtomicBool::new(false)),
             timeline_progress: Arc::new(Mutex::new(None)),
+            timeline_chunk: Arc::new(AtomicUsize::new(TIMELINE_ENRICH_CHUNK)),
+            timeline_retry: Arc::new(Mutex::new((0, None))),
             albums_refreshing: Arc::new(AtomicBool::new(false)),
             similar_hashing: Arc::new(AtomicBool::new(false)),
             thumb_gen: Arc::new(Mutex::new(HashSet::new())),
