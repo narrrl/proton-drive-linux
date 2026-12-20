@@ -686,6 +686,7 @@ mod tests {
         let item = NodeMoveItem {
             uid: uid.clone(),
             target_name: Some("moved.protondoc".into()),
+            new_media_type: None,
         };
         let landed: Vec<_> = drive
             .move_nodes_streaming(vec![item], folder.clone())

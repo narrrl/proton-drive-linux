@@ -36,6 +36,7 @@ impl Core {
             let item = NodeMoveItem {
                 uid: uid.clone(),
                 target_name: target_name.map(str::to_string),
+                new_media_type: None,
             };
             self.block_on_bounded(async {
                 let mut outcomes =
