@@ -32,6 +32,11 @@ Schema: **53**. A saved walk of a mirror folder records which files are Proton D
 
 ### Fixed
 
+- **A large photos library no longer keeps the daemon at full CPU.** Reading the metadata of 150
+  photos had 20 seconds. On a slow CPU it never finished in time, and the daemon started over every
+  few seconds without saving anything. It now has a minute, asks for fewer photos at once when that
+  is not enough, and waits longer after each failed attempt, up to half an hour (B347,
+  [#347](https://github.com/narrrl/proton-drive-linux/issues/347)).
 - **A new file no longer lands as a conflict copy while a rename is only slow.** A file made
   where another was just renamed away waited four attempts for the rename to free the name. On a
   slow link the rename can wait behind an upload that lost an answer, and the new file landed as

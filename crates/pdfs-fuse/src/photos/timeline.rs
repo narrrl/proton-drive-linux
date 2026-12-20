@@ -371,15 +371,47 @@ impl Photos {
         let skipped = total.saturating_sub(pending.len());
         let mut resolved = 0;
         let progress = ProgressGuard(&self.jobs.timeline_progress);
-        for (index, chunk) in pending.chunks(TIMELINE_ENRICH_CHUNK).enumerate() {
+        let mut done = 0;
+        while done < pending.len() {
             if self.shutdown.is_stopping() {
                 break;
             }
-            *progress.0.lock() = Some((skipped + index * TIMELINE_ENRICH_CHUNK, total));
+            *progress.0.lock() = Some((skipped + done, total));
+            let size = self
+                .jobs
+                .timeline_chunk
+                .load(Ordering::Relaxed)
+                .clamp(TIMELINE_ENRICH_MIN_CHUNK, TIMELINE_ENRICH_CHUNK);
+            let chunk = &pending[done..pending.len().min(done + size)];
             let uids: Vec<_> = chunk.iter().filter_map(|uid| parse_uid(uid)).collect();
-            let nodes = link::bounded(photos.enumerate_nodes(&uids))
-                .await
-                .map_err(|e| CoreError::from_api(&e, "read photo metadata"))?;
+            let asked = Instant::now();
+            let nodes =
+                match link::bounded_by(crate::BATCH_CALL_TIMEOUT, photos.enumerate_nodes(&uids))
+                    .await
+                {
+                    Ok(nodes) => nodes,
+                    // Unlocking each photo's keys and name is the slow part, and on
+                    // a slow CPU a full chunk takes longer than the limit. Retry
+                    // the same photos in a smaller chunk instead of failing the
+                    // refresh, which would redo them all at the next poll (#347).
+                    Err(e) if link::is_no_answer(&e) && size > TIMELINE_ENRICH_MIN_CHUNK => {
+                        let smaller = (size / 2).max(TIMELINE_ENRICH_MIN_CHUNK);
+                        self.jobs.timeline_chunk.store(smaller, Ordering::Relaxed);
+                        warn!(
+                            photos = size,
+                            next = smaller,
+                            "reading photo metadata ran out of time; asking for fewer at once"
+                        );
+                        continue;
+                    }
+                    Err(e) => return Err(CoreError::from_api(&e, "read photo metadata")),
+                };
+            if size < TIMELINE_ENRICH_CHUNK && asked.elapsed() < crate::BATCH_CALL_TIMEOUT / 4 {
+                self.jobs
+                    .timeline_chunk
+                    .store((size * 2).min(TIMELINE_ENRICH_CHUNK), Ordering::Relaxed);
+            }
+            done += chunk.len();
             let rows: Vec<_> = nodes
                 .into_iter()
                 .filter_map(|node| {
@@ -478,8 +510,23 @@ impl Photos {
                 // Only a refresh that landed: a front-end re-reading after a failed
                 // one would find the timeline still stale and start another.
                 match refreshed {
-                    Ok(_) => this.events.publish(&[Topic::Photos]),
-                    Err(e) => warn!(error = %e, "background timeline refresh failed"),
+                    Ok(_) => {
+                        *this.jobs.timeline_retry.lock() = (0, None);
+                        this.events.publish(&[Topic::Photos]);
+                    }
+                    Err(e) => {
+                        let pause = {
+                            let mut retry = this.jobs.timeline_retry.lock();
+                            let pause = timeline_retry_pause(retry.0);
+                            *retry = (retry.0.saturating_add(1), Some(Instant::now() + pause));
+                            pause
+                        };
+                        warn!(
+                            error = %e,
+                            retry_in_s = pause.as_secs(),
+                            "background timeline refresh failed"
+                        );
+                    }
                 }
             });
     }
@@ -495,6 +542,21 @@ impl Photos {
 
     /// Whether a timeline refresh is running. A front-end that asked for one
     /// watches this to know when the new timeline is worth re-reading.
+    /// [`spawn_timeline_refresh`](Self::spawn_timeline_refresh) for the event
+    /// loop, which asks every poll while photos still need metadata: after a
+    /// failed refresh it waits out a pause that doubles with each failure.
+    pub(crate) fn spawn_timeline_refresh_when_due(&self) {
+        let due = self
+            .jobs
+            .timeline_retry
+            .lock()
+            .1
+            .is_none_or(|at| Instant::now() >= at);
+        if due {
+            self.spawn_timeline_refresh();
+        }
+    }
+
     pub(crate) fn timeline_refreshing(&self) -> bool {
         self.jobs.timeline_refreshing.load(Ordering::SeqCst)
     }
@@ -519,5 +581,29 @@ impl Photos {
             .store(uid, mtime, size, &bytes)
             .map_err(|e| CoreError::internal(format!("cache store: {e}")))?;
         Ok(self.cache.content_path(uid))
+    }
+}
+
+/// The pause before the next background timeline refresh after `failures`
+/// failed ones in a row: 30 s, doubling, at most [`TIMELINE_RETRY_MAX`].
+fn timeline_retry_pause(failures: u32) -> Duration {
+    Duration::from_secs(30)
+        .saturating_mul(1u32 << failures.min(16))
+        .min(TIMELINE_RETRY_MAX)
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    /// B347: a refresh that keeps failing is retried less and less often,
+    /// instead of at every poll.
+    #[test]
+    fn failed_timeline_refreshes_back_off_to_half_an_hour() {
+        assert_eq!(timeline_retry_pause(0), Duration::from_secs(30));
+        assert_eq!(timeline_retry_pause(1), Duration::from_secs(60));
+        assert_eq!(timeline_retry_pause(5), Duration::from_secs(960));
+        assert_eq!(timeline_retry_pause(6), TIMELINE_RETRY_MAX);
+        assert_eq!(timeline_retry_pause(u32::MAX), TIMELINE_RETRY_MAX);
     }
 }

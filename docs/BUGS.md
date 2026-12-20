@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B347](#b347--a-large-photos-library-kept-the-daemon-at-full-cpu-on-a-slow-machine) | A large photos library kept the daemon at full CPU on a slow machine |
 | [B346](#b346--an-edit-of-a-proton-docs-document-in-a-mirror-folder-is-refused-on-every-pass) | An edit of a Proton Docs document in a mirror folder is refused on every pass |
 | [B345](#b345--a-create-gives-up-on-a-queued-rename-that-is-only-slow-and-lands-as-a-conflict-copy) | A create gives up on a queued rename that is only slow, and lands as a conflict copy |
 | [B344](#b344--a-daemon-started-while-gnome-keyring-restarted-could-wait-forever) | A daemon started while gnome-keyring restarted could wait forever |
@@ -450,6 +451,35 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B347 — A large photos library kept the daemon at full CPU on a slow machine
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-20, by cm-01 ([#347](https://github.com/narrrl/proton-drive-linux/issues/347)):
+pdfs 4.3.1 on a ThinkPad T480s ran at 100% CPU for more than a day, logging `background timeline
+refresh failed error=read photo metadata: proton api error RequestTimeout (http 408): no answer
+within 20s` every 20 seconds.
+**Where:** `Photos::refresh_timeline` and `spawn_timeline_refresh` in
+`crates/pdfs-fuse/src/photos/timeline.rs`; the event loop in `crates/pdfs-fuse/src/background.rs`
+
+**Repro:** A photos library whose metadata is not read yet, on a CPU where reading the metadata
+of 150 photos takes longer than 20 seconds.
+
+**Cause.** The timeline refresh reads photo metadata 150 photos at a time. Each request unlocks
+every photo's keys and name, and it had the 20-second limit of an interactive call. On a slow CPU
+a full chunk never finished in time. The refresh failed, and the event loop started it again at
+the next poll, on the same 150 photos. The work was thrown away each time and never saved, so the
+daemon stayed at full CPU without making progress.
+
+**Fix.** A metadata request has the 60-second limit of a batch call. When one runs out of time,
+the refresh halves the chunk, down to 10 photos, and asks again; a chunk that comes back quickly
+doubles it again. The chunk size is kept for later refreshes. When a background refresh fails
+anyway, the event loop waits 30 seconds before the next one, doubling to at most 30 minutes.
+
+**Verified:** unit tests `only_our_own_limit_counts_as_no_answer` and
+`failed_timeline_refreshes_back_off_to_half_an_hour`. Not yet confirmed by the reporter.
+
+---
 
 ### B346 — An edit of a Proton Docs document in a mirror folder is refused on every pass
 
