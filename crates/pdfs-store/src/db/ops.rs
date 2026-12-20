@@ -461,6 +461,11 @@ pub struct PendingCounts {
     pub last_error: Option<String>,
 }
 
+/// What the drain records as an op's last error when it waited for a name a
+/// queued change of ours has yet to free. [`Db::has_pending_move_from_not_waiting`]
+/// reads it back to tell a rename that is itself waiting for a name.
+pub const NAME_HELD_ERROR: &str = "is still held by a node whose trash or rename is queued";
+
 /// Failed attempts after which an op is reported as failing rather than merely
 /// retrying. Six is where the backoff has reached its ceiling, so an op past it
 /// is retrying at the slowest rate it ever will and has been for minutes.
@@ -672,6 +677,26 @@ impl Db {
         conn.query_row(
             &format!("SELECT EXISTS(SELECT 1 FROM pending_op WHERE {MOVES_FROM})"),
             params![OP_RENAME, name],
+            |row| row.get(0),
+        )
+        .map_err(Into::into)
+    }
+
+    /// Whether a queued rename moves a node away from `name` and is not itself
+    /// waiting for a name: its last attempt did not fail on [`NAME_HELD_ERROR`].
+    ///
+    /// Two renames that swap names each wait for the other, and only such a
+    /// cycle has to be broken with a conflict name. A rename that is only
+    /// queued, or backing off after a lost answer, lands in time
+    /// (`Drain::name_is_held`).
+    pub fn has_pending_move_from_not_waiting(&self, name: &str) -> Result<bool> {
+        let conn = self.read()?;
+        conn.query_row(
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM pending_op WHERE {MOVES_FROM}
+                   AND (last_error IS NULL OR instr(last_error, ?3) = 0))"
+            ),
+            params![OP_RENAME, name, NAME_HELD_ERROR],
             |row| row.get(0),
         )
         .map_err(Into::into)

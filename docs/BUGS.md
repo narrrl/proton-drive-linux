@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B345](#b345--a-create-gives-up-on-a-queued-rename-that-is-only-slow-and-lands-as-a-conflict-copy) | A create gives up on a queued rename that is only slow, and lands as a conflict copy |
 | [B344](#b344--a-daemon-started-while-gnome-keyring-restarted-could-wait-forever) | A daemon started while gnome-keyring restarted could wait forever |
 | [B343](#b343--a-file-deleted-as-its-upload-lands-can-be-listed-again) | A file deleted as its upload lands can be listed again |
 | [B342](#b342--a-file-renamed-while-its-create-is-sent-takes-its-old-name-back-when-it-lands) | A file renamed while its create is sent takes its old name back when it lands |
@@ -448,6 +449,31 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B345 — A create gives up on a queued rename that is only slow, and lands as a conflict copy
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-16, by André J in the simulation runs: `one_client_on_a_slow_link` seed 12
+failed 3 of 69 runs, `one_client_on_a_flaky_link` seed 16 failed 2 of 55
+([#298](https://github.com/narrrl/proton-drive-linux/issues/298)).
+**Where:** `Drain::name_is_held` in `crates/pdfs-vfs/src/drain.rs`
+
+**Repro:** Rename `c.bin` while a revision upload of it is queued, and make a new `c.bin`. Lose
+one answer to the revision upload, so it backs off.
+
+**Cause.** B138 made an op wait for a queued rename to free the name it wants, but only for
+`NAME_HOLD_ATTEMPTS` (4) attempts, so that two files swapping names do not wait for each other
+forever. The rename here was queued behind the upload that was backing off, so the new file used up
+its four attempts and landed as `c (sync-conflict …).bin`, 0.36 s before the rename freed the name.
+
+**Fix.** Past the four attempts, an op still waits for a queued rename that is not itself waiting
+for a name, up to `NAME_HOLD_PATIENCE` (30) attempts, about a minute. Only renames that wait for a
+name can be in a cycle, and those still end after four attempts. The rename's landing wakes the
+waiting op at once.
+
+**Verified:** the unit test `a_rename_waiting_for_a_name_itself_does_not_hold_one_past_the_short_wait`.
+
+---
 
 ### B344 — A daemon started while gnome-keyring restarted could wait forever
 
