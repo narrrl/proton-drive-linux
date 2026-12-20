@@ -214,20 +214,6 @@ impl Documents {
         }
         Ok(())
     }
-
-    /// Refuse to replace a document with file content, which would destroy it.
-    ///
-    /// The mount never gets here, since the tree refuses the write. A synced
-    /// folder can: its files are ordinary local ones. It costs one request per
-    /// replaced file, in the background.
-    async fn refuse_document(&self, uid: &NodeUid) -> Result<()> {
-        match self.inner.get_node(uid).await? {
-            Some(node) if is_document(&node) => Err(ProtonError::invalid_operation(
-                "this is a Proton Docs document; edit it in the browser",
-            )),
-            _ => Ok(()),
-        }
-    }
 }
 
 #[async_trait]
@@ -366,7 +352,6 @@ impl DriveApi for Documents {
         thumbnails: Vec<Thumbnail>,
         last_modification_time: Option<i64>,
     ) -> Result<SealedUpload> {
-        self.refuse_document(file_uid).await?;
         self.inner
             .upload_new_revision_from_dyn(
                 file_uid,
@@ -387,7 +372,6 @@ impl DriveApi for Documents {
         thumbnails: Vec<Thumbnail>,
         last_modification_time: Option<i64>,
     ) -> Result<RevisionUpload> {
-        self.refuse_document(file_uid).await?;
         self.inner
             .upload_new_revision_over_dyn(
                 file_uid,
