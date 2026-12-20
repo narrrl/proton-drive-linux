@@ -28,3 +28,5 @@ sha1.workspace = true
 libc.workspace = true
 parking_lot.workspace = true
 rusqlite.workspace = true
+# Only to make the JPEG the photos cases upload.
+image.workspace = true

@@ -5,6 +5,7 @@ pub mod contract;
 pub mod faults;
 pub mod moves;
 pub mod perf;
+pub mod photos;
 pub mod recovery;
 pub mod regressions;
 pub mod shares;
@@ -304,6 +305,26 @@ pub fn contract_cases() -> Vec<Case> {
         Case::new(
             "perf: files not on this device, from the open to the first and last byte",
             perf::cold_open_latency,
+        )
+        .live()
+        .tag(Tag::Perf),
+        Case::new(
+            "perf: a 24 MiB file, from the write to on Drive and back",
+            perf::large_upload,
+        )
+        .live()
+        .scale(2)
+        .tag(Tag::Perf),
+        Case::new(
+            "photos: an uploaded photo through the timeline, favorites, an album and the trash",
+            photos::photo_round_trip,
+        )
+        .live()
+        .scale(2)
+        .tag(Tag::Photos),
+        Case::new(
+            "perf: a full refresh of the photos timeline",
+            photos::timeline_full_refresh,
         )
         .live()
         .tag(Tag::Perf),

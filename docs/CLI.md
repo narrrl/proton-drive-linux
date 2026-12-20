@@ -194,6 +194,8 @@ commands are for scripts and for cases where the mount is not available.
 | `pdfs photos [--limit N] [--offset N] [--favorites]` | List the timeline, newest first. |
 | `pdfs open-photo UID` | Download a photo and print its cached path. |
 | `pdfs favorite UID [--remove]` | Mark or unmark a favorite. |
+| `pdfs upload-photo FILE` | Upload a picture or a video to the timeline and print its uid. |
+| `pdfs trash-photos UID...` | Move photos to the trash. A RAW and JPEG pair goes together. |
 | `pdfs albums` | List albums, including those shared with you. |
 | `pdfs album UID` | List an album's photos. |
 | `pdfs new-album NAME` | Create an album and print its UID. |

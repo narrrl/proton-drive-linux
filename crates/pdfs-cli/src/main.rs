@@ -280,6 +280,22 @@ enum Command {
         #[arg(long)]
         remove: bool,
     },
+    /// Upload a picture or a video to the photos timeline and print its uid.
+    ///
+    /// The capture time is the one in the file's EXIF, or else its
+    /// modification time.
+    UploadPhoto {
+        /// The picture or video.
+        #[arg(value_hint = ValueHint::FilePath)]
+        file: PathBuf,
+    },
+    /// Move photos to the trash, by uid. A photo stored as a RAW and a JPEG
+    /// goes with both of its files.
+    TrashPhotos {
+        /// Photo node uids in `volume~link` form (from `pdfs photos`).
+        #[arg(required = true)]
+        uids: Vec<String>,
+    },
     /// List the photo albums (including ones shared with this account).
     Albums,
     /// Import a Google Photos Takeout export into Proton Photos.
@@ -1168,6 +1184,8 @@ fn main() -> Result<()> {
             favorites,
         } => cmd_photos(limit, offset, favorites),
         Command::Favorite { uid, remove } => cmd_favorite(uid, remove),
+        Command::UploadPhoto { file } => cmd_upload_photo(file),
+        Command::TrashPhotos { uids } => cmd_trash_photos(uids),
         Command::Albums => cmd_albums(),
         Command::ImportGooglePhotos {
             archives,

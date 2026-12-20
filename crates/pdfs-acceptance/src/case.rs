@@ -275,6 +275,7 @@ pub enum Tag {
     Share,
     Perf,
     Fault,
+    Photos,
 }
 
 pub struct Case {

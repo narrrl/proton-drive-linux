@@ -115,3 +115,42 @@ pub fn cold_open_latency(ctx: &mut Ctx) -> Result<()> {
     }
     Ok(())
 }
+
+/// A file of several blocks, from the write until it is on Drive, then read
+/// back from Drive. A block is 4 MiB, so the upload sends seven and the
+/// pipeline between them is what the time measures.
+pub fn large_upload(ctx: &mut Ctx) -> Result<()> {
+    const MIB: usize = 1024 * 1024;
+    let daemon = ctx.require_mount("a mirror folder uploads on its own schedule")?;
+    let folder = ctx.path("large");
+    sys!(fs::create_dir(&folder))?;
+    let path = folder.join("large.bin");
+    let data = pattern(24 * MIB + 4096, "large-upload");
+    let started = Instant::now();
+    write_durable(&path, &data)?;
+    let written = started.elapsed().as_secs_f64();
+    daemon.wait_for_queue()?;
+    let seconds = started.elapsed().as_secs_f64();
+    let mib = data.len() as f64 / MIB as f64;
+    ctx.info(format!(
+        "{mib:.1} MiB written in {written:.2}s, on Drive after {seconds:.2}s ({:.1} MiB/s)",
+        mib / seconds
+    ));
+    ctx.note(
+        "perf.large_upload_seconds",
+        (seconds * 100.0).round() / 100.0,
+    );
+
+    // Evicted, so the read below comes from Drive and checks what was stored.
+    let folder_arg = folder.display().to_string();
+    daemon.command(&["pin", &folder_arg])?;
+    daemon.command(&["unpin", &folder_arg])?;
+    let started = Instant::now();
+    let back = read(&path)?;
+    let seconds = started.elapsed().as_secs_f64();
+    ctx.note(
+        "perf.large_download_seconds",
+        (seconds * 100.0).round() / 100.0,
+    );
+    check_bytes(&back, &data, "the large file read back from Drive")
+}

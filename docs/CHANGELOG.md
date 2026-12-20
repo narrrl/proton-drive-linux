@@ -38,6 +38,12 @@ Schema: **53**. A saved walk of a mirror folder records which files are Proton D
   64 KiB file and an 8 MiB file and reads them back, timing the first and the last byte. On the
   test account the small file took 0.82 s, and the large one gave its first 4 KiB after 1.00 s
   and the rest after 1.94 s.
+- **`pdfs upload-photo` and `pdfs trash-photos`.** The command line can add a picture or a video
+  to the photos timeline and move photos to the trash, as the app's Photos page does.
+- **The acceptance suite covers Photos and large uploads.** One case uploads a photo and takes it
+  through the timeline, its thumbnail, a favorite, an album and the trash. Another times a full
+  refresh of the timeline and checks that its pages agree. A third times a 24 MiB file from the
+  write until it is on Drive, and reads it back from Drive.
 
 ### Fixed
 
