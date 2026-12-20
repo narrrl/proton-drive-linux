@@ -7,6 +7,7 @@ use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use anyhow::{Result, anyhow};
 use serde_json::Value;
@@ -52,6 +53,23 @@ impl std::error::Error for Known {}
 
 pub fn skip(reason: impl Into<String>) -> anyhow::Error {
     anyhow!(Skip(reason.into()))
+}
+
+/// Let a case go on for only the first `targets` targets of a run that get
+/// this far, and skip it on the rest.
+///
+/// For a case whose result does not depend on the target, such as one on the
+/// account's photos timeline: running it on every target repeats the same
+/// work. Call it after the case's own skips, so that a target the case does
+/// not apply to does not use up a turn.
+pub fn on_first_targets(runs: &AtomicU32, targets: u32) -> Result<(), anyhow::Error> {
+    if runs.fetch_add(1, Ordering::Relaxed) < targets {
+        Ok(())
+    } else {
+        Err(skip(format!(
+            "covered on the first {targets} target(s) of this run"
+        )))
+    }
 }
 
 /// Per-case facts, split into what must match the reference and what may not.
@@ -319,5 +337,19 @@ impl Case {
 
     pub fn applies_to(&self, kind: Kind) -> bool {
         self.kinds.contains(&kind)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_case_limited_to_two_targets_skips_from_the_third() {
+        let runs = AtomicU32::new(0);
+        assert!(on_first_targets(&runs, 2).is_ok());
+        assert!(on_first_targets(&runs, 2).is_ok());
+        let third = on_first_targets(&runs, 2).unwrap_err();
+        assert!(third.downcast_ref::<Skip>().is_some());
     }
 }

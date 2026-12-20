@@ -6,11 +6,12 @@
 
 use std::fs;
 use std::io::Cursor;
-use std::time::Instant;
+use std::sync::atomic::AtomicU32;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
-use crate::case::{Ctx, skip};
+use crate::case::{Ctx, on_first_targets, skip};
 use crate::daemon::Daemon;
 use crate::util::{check_bytes, hex_id, pattern};
 
@@ -93,8 +94,11 @@ struct Made {
 /// thumbnail, opens to the bytes uploaded, takes and drops a favorite, goes
 /// into an album and out again, and leaves the timeline when trashed.
 pub fn photo_round_trip(ctx: &mut Ctx) -> Result<()> {
+    // The timeline is the account's, the same from every target.
+    static RUNS: AtomicU32 = AtomicU32::new(0);
     let daemon = ctx.require_daemon()?;
     page(&daemon, &["photos", "--limit", "1"])?;
+    on_first_targets(&RUNS, 1)?;
 
     let id = hex_id(8);
     let dir = std::env::temp_dir().join(format!("pdfs-acceptance-photo-{id}"));
@@ -176,11 +180,24 @@ fn round_trip(
         "the album holds {:?}, not the one photo added",
         inside.iter().map(|e| &e.uid).collect::<Vec<_>>()
     );
-    let albums = daemon.command(&["albums"])?;
-    let line = albums.lines().find(|l| l.contains(album.as_str()));
+    // Drive counts an album's photos on its own time: the album can hold
+    // the photo a few seconds before its count says so.
+    let listed = |l: &str| l.contains(&name) && l.split_whitespace().next() == Some("1");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let line = loop {
+        let albums = daemon.command(&["albums"])?;
+        let line = albums
+            .lines()
+            .find(|l| l.contains(album.as_str()))
+            .map(str::to_owned);
+        if line.as_deref().is_some_and(listed) || Instant::now() >= deadline {
+            break line;
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    };
     check!(
-        line.is_some_and(|l| l.contains(&name) && l.split_whitespace().next() == Some("1")),
-        "pdfs albums does not list {name} with one photo: {line:?}"
+        line.as_deref().is_some_and(listed),
+        "pdfs albums does not list {name} with one photo within 30s: {line:?}"
     );
     daemon.command(&["remove-from-album", &album, uid])?;
     let inside = page(daemon, &["album", &album])?;
@@ -239,8 +256,10 @@ fn clean_up(daemon: &Daemon, uid: &str, made: &Made) -> Result<()> {
 /// On a large library this is the refresh that never finished on a slow CPU
 /// (`docs/BUGS.md` B347); its time is worth comparing from release to release.
 pub fn timeline_full_refresh(ctx: &mut Ctx) -> Result<()> {
+    static RUNS: AtomicU32 = AtomicU32::new(0);
     let daemon = ctx.require_daemon()?;
     page(&daemon, &["photos", "--limit", "1"])?;
+    on_first_targets(&RUNS, 1)?;
     let started = Instant::now();
     daemon.command(&["refresh", "photos", "--full"])?;
     let seconds = started.elapsed().as_secs_f64();

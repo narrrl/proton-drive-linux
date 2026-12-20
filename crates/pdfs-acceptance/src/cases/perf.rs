@@ -3,11 +3,12 @@
 //! bounds them, and `--baseline` compares the times.
 
 use std::fs;
+use std::sync::atomic::AtomicU32;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-use crate::case::Ctx;
+use crate::case::{Ctx, on_first_targets, skip};
 use crate::util::{check_bytes, pattern, read, write_durable};
 
 /// One edit of an uploaded file, from the write to its revision on Drive.
@@ -121,7 +122,14 @@ pub fn cold_open_latency(ctx: &mut Ctx) -> Result<()> {
 /// pipeline between them is what the time measures.
 pub fn large_upload(ctx: &mut Ctx) -> Result<()> {
     const MIB: usize = 1024 * 1024;
+    // The block path is the same on every mount: My files and the first
+    // managed folder cover it.
+    static RUNS: AtomicU32 = AtomicU32::new(0);
     let daemon = ctx.require_mount("a mirror folder uploads on its own schedule")?;
+    if ctx.peer.is_some() {
+        return Err(skip("covered on the account's own folders"));
+    }
+    on_first_targets(&RUNS, 2)?;
     let folder = ctx.path("large");
     sys!(fs::create_dir(&folder))?;
     let path = folder.join("large.bin");
