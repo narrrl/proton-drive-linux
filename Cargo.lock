@@ -3754,6 +3754,7 @@ version = "4.4.2"
 dependencies = [
  "anyhow",
  "clap",
+ "image",
  "libc",
  "parking_lot 0.13.0",
  "pdfs-core",

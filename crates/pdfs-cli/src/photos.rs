@@ -36,6 +36,84 @@ pub(super) fn cmd_favorite(uid: String, remove: bool) -> Result<()> {
     })?)
 }
 
+pub(super) fn cmd_upload_photo(file: PathBuf) -> Result<()> {
+    // The daemon opens the file itself, so it gets an absolute path.
+    let path =
+        std::fs::canonicalize(&file).with_context(|| format!("resolve {}", file.display()))?;
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| anyhow!("file name is not valid UTF-8: {}", path.display()))?
+        .to_owned();
+    let media_type = photo_media_type(&name).ok_or_else(|| {
+        anyhow!("{name} is not a picture or a video this command knows by its extension")
+    })?;
+    let source_path = path
+        .to_str()
+        .ok_or_else(|| anyhow!("path is not valid UTF-8: {}", path.display()))?
+        .to_owned();
+    match control_request(CtlRequest::UploadPhoto {
+        name,
+        media_type: media_type.to_owned(),
+        source_path,
+        capture_time: None,
+    })? {
+        CtlResponse::Ok { message } => {
+            // "uploaded photo with uid V~L": print the uid alone, for scripts.
+            let uid = message.rsplit(' ').next().unwrap_or(&message);
+            println!("{uid}");
+        }
+        CtlResponse::Error { message, kind } => bail!("{}", cli_error(kind, &message)),
+        other => bail!("unexpected response: {other:?}"),
+    }
+    Ok(())
+}
+
+/// The media type Drive records for a photo upload, from the extension.
+fn photo_media_type(name: &str) -> Option<&'static str> {
+    let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "heic" => "image/heic",
+        "heif" => "image/heif",
+        "avif" => "image/avif",
+        "tif" | "tiff" => "image/tiff",
+        "bmp" => "image/bmp",
+        "mp4" | "m4v" => "video/mp4",
+        "mov" => "video/quicktime",
+        "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
+        _ if pdfs_core::control::is_raw_image_name(name) => "application/octet-stream",
+        _ => return None,
+    })
+}
+
+pub(super) fn cmd_trash_photos(uids: Vec<String>) -> Result<()> {
+    match control_request(CtlRequest::TrashNodes {
+        uids,
+        files_only: false,
+    })? {
+        CtlResponse::Trashed { trashed, failed } => {
+            for uid in &trashed {
+                println!("trashed {uid}");
+            }
+            if !failed.is_empty() {
+                let detail: Vec<String> = failed
+                    .iter()
+                    .map(|f| format!("{}: {}", f.uid, f.message))
+                    .collect();
+                bail!("could not trash {}", detail.join("; "));
+            }
+        }
+        CtlResponse::Error { message, kind } => bail!("{}", cli_error(kind, &message)),
+        other => bail!("unexpected response: {other:?}"),
+    }
+    Ok(())
+}
+
 pub(super) fn print_photo_page(items: Vec<pdfs_core::control::PhotoItem>) -> Result<()> {
     let uids: Vec<String> = items.iter().map(|p| p.uid.clone()).collect();
     let thumbs: HashMap<String, Option<String>> =
@@ -467,4 +545,17 @@ pub(super) fn cmd_open_photo(uid: String) -> Result<()> {
         other => bail!("unexpected response: {other:?}"),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::photo_media_type;
+
+    #[test]
+    fn photo_media_types_come_from_the_extension() {
+        assert_eq!(photo_media_type("IMG_0001.JPG"), Some("image/jpeg"));
+        assert_eq!(photo_media_type("clip.mov"), Some("video/quicktime"));
+        assert_eq!(photo_media_type("notes.txt"), None);
+        assert_eq!(photo_media_type("no-extension"), None);
+    }
 }
