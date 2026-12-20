@@ -227,8 +227,10 @@ Besides the syscall contract:
   so the requests in flight come back as lost answers. A write right after an upload whose answer
   was lost is no conflict copy (B320), and a write made while the daemon was frozen lands once it
   thaws.
-- **Performance.** One edit from the write to its revision on Drive, and 50 small files from the
-  writes to all uploaded.
+- **Performance.** One edit from the write to its revision on Drive, 50 small files from the
+  writes to all uploaded, and files that are not on this device, from the open to the first and
+  the last byte. That case evicts a 64 KiB file and an 8 MiB one by pinning and unpinning their
+  folder; each read then opens its revision on Drive once.
 
 ### Requests and timing
 

@@ -1,5 +1,5 @@
 {
-  "comment": "Request budgets per case: the most Drive calls of a kind a case may make on the account the suite runs as (`*` is all of them), and optionally how many may fail (`max_errors`). The calls a case causes are stable from run to run; event polling (enumerate_events, invalidate_caches_for_event, quota) runs on its own clock and adds a few, so `*` gets room for it. A case over its budget fails. Calibrate from the metrics of a passing run's report. Calibrated on 4.4.0, 2026-12-16: one edit made 7 to 12 calls (1 create, 1 revision, 5 enumerate_nodes), 50 small files 153 to 209 (50 creates, 102 to 120 enumerate_nodes; the 209 run, with account B's shares present, also sent 9 of the files again as revisions and saw 26 cache invalidations). Cases without an entry have no budget.",
+  "comment": "Request budgets per case: the most Drive calls of a kind a case may make on the account the suite runs as (`*` is all of them), and optionally how many may fail (`max_errors`). The calls a case causes are stable from run to run; event polling (enumerate_events, invalidate_caches_for_event, quota) runs on its own clock and adds a few, so `*` gets room for it. A case over its budget fails. Calibrate from the metrics of a passing run's report. Calibrated on 4.4.0, 2026-12-16: one edit made 7 to 12 calls (1 create, 1 revision, 5 enumerate_nodes), 50 small files 153 to 209 (50 creates, 102 to 120 enumerate_nodes; the 209 run, with account B's shares present, also sent 9 of the files again as revisions and saw 26 cache invalidations). Cases without an entry have no budget. The cold-open case has no `*`: it makes few calls of its own, and the event replay of a daemon that starts on an account with a backlog can add a thousand; each of its two evicted files opens its revision once (2026-12-20).",
   "cases": {
     "perf: one edit, from the write to its revision on Drive": {
       "max_calls": {
@@ -15,6 +15,12 @@
         "upload_file_from": 50,
         "create_folder": 1,
         "enumerate_nodes": 125
+      }
+    },
+    "perf: files not on this device, from the open to the first and last byte": {
+      "max_calls": {
+        "open_revision": 2,
+        "create_folder": 1
       }
     }
   }

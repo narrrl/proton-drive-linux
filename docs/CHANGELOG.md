@@ -23,6 +23,13 @@ Schema: **53**. A saved walk of a mirror folder records which files are Proton D
   over a Proton Docs document from the details the upload already reads, so the client no longer
   looks the file up first ([#305](https://github.com/narrrl/proton-drive-linux/issues/305)).
 
+### Added
+
+- **The acceptance suite times files that are not on this device.** A new perf case evicts a
+  64 KiB file and an 8 MiB file and reads them back, timing the first and the last byte. On the
+  test account the small file took 0.82 s, and the large one gave its first 4 KiB after 1.00 s
+  and the rest after 1.94 s.
+
 ### Fixed
 
 - **A new file no longer lands as a conflict copy while a rename is only slow.** A file made

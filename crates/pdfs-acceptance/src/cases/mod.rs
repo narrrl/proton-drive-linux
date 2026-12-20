@@ -302,6 +302,12 @@ pub fn contract_cases() -> Vec<Case> {
         .scale(2)
         .tag(Tag::Perf),
         Case::new(
+            "perf: files not on this device, from the open to the first and last byte",
+            perf::cold_open_latency,
+        )
+        .live()
+        .tag(Tag::Perf),
+        Case::new(
             "durability across a daemon restart",
             r::durability_across_restart,
         )
