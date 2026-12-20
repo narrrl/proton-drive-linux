@@ -4188,11 +4188,12 @@ dependencies = [
 
 [[package]]
 name = "proton-auth-rs"
-version = "0.6.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "359f8d9922d5496d2c287d4551acd1985e33f6333b358448550b5720be7ad257"
+checksum = "2db687623c0bf507d903a717d55a2f4432f09edf09c102efd1940a4ab0ac5c8a"
 dependencies = [
  "apple-native-keyring-store",
+ "dbus",
  "dbus-secret-service",
  "dbus-secret-service-keyring-store",
  "keyring-core",
