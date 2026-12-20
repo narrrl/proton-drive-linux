@@ -241,10 +241,18 @@ pub fn sync_reset_changes_nothing(ctx: &mut Ctx) -> Result<()> {
     let names = BTreeSet::from([name.clone(), format!("{name}.txt")]);
     let trashed = trashed_names(&rc.pair.daemon, &names)?;
     check!(trashed.is_empty(), "Sync From Scratch trashed {trashed:?}");
-    let state = rc.folder()?;
+    // A pass the watcher started can still be running: wait for it to end.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let state = loop {
+        let state = rc.folder()?;
+        if state["state"] == "idle" || Instant::now() >= deadline {
+            break state;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    };
     check!(
         state["state"] == "idle",
-        "the folder is {} after Sync From Scratch",
+        "the folder is {} 60s after Sync From Scratch",
         state["state"]
     );
     Ok(())

@@ -7,7 +7,7 @@
 use std::fs;
 use std::io::Cursor;
 use std::sync::atomic::AtomicU32;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
@@ -180,11 +180,24 @@ fn round_trip(
         "the album holds {:?}, not the one photo added",
         inside.iter().map(|e| &e.uid).collect::<Vec<_>>()
     );
-    let albums = daemon.command(&["albums"])?;
-    let line = albums.lines().find(|l| l.contains(album.as_str()));
+    // Drive counts an album's photos on its own time: the album can hold
+    // the photo a few seconds before its count says so.
+    let listed = |l: &str| l.contains(&name) && l.split_whitespace().next() == Some("1");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let line = loop {
+        let albums = daemon.command(&["albums"])?;
+        let line = albums
+            .lines()
+            .find(|l| l.contains(album.as_str()))
+            .map(str::to_owned);
+        if line.as_deref().is_some_and(listed) || Instant::now() >= deadline {
+            break line;
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    };
     check!(
-        line.is_some_and(|l| l.contains(&name) && l.split_whitespace().next() == Some("1")),
-        "pdfs albums does not list {name} with one photo: {line:?}"
+        line.as_deref().is_some_and(listed),
+        "pdfs albums does not list {name} with one photo within 30s: {line:?}"
     );
     daemon.command(&["remove-from-album", &album, uid])?;
     let inside = page(daemon, &["album", &album])?;
