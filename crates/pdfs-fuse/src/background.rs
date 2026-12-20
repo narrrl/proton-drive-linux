@@ -596,7 +596,7 @@ pub(super) async fn run_photos_event_sync(core: Core) {
             }
         }
         if core.db.photos_need_work().unwrap_or(true) {
-            core.photos().spawn_timeline_refresh();
+            core.photos().spawn_timeline_refresh_when_due();
         }
         core.next_poll(POLL_INTERVAL).await;
     }

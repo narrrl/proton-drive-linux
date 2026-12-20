@@ -253,6 +253,11 @@ const TIMELINE_TTL: Duration = Duration::from_secs(60);
 /// 150 because that is the SDK's own `MAX_BATCH_COUNT`: a larger chunk is split
 /// there anyway, into one full request and a ragged tail.
 const TIMELINE_ENRICH_CHUNK: usize = 150;
+/// The smallest chunk the timeline refresh shrinks to when metadata requests
+/// run out of time (#347).
+const TIMELINE_ENRICH_MIN_CHUNK: usize = 10;
+/// The longest pause between failed background timeline refreshes.
+const TIMELINE_RETRY_MAX: Duration = Duration::from_secs(30 * 60);
 /// The same, for the persisted trash listing. Shorter, because the trash is the
 /// one listing a user changes and then immediately looks at — though our own
 /// mutations also invalidate it outright, so this only covers other clients.
