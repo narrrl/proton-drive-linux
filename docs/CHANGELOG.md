@@ -47,6 +47,11 @@ Schema: **53**. A saved walk of a mirror folder records which files are Proton D
 
 ### Fixed
 
+- **pdfs no longer makes gnome-keyring crash and ask for the password again.** Before each
+  keyring call, pdfs opened a Secret Service session it did not need, and gave up on it after
+  2 seconds. gnome-keyring aborts when a client leaves before that session is set up, and it comes
+  back with every keyring locked. With many pdfs commands at once, the unlock prompt then showed up
+  out of nowhere. proton-auth-rs 0.6.1 unlocks without a session (B348).
 - **A large photos library no longer keeps the daemon at full CPU.** Reading the metadata of 150
   photos had 20 seconds. On a slow CPU it never finished in time, and the daemon started over every
   few seconds without saving anything. It now has a minute, asks for fewer photos at once when that

@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B348](#b348--gnome-keyring-crashed-and-asked-for-the-password-again-while-many-pdfs-commands-ran) | gnome-keyring crashed and asked for the password again while many pdfs commands ran |
 | [B347](#b347--a-large-photos-library-kept-the-daemon-at-full-cpu-on-a-slow-machine) | A large photos library kept the daemon at full CPU on a slow machine |
 | [B346](#b346--an-edit-of-a-proton-docs-document-in-a-mirror-folder-is-refused-on-every-pass) | An edit of a Proton Docs document in a mirror folder is refused on every pass |
 | [B345](#b345--a-create-gives-up-on-a-queued-rename-that-is-only-slow-and-lands-as-a-conflict-copy) | A create gives up on a queued rename that is only slow, and lands as a conflict copy |
@@ -451,6 +452,38 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B348 — gnome-keyring crashed and asked for the password again while many pdfs commands ran
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-20, during 4.4.3 acceptance runs: the desktop asked to unlock the keyring in
+the middle of a run. The journal showed five gnome-keyring 51.1 aborts in two days, each during an
+acceptance run: `plain_negotiate: assertion 'session' failed` (once `aes_negotiate`), then
+`g_variant_new: expected GVariant of type 'v' but received value has type '(null)'` and SIGABRT.
+**Where:** `unlock_within` in proton-auth-rs (`crates/proton-auth-rs/src/secret_service.rs`),
+which every keyring call of `pdfs_core::auth` goes through.
+
+**Repro:** Under `dbus-run-session` with a throwaway gnome-keyring, keep it busy with searches and
+send `OpenSession` from clients that close their connection without waiting for the reply. The
+keyring aborts with the same messages. The desktop then has a new gnome-keyring with every keyring
+locked, and the next program that needs a secret shows the unlock prompt.
+
+**Cause.** gnome-keyring looks up the caller of `OpenSession` among its connected clients. A
+client that has already left is not found, no session is made, and the reply is built from a NULL
+value, which aborts the daemon. That is a gnome-keyring bug, also on its main branch. pdfs made it
+likely: before each keyring call, `unlock_within` opened a new connection with a `plain` session,
+whose calls dbus-secret-service gives up after 2 seconds. The acceptance suite runs many short
+`pdfs` commands and two daemons, each reading the keyring, and kills commands that take too long.
+
+**Fix.** Searching, reading the `default` alias and unlocking need no session. proton-auth-rs
+0.6.1 does all of it on the bus directly, with 25 seconds per call, so the unlock opens no session
+at all. The store's own session is opened once per process, as before.
+
+**Verified:** against a throwaway gnome-keyring with `dbus-monitor` on the bus, the unlock sends
+only `SearchItems`, `ReadAlias` and `Unlock`, answers at once when the keyring is open, and gives
+up after its timeout when nobody answers the prompt. Not yet confirmed over a full acceptance run.
+
+---
 
 ### B347 — A large photos library kept the daemon at full CPU on a slow machine
 
