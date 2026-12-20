@@ -361,7 +361,11 @@ impl<H: DrainHost> Drain<'_, H> {
     ///
     /// A trash is waited for as long as it takes. The rest only for
     /// [`NAME_HOLD_ATTEMPTS`]: two files swapping names each hold the name the
-    /// other wants.
+    /// other wants. Past that, a queued rename away from the name is still
+    /// waited for while it is not itself waiting for a name, up to
+    /// [`NAME_HOLD_PATIENCE`]: on a slow link it may be queued behind an upload
+    /// that lost an answer, and the create landed as a conflict copy a moment
+    /// before the rename freed the name (#298).
     pub fn name_is_held(
         &self,
         op: &PendingOp,
@@ -375,8 +379,11 @@ impl<H: DrainHost> Drain<'_, H> {
         {
             return Ok(true);
         }
-        if op.attempts >= NAME_HOLD_ATTEMPTS {
+        if op.attempts >= NAME_HOLD_PATIENCE {
             return Ok(false);
+        }
+        if op.attempts >= NAME_HOLD_ATTEMPTS {
+            return Ok(self.db.has_pending_move_from_not_waiting(name)?);
         }
         let creating = self
             .state
@@ -446,6 +453,12 @@ pub fn is_access_refused(e: &(dyn std::error::Error + 'static)) -> bool {
 /// wait has to end; a conflict name ends it.
 pub const NAME_HOLD_ATTEMPTS: i64 = 4;
 
+/// How many attempts an op waits for a queued rename that is not in a cycle
+/// to free the name it wants ([`Drain::name_is_held`]). A held name retries
+/// every [`DRAIN_BACKOFF_MIN`], so this is about a minute, and the rename's
+/// landing wakes the op at once.
+pub const NAME_HOLD_PATIENCE: i64 = 30;
+
 /// The retryable error for an op whose name a change of ours has yet to free
 /// ([`Drain::name_is_held`]).
 pub fn held_by_queued_change(name: &str) -> Box<dyn std::error::Error> {
@@ -458,11 +471,7 @@ pub struct NameHeld(pub String);
 
 impl std::fmt::Display for NameHeld {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{} is still held by a node whose trash or rename is queued",
-            self.0
-        )
+        write!(f, "{} {}", self.0, pdfs_store::db::NAME_HELD_ERROR)
     }
 }
 

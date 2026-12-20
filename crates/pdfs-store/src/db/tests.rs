@@ -3259,6 +3259,54 @@ fn a_queued_rename_away_from_a_name_holds_it_until_it_lands() {
 }
 
 #[test]
+fn a_rename_waiting_for_a_name_itself_does_not_hold_one_past_the_short_wait() {
+    // Two renames that swap names each wait for the other; only that cycle
+    // ends in a conflict name. A rename queued behind a slow upload is not
+    // waiting for a name, and still holds the one it leaves (#298).
+    let db = Db::open_in_memory().unwrap();
+    let root = uid("root").to_string();
+    let rename = |node: &str, from: &str, to: &str| {
+        let meta = serde_json::to_string(&RenameMeta {
+            original_parent_uid: root.clone(),
+            original_name: Some(from.to_string()),
+        })
+        .unwrap();
+        db.enqueue_op(&PendingOp {
+            id: 0,
+            kind: OP_RENAME.to_string(),
+            uid: uid(node).to_string(),
+            parent_uid: Some(root.clone()),
+            name: Some(to.to_string()),
+            blob_path: None,
+            meta_json: Some(meta),
+            created_at: 1,
+            attempts: 0,
+            last_error: None,
+            next_attempt_at: 0,
+        })
+        .unwrap()
+        .0
+    };
+    let slow = rename("slow", "c.bin", "e.md");
+    assert!(db.has_pending_move_from_not_waiting("c.bin").unwrap());
+    db.record_op_failure(slow, "request timed out", 9_000)
+        .unwrap();
+    assert!(
+        db.has_pending_move_from_not_waiting("c.bin").unwrap(),
+        "a rename backing off after a lost answer still lands"
+    );
+
+    let swap = rename("swap", "x", "y");
+    db.record_op_failure(swap, &format!("y {NAME_HELD_ERROR}"), 9_000)
+        .unwrap();
+    assert!(db.has_pending_move_from("x").unwrap());
+    assert!(
+        !db.has_pending_move_from_not_waiting("x").unwrap(),
+        "a rename that waits for a name may be in a cycle"
+    );
+}
+
+#[test]
 fn failed_atomic_trash_insert_keeps_prior_revision_and_blob_ownership() {
     let db = Db::open_in_memory().unwrap();
     let node = uid("atomic-trash").to_string();

@@ -11,6 +11,15 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A new file no longer lands as a conflict copy while a rename is only slow.** A file made
+  where another was just renamed away waited four attempts for the rename to free the name. On a
+  slow link the rename can wait behind an upload that lost an answer, and the new file landed as
+  `name (sync-conflict …)` a moment before the name was free. It now waits up to about a minute
+  for a rename that is not itself waiting for a name; two files swapping names still end after four
+  attempts (B345, [#298](https://github.com/narrrl/proton-drive-linux/issues/298)).
+
 ## [4.4.2] — 2026-12-19
 
 Accounts with Proton's post-quantum encryption turned on sync again.
