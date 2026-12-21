@@ -11,6 +11,16 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+## [4.4.3] — 2026-12-21
+
+Files open in about a third of the time, a large photos library no longer keeps the daemon at
+full CPU, and gnome-keyring no longer crashes and asks for the password again. proton-sdk 0.17
+moves to rPGP 0.23, which fixes three advisories in its post-quantum signature checks.
+
+The speed-up of file opens and the fixes for Proton Docs documents and slow renames are by André J
+([@ajnadox](https://github.com/ajnadox)). The full CPU with a large photos library was reported by
+[@cm-01](https://github.com/cm-01). Thank you.
+
 Schema: **53**. A saved walk of a mirror folder records which files are Proton Docs documents.
 
 ### Changed
