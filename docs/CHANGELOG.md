@@ -21,6 +21,14 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A deleted file no longer stays on Drive when the link drops at the wrong moment.** When Drive
   made a new file but its answer was lost, and the file was then deleted, one more lost request
   left it on Drive for good (B349).
+- **The gallery says when your session ended.** Only the Photos sync did; albums, sharing and
+  folder albums asked you to check your connection (proton-gallery-app-rs 0.6).
+- **A connection dropped while several files wait for the same key is retried.** The error lost
+  its kind on the way and counted as a permanent one (proton-sdk 0.18).
+
+### Security
+
+- Dependencies with known vulnerabilities are updated.
 
 ## [4.4.3] — 2026-12-21
 
@@ -36,6 +44,9 @@ Schema: **53**. A saved walk of a mirror folder records which files are Proton D
 
 ### Changed
 
+- **Refreshing a folder album in the gallery waits less.** Its folders are listed as soon as
+  their parent folder's listing comes back, instead of a whole level at a time, so one slow
+  folder holds up only its own subfolders (proton-drive-tree-rs 0.3.1).
 - **Files open in about a third of the time.** proton-sdk 0.15.6 locks new node keys the way
   Proton's own clients do, and unlocks a file's keys only when they are needed. Opening a file made
   before took 255 ms instead of 710 ms in André J's ([@ajnadox](https://github.com/ajnadox))
@@ -68,6 +79,9 @@ Schema: **53**. A saved walk of a mirror folder records which files are Proton D
 
 ### Fixed
 
+- **Hidden albums come back in the gallery.** An album that an earlier version recorded as
+  removed while it was hidden stayed out of the gallery for good, even with hidden albums
+  shown. The next sync brings it and its photos back (proton-gallery-app-rs 0.3.5).
 - **pdfs no longer makes gnome-keyring crash and ask for the password again.** Before each
   keyring call, pdfs opened a Secret Service session it did not need, and gave up on it after
   2 seconds. gnome-keyring aborts when a client leaves before that session is set up, and it comes
