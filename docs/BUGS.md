@@ -99,6 +99,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B367](#b367--a-new-file-whose-size-was-not-read-back-shows-a-wrong-size-and-cannot-be-opened-offline) | A new file whose size was not read back shows a wrong size and cannot be opened offline |
 | [B365](#b365--a-file-renamed-as-its-create-lands-can-keep-its-old-media-type) | A file renamed as its create lands can keep its old media type |
 | [B364](#b364--a-file-renamed-as-its-create-is-adopted-can-still-get-its-old-name-back) | A file renamed as its create is adopted can still get its old name back |
 | [B360](#b360--a-file-cannot-be-kept-offline-while-its-upload-waits) | A file cannot be kept offline while its upload waits |
@@ -464,6 +465,39 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B367 — A new file whose size was not read back shows a wrong size and cannot be opened offline
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-23, looping the simulation `one_client_on_a_slow_link` (profile
+`one-client-wifi`, seed 7): 1 failure in 6,803 runs. Writing over a file made seconds earlier
+answered `Input/output error`, and the log said "could not settle the size of the base for a write
+open".
+**Where:** `Drain::create_local_node` in `crates/pdfs-vfs/src/drain/create.rs`.
+
+**Repro:**
+`sim::daemon::tests::a_created_file_listed_before_it_is_read_back_opens_for_writing_offline`.
+
+**Cause.** An upload of a new file seals a revision, and the SDK's `upload_file_from` did not say
+which. The id came from reading the file back. When the link went down before that, the file stayed
+in the tree with its size and no revision. The next listing gave it a revision and, being the cheap
+kind, no size. `State::keep_revision_mtime` keeps a known size only for the same revision, which
+nothing here could tell it was, so the size was dropped. With the link down again before
+`Core::upgrade_sizes` had fetched it, `stat` showed the ciphertext size (517 bytes for a file of 5)
+and an open for writing failed.
+
+**Fix.** The upload answers with the revision it sealed (`upload_file_sealed` in the SDK). A create
+that cannot be read back is adopted with that revision and the size it sent
+(`Drain::adopt_as_sent`), so the listing is seen to be of the same content. Drive's own time stamp
+is still read before anything else is sent for the file (B143). A listing that shows another
+revision, from another device, replaces the size as before.
+
+**Verified:** without the fix the simulation test fails in 6 of 6 runs, with the size 517 and the
+`EIO`; with it, it passes in 6 of 6, for a file with content and for an empty one.
+`a_created_file_never_read_back_takes_another_devices_revision` covers the other device. That the
+looped run hit this is read from its log and the code.
+
+---
 
 ### B365 — A file renamed as its create lands can keep its old media type
 

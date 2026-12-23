@@ -158,12 +158,6 @@ impl Server {
         })
     }
 
-    /// The id of the revision file `uid` was made with.
-    fn first_revision(&self, uid: &NodeUid) -> Option<String> {
-        let file = self.current(uid)?.file.as_ref()?;
-        file.revisions.first().map(|(id, _)| id.clone())
-    }
-
     fn live_child_named(&self, parent: &NodeUid, name: &str) -> Option<NodeUid> {
         self.nodes.iter().find_map(|(uid, versions)| {
             let remote = versions.last()?.1.as_ref()?;
@@ -319,6 +313,16 @@ impl Server {
             ));
         }
         Ok(())
+    }
+
+    /// `uid`, a file just made, with the revision its upload sealed.
+    fn sealed(&self, uid: NodeUid) -> SealedUpload {
+        let file = self.current(&uid).and_then(|made| made.file.as_ref());
+        let revision_id = file.expect("just made").revision.clone();
+        SealedUpload {
+            node_uid: uid,
+            revision_id,
+        }
     }
 
     fn new_file(
@@ -1093,7 +1097,7 @@ impl FakeClient {
 
     /// The answer to a file create that `made` the node or failed: dropped,
     /// held or lost as the test asked, for an empty file as for any other.
-    async fn answer_create(&self, made: Result<NodeUid>) -> Result<NodeUid> {
+    async fn answer_create(&self, made: Result<SealedUpload>) -> Result<SealedUpload> {
         if made.is_ok() && self.0.drop_after_create.swap(false, Ordering::SeqCst) {
             self.set_online(false);
         }
@@ -1654,10 +1658,12 @@ impl DriveApi for FakeClient {
     ) -> Result<NodeUid> {
         let made = self
             .request(true, |server| {
-                server.new_file(parent_uid, name, media_type, contents.to_vec(), None)
+                let made =
+                    server.new_file(parent_uid, name, media_type, contents.to_vec(), None)?;
+                Ok(server.sealed(made))
             })
             .await;
-        self.answer_create(made).await
+        self.answer_create(made).await.map(|sealed| sealed.node_uid)
     }
 
     async fn upload_file_from_dyn(
@@ -1670,7 +1676,7 @@ impl DriveApi for FakeClient {
         _thumbnails: Vec<Thumbnail>,
         last_modification_time: Option<i64>,
         _aead: bool,
-    ) -> Result<NodeUid> {
+    ) -> Result<SealedUpload> {
         let content = read_all(reader)?;
         let held = self.0.hold_create.lock().take();
         if let Some(state) = held {
@@ -1678,13 +1684,14 @@ impl DriveApi for FakeClient {
         }
         let made = self
             .request(true, |server| {
-                server.new_file(
+                let made = server.new_file(
                     parent_uid,
                     name,
                     media_type,
                     content,
                     last_modification_time,
-                )
+                )?;
+                Ok(server.sealed(made))
             })
             .await;
         self.answer_create(made).await
@@ -1702,29 +1709,17 @@ impl DriveApi for FakeClient {
         aead: bool,
     ) -> Result<SealedUpload> {
         // The fake Drive keeps no drafts, so there is never one to replace.
-        let node_uid = self
-            .upload_file_from_dyn(
-                parent_uid,
-                name,
-                media_type,
-                reader,
-                intended_size,
-                thumbnails,
-                last_modification_time,
-                aead,
-            )
-            .await?;
-        let revision_id = self
-            .0
-            .drive
-            .server
-            .lock()
-            .first_revision(&node_uid)
-            .expect("a new file has a revision");
-        Ok(SealedUpload {
-            node_uid,
-            revision_id,
-        })
+        self.upload_file_from_dyn(
+            parent_uid,
+            name,
+            media_type,
+            reader,
+            intended_size,
+            thumbnails,
+            last_modification_time,
+            aead,
+        )
+        .await
     }
 
     async fn upload_new_revision_from_dyn(
