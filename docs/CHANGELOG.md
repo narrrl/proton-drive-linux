@@ -11,6 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A deleted file no longer stays on Drive when the link drops at the wrong moment.** When Drive
+  made a new file but its answer was lost, and the file was then deleted, one more lost request
+  left it on Drive for good (B349).
+
 ## [4.4.3] — 2026-12-21
 
 Files open in about a third of the time, a large photos library no longer keeps the daemon at
