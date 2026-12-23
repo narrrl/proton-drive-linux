@@ -1872,6 +1872,12 @@ fn api_code(e: &(dyn std::error::Error + 'static)) -> Option<ResponseCode> {
 /// was being published.
 const LISTING_ATTEMPTS: usize = 4;
 
+/// How often [`Core::listed`] takes a listing that was dropped before it was
+/// read. Each attempt but the first needs a drop of its own in the moment
+/// between publishing the listing and reading it, so this only ends the
+/// request if something drops the listing without pause.
+const LISTING_READ_ATTEMPTS: usize = 16;
+
 /// How often a rename or move that Drive calls out of date is retried, and how
 /// long apart.
 const OUT_OF_DATE_RETRIES: u32 = 20;
@@ -3535,6 +3541,7 @@ mod tests {
             "self.ensure_children(ino)",
             "self.settle_listing_sizes(ino)",
         );
+        assert_before(list, "self.settle_listing_sizes(ino)", "self.listed(ino");
         assert_before(list, "self.settle_listing_sizes(ino)", "node_size(&e.node)");
     }
 

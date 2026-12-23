@@ -205,13 +205,13 @@ impl Filesystem for ProtonFs {
     fn opendir(&self, _req: &Request, ino: INodeNo, _flags: OpenFlags, reply: ReplyOpen) {
         let ino = self.tree(ino).0;
         if self.core.children_cached(ino) {
-            self.serve_opendir(ino, reply);
+            self.serve_opendir(ino, reply, false);
             return;
         }
         let fs = self.clone();
-        self.core
-            .workers
-            .run(Lane::Meta, "opendir", move || fs.serve_opendir(ino, reply));
+        self.core.workers.run(Lane::Meta, "opendir", move || {
+            fs.serve_opendir(ino, reply, true)
+        });
     }
 
     fn readdir(
@@ -234,12 +234,12 @@ impl Filesystem for ProtonFs {
         // Same split as `lookup`: only the cold, remote-enumerating path pays
         // for a worker.
         if self.core.children_cached(ino) {
-            self.serve_readdir(ino, offset, reply);
+            self.serve_readdir(ino, offset, reply, false);
             return;
         }
         let fs = self.clone();
         self.core.workers.run(Lane::Meta, "readdir", move || {
-            fs.serve_readdir(ino, offset, reply)
+            fs.serve_readdir(ino, offset, reply, true)
         });
     }
 
@@ -1054,35 +1054,43 @@ impl ProtonFs {
     /// this may block. `lookup` answers a cached parent on the dispatch loop,
     /// where it may not.
     fn serve_lookup(&self, parent: u64, name: &str, reply: ReplyEntry, off_loop: bool) {
-        if let Err(e) = self.core.ensure_children(parent) {
-            reply.error(e);
-            return;
-        }
-        let hit = {
-            let st = self.core.state();
-            st.children.get(&parent).and_then(|kids| {
-                kids.iter().copied().find_map(|ino| {
-                    st.entries
-                        .get(&ino)
-                        .filter(|e| e.node.name == name)
-                        .map(|e| {
-                            // A `lookup` reply carries attrs with the same TTL a
-                            // `getattr` would, so `ls -l` — which is one `lookup`
-                            // per entry and no `getattr` at all — takes its sizes
-                            // from here. Resolving only in `getattr` left the whole
-                            // listing provisional (`docs/BUGS.md` B14).
-                            let provisional = matches!(
-                                &e.node.kind,
-                                NodeKind::File {
-                                    claimed_size: None,
-                                    ..
-                                }
-                            )
-                            .then(|| (e.parent, e.uid.clone()));
-                            (ino, self.attr(ino, &e.node, e.access), provisional)
-                        })
-                })
+        let find = |st: &State, kids: &[u64]| {
+            kids.iter().copied().find_map(|ino| {
+                st.entries
+                    .get(&ino)
+                    .filter(|e| e.node.name == name)
+                    .map(|e| {
+                        // A `lookup` reply carries attrs with the same TTL a
+                        // `getattr` would, so `ls -l` — which is one `lookup`
+                        // per entry and no `getattr` at all — takes its sizes
+                        // from here. Resolving only in `getattr` left the whole
+                        // listing provisional (`docs/BUGS.md` B14).
+                        let provisional = matches!(
+                            &e.node.kind,
+                            NodeKind::File {
+                                claimed_size: None,
+                                ..
+                            }
+                        )
+                        .then(|| (e.parent, e.uid.clone()));
+                        (ino, self.attr(ino, &e.node, e.access), provisional)
+                    })
             })
+        };
+        let hit = match self.read_listing(parent, off_loop, find) {
+            Ok(Some(hit)) => hit,
+            Ok(None) => {
+                let fs = self.clone();
+                let name = name.to_string();
+                self.core.workers.run(Lane::Meta, "lookup", move || {
+                    fs.serve_lookup(parent, &name, reply, true)
+                });
+                return;
+            }
+            Err(e) => {
+                reply.error(e);
+                return;
+            }
         };
         let Some((ino, attr, provisional)) = hit else {
             reply.error(Errno::ENOENT);
@@ -1129,31 +1137,55 @@ impl ProtonFs {
     /// A failure to enumerate is reported as a failed `opendir` rather than
     /// deferred to the first `readdir` — the caller gets the errno at the syscall
     /// that can still act on it.
-    fn serve_opendir(&self, ino: u64, reply: ReplyOpen) {
-        if let Err(e) = self.core.ensure_children(ino) {
-            reply.error(e);
-            return;
-        }
-        let mut st = self.core.state();
-        let listing = st.listing(ino);
+    fn serve_opendir(&self, ino: u64, reply: ReplyOpen, off_loop: bool) {
+        let listing = match self.read_listing(ino, off_loop, |st, _| st.listing(ino)) {
+            Ok(Some(listing)) => listing,
+            Ok(None) => {
+                let fs = self.clone();
+                self.core.workers.run(Lane::Meta, "opendir", move || {
+                    fs.serve_opendir(ino, reply, true)
+                });
+                return;
+            }
+            Err(e) => {
+                reply.error(e);
+                return;
+            }
+        };
         // Shares the counter with write handles, so a directory handle can never
         // collide with a file handle (both are `fh` values in one kernel space).
-        let fh = st.open.open_dir(listing);
-        drop(st);
+        let fh = self.core.state().open.open_dir(listing);
         reply.opened(FileHandle(fh), FopenFlags::empty());
     }
 
     /// The live, un-snapshotted `readdir`. Reached only by a handle that has no
     /// snapshot — see [`Filesystem::readdir`].
-    fn serve_readdir(&self, ino: u64, offset: u64, reply: ReplyDirectory) {
-        if let Err(e) = self.core.ensure_children(ino) {
-            reply.error(e);
-            return;
+    fn serve_readdir(&self, ino: u64, offset: u64, reply: ReplyDirectory, off_loop: bool) {
+        match self.read_listing(ino, off_loop, |st, _| st.listing(ino)) {
+            Ok(Some(listing)) => reply_listing(&listing, offset, self.root, reply),
+            Ok(None) => {
+                let fs = self.clone();
+                self.core.workers.run(Lane::Meta, "readdir", move || {
+                    fs.serve_readdir(ino, offset, reply, true)
+                });
+            }
+            Err(e) => reply.error(e),
         }
-        let st = self.core.state();
-        let listing = st.listing(ino);
-        drop(st);
-        reply_listing(&listing, offset, self.root, reply);
+    }
+
+    /// What `read` finds in the listing of folder `ino`. `None`, on the dispatch
+    /// loop only, when the listing was dropped before it was read: listing it
+    /// again goes to the network, so the request moves to a worker.
+    fn read_listing<T>(
+        &self,
+        ino: u64,
+        off_loop: bool,
+        read: impl Fn(&State, &[u64]) -> T,
+    ) -> Result<Option<T>, Errno> {
+        match off_loop {
+            true => self.core.listed(ino, read).map(Some),
+            false => self.core.listed_once(ino, read),
+        }
     }
 
     fn attr(&self, ino: u64, node: &Node, access: Access) -> FileAttr {

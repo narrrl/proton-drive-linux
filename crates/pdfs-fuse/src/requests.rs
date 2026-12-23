@@ -18,25 +18,22 @@ impl Core {
         // Snapshot the listing, then drop the lock before touching the on-disk
         // pin registry so a slow disk read doesn't block FUSE metadata ops.
         let rows: Vec<(String, bool, u64, i64, NodeUid, u64)> = {
-            let st = self.state();
-            st.children
-                .get(&ino)
-                .map(|kids| {
-                    kids.iter()
-                        .filter_map(|&k| st.entries.get(&k).map(|e| (k, e)))
-                        .map(|(k, e)| {
-                            (
-                                e.node.name.clone(),
-                                e.node.is_folder(),
-                                node_size(&e.node),
-                                e.node.modification_time,
-                                e.uid.clone(),
-                                k,
-                            )
-                        })
-                        .collect()
-                })
-                .unwrap_or_default()
+            self.listed(ino, |st, kids| {
+                kids.iter()
+                    .filter_map(|&k| st.entries.get(&k).map(|e| (k, e)))
+                    .map(|(k, e)| {
+                        (
+                            e.node.name.clone(),
+                            e.node.is_folder(),
+                            node_size(&e.node),
+                            e.node.modification_time,
+                            e.uid.clone(),
+                            k,
+                        )
+                    })
+                    .collect()
+            })
+            .map_err(|e| self.errno_error(e, "enumerate"))?
         };
         let issues = self.db.node_issues().unwrap_or_default();
         Ok(rows

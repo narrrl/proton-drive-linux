@@ -15,6 +15,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 - **A file that is open keeps its contents when another file is renamed over it.** Right after the
   file was made, a program that still had it open could read it as empty or get an error (B351).
+- **A folder no longer reads as empty for a moment when Drive reports a change in it.** A program
+  could be told that a file was missing and make a second one, and a folder renamed over another
+  could replace it together with the files in it (B350).
 
 ## [4.4.3] — 2026-12-21
 

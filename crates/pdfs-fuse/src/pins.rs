@@ -136,20 +136,17 @@ impl Core {
             if self.shutdown.is_stopping() {
                 break;
             }
-            self.ensure_children(dir)
-                .map_err(|e| self.errno_error(e, "enumerate"))?;
-            let st = self.state();
-            if let Some(kids) = st.children.get(&dir) {
-                for &k in kids {
-                    if let Some(e) = st.entries.get(&k) {
-                        if e.node.is_folder() {
-                            stack.push(k);
-                        } else {
-                            files.push(k);
-                        }
-                    }
-                }
-            }
+            let (folders, below): (Vec<_>, Vec<_>) = self
+                .listed(dir, |st, kids| {
+                    kids.iter()
+                        .filter_map(|k| st.entries.get(k).map(|e| (*k, e.node.is_folder())))
+                        .collect::<Vec<_>>()
+                })
+                .map_err(|e| self.errno_error(e, "enumerate"))?
+                .into_iter()
+                .partition(|(_, is_folder)| *is_folder);
+            stack.extend(folders.into_iter().map(|(k, _)| k));
+            files.extend(below.into_iter().map(|(k, _)| k));
         }
         Ok(files)
     }
