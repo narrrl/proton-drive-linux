@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B350](#b350--a-folder-can-read-as-empty-for-a-moment-and-a-rename-can-replace-it-with-its-files) | A folder can read as empty for a moment, and a rename can replace it with its files |
 | [B348](#b348--gnome-keyring-crashed-and-asked-for-the-password-again-while-many-pdfs-commands-ran) | gnome-keyring crashed and asked for the password again while many pdfs commands ran |
 | [B347](#b347--a-large-photos-library-kept-the-daemon-at-full-cpu-on-a-slow-machine) | A large photos library kept the daemon at full CPU on a slow machine |
 | [B346](#b346--an-edit-of-a-proton-docs-document-in-a-mirror-folder-is-refused-on-every-pass) | An edit of a Proton Docs document in a mirror folder is refused on every pass |
@@ -452,6 +453,41 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B350 — A folder can read as empty for a moment, and a rename can replace it with its files
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-23, looping the simulation `one_client_on_a_slow_link` (profile
+`one-client-wifi`, seed 7): 1 failure in 6,803 runs. The client made a second `c.bin` in a folder
+that had one. The next rename of `c.bin` took the old file, so `z/b.txt` got the wrong bytes on
+Drive, and the new file was left as `c.bin`.
+**Where:** every reader of a folder's listing after `Core::ensure_children`: `serve_lookup`,
+`serve_opendir` and `serve_readdir` in `crates/pdfs-fuse/src/filesystem.rs`, `Core::lookup_child`,
+`Core::list_dir`, `Core::ensure_remote_folder`, `Core::pin_subtree_files`, and
+`Namespace::authorize_replace` in `crates/pdfs-vfs/src/namespace.rs`.
+
+**Repro:** `sim::daemon::tests::a_folder_whose_listing_is_dropped_under_a_request_keeps_its_files`,
+which refreshes a folder over and over while it is looked up, listed and renamed over.
+
+**Cause.** `ensure_children` makes a listing resident and lets go of the lock, and its caller takes
+the lock again to read it. An event or a refresh that dropped the listing in between left nothing
+to read, and "unknown" was read as "empty". A lookup answered `ENOENT` for a file that is there,
+after which an open with `O_CREAT` made a second one. `readdir` and `pdfs ls` showed an empty
+folder. A rename over a folder took it for empty and replaced it, with the files in it going to the
+trash.
+
+**Fix.** `Core::listed` lists the folder and reads the listing in one step, and lists it again when
+it was dropped before it was read. On the dispatch loop, which must not wait for Drive, that second
+listing is left to a worker. The check that a folder is empty, for a rename over it and for
+`rmdir`, does the same (`Namespace::is_empty_folder`).
+
+**Verified:** without the fix the simulation test fails in 5 of 5 runs, on the lookup, `readdir`,
+`pdfs ls` and the replaced folder alike; with it, it passes in 10 of 10. The unit test
+`a_folder_whose_listing_was_dropped_is_not_replaced_as_empty` covers the rename alone. That the
+looped run hit this is read from its log and the code; the loop is too rare a failure to show it
+gone.
+
+---
 
 ### B348 — gnome-keyring crashed and asked for the password again while many pdfs commands ran
 

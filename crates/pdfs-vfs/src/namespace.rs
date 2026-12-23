@@ -27,6 +27,10 @@ use crate::open::WriteHandle;
 use crate::tree::{State, StateGuard};
 use crate::writes::WriteState;
 
+/// How often a folder is listed to learn whether it is empty, when each listing
+/// is dropped before it is read.
+const EMPTY_CHECK_ATTEMPTS: usize = 16;
+
 /// What to do with a replacing rename a previous run started and did not end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReplaceOutcome {
@@ -496,11 +500,9 @@ impl<H: NamespaceHost> Namespace<H> {
             {
                 return Err(NamespaceError::NotDirectory);
             }
-            // A missing cached listing says "unknown", not "empty". Proton's
-            // trash call is recursive, so enumerate before applying rmdir's
-            // POSIX emptiness rule.
-            self.host.ensure_children(ino)?;
-            if self.state.lock().has_children(ino) {
+            // Proton's trash call is recursive, so the folder is known to be
+            // empty before POSIX's rule for rmdir lets it go.
+            if !self.is_empty_folder(ino)? {
                 return Err(NamespaceError::NotEmpty);
             }
         }
@@ -723,12 +725,7 @@ impl<H: NamespaceHost> Namespace<H> {
         // with its whole subtree, so the destination's emptiness has to be
         // known before the decision is made.
         let dst_empty = if dst_dir {
-            self.host.ensure_children(victim_ino)?;
-            self.state
-                .lock()
-                .children
-                .get(&victim_ino)
-                .is_none_or(|kids| kids.is_empty())
+            self.is_empty_folder(victim_ino)?
         } else {
             true
         };
@@ -742,6 +739,23 @@ impl<H: NamespaceHost> Namespace<H> {
             error!(%uid, %error, "recording a replacing rename failed; refusing it");
             NamespaceError::Io
         })
+    }
+
+    /// Whether folder `ino` holds nothing, asked before it goes to the trash
+    /// with all that is in it.
+    ///
+    /// A missing listing says "unknown", not "empty". One dropped after the
+    /// folder was listed, by an event, is taken again: read as empty, it let a
+    /// rename replace a folder with files in it (`docs/BUGS.md` B350). Should it
+    /// keep being dropped, the rows in the database decide.
+    fn is_empty_folder(&self, ino: u64) -> Result<bool, NamespaceError<H::Error>> {
+        for _ in 0..EMPTY_CHECK_ATTEMPTS {
+            self.host.ensure_children(ino)?;
+            if let Some(kids) = self.state.lock().children.get(&ino) {
+                return Ok(kids.is_empty());
+            }
+        }
+        Ok(!self.state.lock().has_children(ino))
     }
 
     /// A rename changes the node and both of its folders on Drive, so all
@@ -981,6 +995,9 @@ mod service_tests {
         link_up: bool,
         /// Drive refuses a rename outright.
         refuse_rename: bool,
+        /// A folder whose listing an event drops as soon as it is listed, and
+        /// the listing, for the next time it is asked for.
+        dropped: Mutex<Option<(u64, Option<Vec<u64>>)>>,
         calls: Mutex<Vec<String>>,
     }
 
@@ -1001,7 +1018,20 @@ mod service_tests {
             Ok(())
         }
 
-        fn ensure_children(&self, _ino: u64) -> Result<(), &'static str> {
+        fn ensure_children(&self, ino: u64) -> Result<(), &'static str> {
+            let mut dropped = self.dropped.lock();
+            if let Some((folder, listing)) = dropped.as_mut()
+                && *folder == ino
+            {
+                let mut st = self.state.lock();
+                match listing.take() {
+                    None => *listing = st.children.remove(&ino),
+                    Some(kids) => {
+                        st.children.insert(ino, kids);
+                        *dropped = None;
+                    }
+                }
+            }
             Ok(())
         }
 
@@ -1185,6 +1215,7 @@ mod service_tests {
                 inline,
                 link_up,
                 refuse_rename,
+                dropped: Mutex::default(),
                 calls: Mutex::default(),
             }));
             let dir = {
@@ -1474,6 +1505,24 @@ mod service_tests {
         ));
         assert!(fx.calls().is_empty());
         assert!(fx.db.open_replaces().unwrap().is_empty());
+    }
+
+    /// A listing dropped by an event before it was read is not an empty folder
+    /// (`docs/BUGS.md` B350).
+    #[test]
+    fn a_folder_whose_listing_was_dropped_is_not_replaced_as_empty() {
+        let fx = Fixture::new(true, true);
+        let sub = fx.put(fx.dir, "sub", true);
+        fx.put(sub, "inner", false);
+        fx.put(fx.dir, "empty", true);
+        *fx.host.dropped.lock() = Some((sub, None));
+        assert!(matches!(
+            fx.namespace
+                .rename(fx.dir, "empty", fx.dir, "sub", RenameFlags::default()),
+            Err(NamespaceError::NotEmpty)
+        ));
+        assert!(fx.host.dropped.lock().is_none(), "it was listed again");
+        assert!(fx.calls().is_empty());
     }
 
     #[test]
