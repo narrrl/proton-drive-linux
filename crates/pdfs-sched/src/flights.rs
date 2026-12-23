@@ -114,7 +114,12 @@ mod tests {
                 })
             })
             .collect();
-        thread::sleep(Duration::from_millis(30));
+        // The map, the lead and each follower hold the flight. Wait for the
+        // followers to take it, however late their threads start: one that
+        // comes after the lead is gone leads anew.
+        while Arc::strong_count(&lead.flight) < 2 + followers.len() {
+            thread::sleep(Duration::from_millis(1));
+        }
         assert!(followers.iter().all(|f| !f.is_finished()));
         drop(lead);
         for follower in followers {
