@@ -63,6 +63,14 @@ impl<H: DrainHost> Drain<'_, H> {
             self.retire_trash_op(op, &uid)?;
             return Ok(());
         }
+        // The file was replaced or deleted while its create landed, and the
+        // tree still has it under its stand-in. An open file is not found
+        // under this uid until then, so what its handle reads would go below,
+        // and with the row goes the way from the stand-in to this uid: the
+        // handle read an empty file (`docs/BUGS.md` B351).
+        if !self.state.landing_creates.wait_for(&uid) {
+            return Err(super::read_back_pending());
+        }
         match self
             .host
             .block_on_bounded(self.drive.trash_nodes(std::slice::from_ref(&uid)))

@@ -1373,6 +1373,60 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_replaced_as_its_create_lands_still_reads_through_an_open_handle() {
+        // The landing moved the queued write to the uid Drive gave the file,
+        // and the tree still had the stand-in. The replace looked for the
+        // bytes to keep under the stand-in, found none and dropped them: the
+        // open handle then read an empty file (B351).
+        use std::os::unix::fs::FileExt;
+        let drive = FakeDrive::new();
+        let dir = scratch("replaced-open-as-create-lands");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        std::fs::write(mnt.join("b.txt"), b"new").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+
+        let create = daemon.client.hold_reply_to_next_create();
+        daemon.write_new(&mnt.join("a.txt"), b"old").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || create.reached()));
+        std::fs::write(mnt.join("a.txt"), b"old contents").unwrap();
+        let reader = std::fs::File::open(mnt.join("a.txt")).unwrap();
+        let uid = drive.lookup("a.txt").unwrap();
+        let landing = daemon.client.hold_next_landing(&uid);
+        drop(create);
+        assert!(wait_until(Duration::from_secs(30), || landing.reached()));
+        std::fs::rename(mnt.join("b.txt"), mnt.join("a.txt")).unwrap();
+        let read = || {
+            let mut buf = [0; 64];
+            let n = reader.read_at(&mut buf, 0).unwrap();
+            buf[..n].to_vec()
+        };
+        // Time enough for the old file's trash, which found it closed under
+        // the uid Drive gave it and dropped its bytes and row. Nothing is read
+        // before, or the kernel answers from its page cache.
+        std::thread::sleep(Duration::from_secs(1));
+        assert_eq!(read(), b"old contents");
+        drop(landing);
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.drained()
+                    && drive.tree().get("a.txt") == Some(&Entry::File(Arc::new(b"new".to_vec())))
+            }),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+        assert_eq!(read(), b"old contents");
+        drop(reader);
+        assert_eq!(std::fs::read(mnt.join("a.txt")).unwrap(), b"new");
+        assert_eq!(drive.tree().len(), 1, "{:?}", drive.tree());
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_file_read_as_its_create_lands_has_its_bytes() {
         // The landing moved the queued write to the uid Drive gave the file.
         // A read that still knew the file by its stand-in found no write

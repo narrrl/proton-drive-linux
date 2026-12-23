@@ -693,7 +693,8 @@ impl Core {
         }
         // The node was trashed on the server; withdraw it from every inode
         // space that had it, not only the mount the rename came through.
-        let open_now = self.is_open_anywhere(uid);
+        // Open under the stand-in counts too, as for `queue_trash`.
+        let open_now = open || self.is_open_anywhere(uid);
         self.for_each_state(|st| {
             st.forget_or_unlink(uid);
         });

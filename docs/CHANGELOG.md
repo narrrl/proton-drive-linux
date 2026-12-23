@@ -11,6 +11,11 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A file that is open keeps its contents when another file is renamed over it.** Right after the
+  file was made, a program that still had it open could read it as empty or get an error (B351).
+
 ## [4.4.3] — 2026-12-21
 
 Files open in about a third of the time, a large photos library no longer keeps the daemon at

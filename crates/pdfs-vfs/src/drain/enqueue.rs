@@ -5,7 +5,7 @@
 //! view; what is queued here has passed those checks. Every failure is logged
 //! here, so a view only maps it to its own error.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use pdfs_store::db::{OP_CREATE, OP_MKDIR, OP_RENAME, PARK_UNTIL, PendingOp, RenameMeta};
 use proton_drive_rs::Node;
@@ -281,10 +281,20 @@ impl<H: DrainHost> Drain<'_, H> {
             error!(%uid, error = %e, "marking a withdrawn node trashed failed");
             e
         })?;
-        let read_from = self.pending_blob(uid);
+        // A create that is landing has moved the entry to the uid Drive gave
+        // the file, while the tree and the caller still have the stand-in.
+        // Asked after the ops are gone: the landing retires its op and moves
+        // the entry under one lock, so a row that has the real uid has its
+        // entry there by the time this gets the lock (`docs/BUGS.md` B351).
+        let landed =
+            pdfs_store::db::local_lid(&uid.to_string()).and_then(|lid| self.landed_lid_uid(lid));
+        let read_from: Vec<PathBuf> = std::iter::once(uid)
+            .chain(landed.as_ref())
+            .filter_map(|uid| self.pending_blob(uid))
+            .collect();
         let blobs = blobs
             .into_iter()
-            .filter(|blob| read_from.as_deref() != Some(Path::new(blob)))
+            .filter(|blob| !read_from.iter().any(|kept| kept == Path::new(blob)))
             .collect();
         self.release_dropped_below(blobs);
         Ok(())

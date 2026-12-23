@@ -453,6 +453,40 @@ a live account since.
 
 Newest first.
 
+### B351 — An open file reads as damaged when it is replaced just as its create lands
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-23, by the acceptance case "rename patterns" on My files: 1 failure in 3 runs.
+`pread` through a handle opened before the replace returned 0 bytes instead of 12.
+**Where:** `Drain::withdraw_queued_ops` in `crates/pdfs-vfs/src/drain/enqueue.rs`, `Drain::drain_trash`
+in `crates/pdfs-vfs/src/drain/trash.rs`.
+
+**Repro:** `sim::daemon::tests::a_file_replaced_as_its_create_lands_still_reads_through_an_open_handle`.
+
+**Cause.** When a create lands while a newer write is queued, `retire_create` moves the queued write
+and the row from the stand-in uid to the uid Drive gave the file, and only then renames the node in
+the tree. A rename over the file in between lost the bytes in two ways:
+
+1. It knew the file by the stand-in. It dropped the queued ops, looked for the bytes to keep under the
+   stand-in, found none, and removed them.
+2. It queued the old file's trash under the real uid, and another worker sent it before the tree had
+   that uid. The trash found no open file under it, so it dropped the bytes, and it deleted the row, by
+   which a read gets from the stand-in to the real uid. Such a read answers as an empty file.
+
+The open handle was left with what the create had sent, an empty file, or `EIO`. The new file itself
+was not affected.
+
+**Fix.** `withdraw_queued_ops` also looks under the uid the create landed with. The trash of a file
+whose create is landing waits until the tree has the uid (`DrainState::landing_creates`), which takes
+milliseconds, and a read that finds no row any more asks the tree. With `local_first` off, `remove_replaced` keeps the bytes of a file that was
+open under its stand-in. An `unlink` of an open file goes through the same functions.
+
+**Verified:** the simulation test holds the landing until the trash could have gone. It fails in 20 of
+20 runs with only the first part of the fix, and passes in 85 of 85 with both, eight at a time. That
+the acceptance run hit this is read from its log and the code.
+
+---
+
 ### B348 — gnome-keyring crashed and asked for the password again while many pdfs commands ran
 
 **Status:** Fixed (unverified)

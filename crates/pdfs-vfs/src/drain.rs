@@ -195,6 +195,10 @@ pub struct DrainState {
     /// op is retired until the revision is recorded as ours, or as unread.
     /// The next write to the file waits for it ([`ReadingBack`]).
     pub reading_back: Arc<Mutex<HashSet<NodeUid>>>,
+    /// Files whose create has landed, by the uid Drive gave them, until the
+    /// tree has that uid. The trash of one waits for it
+    /// ([`LandingCreates::wait_for`]).
+    pub landing_creates: LandingCreates,
     /// The node an upload has just put on Drive, from when the drain lets go
     /// of its blob until the tree has the node (`docs/BUGS.md` B170).
     pub landed: Arc<Mutex<HashMap<NodeUid, Node>>>,
@@ -235,6 +239,7 @@ impl Default for DrainState {
             unadopted: Arc::new(Mutex::new(HashMap::new())),
             sealed_unread: Arc::new(Mutex::new(HashMap::new())),
             reading_back: Arc::new(Mutex::new(HashSet::new())),
+            landing_creates: LandingCreates::default(),
             landed: Arc::new(Mutex::new(HashMap::new())),
             placeholders: Arc::new(Mutex::new(HashMap::new())),
             upload_times: Arc::new(Mutex::new(HashMap::new())),
@@ -533,6 +538,52 @@ impl std::fmt::Display for TrashedMove {
 }
 
 impl std::error::Error for TrashedMove {}
+
+/// The creates that have landed in the database and not yet in the tree
+/// ([`DrainState::landing_creates`]).
+#[derive(Clone, Default)]
+pub struct LandingCreates(Arc<(Mutex<HashSet<NodeUid>>, Condvar)>);
+
+impl LandingCreates {
+    /// How long [`LandingCreates::wait_for`] waits. The step is local and
+    /// takes milliseconds.
+    const PATIENCE: Duration = Duration::from_secs(5);
+
+    /// Mark `real` as landing until the guard drops.
+    pub fn begin(&self, real: &NodeUid) -> LandingCreate {
+        self.0.0.lock().insert(real.clone());
+        LandingCreate {
+            creates: self.clone(),
+            uid: real.clone(),
+        }
+    }
+
+    /// Wait until the tree has `uid`, if its create is landing right now, and
+    /// report whether it has. Waited out here and not left to a retry: a file
+    /// deleted as soon as it is made is common, and a retry is seconds away.
+    pub fn wait_for(&self, uid: &NodeUid) -> bool {
+        let (creates, landed) = &*self.0;
+        let mut creates = creates.lock();
+        !landed
+            .wait_while_for(&mut creates, |c| c.contains(uid), Self::PATIENCE)
+            .timed_out()
+    }
+}
+
+/// One create in [`LandingCreates`], taken out when dropped, early return or
+/// not.
+pub struct LandingCreate {
+    creates: LandingCreates,
+    uid: NodeUid,
+}
+
+impl Drop for LandingCreate {
+    fn drop(&mut self) {
+        let (creates, landed) = &*self.creates.0;
+        creates.lock().remove(&self.uid);
+        landed.notify_all();
+    }
+}
 
 /// One upload counted in [`DrainState::landing_uploads`] from its op's retirement
 /// until its bytes are cached, and uncounted when dropped, early return or not.
