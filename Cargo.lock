@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "ab_glyph"
-version = "0.2.32"
+version = "0.2.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01c0457472c38ea5bd1c3b5ada5e368271cb550be7a4ca4a0b4634e9913f6cc2"
+checksum = "b197ad61b81eb8cd7e6feaab2e6c3bbca6c3a6f0ab37555c193658a7ff2bffe9"
 dependencies = [
  "ab_glyph_rasterizer",
  "owned_ttf_parser",
@@ -384,9 +384,9 @@ dependencies = [
 
 [[package]]
 name = "axion-client"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e007456f90f92bcecb220a892bf4103fe33a8a4f4deb176fc43997e1a22408ca"
+checksum = "aca1af7dbd5074cf8cfee89c2bbcefba2a90a22cdbf7633f5d6c753e7a989aa5"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -747,9 +747,9 @@ dependencies = [
 
 [[package]]
 name = "chrono"
-version = "0.4.45"
+version = "0.4.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
+checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
 dependencies = [
  "iana-time-zone",
  "js-sys",
@@ -3564,9 +3564,9 @@ dependencies = [
 
 [[package]]
 name = "owned_ttf_parser"
-version = "0.25.1"
+version = "0.25.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36820e9051aca1014ddc75770aab4d68bc1e9e632f0f5627c4086bc216fb583b"
+checksum = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f"
 dependencies = [
  "ttf-parser",
 ]
@@ -4188,9 +4188,9 @@ dependencies = [
 
 [[package]]
 name = "proton-auth-rs"
-version = "0.6.1"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2db687623c0bf507d903a717d55a2f4432f09edf09c102efd1940a4ab0ac5c8a"
+checksum = "6fdee997d069d8af3e13be31441c48db236210460afe32ae6d7c35750ed07b41"
 dependencies = [
  "apple-native-keyring-store",
  "dbus",
@@ -4215,9 +4215,9 @@ dependencies = [
 
 [[package]]
 name = "proton-drive-rs"
-version = "0.17.0"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "158770f19534f516657ed478eafc952d04273d00398b33e045d5bd3b33090312"
+checksum = "4a17c68c88cc171d5dd7a8858d05ce677f1ee605cdda74e41651275c822de266"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4243,9 +4243,9 @@ dependencies = [
 
 [[package]]
 name = "proton-drive-tree-rs"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bd4dda89ca0aa2026a31a11d947d9e1be079a0e8ce3dfc493b28808811fb0bfd"
+checksum = "e317f0d8dbe03d48885008ae4ab4028a8b01e82b46fb5bc4a03dbe211bb628f3"
 dependencies = [
  "async-trait",
  "futures",
@@ -4258,9 +4258,9 @@ dependencies = [
 
 [[package]]
 name = "proton-gallery-app-rs"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "998e2f9de51b6cdae94919780b2f8fab17e55a0f7bf276a4747f999ad941b6fd"
+checksum = "12b9279a3e56983b8e6e7f64b89a8a073cf06ca5455a0f938b7aa8f1800f8d24"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -4281,9 +4281,9 @@ dependencies = [
 
 [[package]]
 name = "proton-gallery-drive-rs"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "022bca2136e331da6e567e0fb58370791f9cab4417a9a33a8a57ab78a8e0cd1d"
+checksum = "133d02978cec9573860d2c888151b5c6def5a5d4ecf15fc0f7b3f7ac72433a94"
 dependencies = [
  "async-trait",
  "hex",
@@ -4302,9 +4302,9 @@ dependencies = [
 
 [[package]]
 name = "proton-gallery-rs"
-version = "0.2.4"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "18fcda0e7eee321c0865942f1debe96e9517da7e5eabcb6147ac2b94f87420f9"
+checksum = "94f325508b3dca870c13c8f63e67024a08861fb0a5002ca76580299b6143fde4"
 dependencies = [
  "aes-gcm",
  "async-trait",
@@ -4327,9 +4327,9 @@ dependencies = [
 
 [[package]]
 name = "proton-map-rs"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a8440e8a25b89e1c3d3c0747285ebc558e84a019b237307111f21306f183e78d"
+checksum = "b3f8c2a3ea6dea186c688eae1704f2e155a7b3a8405b1b87a2fa8af0c7c5b4a2"
 dependencies = [
  "ab_glyph",
  "flate2",
@@ -4339,9 +4339,9 @@ dependencies = [
 
 [[package]]
 name = "proton-media-rs"
-version = "0.6.0"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "135fc9680d64a0040c65271fcf0d1e994ff48299b70d9fc1bc354fc51f0a4024"
+checksum = "fb6a510541461d20e0f6a4dcd3df32f7c7f5d8314fe16f3040c0308fc685aaa0"
 dependencies = [
  "async-trait",
  "futures",
@@ -4354,9 +4354,9 @@ dependencies = [
 
 [[package]]
 name = "proton-sdk"
-version = "0.17.0"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f757ce9de6a3daea0ddd763c85c26d64fa769c880b52829c7541b602cfc9c1a1"
+checksum = "bd33b6dddab071da2903a6100f10c578c4fc683d4526141c05be1a74f6ab0d06"
 dependencies = [
  "aes-gcm",
  "async-trait",
@@ -5006,9 +5006,9 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -5016,18 +5016,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
