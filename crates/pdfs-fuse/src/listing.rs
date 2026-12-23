@@ -226,6 +226,40 @@ impl Core {
         self.list_children(ino)
     }
 
+    /// What `read` finds in the listing of folder `ino`, listed first if it is
+    /// not resident.
+    ///
+    /// The listing can be dropped again between [`Core::ensure_children`] and
+    /// the lock it is read under: by an event, or a refresh. What is gone then
+    /// is what the folder holds, not the files in it, so it is listed again
+    /// rather than read as empty (`docs/BUGS.md` B350).
+    pub(super) fn listed<T>(
+        &self,
+        ino: u64,
+        read: impl Fn(&State, &[u64]) -> T,
+    ) -> Result<T, Errno> {
+        for _ in 0..LISTING_READ_ATTEMPTS {
+            if let Some(found) = self.listed_once(ino, &read)? {
+                return Ok(found);
+            }
+            debug!(ino, "listing dropped before it was read; listing again");
+        }
+        Err(Errno::EAGAIN)
+    }
+
+    /// One attempt of [`Core::listed`]: `None` when the listing was dropped
+    /// before it could be read. For the dispatch loop, which must leave listing
+    /// it again to a worker.
+    pub(super) fn listed_once<T>(
+        &self,
+        ino: u64,
+        read: impl Fn(&State, &[u64]) -> T,
+    ) -> Result<Option<T>, Errno> {
+        self.ensure_children(ino)?;
+        let st = self.state();
+        Ok(st.children.get(&ino).map(|kids| read(&st, kids)))
+    }
+
     pub(super) fn list_children(&self, ino: u64) -> Result<(), Errno> {
         let (folder_uid, cached) = {
             let st = self.state();

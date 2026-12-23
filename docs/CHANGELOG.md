@@ -11,6 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A folder no longer reads as empty for a moment when Drive reports a change in it.** A program
+  could be told that a file was missing and make a second one, and a folder renamed over another
+  could replace it together with the files in it (B350).
+
 ## [4.4.3] — 2026-12-21
 
 Files open in about a third of the time, a large photos library no longer keeps the daemon at

@@ -6736,4 +6736,75 @@ mod tests {
         assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_folder_whose_listing_is_dropped_under_a_request_keeps_its_files() {
+        // A request lists the folder and then reads the listing. An event that
+        // dropped the listing in between left nothing to read, and the request
+        // took the folder for empty: an open with `O_CREAT` made a second
+        // `kept.txt`, and a folder renamed over `full` could replace it with
+        // the file in it (B350). Seen in `one-client-wifi` seed 7.
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let drive = FakeDrive::new();
+        drive.device().mkdir("full");
+        drive.device().mkdir("empty");
+        drive.device().write("full/inside.txt", b"inside");
+        drive.device().write("kept.txt", b"kept");
+        let dir = scratch("listing-dropped-under-a-request");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::none())).unwrap();
+        let at = |name: &str| daemon.mountpoint.join(name);
+        assert!(at("kept.txt").exists());
+
+        // Runs `step` for `time` while `folder` keeps losing its listing.
+        let dropping = |folder: PathBuf, time: Duration, step: &mut dyn FnMut()| {
+            let refresh = Request::Refresh {
+                scope: RefreshScope::Dir {
+                    path: folder.to_string_lossy().into_owned(),
+                },
+            };
+            let done = AtomicBool::new(false);
+            std::thread::scope(|threads| {
+                threads.spawn(|| {
+                    while !done.load(Ordering::SeqCst) {
+                        let _ = daemon.request(&refresh);
+                    }
+                });
+                let until = Instant::now() + time;
+                while Instant::now() < until {
+                    step();
+                }
+                done.store(true, Ordering::SeqCst);
+            });
+        };
+        let mut wrong = std::collections::BTreeMap::<&str, usize>::new();
+        let time = Duration::from_secs(5);
+        dropping(daemon.mountpoint.clone(), time, &mut || {
+            if std::fs::metadata(at("kept.txt")).is_err() {
+                *wrong.entry("lookup").or_default() += 1;
+            }
+        });
+        dropping(at("full"), time, &mut || {
+            if std::fs::read_dir(at("full")).map_or(0, Iterator::count) != 1 {
+                *wrong.entry("readdir").or_default() += 1;
+            }
+            let listed = daemon.request(&Request::ListDir {
+                path: at("full").to_string_lossy().into_owned(),
+            });
+            if !matches!(&listed, Ok(Response::Entries { entries }) if entries.len() == 1) {
+                *wrong.entry("pdfs ls").or_default() += 1;
+            }
+        });
+        // Last, as `full` is gone once this goes wrong.
+        dropping(at("full"), time, &mut || {
+            if std::fs::rename(at("empty"), at("full")).is_ok() {
+                *wrong.entry("replaced a full folder").or_default() += 1;
+            }
+        });
+        assert!(wrong.is_empty(), "{wrong:?}");
+        assert!(drive.tree().contains_key("full/inside.txt"));
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
