@@ -18,6 +18,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A folder no longer reads as empty for a moment when Drive reports a change in it.** A program
   could be told that a file was missing and make a second one, and a folder renamed over another
   could replace it together with the files in it (B350).
+- **A deleted file no longer stays on Drive when the link drops at the wrong moment.** When Drive
+  made a new file but its answer was lost, and the file was then deleted, one more lost request
+  left it on Drive for good (B349).
 
 ## [4.4.3] — 2026-12-21
 

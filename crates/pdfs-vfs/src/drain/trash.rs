@@ -38,7 +38,17 @@ impl<H: DrainHost> Drain<'_, H> {
         // would keep the deleted file's name and bytes (docs/BUGS.md B151).
         if is_local_uid_str(&op.uid) {
             match self.withdrawn_twin(op)? {
-                Some(twin) => {
+                Some((twin, parent, twin_name)) => {
+                    // Before the node is hidden and the request goes out: a
+                    // retry trashes this node, rather than look for it again
+                    // (docs/BUGS.md B349).
+                    self.db.point_trash_at(
+                        op.id,
+                        &op.uid,
+                        &twin.to_string(),
+                        &parent.to_string(),
+                        &twin_name,
+                    )?;
                     self.withdraw_landed(&twin);
                     match self
                         .host
@@ -129,8 +139,12 @@ impl<H: DrainHost> Drain<'_, H> {
 
     /// The node a create that a trash withdrew made on Drive although its
     /// answer was lost: in the create's folder under its name, or under one
-    /// an attempt was sent with before a rename (`docs/BUGS.md` B184).
-    pub fn withdrawn_twin(&self, op: &PendingOp) -> DrainResult<Option<NodeUid>> {
+    /// an attempt was sent with before a rename (`docs/BUGS.md` B184). With
+    /// the folder and name it was found under.
+    pub fn withdrawn_twin(
+        &self,
+        op: &PendingOp,
+    ) -> DrainResult<Option<(NodeUid, NodeUid, String)>> {
         let mut targets: Vec<(String, String)> = op
             .parent_uid
             .clone()
@@ -150,7 +164,7 @@ impl<H: DrainHost> Drain<'_, H> {
                 continue;
             };
             if let Some(twin) = self.withdrawn_twin_in(op, &parent, &name)? {
-                return Ok(Some(twin));
+                return Ok(Some((twin, parent, name)));
             }
         }
         Ok(None)

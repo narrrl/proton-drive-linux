@@ -1037,6 +1037,37 @@ impl Db {
         })
     }
 
+    /// Point the trash a withdrawn create left at `real`, the node that create
+    /// made in `parent` under `name`, now that the drain found it. The row of
+    /// its stand-in `local` goes: nothing names it after this.
+    ///
+    /// Until then the trash names only the create's stand-in, and each attempt
+    /// looks for the node. One that found it and got no answer from Drive had
+    /// hidden the node here, so the next one passed over it and took the
+    /// create for one that never landed (`docs/BUGS.md` B349). The folder and
+    /// name are the node's, which a rename after the create was sent may
+    /// differ from: a new file under the name waits for this trash.
+    pub fn point_trash_at(
+        &self,
+        id: i64,
+        local: &str,
+        real: &str,
+        parent: &str,
+        name: &str,
+    ) -> Result<()> {
+        let mut conn = self.durable()?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE pending_op SET uid = ?2, parent_uid = ?3, name = ?4
+             WHERE id = ?1 AND kind = ?5",
+            params![id, real, parent, name, OP_TRASH],
+        )?;
+        super::nodes::drop_node_row_tx(&tx, local)?;
+        fill_op_lids(&tx, id)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Record that queued create `id` is sending a blob with SHA-1 `sha`.
     ///
     /// Drive may make the file and lose its answer. The op that next finds

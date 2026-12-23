@@ -102,6 +102,10 @@ a live account since.
 | Entry | Title |
 |---|---|
 | [B350](#b350--a-folder-can-read-as-empty-for-a-moment-and-a-rename-can-replace-it-with-its-files) | A folder can read as empty for a moment, and a rename can replace it with its files |
+
+---
+
+| [B349](#b349--a-deleted-file-stays-on-drive-when-the-request-to-trash-it-is-lost) | A deleted file stays on Drive when the request to trash it is lost |
 | [B348](#b348--gnome-keyring-crashed-and-asked-for-the-password-again-while-many-pdfs-commands-ran) | gnome-keyring crashed and asked for the password again while many pdfs commands ran |
 | [B347](#b347--a-large-photos-library-kept-the-daemon-at-full-cpu-on-a-slow-machine) | A large photos library kept the daemon at full CPU on a slow machine |
 | [B346](#b346--an-edit-of-a-proton-docs-document-in-a-mirror-folder-is-refused-on-every-pass) | An edit of a Proton Docs document in a mirror folder is refused on every pass |
@@ -520,6 +524,37 @@ listing is left to a worker. The check that a folder is empty, for a rename over
 `a_folder_whose_listing_was_dropped_is_not_replaced_as_empty` covers the rename alone. That the
 looped run hit this is read from its log and the code; the loop is too rare a failure to show it
 gone.
+
+---
+
+### B349 — A deleted file stays on Drive when the request to trash it is lost
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-23, looping the simulation `one_client_on_a_slow_link` (profile
+`one-client-wifi`, seed 7) on 4.4.3: 4 failures in 6,810 runs, each `no loss` with one deleted file
+`only in Drive`. In each log the file's trash got no answer at least once, and then logged
+`withdrawn create never landed; trash op satisfied`.
+**Where:** `Drain::drain_trash` in `crates/pdfs-vfs/src/drain/trash.rs`
+
+**Repro:** `sim::daemon::tests::a_withdrawn_create_whose_trash_was_lost_is_trashed_again`. Drive
+makes a file and its answer is lost, the file is deleted, and the first request to trash it never
+reaches Drive.
+
+**Cause.** The trash of a withdrawn create names only the create's stand-in, and each attempt looks
+for the node the create may have made (B151). An attempt that found it hid the node (B303) and then
+asked Drive to trash it. When that request was lost, the next attempt looked again, and
+`withdrawn_twin_in` passes over hidden nodes, since they are ones this mount trashed (B193). It
+found nothing, and the hidden node counts as known for the name check of B315, so the trash was
+taken for done.
+
+**Fix.** Once the node is found, the queued trash is pointed at it, with the folder and name it has
+on Drive (`Db::point_trash_at`), before the node is hidden and the request goes out. A retry is then
+an ordinary trash of that node, also after a restart, as when a create's own answer names the node
+(B129).
+
+**Verified:** the simulation test fails without the fix and passes with it. Looping the same
+simulation for the same four hours with the fix gave no such failure in 6,803 runs; in 264 of them
+such a trash got no answer and was sent again. Two of those runs failed for other reasons.
 
 ---
 

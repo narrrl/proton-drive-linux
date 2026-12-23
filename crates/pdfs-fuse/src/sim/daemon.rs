@@ -4549,6 +4549,56 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_withdrawn_create_whose_trash_was_lost_is_trashed_again() {
+        // Drive made the file, its answer was lost, and the file was deleted.
+        // The trash found the node and hid it, but its request never reached
+        // Drive. The next attempt looked for the node again, passed over it as
+        // hidden, and took the create for one that never landed (B349). Seen
+        // in `one-client-wifi` seed 7.
+        let drive = FakeDrive::new();
+        let dir = scratch("withdrawn-create-lost-trash");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        let file = |bytes: &[u8]| Some(Entry::File(Arc::new(bytes.to_vec())));
+
+        daemon.client.lose_reply_to_next_create();
+        daemon.client.drop_next_trash();
+        daemon.write_new(&mnt.join("d"), b"deleted").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon
+                .pending()
+                .is_ok_and(|items| items.iter().any(|item| item.attempts > 0))
+        }));
+        assert_eq!(drive.tree().get("d").cloned(), file(b"deleted"));
+        std::fs::remove_file(mnt.join("d")).unwrap();
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+            }),
+            "{:?}",
+            daemon.pending()
+        );
+        assert!(drive.tree().is_empty(), "{:?}", drive.tree());
+
+        // The name is free again.
+        std::fs::write(mnt.join("d"), b"second").unwrap();
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.tree().get("d").cloned() == file(b"second")
+            }),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+        assert_eq!(drive.tree().len(), 1, "{:?}", drive.tree());
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_listing_taken_while_a_withdrawn_create_lands_does_not_keep_it() {
         // A file deleted while its create was on the wire. Drive made the node
         // and listed it before the drain had its answer, and a refresh then put
