@@ -424,6 +424,7 @@ impl FakeDrive {
             hold_any_landing: AtomicBool::new(false),
             hold_landing: Mutex::new(None),
             drop_after_create: AtomicBool::new(false),
+            drop_trash: AtomicBool::new(false),
             lose_create_reply: AtomicBool::new(false),
             hold_create_reply: Mutex::new(None),
             hold_create: Mutex::new(None),
@@ -744,6 +745,8 @@ struct ClientInner {
     hold_any_landing: AtomicBool,
     /// Set by [`FakeClient::drop_link_after_next_create`].
     drop_after_create: AtomicBool,
+    /// Set by [`FakeClient::drop_next_trash`].
+    drop_trash: AtomicBool,
     /// Set by [`FakeClient::lose_reply_to_next_create`].
     lose_create_reply: AtomicBool,
     /// The create [`FakeClient::hold_reply_to_next_create`] is waiting for.
@@ -861,6 +864,11 @@ impl FakeClient {
     /// drops it on the way back does.
     pub fn lose_reply_to_next_create(&self) {
         self.0.lose_create_reply.store(true, Ordering::SeqCst);
+    }
+
+    /// Drop the next request to trash nodes before it reaches Drive.
+    pub fn drop_next_trash(&self) {
+        self.0.drop_trash.store(true, Ordering::SeqCst);
     }
 
     /// Hold the next read of `uid` alone, before it reaches Drive, until the
@@ -1916,6 +1924,9 @@ impl DriveApi for FakeClient {
 
     async fn trash_nodes(&self, uids: &[NodeUid]) -> Result<NodeOutcomes> {
         self.wait_if_held(&self.0.hold_trash, uids).await;
+        if self.0.drop_trash.swap(false, Ordering::SeqCst) {
+            return Err(no_answer());
+        }
         let trashed = self.batch(uids, trash_one).await;
         self.wait_if_held(&self.0.hold_trash_answer, uids).await;
         trashed

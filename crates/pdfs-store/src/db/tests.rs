@@ -4752,6 +4752,57 @@ fn a_withdrawn_create_s_trash_names_the_landed_node_while_the_placeholder_row_re
     assert_eq!(db.pending_ops().unwrap()[0].uid, real);
 }
 
+/// The drain found the node a withdrawn create made, under the name it was sent
+/// with before a rename. From then on the trash is that node's: a retry reads
+/// its uid, and only a new file under the node's own name waits for it
+/// (`docs/BUGS.md` B349).
+#[test]
+fn a_withdrawn_create_s_trash_is_pointed_at_the_node_it_made() {
+    let db = Db::open_in_memory().unwrap();
+    let (parent, sent_in) = (uid("parent").to_string(), uid("sent-in").to_string());
+    let (id, _) = db
+        .enqueue_op(&PendingOp {
+            id: 0,
+            kind: OP_CREATE.to_string(),
+            uid: "local~sent".to_string(),
+            parent_uid: Some(parent.clone()),
+            name: Some("new.txt".to_string()),
+            blob_path: Some("/staging/sent".to_string()),
+            meta_json: Some("{}".to_string()),
+            created_at: 1,
+            attempts: 0,
+            last_error: None,
+            next_attempt_at: 0,
+        })
+        .unwrap();
+    db.record_op_failure(id, "no answer", 0).unwrap();
+    assert!(db.delete_ops_for_uid("local~sent").unwrap().is_empty());
+
+    let real = uid("real");
+    db.point_trash_at(id, "local~sent", &real.to_string(), &sent_in, "old.txt")
+        .unwrap();
+
+    let op = db
+        .next_due_op(1)
+        .unwrap()
+        .expect("the trash is still queued");
+    assert_eq!((op.id, op.kind.as_str()), (id, OP_TRASH));
+    assert_eq!(op.uid, real.to_string());
+    assert!(
+        db.has_pending_trash_named("old.txt", Some(&sent_in))
+            .unwrap()
+    );
+    assert!(
+        !db.has_pending_trash_named("new.txt", Some(&parent))
+            .unwrap()
+    );
+    assert_eq!(
+        db.complete_trash_op(id, &real).unwrap().as_deref(),
+        Some("/staging/sent")
+    );
+    assert!(db.pending_ops().unwrap().is_empty());
+}
+
 /// A file deleted after its create was sent and failed may still have been
 /// made: the answer can be lost after Drive made it. Its trash keeps the
 /// create's folder and blob to find that node by, and holds the name in the

@@ -35,6 +35,25 @@ pub struct PublishedSharedRoot {
     pub access: Access,
 }
 
+/// Delete the row of the node `uid` names, with its search entry and its pin.
+pub(super) fn drop_node_row_tx(tx: &rusqlite::Transaction<'_>, uid: &str) -> Result<()> {
+    let rowid: Option<i64> = tx
+        .query_row(
+            "SELECT rowid FROM nodes WHERE uid = ?1",
+            params![uid],
+            |row| row.get(0),
+        )
+        .optional()?;
+    tx.execute("DELETE FROM nodes WHERE uid = ?1", params![uid])?;
+    if let Some(rowid) = rowid {
+        tx.execute("DELETE FROM nodes_fts WHERE rowid = ?1", params![rowid])?;
+    }
+    // A pin outlives its node otherwise, listed as kept offline with no
+    // path left to unpin it by.
+    tx.execute("DELETE FROM pins WHERE uid = ?1", params![uid])?;
+    Ok(())
+}
+
 impl Db {
     pub fn upsert_node(&self, node: &Node) -> Result<()> {
         self.upsert_nodes(std::slice::from_ref(node))
@@ -309,20 +328,7 @@ impl Db {
             )
             .optional()?
             .unwrap_or_default();
-        let rowid: Option<i64> = tx
-            .query_row(
-                "SELECT rowid FROM nodes WHERE uid = ?1",
-                params![uid],
-                |row| row.get(0),
-            )
-            .optional()?;
-        tx.execute("DELETE FROM nodes WHERE uid = ?1", params![uid])?;
-        if let Some(rowid) = rowid {
-            tx.execute("DELETE FROM nodes_fts WHERE rowid = ?1", params![rowid])?;
-        }
-        // A pin outlives its node otherwise, listed as kept offline with no
-        // path left to unpin it by.
-        tx.execute("DELETE FROM pins WHERE uid = ?1", params![uid])?;
+        drop_node_row_tx(&tx, &uid)?;
         tx.execute("DELETE FROM pending_op WHERE id = ?1", params![op_id])?;
         if let Some(name) = name {
             wake_ops_waiting_for_tx(&tx, &name)?;

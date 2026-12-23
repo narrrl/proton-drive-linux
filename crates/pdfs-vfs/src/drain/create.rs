@@ -502,6 +502,9 @@ impl<H: DrainHost> Drain<'_, H> {
         local: &NodeUid,
         real: &NodeUid,
     ) -> DrainResult<CreateRetired> {
+        // From before the row has the real uid until the tree does, so a trash
+        // queued under it in between finds the mark (`docs/BUGS.md` B351).
+        let _landing = self.state.landing_creates.begin(real);
         let retired = {
             let mut pending = self.writes.pending.lock();
             let retired = self.db.finish_create(op.id, uploaded, landing, |json| {

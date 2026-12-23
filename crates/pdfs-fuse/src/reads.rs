@@ -41,7 +41,13 @@ impl ReadsHost for Core {
     }
 
     fn landed_uid(&self, uid: &NodeUid) -> Option<NodeUid> {
-        self.landed_stand_in_uid(uid)
+        self.landed_stand_in_uid(uid).or_else(|| {
+            // The row is gone once the file is trashed, while a handle still
+            // open on it keeps its entry in the tree (`docs/BUGS.md` B351).
+            let ino = state::lid_ino(pdfs_store::db::local_lid(&uid.to_string())?);
+            let current = self.state().entries.get(&ino)?.uid.clone();
+            (!is_local_uid(&current)).then_some(current)
+        })
     }
 }
 
