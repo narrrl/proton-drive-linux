@@ -11,6 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **An album no longer shows a photo that was just taken out of it.** The daemon's own change, reported
+  back by the event feed, could stop the album from being read again. A new album could be missing from
+  the list the same way (B374).
+
 ## [4.4.4] — 2026-12-24
 
 Fixes for changes that meet an upload, another device's edit or a dropped connection at the wrong
