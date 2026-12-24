@@ -104,7 +104,9 @@ a live account since.
 | [B371](#b371--markers-of-single-photos-on-the-places-map-stay-empty) | Markers of single photos on the Places map stay empty |
 | [B370](#b370--places-reads-the-whole-library-again-after-every-change) | Places reads the whole library again after every change |
 | [B369](#b369--most-photos-with-a-location-are-missing-from-places) | Most photos with a location are missing from Places |
+| [B368](#b368--a-new-file-can-stay-empty-when-the-database-is-busy-for-a-moment) | A new file can stay empty when the database is busy for a moment |
 | [B367](#b367--a-new-file-whose-size-was-not-read-back-shows-a-wrong-size-and-cannot-be-opened-offline) | A new file whose size was not read back shows a wrong size and cannot be opened offline |
+| [B366](#b366--a-folder-read-as-an-event-drops-its-listing-keeps-the-old-one) | A folder read as an event drops its listing keeps the old one |
 | [B365](#b365--a-file-renamed-as-its-create-lands-can-keep-its-old-media-type) | A file renamed as its create lands can keep its old media type |
 | [B364](#b364--a-file-renamed-as-its-create-is-adopted-can-still-get-its-old-name-back) | A file renamed as its create is adopted can still get its old name back |
 | [B360](#b360--a-file-cannot-be-kept-offline-while-its-upload-waits) | A file cannot be kept offline while its upload waits |
@@ -564,6 +566,33 @@ asks for it. The map shows every located photo, with or without a town.
 
 ---
 
+### B368 — A new file can stay empty when the database is busy for a moment
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, by the acceptance suite against a live account, in one of its runs so far: one file
+of 128 written at once showed no bytes ("wrong sizes in a wide directory").
+**Where:** `Db::open_configured` in `crates/pdfs-store/src/db/mod.rs`.
+
+**Repro:** `db::tests::a_transaction_that_reads_first_waits_for_a_competing_writer`.
+
+**Cause.** The row of the new file was not written: "db write-through failed error=database: database is
+locked". Without a row nothing could say who may write the file, so what was written to it was refused
+when it was closed. The bytes were kept in `staging/`, but the file was uploaded empty.
+
+The transaction began as a reader, as SQLite's do by default, and asked for the write lock at its first
+change. The five-second timeout does not cover that: SQLite refuses at once, since waiting could end in
+a deadlock. The daemon has a single write connection. A read connection takes the write lock too, for a
+moment, when it catches a commit half-way through the WAL index, and that is the only other holder in
+the daemon.
+
+**Fix.** Transactions on the write connection take the lock when they begin, which waits.
+
+**Verified:** the test holds the lock from a second connection. Without the fix it fails with the same
+error, with it it passes. That a read connection held the lock in the acceptance run is read from
+SQLite's code; 25 seconds of reads and writes at once did not hit it.
+
+---
+
 ### B367 — A new file whose size was not read back shows a wrong size and cannot be opened offline
 
 **Status:** Fixed (unverified)
@@ -594,6 +623,34 @@ revision, from another device, replaces the size as before.
 `EIO`; with it, it passes in 6 of 6, for a file with content and for an empty one.
 `a_created_file_never_read_back_takes_another_devices_revision` covers the other device. That the
 looped run hit this is read from its log and the code.
+
+---
+
+### B366 — A folder read as an event drops its listing keeps the old one
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, by `sim::daemon::tests::a_daemon_on_the_fake_drive_syncs_both_ways`, once in a run
+of the suite and then in 6 of 668 runs on a loaded machine: a file made on another device never showed.
+**Where:** `Core::list_children` in `crates/pdfs-fuse/src/listing.rs`.
+
+**Repro:** `sim::daemon::tests::a_folder_read_as_an_event_drops_its_listing_is_listed_again`.
+
+**Cause.** An event drops a folder's listing from the tree under the lock, and the lock is let go before
+the database is told (`StateGuard`). A lookup or `readdir` in between found no listing in the tree and
+the folder still marked as listed in the database, so it put the old listing back from there. The mark
+was cleared a moment later, but the tree had its listing and did not ask again. The file stayed missing
+until something else changed in the folder. A program that waits for a file by looking for it again and
+again is the one most likely to hit this.
+
+The same listing could be put back when it was dropped between the read of the database and the lock,
+and offline, when the link came back in between (`Core::relist_offline_listings`).
+
+**Fix.** Before the database is read for a listing, the changes the tree owes it are written
+(`StateGuard::settle`). A listing dropped after that is noted as for B359 (`State::listing_asked`), and
+the one read from the database is taken again.
+
+**Verified:** the simulation test slows down the write that clears the mark. Without the fix it fails in
+3 of 3 runs, with it 3 of 3 pass.
 
 ---
 

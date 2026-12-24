@@ -3875,6 +3875,7 @@ dependencies = [
  "proton-gallery-drive-rs",
  "proton-gallery-rs",
  "proton-media-rs",
+ "rusqlite",
  "rustix",
  "serde",
  "serde_json",
