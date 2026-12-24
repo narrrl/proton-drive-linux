@@ -448,7 +448,9 @@ fn touched_topics(request: &CtlRequest) -> &'static [Topic] {
             RefreshScope::Photos { .. } => &[],
         },
         R::RenameDevice { .. } | R::DeleteDevice { .. } => &[Topic::Devices],
-        R::AdoptDevice { .. } | R::MigrateDevice { .. } => &[Topic::Devices, Topic::Locations],
+        R::AdoptDevice { .. } | R::RegisterDevice | R::MigrateDevice { .. } => {
+            &[Topic::Devices, Topic::Locations]
+        }
         R::AddSyncFolder { .. }
         | R::AttachSyncFolder { .. }
         | R::RemoveSyncFolder { .. }

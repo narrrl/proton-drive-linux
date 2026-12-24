@@ -793,6 +793,10 @@ enum DeviceCmd {
         /// Drop the adoption and go back to matching by hostname.
         #[arg(long, conflicts_with = "uid")]
         clear: bool,
+        /// Register this machine as a new computer, also when the account has
+        /// one with the same name.
+        #[arg(long, conflicts_with_all = ["uid", "clear"])]
+        new: bool,
     },
     /// Sync the same folders as another computer: this machine continues that
     /// computer's device alongside it, and its folders are offered for syncing

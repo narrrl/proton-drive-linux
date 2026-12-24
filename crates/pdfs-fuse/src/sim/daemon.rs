@@ -6298,6 +6298,99 @@ mod tests {
         attached_root_loss_keeps_local_files(false);
     }
 
+    /// Register `name` as a computer of the account, from elsewhere.
+    fn other_computer(daemon: &Daemon, name: &str) -> String {
+        use crate::drive::DriveApi;
+        let linux = proton_drive_rs::DeviceType::Linux;
+        let rt = daemon.rt.as_ref().unwrap();
+        let device = rt
+            .block_on(daemon.client.create_device(name, linux))
+            .unwrap();
+        device.uid.to_string()
+    }
+
+    fn computers(daemon: &Daemon) -> Vec<control::DeviceInfo> {
+        match daemon.request(&Request::ListDevices) {
+            Ok(Response::Devices { items }) => items,
+            other => panic!("unexpected answer {other:?}"),
+        }
+    }
+
+    /// What the daemon says when it cannot tell which computer this is.
+    fn asked_which_computer(daemon: &Daemon, request: &Request) -> String {
+        match control::send(&daemon.socket, request).unwrap() {
+            Response::Error {
+                message,
+                kind: control::ErrorKind::ChooseDevice,
+            } => message,
+            other => panic!("unexpected answer {other:?}"),
+        }
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn asking_what_can_be_restored_registers_no_computer() {
+        let drive = FakeDrive::new();
+        let dir = scratch("restore-registers-nothing");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+
+        let listed = daemon.request(&Request::ListRestorableFolders).unwrap();
+        assert!(
+            matches!(&listed, Response::RestorableFolders { items } if items.is_empty()),
+            "{listed:?}"
+        );
+        assert!(computers(&daemon).is_empty());
+
+        let old = other_computer(&daemon, "the old name");
+        let asked = asked_which_computer(&daemon, &Request::ListRestorableFolders);
+        assert!(
+            asked.contains("the old name") && asked.contains(&old),
+            "{asked}"
+        );
+        assert_eq!(computers(&daemon).len(), 1);
+
+        // Backing up a folder is what makes this a computer of the account.
+        sync_folder(&daemon, &dir.join("docs"), "mirror");
+        assert_eq!(computers(&daemon).len(), 2);
+        daemon.stop().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn two_computers_with_this_hostname_are_not_guessed_between() {
+        let drive = FakeDrive::new();
+        let dir = scratch("same-hostname-twice");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let hostname = crate::this_hostname();
+        let both = [
+            other_computer(&daemon, &hostname),
+            other_computer(&daemon, &hostname),
+        ];
+        let local = dir.join("docs");
+        std::fs::create_dir(&local).unwrap();
+        let add = Request::AddSyncFolder {
+            local_path: local.canonicalize().unwrap().display().to_string(),
+        };
+
+        for request in [&Request::ListRestorableFolders, &add] {
+            let asked = asked_which_computer(&daemon, request);
+            assert!(both.iter().all(|uid| asked.contains(uid)), "{asked}");
+        }
+        assert!(computers(&daemon).iter().all(|d| !d.this_device));
+
+        // Neither of them: this is a third one, and nothing is asked again.
+        daemon.request(&Request::RegisterDevice).unwrap();
+        daemon.request(&add).unwrap();
+        daemon.request(&Request::ListRestorableFolders).unwrap();
+        let computers = computers(&daemon);
+        assert_eq!(computers.len(), 3);
+        let this = computers.iter().find(|d| d.this_device).unwrap();
+        assert!(!both.contains(&this.uid));
+        daemon.stop().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     #[ignore = "mounts FUSE: run explicitly on an isolated fake Drive"]
     fn attached_my_files_root_moved_outside_my_files_keeps_local_files() {

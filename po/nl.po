@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: proton-drive-linux 2.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/narrrl/proton-drive-linux/issues\n"
-"POT-Creation-Date: 2026-12-24 19:33+0100\n"
+"POT-Creation-Date: 2026-12-24 20:17+0100\n"
 "PO-Revision-Date: 2026-09-23 12:00+0200\n"
 "Last-Translator: Proton Drive for Linux contributors\n"
 "Language-Team: Dutch\n"
@@ -71,7 +71,7 @@ msgstr "%A %-d %B %Y, %H:%M"
 msgid "My files"
 msgstr "Mijn bestanden"
 
-#: crates/pdfs-gui/src/app/main.rs:974 crates/pdfs-gui/src/app/main.rs:1625
+#: crates/pdfs-gui/src/app/main.rs:974 crates/pdfs-gui/src/app/main.rs:1631
 #: crates/pdfs-gui/src/app/pages/albums.rs:657
 #: crates/pdfs-gui/src/app/pages/photos.rs:941
 #: crates/pdfs-gui/src/app/pages/places.rs:754
@@ -146,11 +146,11 @@ msgstr "Er is eerst iets anders gewijzigd"
 msgid "Your Proton Drive is full"
 msgstr "Je Proton Drive is vol"
 
-#: crates/pdfs-gui/src/app/main.rs:1421
+#: crates/pdfs-gui/src/app/main.rs:1427
 msgid "Proton Drive for Linux"
 msgstr "Proton Drive for Linux"
 
-#: crates/pdfs-gui/src/app/main.rs:1439
+#: crates/pdfs-gui/src/app/main.rs:1445
 msgid ""
 "Files-on-demand Proton Drive for the Linux desktop.\n"
 "\n"
@@ -162,23 +162,23 @@ msgstr ""
 "Onofficiële client — niet gelieerd aan, onderschreven door of ondersteund "
 "door Proton AG."
 
-#: crates/pdfs-gui/src/app/main.rs:1443
+#: crates/pdfs-gui/src/app/main.rs:1449
 msgid "Source Code"
 msgstr "Broncode"
 
-#: crates/pdfs-gui/src/app/main.rs:1445
+#: crates/pdfs-gui/src/app/main.rs:1451
 msgid "Proton Terms of Service"
 msgstr "Servicevoorwaarden van Proton"
 
-#: crates/pdfs-gui/src/app/main.rs:1449
+#: crates/pdfs-gui/src/app/main.rs:1455
 msgid "Proton Privacy Policy"
 msgstr "Privacybeleid van Proton"
 
-#: crates/pdfs-gui/src/app/main.rs:1454
+#: crates/pdfs-gui/src/app/main.rs:1460
 msgid "Disclaimer"
 msgstr "Disclaimer"
 
-#: crates/pdfs-gui/src/app/main.rs:1458
+#: crates/pdfs-gui/src/app/main.rs:1464
 msgid ""
 "This is an unofficial, community-built client. It is not affiliated with, "
 "endorsed by, or supported by Proton AG.\n"
@@ -201,7 +201,7 @@ msgstr ""
 "Deze software wordt geleverd “zoals ze is”, zonder enige garantie. Bewaar "
 "een kopie van gegevens die je niet kwijt wilt raken."
 
-#: crates/pdfs-gui/src/app/main.rs:1466
+#: crates/pdfs-gui/src/app/main.rs:1472
 msgid ""
 "Places are named with data from <a href=\"https://www.geonames.org/"
 "\">GeoNames</a>, licensed under <a href=\"https://creativecommons.org/"
@@ -211,7 +211,7 @@ msgstr ""
 "\">GeoNames</a>, gelicentieerd onder <a href=\"https://creativecommons.org/"
 "licenses/by/4.0/\">CC BY 4.0</a>."
 
-#: crates/pdfs-gui/src/app/main.rs:1474
+#: crates/pdfs-gui/src/app/main.rs:1480
 msgid ""
 "The places map is drawn from <a href=\"https://www.naturalearthdata.com/"
 "\">Natural Earth</a> land, water and borders, which are in the public domain."
@@ -220,7 +220,7 @@ msgstr ""
 "href=\"https://www.naturalearthdata.com/\">Natural Earth</a>, die in het "
 "publieke domein vallen."
 
-#: crates/pdfs-gui/src/app/main.rs:1482
+#: crates/pdfs-gui/src/app/main.rs:1488
 msgid ""
 "The street map, when turned on, comes from <a href=\"https://openfreemap.org/"
 "\">OpenFreeMap</a> in the <a href=\"https://www.openmaptiles.org/"
@@ -236,15 +236,15 @@ msgstr ""
 
 #. Translators: replace with your name(s) and email address(es), one
 #. per line, to be credited in the About dialog.
-#: crates/pdfs-gui/src/app/main.rs:1493
+#: crates/pdfs-gui/src/app/main.rs:1499
 msgid "translator-credits"
 msgstr "Bijdragers aan Proton Drive for Linux"
 
-#: crates/pdfs-gui/src/app/main.rs:1542
+#: crates/pdfs-gui/src/app/main.rs:1548
 msgid "Stop Proton Drive?"
 msgstr "Proton Drive stoppen?"
 
-#: crates/pdfs-gui/src/app/main.rs:1543
+#: crates/pdfs-gui/src/app/main.rs:1549
 msgid ""
 "My files goes offline and nothing syncs until you connect again. Proton "
 "Drive starts again at your next login."
@@ -252,7 +252,7 @@ msgstr ""
 "Mijn bestanden gaat offline en er wordt niets gesynchroniseerd tot je weer "
 "verbinding maakt. Proton Drive start opnieuw bij je volgende aanmelding."
 
-#: crates/pdfs-gui/src/app/main.rs:1545 crates/pdfs-gui/src/app/main.rs:1877
+#: crates/pdfs-gui/src/app/main.rs:1551 crates/pdfs-gui/src/app/main.rs:1883
 #: crates/pdfs-gui/src/app/pages/albums.rs:265
 #: crates/pdfs-gui/src/app/pages/albums.rs:452
 #: crates/pdfs-gui/src/app/pages/browser.rs:2046
@@ -263,8 +263,9 @@ msgstr ""
 #: crates/pdfs-gui/src/app/pages/devices.rs:1056
 #: crates/pdfs-gui/src/app/pages/devices.rs:1108
 #: crates/pdfs-gui/src/app/pages/devices.rs:1152
-#: crates/pdfs-gui/src/app/pages/devices.rs:1192
-#: crates/pdfs-gui/src/app/pages/devices.rs:1255
+#: crates/pdfs-gui/src/app/pages/devices.rs:1249
+#: crates/pdfs-gui/src/app/pages/devices.rs:1298
+#: crates/pdfs-gui/src/app/pages/devices.rs:1361
 #: crates/pdfs-gui/src/app/pages/locations.rs:927
 #: crates/pdfs-gui/src/app/pages/locations.rs:1142
 #: crates/pdfs-gui/src/app/pages/locations.rs:1639
@@ -292,31 +293,31 @@ msgstr ""
 msgid "Cancel"
 msgstr "Annuleren"
 
-#: crates/pdfs-gui/src/app/main.rs:1546
+#: crates/pdfs-gui/src/app/main.rs:1552
 #: crates/pdfs-gui/src/app/pages/places.rs:208
 msgctxt "verb"
 msgid "Stop"
 msgstr "Stoppen"
 
-#: crates/pdfs-gui/src/app/main.rs:1563
+#: crates/pdfs-gui/src/app/main.rs:1569
 msgid "Couldn't stop Proton Drive"
 msgstr "Kon Proton Drive niet stoppen"
 
-#: crates/pdfs-gui/src/app/main.rs:1564
+#: crates/pdfs-gui/src/app/main.rs:1570
 msgid "The Proton Drive service did not stop."
 msgstr "De Proton Drive-service is niet gestopt."
 
-#: crates/pdfs-gui/src/app/main.rs:1600
+#: crates/pdfs-gui/src/app/main.rs:1606
 #: crates/pdfs-gui/src/app/pages/status.rs:300
 msgid "General"
 msgstr "Algemeen"
 
-#: crates/pdfs-gui/src/app/main.rs:1602
+#: crates/pdfs-gui/src/app/main.rs:1608
 #: crates/pdfs-gui/src/app/pages/browser.rs:293
 msgid "Search Drive"
 msgstr "Drive doorzoeken"
 
-#: crates/pdfs-gui/src/app/main.rs:1603
+#: crates/pdfs-gui/src/app/main.rs:1609
 #: crates/pdfs-gui/src/app/pages/browser.rs:1065
 #: crates/pdfs-gui/src/app/pages/devices.rs:548
 #: crates/pdfs-gui/src/app/pages/drive_galleries.rs:949
@@ -326,55 +327,55 @@ msgstr "Drive doorzoeken"
 msgid "Refresh"
 msgstr "Verversen"
 
-#: crates/pdfs-gui/src/app/main.rs:1604
+#: crates/pdfs-gui/src/app/main.rs:1610
 #: crates/pdfs-gui/src/app/pages/status.rs:444
 msgid "Preferences"
 msgstr "Voorkeuren"
 
-#: crates/pdfs-gui/src/app/main.rs:1605
+#: crates/pdfs-gui/src/app/main.rs:1611
 msgid "Keyboard shortcuts"
 msgstr "Sneltoetsen"
 
-#: crates/pdfs-gui/src/app/main.rs:1609
+#: crates/pdfs-gui/src/app/main.rs:1615
 msgid "Files"
 msgstr "Bestanden"
 
-#: crates/pdfs-gui/src/app/main.rs:1611
+#: crates/pdfs-gui/src/app/main.rs:1617
 #: crates/pdfs-gui/src/app/pages/browser.rs:330
 msgid "New folder"
 msgstr "Nieuwe map"
 
-#: crates/pdfs-gui/src/app/main.rs:1612
+#: crates/pdfs-gui/src/app/main.rs:1618
 #: crates/pdfs-gui/src/app/pages/browser.rs:326
 msgid "Upload files"
 msgstr "Bestanden uploaden"
 
-#: crates/pdfs-gui/src/app/main.rs:1613
+#: crates/pdfs-gui/src/app/main.rs:1619
 msgid "Back / forward"
 msgstr "Terug / vooruit"
 
-#: crates/pdfs-gui/src/app/main.rs:1614
+#: crates/pdfs-gui/src/app/main.rs:1620
 #: crates/pdfs-gui/src/app/pages/browser.rs:2143
 msgid "Parent folder"
 msgstr "Bovenliggende map"
 
-#: crates/pdfs-gui/src/app/main.rs:1615
+#: crates/pdfs-gui/src/app/main.rs:1621
 msgid "Grid / list"
 msgstr "Raster / lijst"
 
-#: crates/pdfs-gui/src/app/main.rs:1616 crates/pdfs-gui/src/app/main.rs:1627
+#: crates/pdfs-gui/src/app/main.rs:1622 crates/pdfs-gui/src/app/main.rs:1633
 msgid "Larger thumbnails"
 msgstr "Grotere miniaturen"
 
-#: crates/pdfs-gui/src/app/main.rs:1617 crates/pdfs-gui/src/app/main.rs:1628
+#: crates/pdfs-gui/src/app/main.rs:1623 crates/pdfs-gui/src/app/main.rs:1634
 msgid "Smaller thumbnails"
 msgstr "Kleinere miniaturen"
 
-#: crates/pdfs-gui/src/app/main.rs:1618 crates/pdfs-gui/src/app/main.rs:1629
+#: crates/pdfs-gui/src/app/main.rs:1624 crates/pdfs-gui/src/app/main.rs:1635
 msgid "Reset thumbnail size"
 msgstr "Miniatuurgrootte herstellen"
 
-#: crates/pdfs-gui/src/app/main.rs:1619
+#: crates/pdfs-gui/src/app/main.rs:1625
 #: crates/pdfs-gui/src/app/pages/albums.rs:322
 #: crates/pdfs-gui/src/app/pages/browser.rs:2025
 #: crates/pdfs-gui/src/app/pages/browser.rs:2047
@@ -383,7 +384,7 @@ msgstr "Miniatuurgrootte herstellen"
 msgid "Rename"
 msgstr "Hernoemen"
 
-#: crates/pdfs-gui/src/app/main.rs:1620 crates/pdfs-gui/src/app/main.rs:1644
+#: crates/pdfs-gui/src/app/main.rs:1626 crates/pdfs-gui/src/app/main.rs:1650
 #: crates/pdfs-gui/src/app/pages/browser.rs:406
 #: crates/pdfs-gui/src/app/pages/browser.rs:1005
 #: crates/pdfs-gui/src/app/pages/browser.rs:1040
@@ -393,48 +394,48 @@ msgstr "Hernoemen"
 msgid "Move to Trash"
 msgstr "Naar prullenbak verplaatsen"
 
-#: crates/pdfs-gui/src/app/main.rs:1621
+#: crates/pdfs-gui/src/app/main.rs:1627
 msgid "Clear the selection"
 msgstr "Selectie wissen"
 
-#: crates/pdfs-gui/src/app/main.rs:1630
+#: crates/pdfs-gui/src/app/main.rs:1636
 msgid "Select all"
 msgstr "Alles selecteren"
 
-#: crates/pdfs-gui/src/app/main.rs:1631
+#: crates/pdfs-gui/src/app/main.rs:1637
 #: crates/pdfs-gui/src/app/pages/devices.rs:81
 #: crates/pdfs-gui/src/app/pages/shared.rs:113
 #: crates/pdfs-gui/src/app/pages/trash.rs:126
 msgid "Back"
 msgstr "Terug"
 
-#: crates/pdfs-gui/src/app/main.rs:1635
+#: crates/pdfs-gui/src/app/main.rs:1641
 msgid "Photo Viewer"
 msgstr "Fotoweergave"
 
-#: crates/pdfs-gui/src/app/main.rs:1637
+#: crates/pdfs-gui/src/app/main.rs:1643
 msgid "Previous / next photo"
 msgstr "Vorige / volgende foto"
 
-#: crates/pdfs-gui/src/app/main.rs:1638
+#: crates/pdfs-gui/src/app/main.rs:1644
 msgid "First / last photo"
 msgstr "Eerste / laatste foto"
 
-#: crates/pdfs-gui/src/app/main.rs:1639
+#: crates/pdfs-gui/src/app/main.rs:1645
 msgid "Show details"
 msgstr "Details tonen"
 
-#: crates/pdfs-gui/src/app/main.rs:1640 crates/pdfs-gui/src/app/main.rs:1654
+#: crates/pdfs-gui/src/app/main.rs:1646 crates/pdfs-gui/src/app/main.rs:1660
 msgid "Fullscreen"
 msgstr "Volledig scherm"
 
-#: crates/pdfs-gui/src/app/main.rs:1641
+#: crates/pdfs-gui/src/app/main.rs:1647
 #: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2030
 msgid "Slideshow"
 msgstr "Diavoorstelling"
 
 #. Translators: tooltip of a button that opens a menu of further actions.
-#: crates/pdfs-gui/src/app/main.rs:1642
+#: crates/pdfs-gui/src/app/main.rs:1648
 #: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1416
 #: crates/pdfs-gui/src/app/pages/photos.rs:682
 #: crates/pdfs-gui/src/app/widgets/menu.rs:140
@@ -442,56 +443,56 @@ msgid "More"
 msgstr "Meer"
 
 #. Translators: menu item that puts the photo on the clipboard as an image.
-#: crates/pdfs-gui/src/app/main.rs:1643
+#: crates/pdfs-gui/src/app/main.rs:1649
 #: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2043
 msgid "Copy Image"
 msgstr "Afbeelding kopiëren"
 
-#: crates/pdfs-gui/src/app/main.rs:1645
+#: crates/pdfs-gui/src/app/main.rs:1651
 #: crates/pdfs-gui/src/app/pages/login.rs:883
 #: crates/pdfs-gui/src/app/pages/shared.rs:1110
 #: crates/pdfs-gui/src/app/pages/status.rs:994
 msgid "Close"
 msgstr "Sluiten"
 
-#: crates/pdfs-gui/src/app/main.rs:1649
+#: crates/pdfs-gui/src/app/main.rs:1655
 msgid "Video Player"
 msgstr "Videospeler"
 
-#: crates/pdfs-gui/src/app/main.rs:1651
+#: crates/pdfs-gui/src/app/main.rs:1657
 msgid "Play / pause"
 msgstr "Afspelen / pauzeren"
 
-#: crates/pdfs-gui/src/app/main.rs:1652
+#: crates/pdfs-gui/src/app/main.rs:1658
 msgid "Back / forward 10 seconds"
 msgstr "10 seconden terug / vooruit"
 
-#: crates/pdfs-gui/src/app/main.rs:1653
+#: crates/pdfs-gui/src/app/main.rs:1659
 msgid "Mute"
 msgstr "Dempen"
 
-#: crates/pdfs-gui/src/app/main.rs:1785
+#: crates/pdfs-gui/src/app/main.rs:1791
 msgid "Select a single item to rename it"
 msgstr "Selecteer één item om het te hernoemen"
 
-#: crates/pdfs-gui/src/app/main.rs:1945
+#: crates/pdfs-gui/src/app/main.rs:1951
 #: crates/pdfs-gui/src/app/pages/albums.rs:88
 #: crates/pdfs-gui/src/app/pages/places.rs:504
 #: crates/pdfs-gui/src/app/pages/status.rs:1733
 msgid "Not connected"
 msgstr "Niet verbonden"
 
-#: crates/pdfs-gui/src/app/main.rs:1946
+#: crates/pdfs-gui/src/app/main.rs:1952
 msgid "The Proton Drive service isn't running."
 msgstr "De Proton Drive-service draait niet."
 
-#: crates/pdfs-gui/src/app/main.rs:1966 crates/pdfs-gui/src/app/main.rs:1981
-#: crates/pdfs-gui/src/app/main.rs:1990
+#: crates/pdfs-gui/src/app/main.rs:1972 crates/pdfs-gui/src/app/main.rs:1987
+#: crates/pdfs-gui/src/app/main.rs:1996
 #: crates/pdfs-gui/src/app/pages/status.rs:1742
 msgid "Can't open your Drive"
 msgstr "Kan Proton Drive niet openen"
 
-#: crates/pdfs-gui/src/app/main.rs:1969
+#: crates/pdfs-gui/src/app/main.rs:1975
 #, rust-format
 msgid ""
 "“{path}” already has files in it, and My files would hide them. Proton Drive "
@@ -502,7 +503,7 @@ msgstr ""
 "Drive probeert het zelf opnieuw zodra de map leeg is. Je kunt in Voorkeuren "
 "ook een andere map voor Mijn bestanden kiezen."
 
-#: crates/pdfs-gui/src/app/main.rs:1983
+#: crates/pdfs-gui/src/app/main.rs:1989
 #: crates/pdfs-gui/src/app/pages/status.rs:1745 crates/pdfs-gui/src/main.rs:217
 msgid ""
 "Your account keys could not open My Files. After recovering your keys, "
@@ -511,7 +512,7 @@ msgstr ""
 "Je accountsleutels konden Mijn bestanden niet openen. Herstel je sleutels en "
 "kies Opnieuw proberen."
 
-#: crates/pdfs-gui/src/app/main.rs:1993
+#: crates/pdfs-gui/src/app/main.rs:1999
 #, rust-format
 msgid ""
 "The Proton Drive service keeps failing to start and tries again on its own. "
@@ -520,22 +521,22 @@ msgstr ""
 "De Proton Drive-service kan steeds niet starten en probeert het zelf "
 "opnieuw. Laatste fout: {error}"
 
-#: crates/pdfs-gui/src/app/main.rs:2001
+#: crates/pdfs-gui/src/app/main.rs:2007
 #: crates/pdfs-gui/src/app/pages/status.rs:392
 #: crates/pdfs-gui/src/hud/mod.rs:271 crates/pdfs-gui/src/hud/mod.rs:586
 #: crates/pdfs-gui/src/main.rs:513 crates/pdfs-gui/src/main.rs:555
 msgid "Connecting…"
 msgstr "Verbinden…"
 
-#: crates/pdfs-gui/src/app/main.rs:2002
+#: crates/pdfs-gui/src/app/main.rs:2008
 msgid "Waiting for the Proton Drive service to start."
 msgstr "Wachten tot de Proton Drive-service is gestart."
 
-#: crates/pdfs-gui/src/app/main.rs:2020
+#: crates/pdfs-gui/src/app/main.rs:2026
 msgid "Your Proton Drive Folder Isn't Empty"
 msgstr "Je Proton Drive-map is niet leeg"
 
-#: crates/pdfs-gui/src/app/main.rs:2024
+#: crates/pdfs-gui/src/app/main.rs:2030
 #, rust-format
 msgid ""
 "“{path}” already has {n} item in it. My files would hide it, so Proton Drive "
@@ -554,15 +555,15 @@ msgstr[1] ""
 "Drive opent daar niet. Verplaats de items naar een andere map, of kies een "
 "andere map voor Mijn bestanden."
 
-#: crates/pdfs-gui/src/app/main.rs:2030
+#: crates/pdfs-gui/src/app/main.rs:2036
 msgid "Not Now"
 msgstr "Niet nu"
 
-#: crates/pdfs-gui/src/app/main.rs:2031 crates/pdfs-gui/src/main.rs:520
+#: crates/pdfs-gui/src/app/main.rs:2037 crates/pdfs-gui/src/main.rs:520
 msgid "Open Folder"
 msgstr "Map openen"
 
-#: crates/pdfs-gui/src/app/main.rs:2032
+#: crates/pdfs-gui/src/app/main.rs:2038
 msgid "Choose Another Folder…"
 msgstr "Andere map kiezen…"
 
@@ -1397,9 +1398,10 @@ msgstr "Kon albums niet laden"
 #: crates/pdfs-gui/src/app/pages/devices.rs:721
 #: crates/pdfs-gui/src/app/pages/devices.rs:761
 #: crates/pdfs-gui/src/app/pages/devices.rs:914
-#: crates/pdfs-gui/src/app/pages/devices.rs:1231
-#: crates/pdfs-gui/src/app/pages/devices.rs:1292
-#: crates/pdfs-gui/src/app/pages/devices.rs:1321
+#: crates/pdfs-gui/src/app/pages/devices.rs:1192
+#: crates/pdfs-gui/src/app/pages/devices.rs:1337
+#: crates/pdfs-gui/src/app/pages/devices.rs:1398
+#: crates/pdfs-gui/src/app/pages/devices.rs:1427
 #: crates/pdfs-gui/src/app/pages/duplicates.rs:221
 #: crates/pdfs-gui/src/app/pages/locations.rs:575
 #: crates/pdfs-gui/src/app/pages/locations.rs:870
@@ -2065,7 +2067,7 @@ msgstr "Kies de map waarnaar je wilt verplaatsen."
 
 #: crates/pdfs-gui/src/app/pages/browser.rs:2118
 #: crates/pdfs-gui/src/app/pages/browser.rs:2123
-#: crates/pdfs-gui/src/app/pages/devices.rs:1256
+#: crates/pdfs-gui/src/app/pages/devices.rs:1362
 msgid "Move Here"
 msgstr "Hierheen verplaatsen"
 
@@ -2728,6 +2730,7 @@ msgstr "Hier voortzetten"
 
 #. Translators: {name} is the name of the computer whose backup this one took over.
 #: crates/pdfs-gui/src/app/pages/devices.rs:1160
+#: crates/pdfs-gui/src/app/pages/devices.rs:1268
 #, rust-format
 msgid "Now backing up as “{name}”"
 msgstr "Back-up nu als “{name}”"
@@ -2737,10 +2740,49 @@ msgid "Couldn't continue that backup here"
 msgstr "Kon die back-up hier niet voortzetten"
 
 #: crates/pdfs-gui/src/app/pages/devices.rs:1185
+msgid "Couldn't list your computers"
+msgstr "Kon je computers niet weergeven"
+
+#: crates/pdfs-gui/src/app/pages/devices.rs:1210
+msgid "Which Computer Is This?"
+msgstr "Welke computer is dit?"
+
+#: crates/pdfs-gui/src/app/pages/devices.rs:1212
+msgid ""
+"Your account has backups of computers that this one could be. Continue one "
+"of them if you reinstalled or renamed this computer. A computer that is "
+"still in use elsewhere is not this one."
+msgstr ""
+"Je account heeft back-ups van computers die deze zouden kunnen zijn. Zet er "
+"een voort als je deze computer opnieuw hebt geïnstalleerd of hernoemd. Een "
+"computer die elders nog in gebruik is, is niet deze."
+
+#: crates/pdfs-gui/src/app/pages/devices.rs:1245
+msgid "None of These"
+msgstr "Geen van deze"
+
+#: crates/pdfs-gui/src/app/pages/devices.rs:1246
+msgid "Set up as a new computer"
+msgstr "Instellen als nieuwe computer"
+
+#: crates/pdfs-gui/src/app/pages/devices.rs:1250
+#: crates/pdfs-gui/src/app/pages/login.rs:747
+msgid "Continue"
+msgstr "Doorgaan"
+
+#: crates/pdfs-gui/src/app/pages/devices.rs:1260
+msgid "Couldn't set up this computer"
+msgstr "Kon deze computer niet instellen"
+
+#: crates/pdfs-gui/src/app/pages/devices.rs:1274
+msgid "This computer is set up. Try that again now."
+msgstr "Deze computer is ingesteld. Probeer het nu opnieuw."
+
+#: crates/pdfs-gui/src/app/pages/devices.rs:1291
 msgid "Sync With This Computer?"
 msgstr "Synchroniseren met deze computer?"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1188
+#: crates/pdfs-gui/src/app/pages/devices.rs:1294
 #, rust-format
 msgid ""
 "This computer and “{name}” keep the same folders in step. A change or a "
@@ -2757,25 +2799,25 @@ msgstr ""
 "Proton Drive. Mappen die hier al worden gesynchroniseerd, blijven waar ze "
 "zijn. Daarna kiest u welke van zijn mappen u hier synchroniseert."
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1193
+#: crates/pdfs-gui/src/app/pages/devices.rs:1299
 msgid "Sync Here"
 msgstr "Hier synchroniseren"
 
 #. Translators: {name} is the name of the other computer this one now syncs with.
-#: crates/pdfs-gui/src/app/pages/devices.rs:1200
+#: crates/pdfs-gui/src/app/pages/devices.rs:1306
 #, rust-format
 msgid "Now syncing with “{name}”"
 msgstr "Nu gesynchroniseerd met “{name}”"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1216
+#: crates/pdfs-gui/src/app/pages/devices.rs:1322
 msgid "Couldn't sync with that computer"
 msgstr "Kon niet synchroniseren met die computer"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1248
+#: crates/pdfs-gui/src/app/pages/devices.rs:1354
 msgid "Move Backup to This Computer?"
 msgstr "Back-up naar deze computer verplaatsen?"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1251
+#: crates/pdfs-gui/src/app/pages/devices.rs:1357
 #, rust-format
 msgid ""
 "The folders backed up by “{name}” move into this computer's backup in Proton "
@@ -2791,12 +2833,12 @@ msgstr ""
 "Stop Proton Drive eerst op “{name}”. Anders ziet het zijn mappen verdwijnen."
 
 #. Translators: {name} is the name of the computer whose folders moved to this one.
-#: crates/pdfs-gui/src/app/pages/devices.rs:1263
+#: crates/pdfs-gui/src/app/pages/devices.rs:1369
 #, rust-format
 msgid "Moved the backup of “{name}”"
 msgstr "Back-up van “{name}” verplaatst"
 
-#: crates/pdfs-gui/src/app/pages/devices.rs:1277
+#: crates/pdfs-gui/src/app/pages/devices.rs:1383
 msgid "Couldn't move that backup"
 msgstr "Kon die back-up niet verplaatsen"
 
@@ -3993,10 +4035,6 @@ msgstr ""
 #: crates/pdfs-gui/src/app/pages/login.rs:740
 msgid "Open Verification Page"
 msgstr "Verificatiepagina openen"
-
-#: crates/pdfs-gui/src/app/pages/login.rs:747
-msgid "Continue"
-msgstr "Doorgaan"
 
 #: crates/pdfs-gui/src/app/pages/login.rs:807
 msgid ""

@@ -70,7 +70,6 @@ original wording.
 |---|---|---|
 | [B307](#b307--a-write-in-the-echoes-simulation-can-wait-20-s-for-a-drive-call-that-never-answers) | A write in the echoes simulation can wait 20 s for a Drive call that never answers | Cause not found; seen once in CI |
 | [B91](#b91--the-daemon-hung-overnight-and-nothing-could-say-what-it-was-waiting-on) | The daemon hung overnight, and nothing could say what it was waiting on | The cause is not diagnosed; the daemon now reports where it is stuck and is restarted |
-| [B67](#b67--fresh-state-restore-can-silently-select-a-new-device-high-22) | Fresh-state restore can silently select a new device (HIGH-22) | An ambiguous device after a loss of local state is not asked about |
 | [B65](#b65--release-artifacts-lack-supply-chain-verification-med-11) | Release artifacts lack supply-chain verification (MED-11) | No SBOM, provenance or checksums |
 | [B10](#b10--glib-critical-when-the-launcher-closes-over-an-in-flight-open) | GLib critical when the launcher closes over an in-flight open |  |
 
@@ -177,6 +176,7 @@ a live account since.
 | [B297](#b297--the-simulations-fail-and-hang-when-run-in-parallel-and-nothing-stops-that) | The simulations fail and hang when run in parallel, and nothing stops that |
 | [B296](#b296--a-busy-database-stalls-reads-and-piles-up-diagnostics-threads) | A busy database stalls reads, and piles up diagnostics threads |
 | [B294](#b294--a-mirror-folder-too-large-to-finish-in-one-run-never-syncs-and-holds-back-the-others) | A mirror folder too large to finish in one run never syncs, and holds back the others |
+| [B67](#b67--fresh-state-restore-can-silently-select-a-new-device-high-22) | Fresh-state restore can silently select a new device (HIGH-22) |
 | [B66](#b66--local-only-pending-data-is-not-protected-at-shutdown-high-21) | Local-only pending data is not protected at shutdown (HIGH-21) |
 | [B291](#b291--on-fedora-45s-oo7-every-saved-sign-in-is-lost-at-the-next-reboot) | On Fedora 45's oo7, every saved sign-in is lost at the next reboot |
 | [B289](#b289--the-takeout-import-mixes-in-other-services-and-drops-location-and-live-photos) | The Takeout import mixes in other services and drops location and live photos |
@@ -10029,7 +10029,7 @@ byte-identical fresh-state recovery on a dedicated account.
 
 ### B67 — Fresh-state restore can silently select a new device (HIGH-22)
 
-**Status:** Open — 1.0 recovery blocker
+**Status:** Fixed (unverified)
 **Found:** 2026-07-22, 1.0 disaster-recovery audit
 **Where:** device discovery/adoption; `docs/RECOVERY.md`
 
@@ -10040,6 +10040,19 @@ the intended remote roots, making recovery appear complete while data is absent.
 **Required fix/test:** Require explicit adoption/confirmation on ambiguity and
 show old/proposed device and root IDs. Test state loss, hostname change,
 duplicates, renamed folders, multiple devices, and byte-identical restoration.
+
+**Repro:** `sim::daemon::tests::asking_what_can_be_restored_registers_no_computer` and
+`sim::daemon::tests::two_computers_with_this_hostname_are_not_guessed_between`, both from the two cases
+in #381.
+
+**Fix.** Finding out which computer this is and registering it are separate steps
+(`Devices::identify`, `Devices::ensure_device`). Asking what can be restored registers nothing. When
+several computers have this hostname, or a restore finds none with it while the account has others, the
+request fails with `ErrorKind::ChooseDevice`: the CLI lists the computers and the command to run, and
+the app asks. `pdfs devices adopt --new` is the answer that it is none of them.
+
+**Verified:** the two simulation tests. The drill with byte-identical restoration on a live account
+([RECOVERY.md](RECOVERY.md)) has not been run.
 
 ---
 
