@@ -521,6 +521,9 @@ mod tests {
         assert!(wait_until(Duration::from_secs(30), || drive
             .tree()
             .contains_key("a.txt")));
+        // Drive has the file before its answer arrives, and the call is counted
+        // with the answer.
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
 
         let Ok(Response::Diagnostics { diagnostics }) = daemon.request(&Request::Diagnostics)
         else {
@@ -2480,6 +2483,48 @@ mod tests {
                 .map(|entry| entry.unwrap().file_name())
                 .collect::<Vec<_>>()
         );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_folder_read_as_an_event_drops_its_listing_is_listed_again() {
+        // An event drops a listing in the tree first and in the database right
+        // after. A folder read in between was still listed in the database, so
+        // the dropped listing was put back and a file made on another device
+        // stayed missing (B366). Seen in
+        // `a_daemon_on_the_fake_drive_syncs_both_ways`.
+        let drive = FakeDrive::new();
+        let dir = scratch("read-while-dropped");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        std::fs::create_dir(mnt.join("x")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+        drive.device().write("x/first.txt", b"one");
+        let has = |name: &str| {
+            std::fs::read_dir(mnt.join("x"))
+                .unwrap()
+                .flatten()
+                .any(|e| e.file_name() == name)
+        };
+        assert!(wait_until(crate::POLL_INTERVAL * 3, || has("first.txt")));
+
+        // Recording that a listing was dropped takes a while, as it does when
+        // the database is busy.
+        rusqlite::Connection::open(dir.join("pdfs.db"))
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE slow AS WITH RECURSIVE n(i) AS
+                   (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000) SELECT i FROM n;
+                 CREATE TRIGGER slow_drop AFTER UPDATE OF listed ON nodes
+                 WHEN OLD.listed = 1 AND NEW.listed = 0
+                 BEGIN SELECT count(*) FROM slow a, slow b WHERE a.i + b.i = 0; END;",
+            )
+            .unwrap();
+        drive.device().write("x/second.txt", b"two");
+        assert!(wait_until(crate::POLL_INTERVAL * 3, || has("second.txt")));
 
         assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
         let _ = std::fs::remove_dir_all(&dir);
@@ -5714,6 +5759,13 @@ mod tests {
         };
         daemon.request(&paused(true)).unwrap();
         std::fs::write(daemon.mountpoint.join("Docs/a.txt"), b"alpha").unwrap();
+        // The file gets its time when its bytes are queued, which can be well
+        // after the write returned.
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon
+                .pending()
+                .is_ok_and(|items| items.iter().any(|item| item.exportable))
+        }));
         std::thread::sleep(Duration::from_millis(1100));
         let landing = daemon.client.hold_next_landing_of_any();
         daemon.request(&paused(false)).unwrap();

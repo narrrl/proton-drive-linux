@@ -279,9 +279,16 @@ impl Drop for StateGuard<'_> {
 }
 
 impl StateGuard<'_> {
-    /// Release the lock, then write the outbox and `node`, in turn with the
-    /// other guards. For a write whose failure the caller has to report.
-    pub fn finish_with(mut self, node: &Node) -> pdfs_core::Result<()> {
+    /// Release the lock, then wait until every change made under it so far is
+    /// in the database. For a read of the database that must not be older than
+    /// the tree is now.
+    pub fn settle(mut self) {
+        drop(self.release());
+    }
+
+    /// Release the lock and write the outbox, in turn with the other guards.
+    /// The next guard writes once the turn is dropped.
+    fn release(&mut self) -> WriteTurn {
         let mut guard = self.guard.take().expect("held until drop");
         let writes = std::mem::take(&mut guard.outbox);
         let turn = guard.take_turn();
@@ -290,6 +297,13 @@ impl StateGuard<'_> {
         for write in writes {
             write.apply(self.db);
         }
+        turn
+    }
+
+    /// Release the lock, then write the outbox and `node`, in turn with the
+    /// other guards. For a write whose failure the caller has to report.
+    pub fn finish_with(mut self, node: &Node) -> pdfs_core::Result<()> {
+        let _turn = self.release();
         self.db.upsert_node(node)
     }
 }
