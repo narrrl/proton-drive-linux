@@ -1322,6 +1322,21 @@ impl State {
         }
     }
 
+    /// [`State::invalidate_listing`] for every folder that has a listing or has
+    /// one on its way from Drive. Returns those folders.
+    pub fn invalidate_all_listings(&mut self) -> Vec<u64> {
+        let dirs: HashSet<u64> = self
+            .children
+            .keys()
+            .chain(self.listings_asked.keys())
+            .copied()
+            .collect();
+        for &ino in &dirs {
+            self.invalidate_listing(ino);
+        }
+        dirs.into_iter().collect()
+    }
+
     /// Note that `ino` is about to be listed from Drive. The answer goes to
     /// [`State::listing_dropped_since`]; every call is paired with one of
     /// [`State::listing_answered`].
@@ -1683,6 +1698,20 @@ mod tests {
              every lookup through that dentry ENOENT"
         );
         assert_eq!(st.entries[&f].parent, dst);
+    }
+
+    /// A listing asked of Drive before every listing is dropped may be older
+    /// than what dropped them, as one already in the tree may.
+    #[test]
+    fn dropping_every_listing_reaches_one_on_its_way() {
+        let (mut st, _dir, src, dst) = two_folders();
+        st.children.remove(&dst);
+        let asked = st.listing_asked(dst);
+        let mut dropped = st.invalidate_all_listings();
+        dropped.sort();
+        assert!(dropped.contains(&src) && dropped.contains(&dst));
+        assert!(st.children.is_empty());
+        assert!(st.listing_dropped_since(dst, asked));
     }
 
     /// A pure rename never leaves the directory, so there is one listing to

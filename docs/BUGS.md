@@ -111,6 +111,8 @@ a live account since.
 | [B366](#b366--a-folder-read-as-an-event-drops-its-listing-keeps-the-old-one) | A folder read as an event drops its listing keeps the old one |
 | [B365](#b365--a-file-renamed-as-its-create-lands-can-keep-its-old-media-type) | A file renamed as its create lands can keep its old media type |
 | [B364](#b364--a-file-renamed-as-its-create-is-adopted-can-still-get-its-old-name-back) | A file renamed as its create is adopted can still get its old name back |
+| [B362](#b362--a-change-made-before-the-event-feed-was-first-read-is-never-seen) | A change made before the event feed was first read is never seen |
+| [B361](#b361--a-stop-while-remote-changes-are-applied-can-lose-one-of-them) | A stop while remote changes are applied can lose one of them |
 | [B360](#b360--a-file-cannot-be-kept-offline-while-its-upload-waits) | A file cannot be kept offline while its upload waits |
 | [B359](#b359--a-change-made-while-a-folder-is-listed-is-missed) | A change made while a folder is listed is missed |
 | [B358](#b358--a-file-renamed-onto-one-that-was-just-renamed-itself-gets-a-conflict-name) | A file renamed onto one that was just renamed itself gets a conflict name |
@@ -478,6 +480,52 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B362 — A change made before the event feed was first read is never seen
+
+**Status:** Fixed
+**Found:** 2026-12-24, while the test for B361 was written: 2 of 6 runs failed before they got to it.
+**Where:** `run_event_sync` in `crates/pdfs-fuse/src/background.rs`.
+
+**Repro:** `sim::daemon::tests::a_change_made_before_the_feed_was_first_read_is_seen`.
+
+**Cause.** Without a stored cursor, on a first start or with a new database, the cursor starts where the
+feed stands when it is asked. A folder listed before that was still taken as complete, and no event
+names what changed in it in between. The gap is the time of one request, or longer when the request
+fails and is tried again. The SDK's entity cache and the mirror folders' saved walks were already
+dropped here for the same reason; the listings were not.
+
+**Fix.** Every listing is dropped once the head of the feed is known, before the cursor is stored. One
+on its way from Drive is taken again (B359): `State::invalidate_all_listings` reaches those too, also
+when the feed reports that it lost its place.
+
+**Verified:** the test fails without the fix, 3 of 3, and passes with it, 8 of 8.
+
+---
+
+### B361 — A stop while remote changes are applied can lose one of them
+
+**Status:** Fixed
+**Found:** 2026-12-24, by reading the event code for what B57 leaves open.
+**Where:** `run_event_sync` in `crates/pdfs-fuse/src/background.rs`; `Changes::acknowledge` in
+`crates/pdfs-vfs/src/changes.rs`.
+
+**Repro:** `sim::daemon::tests::a_change_from_another_device_survives_a_stop_while_a_later_one_is_applied`:
+two folders change on another device, and the service is restarted between the two events.
+
+**Cause.** The cursor was stored after each event, but the listings a batch changes are dropped together
+at its end, so that a burst of events lists a folder once. A stop or a crash in between left the
+cursor past an event whose folder was still marked as listed in the database. After the restart nothing
+named the change again, and a new file stayed out of sight until its folder changed once more.
+
+**Fix.** The cursor is stored once per batch, after its listings are dropped (`Changes::save`). A stop
+before that offers the events again, and applying one twice only drops cached state once more. An event
+that fails still holds the cursor back for the next poll. This is also one database write per batch
+instead of one per event.
+
+**Verified:** the test fails without the fix, 3 of 3, and passes with it, 8 of 8.
+
+---
 
 ### B379 — A lookup compares the name with every file of the folder
 

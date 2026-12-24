@@ -431,6 +431,8 @@ impl FakeDrive {
             thumbnails: Mutex::new(HashMap::new()),
             content_read: AtomicU64::new(0),
             hold_any_landing: AtomicBool::new(false),
+            hold_poll: Mutex::new(None),
+            hold_event: Mutex::new(None),
             hold_landing: Mutex::new(None),
             drop_after_create: AtomicBool::new(false),
             drop_trash: AtomicBool::new(false),
@@ -754,6 +756,10 @@ struct ClientInner {
     thumbnails: Mutex<HashMap<NodeUid, Vec<u8>>>,
     /// File content bytes served, by downloads and ranged reads alike.
     content_read: AtomicU64,
+    /// The feed request [`FakeClient::hold_next_event_poll`] is waiting for.
+    hold_poll: Mutex<Option<Arc<HoldState>>>,
+    /// The event [`FakeClient::hold_next_event_of`] is waiting for.
+    hold_event: Mutex<Option<Arc<HoldState>>>,
     /// The landing [`FakeClient::hold_next_landing`] is waiting for.
     hold_landing: Mutex<Option<Arc<HoldState>>>,
     /// Set by [`FakeClient::hold_next_landing_of_any`]: hold whichever node
@@ -909,6 +915,30 @@ impl FakeClient {
             released: AtomicBool::new(false),
         });
         *self.0.hold_answer.lock() = Some(state.clone());
+        Held(state)
+    }
+
+    /// Hold the next request to the event feed, before it reaches Drive, until
+    /// the answer is dropped.
+    pub fn hold_next_event_poll(&self) -> Held {
+        let state = Arc::new(HoldState {
+            uid: NodeUid::new(VolumeId::from(VOLUME), LinkId::from("events")),
+            reached: AtomicBool::new(false),
+            released: AtomicBool::new(false),
+        });
+        *self.0.hold_poll.lock() = Some(state.clone());
+        Held(state)
+    }
+
+    /// Hold the next event about `uid` before the client applies it, until the
+    /// answer is dropped.
+    pub fn hold_next_event_of(&self, uid: &NodeUid) -> Held {
+        let state = Arc::new(HoldState {
+            uid: uid.clone(),
+            reached: AtomicBool::new(false),
+            released: AtomicBool::new(false),
+        });
+        *self.0.hold_event.lock() = Some(state.clone());
         Held(state)
     }
 
@@ -1558,6 +1588,10 @@ impl DriveApi for FakeClient {
         _scope: &DriveEventScopeId,
         cursor: Option<&DriveEventId>,
     ) -> Result<Vec<DriveEvent>> {
+        let held = self.0.hold_poll.lock().take();
+        if let Some(state) = held {
+            wait_until_released(&state).await;
+        }
         let faults = self.0.faults.lock().clone();
         let mut events = self
             .request(false, |server| {
@@ -1600,6 +1634,16 @@ impl DriveApi for FakeClient {
     }
 
     async fn invalidate_caches_for_event(&self, event: &DriveEvent) -> Result<()> {
+        if let DriveEvent::NodeUpdated { node_uid, .. } = event {
+            let held = self
+                .0
+                .hold_event
+                .lock()
+                .take_if(|held| held.uid == *node_uid);
+            if let Some(state) = held {
+                wait_until_released(&state).await;
+            }
+        }
         let mut cache = self.0.entity_cache.lock();
         match event {
             DriveEvent::NodeUpdated { node_uid, .. } | DriveEvent::NodeDeleted { node_uid, .. } => {

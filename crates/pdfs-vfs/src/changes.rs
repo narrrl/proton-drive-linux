@@ -133,25 +133,14 @@ impl RecentEvents {
     }
 }
 
-/// Store `event` as applied, once `applied` says it was. On an error the
-/// stored cursor stays where it was, so the next poll offers the event again.
-pub fn acknowledge(
-    db: &Db,
-    event: &DriveEvent,
-    applied: pdfs_core::Result<()>,
-) -> pdfs_core::Result<DriveEventId> {
-    applied?;
-    let id = event.id().clone();
-    db.set_event_cursor(id.as_str())?;
-    Ok(id)
-}
-
 /// The event feed of one Drive scope, from the cursor stored in the DB.
 pub struct Changes {
     drive: Arc<dyn DriveApi>,
     db: Arc<Db>,
     scope: DriveEventScopeId,
     cursor: Option<DriveEventId>,
+    /// The last event applied since the cursor was stored.
+    unsaved: Option<DriveEventId>,
     recent: RecentEvents,
 }
 
@@ -168,6 +157,7 @@ impl Changes {
             db,
             scope,
             cursor,
+            unsaved: None,
             recent: RecentEvents::default(),
         })
     }
@@ -198,6 +188,7 @@ impl Changes {
     pub fn adopt(&mut self, head: DriveEventId) -> pdfs_core::Result<()> {
         self.db.set_event_cursor(head.as_str())?;
         self.cursor = Some(head);
+        self.unsaved = None;
         Ok(())
     }
 
@@ -233,16 +224,31 @@ impl Changes {
         repeat
     }
 
-    /// Store `event` as applied ([`acknowledge`]) and move the cursor past it.
+    /// Move the cursor past `event`, once `applied` says it was applied. On an
+    /// error it stays, so the next poll offers the event again. The stored
+    /// cursor follows with [`Changes::save`].
     pub fn acknowledge(
         &mut self,
         event: &DriveEvent,
         applied: pdfs_core::Result<()>,
-    ) -> pdfs_core::Result<DriveEventId> {
-        let id = acknowledge(&self.db, event, applied)?;
+    ) -> pdfs_core::Result<()> {
+        applied?;
         self.recent.record(event);
-        self.cursor = Some(id.clone());
-        Ok(id)
+        self.cursor = Some(event.id().clone());
+        self.unsaved = self.cursor.clone();
+        Ok(())
+    }
+
+    /// Store the cursor, once everything the acknowledged events changed is
+    /// stored too. An event applied but not yet stored comes back after a
+    /// restart and is applied again, which only drops cached state once more.
+    /// On an error the next call stores it.
+    pub fn save(&mut self) -> pdfs_core::Result<()> {
+        if let Some(id) = &self.unsaved {
+            self.db.set_event_cursor(id.as_str())?;
+            self.unsaved = None;
+        }
+        Ok(())
     }
 }
 
@@ -361,6 +367,7 @@ mod tests {
         // Apply only the first event, then stop.
         let (event, _) = &batch[0];
         first.acknowledge(event, Ok(())).unwrap();
+        first.save().unwrap();
         drop(first);
 
         let mut second = f.start();
@@ -374,7 +381,16 @@ mod tests {
             assert!(!second.is_repeat(event));
             second.acknowledge(event, Ok(())).unwrap();
         }
+        // Stopped before the cursor was stored: they all come again.
         drop(second);
+        let mut third = f.start();
+        let again = f.facts(&third);
+        assert_eq!(again.len(), rest.len());
+        for (event, _) in &again {
+            third.acknowledge(event, Ok(())).unwrap();
+        }
+        third.save().unwrap();
+        drop(third);
         assert!(f.facts(&f.start()).is_empty(), "everything was applied");
     }
 
@@ -387,6 +403,7 @@ mod tests {
         let batch = f.facts(&changes);
         let failed = Err(pdfs_core::Error::Other("the DB is full".into()));
         assert!(changes.acknowledge(&batch[0].0, failed).is_err());
+        changes.save().unwrap();
         drop(changes);
         let ids = |batch: &[(DriveEvent, Option<Fact>)]| -> Vec<String> {
             batch
