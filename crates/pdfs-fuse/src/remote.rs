@@ -57,14 +57,7 @@ impl Core {
     /// The media type `uid` has once it is called `name`; `None` for a folder,
     /// or for a node the tree does not have (`docs/BUGS.md` B353).
     fn media_type_renamed(&self, uid: &NodeUid, name: &str) -> Option<String> {
-        let st = self.state();
-        let entry = st.by_uid.get(uid).and_then(|ino| st.entries.get(ino))?;
-        match &entry.node.kind {
-            NodeKind::File { media_type, .. } => {
-                Some(pdfs_drive::media_type_renamed(media_type, name))
-            }
-            NodeKind::Folder => None,
-        }
+        self.state().media_type_renamed(uid, name)
     }
 
     /// Run a rename or move of `uid`, then drop the SDK's now stale copy of it.

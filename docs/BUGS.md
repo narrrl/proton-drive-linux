@@ -462,7 +462,8 @@ Newest first.
 **Status:** Fixed (unverified)
 **Found:** 2026-12-24, reading which options of the SDK's rename the client uses.
 **Where:** `Core::rename_remote` and `Core::move_rename_remote` in `crates/pdfs-fuse/src/remote.rs`,
-`media_type_for` in `crates/pdfs-drive/src/lib.rs`.
+`DriveHost::rename_remote` in `crates/pdfs-vfs/src/standalone.rs`, `media_type_for` in
+`crates/pdfs-drive/src/lib.rs`.
 
 **Repro:** `sim::daemon::tests::a_renamed_file_gets_the_media_type_of_its_new_name`.
 
