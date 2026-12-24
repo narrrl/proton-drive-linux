@@ -49,6 +49,10 @@ impl ReadsHost for Core {
             (!is_local_uid(&current)).then_some(current)
         })
     }
+
+    fn transfers(&self) -> Option<&TransferRegistry> {
+        Some(&self.transfers)
+    }
 }
 
 impl Core {

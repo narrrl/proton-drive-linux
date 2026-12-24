@@ -65,6 +65,8 @@ Schema: 54.
 - **An album no longer shows a photo that was just taken out of it.** The daemon's own change, reported
   back by the event feed, could stop the album from being read again. A new album could be missing from
   the list the same way (B374).
+- **Reading files from the mount keeps to the download limit.** Only whole-file downloads did, so opening
+  or copying a file used the full speed of the connection (B375).
 - **The History starts at its first heading.** It opened with "Today" scrolled out of sight (B373).
 - **A new file no longer stays empty when the local database is busy for a moment.** What was written to
   it was refused and kept only in the recovery folder (B368).

@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
+use pdfs_core::transfers::TransferRegistry;
 use pdfs_drive::{DriveApi, RevisionRead, parse_uid};
 use pdfs_store::cache::{BlockGeometry, BlockSpan, ContentCache};
 use proton_drive_rs::proton_sdk::error::ProtonError;
@@ -81,6 +82,12 @@ pub const READ_FETCH_TIMEOUT: Duration = Duration::from_secs(120);
 /// before the user gives up on it.
 const READ_OFFLINE_WAIT: Duration = Duration::from_secs(30);
 
+/// The longest a read waits for its turn under the download limit. Windows
+/// fails a read after 60 seconds without a byte, and a program that waits
+/// minutes for one block looks frozen, so a limit below about 140 KB/s is not
+/// held exactly by reads of open files.
+const LIMIT_WAIT_MAX: Duration = Duration::from_secs(30);
+
 /// Cap on tracked sequential streams. Only reads in progress matter, so the map
 /// is cleared wholesale rather than aged — losing the ramp costs one read.
 const MAX_PREFETCH_STREAMS: usize = 256;
@@ -131,6 +138,12 @@ pub trait ReadsHost: Clone + Send + Sync + 'static {
     /// The uid Drive gave a file created here as `uid`, once its create has
     /// landed.
     fn landed_uid(&self, uid: &NodeUid) -> Option<NodeUid>;
+
+    /// Where the download limit is kept that the blocks read here count
+    /// toward. `None` for a host without one.
+    fn transfers(&self) -> Option<&TransferRegistry> {
+        None
+    }
 }
 
 /// An open reader plus the node metadata it was opened against.
@@ -780,6 +793,7 @@ impl<H: ReadsHost> Reads<H> {
                 warn!(%uid, start = span.start, len = span.len, error = %e, "block read failed");
                 lost(offline)
             })?;
+            self.count_download(bytes.len() as u64);
             if bytes.len() as u64 == span.len {
                 bytes
             } else {
@@ -891,6 +905,7 @@ impl<H: ReadsHost> Reads<H> {
             ReadError::Failed
         })?;
         let outcome = self.drive.download_file_to(uid, &mut file).await;
+        self.count_download(file.metadata().map_or(0, |m| m.len()));
         let stored = (|| {
             outcome.map_err(|error| {
                 warn!(%uid, %error, "repair download failed");
@@ -951,7 +966,9 @@ impl<H: ReadsHost> Reads<H> {
         cache_blocks: bool,
     ) {
         let depth = self.state.prefetch.window(uid, first, last);
-        if depth == 0 {
+        // Under a limit that is used up, the next read needs the bandwidth more
+        // than a guess about the one after it.
+        if depth == 0 || !self.download_wait().is_zero() {
             return;
         }
         let geometry = self.block_geometry(uid, mtime, fsize);
@@ -1000,6 +1017,33 @@ impl<H: ReadsHost> Reads<H> {
                 });
             }
             while set.join_next().await.is_some() {}
+        });
+    }
+
+    fn count_download(&self, bytes: u64) {
+        if let Some(transfers) = self.host.transfers() {
+            transfers.count_download(bytes);
+        }
+    }
+
+    fn download_wait(&self) -> Duration {
+        self.host
+            .transfers()
+            .map_or(Duration::ZERO, TransferRegistry::download_wait)
+    }
+
+    /// Wait until the download limit has room again, for at most
+    /// [`LIMIT_WAIT_MAX`], or until the system goes to sleep.
+    fn wait_for_limit(&self) {
+        let wait = self.download_wait().min(LIMIT_WAIT_MAX);
+        if wait.is_zero() {
+            return;
+        }
+        self.rt.block_on(async {
+            tokio::select! {
+                () = tokio::time::sleep(wait) => {}
+                () = self.host.sleep_entered() => {}
+            }
         });
     }
 
@@ -1070,6 +1114,9 @@ impl<H: ReadsHost> Reads<H> {
         }
 
         if !misses.is_empty() {
+            // Before the deadline starts: a read held back by the user's limit
+            // is not one Drive left without an answer.
+            self.wait_for_limit();
             // One deadline for the whole read, including any wait for a lost
             // link. A fetch that failed because the link went down is tried
             // once more when it is back, so a blip is a slow read, not an `EIO`.
@@ -1421,12 +1468,14 @@ mod service_tests {
     #[derive(Clone)]
     struct Host {
         sleeping: Arc<tokio::sync::watch::Sender<bool>>,
+        transfers: Arc<TransferRegistry>,
     }
 
     impl Host {
         fn new() -> Self {
             Self {
                 sleeping: Arc::new(tokio::sync::watch::channel(false).0),
+                transfers: TransferRegistry::new(),
             }
         }
     }
@@ -1453,6 +1502,9 @@ mod service_tests {
         }
         fn landed_uid(&self, _uid: &NodeUid) -> Option<NodeUid> {
             None
+        }
+        fn transfers(&self) -> Option<&TransferRegistry> {
+            Some(&self.transfers)
         }
     }
 
@@ -1568,6 +1620,47 @@ mod service_tests {
                 .is_none()
         );
         assert_eq!(f.client.requests(), before);
+    }
+
+    #[test]
+    fn reads_of_an_open_file_keep_to_the_download_limit() {
+        let f = fixture();
+        let transfers = &f.host.transfers;
+        transfers.set_limits(0, 64 << 10);
+        let started = Instant::now();
+        assert_eq!(f.read(0, 4096).unwrap(), f.expected(0, 4096));
+        assert!(started.elapsed() < Duration::from_secs(2));
+        // At least a block of 1 MiB counted, which takes 16 s at this limit.
+        assert!(transfers.download_wait() > Duration::from_secs(10));
+
+        // The first read learned the file's real blocks; this one caches the
+        // first of them.
+        transfers.set_limits(0, 0);
+        assert_eq!(f.read(0, 4096).unwrap(), f.expected(0, 4096));
+        // A new limit forgets what the old one was owed.
+        transfers.set_limits(0, 1 << 20);
+        transfers.count_download(3 << 20);
+        let started = Instant::now();
+        assert_eq!(f.read(4096, 4096).unwrap(), f.expected(4096, 4096));
+        assert!(started.elapsed() < Duration::from_secs(1), "a cached read");
+        assert_eq!(f.read(9 << 20, 4096).unwrap(), f.expected(9 << 20, 4096));
+        assert!(started.elapsed() > Duration::from_millis(1500));
+    }
+
+    #[test]
+    fn a_read_held_back_by_the_limit_ends_when_the_system_goes_to_sleep() {
+        let f = fixture();
+        f.host.transfers.set_limits(0, 1024);
+        f.host.transfers.count_download(1 << 20);
+        let sleeping = f.host.sleeping.clone();
+        let sleeper = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            sleeping.send_replace(true);
+        });
+        let started = Instant::now();
+        assert_eq!(f.read(0, 4096), Err(ReadError::Offline));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        sleeper.join().unwrap();
     }
 
     #[test]

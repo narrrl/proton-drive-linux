@@ -98,6 +98,18 @@ impl RateLimit {
         *next_free = Some(done);
         done.saturating_duration_since(now + RATE_BURST)
     }
+
+    /// How long a mover asking at `now` must wait for what was charged before
+    /// it.
+    fn owed(&self, now: Instant) -> Duration {
+        if self.rate.load(Ordering::Relaxed) == 0 {
+            return Duration::ZERO;
+        }
+        let next_free = *self.next_free.lock();
+        next_free.map_or(Duration::ZERO, |t| {
+            t.saturating_duration_since(now + RATE_BURST)
+        })
+    }
 }
 
 /// Sleep off a rate-limit wait. The bulk uploader reads on tokio workers, so
@@ -128,6 +140,18 @@ impl TransferRegistry {
     /// The upload cap in bytes per second, `0` when there is none.
     pub fn upload_cap(&self) -> u64 {
         self.upload_limit.rate.load(Ordering::Relaxed)
+    }
+
+    /// Count `n` bytes toward the download cap that were not moved by a
+    /// registered transfer, such as a block of an open file. It does not
+    /// wait; ask [`download_wait`](Self::download_wait) before the next one.
+    pub fn count_download(&self, n: u64) {
+        self.download_limit.charge(n, Instant::now());
+    }
+
+    /// How long a new download has to wait to stay under the cap.
+    pub fn download_wait(&self) -> Duration {
+        self.download_limit.owed(Instant::now())
     }
 
     fn limit(&self, direction: TransferDirection) -> &RateLimit {
@@ -453,6 +477,20 @@ mod tests {
         let now = Instant::now();
         assert_eq!(limit.charge(1500, now), Duration::from_millis(500));
         assert_eq!(limit.charge(1500, now), Duration::from_secs(2));
+    }
+
+    #[test]
+    fn what_was_counted_makes_the_next_download_wait() {
+        let limit = RateLimit::default();
+        let now = Instant::now();
+        limit.charge(5000, now);
+        assert_eq!(limit.owed(now), Duration::ZERO, "no cap, no wait");
+        limit.set(1000);
+        limit.charge(3000, now);
+        assert_eq!(limit.owed(now), Duration::from_secs(2));
+        // Asking is free, and the wait runs down by itself.
+        assert_eq!(limit.owed(now), Duration::from_secs(2));
+        assert_eq!(limit.owed(now + Duration::from_secs(2)), Duration::ZERO);
     }
 
     #[test]
