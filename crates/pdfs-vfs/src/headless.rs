@@ -309,19 +309,6 @@ impl NamespaceHost for LocalHost {
             .map(|(ino, entry)| (ino, entry.uid.clone())))
     }
 
-    fn sends_inline(&self) -> bool {
-        false
-    }
-
-    fn mint(
-        &self,
-        _parent: &NodeUid,
-        _name: &str,
-        _folder: bool,
-    ) -> Result<Option<Node>, HostError> {
-        Ok(None)
-    }
-
     fn queue_create(
         &self,
         parent_uid: &NodeUid,
@@ -363,10 +350,6 @@ impl NamespaceHost for LocalHost {
         None
     }
 
-    fn has_pending_moves_out_of(&self, _uid: &NodeUid) -> Result<bool, HostError> {
-        Ok(false)
-    }
-
     fn queue_trash(&self, uid: &NodeUid, _name: &str, open: bool) -> Result<(), HostError> {
         // Only the root is not made here, and it cannot be removed.
         self.state().forget_or_unlink(uid);
@@ -374,10 +357,6 @@ impl NamespaceHost for LocalHost {
             self.0.content.lock().remove(uid);
         }
         Ok(())
-    }
-
-    fn trash_remote(&self, _uid: &NodeUid, _name: &str) -> Result<bool, HostError> {
-        Ok(false)
     }
 
     fn remove_replaced(&self, _ino: u64, uid: &NodeUid, _name: &str) -> Result<(), HostError> {
@@ -415,18 +394,7 @@ impl NamespaceHost for LocalHost {
         Ok(())
     }
 
-    fn rename_remote(
-        &self,
-        _uid: &NodeUid,
-        _new_parent: Option<&NodeUid>,
-        _new_name: Option<&str>,
-    ) -> Result<bool, HostError> {
-        Ok(false)
-    }
-
     fn wake_drain(&self) {}
-
-    fn trashed(&self, _uid: &NodeUid, _name: &str, _open: bool) {}
 }
 
 fn now_secs() -> i64 {
@@ -471,10 +439,10 @@ impl Headless {
                 state.clone(),
                 db.clone(),
                 cache.clone(),
-                writes.clone(),
+                writes,
                 host.clone(),
             ),
-            namespace: Namespace::new(state, db, cache, writes, host.clone()),
+            namespace: Namespace::new(state, db, cache, host.clone()),
             host,
             root,
         })

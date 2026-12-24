@@ -363,9 +363,6 @@ pub struct MountOptions {
     /// Upload and download caps in bytes per second (`0` = no cap).
     pub upload_limit: u64,
     pub download_limit: u64,
-    /// Namespace changes through the mount are queued, not sent in the
-    /// syscall. See [`pdfs_core::config::AppConfig::local_first`].
-    pub local_first: bool,
 }
 
 /// Spawn one FUSE session rooted at an arbitrary remote node.
@@ -510,7 +507,6 @@ pub(crate) fn mount_with(
         sweep_mode,
         upload_limit,
         download_limit,
-        local_first,
     } = options;
     // Start the uptime clock here rather than at the first `pdfs diagnostics`,
     // so the age it reports is the daemon's own.
@@ -633,7 +629,6 @@ pub(crate) fn mount_with(
         shutdown,
         services: services.clone(),
         photo_jobs: super::photos::PhotoJobs::new(),
-        local_first,
         transfers,
         sync,
         events,

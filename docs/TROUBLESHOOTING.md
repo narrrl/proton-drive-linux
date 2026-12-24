@@ -255,10 +255,6 @@ pdfs sync discard 42
 [Changes waiting for Proton Drive](SYNCED_FOLDERS.md#changes-waiting-for-proton-drive) explains
 the choices.
 
-If you suspect that the instant, queued changes introduced in 3.0.0 are the problem,
-`"local_first": false` in `config.json` makes the Proton Drive folder wait for Proton Drive again
-while online (see [Configuration](CONFIGURATION.md#local_first)). Please report the problem too.
-
 ### A file in a synced folder does not upload
 
 Check that:

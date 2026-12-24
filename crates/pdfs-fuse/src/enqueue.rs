@@ -159,15 +159,6 @@ impl Core {
             .map_err(|_| Errno::EIO)
     }
 
-    pub(super) fn has_pending_moves_out_of(&self, uid: &NodeUid) -> Result<bool, Errno> {
-        self.db
-            .has_pending_moves_out_of(&uid.to_string())
-            .map_err(|error| {
-                error!(%uid, %error, "checking for moves out of a trash target failed");
-                Errno::EIO
-            })
-    }
-
     /// Queue trashing a node the server knows about, and drop it from the tree
     /// now ([`Drain::queue_trash_authorized`]), once it is writable.
     ///

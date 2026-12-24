@@ -576,20 +576,6 @@ impl NamespaceHost for DriveHost {
             .map(|(ino, entry)| (ino, entry.uid.clone())))
     }
 
-    fn sends_inline(&self) -> bool {
-        false
-    }
-
-    fn mint(
-        &self,
-        _parent: &NodeUid,
-        _name: &str,
-        _folder: bool,
-    ) -> Result<Option<Node>, HostError> {
-        // Never asked: nothing is sent inline.
-        Ok(None)
-    }
-
     fn queue_create(
         &self,
         parent_uid: &NodeUid,
@@ -619,26 +605,11 @@ impl NamespaceHost for DriveHost {
         self.drain().landed_row_uid(ino)
     }
 
-    fn has_pending_moves_out_of(&self, uid: &NodeUid) -> Result<bool, HostError> {
-        self.0
-            .db
-            .has_pending_moves_out_of(&uid.to_string())
-            .map_err(|error| {
-                warn!(%uid, %error, "checking for moves out of a trash target failed");
-                HostError::Io
-            })
-    }
-
     fn queue_trash(&self, uid: &NodeUid, name: &str, open: bool) -> Result<(), HostError> {
         self.require_uid(uid)?;
         self.drain()
             .queue_trash_authorized(uid, name, open)
             .map_err(|_| HostError::Io)
-    }
-
-    fn trash_remote(&self, _uid: &NodeUid, _name: &str) -> Result<bool, HostError> {
-        // Nothing is sent inline: the caller queues the trash.
-        Ok(false)
     }
 
     fn remove_replaced(&self, ino: u64, uid: &NodeUid, name: &str) -> Result<(), HostError> {
@@ -701,21 +672,9 @@ impl NamespaceHost for DriveHost {
             .map_err(|_| HostError::Io)
     }
 
-    fn rename_remote(
-        &self,
-        _uid: &NodeUid,
-        _new_parent: Option<&NodeUid>,
-        _new_name: Option<&str>,
-    ) -> Result<bool, HostError> {
-        // Nothing is sent inline: the caller queues the rename.
-        Ok(false)
-    }
-
     fn wake_drain(&self) {
         self.drain().wake();
     }
-
-    fn trashed(&self, _uid: &NodeUid, _name: &str, _open: bool) {}
 }
 
 #[cfg(test)]
@@ -801,10 +760,10 @@ mod tests {
                 tree.clone(),
                 db.clone(),
                 cache.clone(),
-                writes.clone(),
+                writes,
                 host.clone(),
             ),
-            namespace: Namespace::new(tree.clone(), db.clone(), cache, writes, host.clone()),
+            namespace: Namespace::new(tree.clone(), db.clone(), cache, host.clone()),
             drive,
             client,
             host,

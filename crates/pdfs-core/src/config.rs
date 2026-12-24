@@ -322,13 +322,6 @@ pub struct AppConfig {
     /// configs predating the field.
     #[serde(default)]
     pub online_map: bool,
-    /// Record a new folder, a new file, a rename or a delete through the mount
-    /// locally and send it from the queue, instead of waiting for Drive in the
-    /// syscall. `None` means on. `false` brings back the old path for one
-    /// release (docs/ROADMAP.md). Defaulted for configs predating
-    /// the field.
-    #[serde(default)]
-    pub local_first: Option<bool>,
     /// Send a file small enough, with its thumbnails, to fit 128 KiB in one
     /// request instead of three or more. `None` means on. `false` uploads
     /// every file in blocks, the way all files went before. Defaulted for
@@ -1206,7 +1199,6 @@ mod tests {
             tray_icon_style: TrayIconStyle::Light,
             language: Some("de".to_string()),
             online_map: true,
-            local_first: Some(false),
             small_uploads: Some(false),
             update_check: true,
             update_last_checked: Some(1_760_000_000),

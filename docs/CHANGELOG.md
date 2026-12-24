@@ -62,6 +62,13 @@ Nine of these fixes (B349, B350, B352 to B356, B360 and B364) are by André J
 - **A connection dropped while several files wait for the same key is retried.** The error lost
   its kind on the way and counted as a permanent one (proton-sdk 0.18).
 
+### Removed
+
+- **The `local_first` setting.** It was there for one release after 3.0.0, to make a new folder, a new
+  file, a rename or a delete through the mount wait for Drive again. These changes are now always
+  recorded locally and sent from the queue, which has been the default since 3.0.0. A
+  `config.json` that still has the setting is read as before; the setting does nothing.
+
 ## [4.4.3] — 2026-12-21
 
 Files open in about a third of the time, a large photos library no longer keeps the daemon at

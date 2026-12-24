@@ -62,20 +62,6 @@ impl Daemon {
     /// A later start on the same `dir` is a restart: it finds the queue, the
     /// cache and the database the last run left.
     pub(crate) fn start(dir: &Path, client: FakeClient) -> io::Result<Self> {
-        Self::start_with(
-            dir,
-            client,
-            AppConfig::default().local_first.unwrap_or(true),
-        )
-    }
-
-    /// [`Daemon::start`] with `local_first` set: off, a change made online
-    /// goes to Drive inside the syscall.
-    pub(crate) fn start_with(
-        dir: &Path,
-        client: FakeClient,
-        local_first: bool,
-    ) -> io::Result<Self> {
         let turn = Turn::take();
         log_to_test_output();
         isolate_from_the_developer();
@@ -126,7 +112,6 @@ impl Daemon {
                             sweep_mode: AppConfig::default().resolved_conflict_sweep(),
                             upload_limit: 0,
                             download_limit: 0,
-                            local_first,
                         },
                         Host::Simulation(stopped),
                     )
@@ -2262,13 +2247,12 @@ mod tests {
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_file_deleted_while_the_drain_checks_its_write_leaves_no_copy() {
-        // With `local_first` off, an unlink trashes the file on Drive first and
-        // drops its queued write after. A drain worker that read the node in
-        // between found it trashed, by us, and kept the deleted bytes as a
+        // The unlink withdraws the write while a drain worker is checking it.
+        // The worker must drop the write, not keep the deleted bytes as a
         // conflict copy (`docs/BUGS.md` B134).
         let drive = FakeDrive::new();
         let dir = scratch("delete-under-drain");
-        let daemon = Daemon::start_with(&dir, drive.client(1, Faults::lan()), false).unwrap();
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
         let path = daemon.mountpoint.join("a.txt");
         std::fs::write(&path, b"one").unwrap();
         assert!(wait_until(Duration::from_secs(30), || {
@@ -2283,20 +2267,11 @@ mod tests {
         std::fs::write(&path, b"two").unwrap();
         let check = daemon.client.hold_next_read(&uid);
         assert!(wait_until(Duration::from_secs(30), || check.reached()));
-        let trashed = daemon.client.hold_answer_to_next_trash(&uid);
-        let unlink = {
-            let path = path.clone();
-            std::thread::spawn(move || std::fs::remove_file(path))
-        };
-        assert!(wait_until(Duration::from_secs(30), || trashed.reached()));
-        // Past the lag with which the fake shows a change to a read, so the
-        // check reads the node trashed.
-        std::thread::sleep(Duration::from_millis(500));
+        std::fs::remove_file(&path).unwrap();
+        // Long enough for the trash to go out, if it does not wait for the
+        // check, and for the check to read the node trashed.
+        std::thread::sleep(Duration::from_secs(2));
         drop(check);
-        // Long enough for the check to read the trashed node and act on it.
-        std::thread::sleep(Duration::from_secs(3));
-        drop(trashed);
-        unlink.join().unwrap().unwrap();
 
         assert!(
             wait_until(Duration::from_secs(30), || {

@@ -173,11 +173,7 @@ only means more work is queued.
 | `unlink`, `rmdir` | The node leaves the tree; ops queued for it are dropped (`queue_trash`) | `trash`, or nothing for a node Drive never saw |
 
 A rename or move asked for over the control socket (`pdfs rename`, `pdfs move`, the app) is queued
-the same way, and always when the node already has something queued, so it cannot overtake it
-(`docs/BUGS.md` B149).
-
-`"local_first": false` in `config.json` brings back the old path for this release: while online,
-these calls go to Drive inside the syscall. It is removed in the next release (§13).
+the same way, so it cannot overtake a change the node already has queued (`docs/BUGS.md` B149).
 
 ### Content
 
@@ -713,7 +709,6 @@ local state per node as each batch lands.
 
 3.0.0 made the mount local-first. What is still split:
 
-- **The old online path** in `filesystem.rs` and the `local_first` switch go in the next release.
 - **Remote changes** are applied by the event code and by several invalidation helpers. One
   applier for everything that comes from Drive is the next step.
 - **Mirrored folders** still have their own engine (§7). They move onto the local tree and the
