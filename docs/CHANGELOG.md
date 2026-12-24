@@ -13,6 +13,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A file renamed onto another keeps its name when the other was just renamed itself.** It could end up
+  as a conflict copy (B358).
 - **A file just uploaded is no longer downloaded again to open it.** This happened when its folder was
   read again while the upload finished, and without a connection the file did not open (B119).
 - **A new file that is written slowly is uploaded once.** It was sent empty first and again with its

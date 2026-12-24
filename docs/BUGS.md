@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B358](#b358--a-file-renamed-onto-one-that-was-just-renamed-itself-gets-a-conflict-name) | A file renamed onto one that was just renamed itself gets a conflict name |
 | [B356](#b356--a-request-for-a-new-file-fails-as-its-create-lands) | A request for a new file fails as its create lands |
 | [B355](#b355--a-new-file-deleted-as-its-create-lands-comes-back) | A new file deleted as its create lands comes back |
 | [B354](#b354--a-mirror-pass-takes-its-own-upload-for-another-computers-edit) | A mirror pass takes its own upload for another computer's edit |
@@ -461,6 +462,31 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B358 — A file renamed onto one that was just renamed itself gets a conflict name
+
+**Status:** Fixed
+**Found:** 2026-12-24, by `sim::run::tests::one_client_on_a_good_link`, once with seed 5 and not again in
+26 replays.
+**Where:** `Db::replace_ops_with_trash` and `Db::has_pending_trash_named` in
+`crates/pdfs-store/src/db/ops.rs`.
+
+**Repro:** `sim::daemon::tests::a_file_renamed_onto_one_whose_own_rename_is_landing_is_not_a_conflict`.
+
+**Cause.** `old` is renamed to `c.txt`, and another file is renamed onto `c.txt` at once. The trash of
+`old` takes the place of its queued rename, and since B318 it holds the name `old` had before, because
+the rename may never have been sent. Here it was already on the wire. Once it landed, `old` was `c.txt`
+on Drive. The second rename found the name taken, saw no trash of ours that held it, and landed as
+`c (sync-conflict …).txt`. Nothing was lost, but the file was missing under its name.
+
+**Fix.** The trash also records where the rename was going (`pending_op.sent_to`) and holds that name
+too. A rename or create that finds it taken waits for the trash, and is woken when the trash lands. If
+the rename never landed, the name is free and nothing waits.
+
+**Verified:** the simulation test holds the calls in this order. Without the fix the second file lands
+under a conflict name; with it, as `c.txt`.
+
+---
 
 ### B357 — A new file that is written slowly is uploaded twice
 

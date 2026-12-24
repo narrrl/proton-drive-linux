@@ -3086,6 +3086,30 @@ fn a_trash_replacing_an_unsent_rename_holds_the_name_the_node_has_on_drive() {
     assert_eq!(ops[0].name.as_deref(), Some("a.txt"));
     assert_eq!(ops[0].parent_uid.as_deref(), Some(root.as_str()));
     assert!(db.has_pending_trash_named("a.txt", Some(&root)).unwrap());
+    assert!(!db.has_pending_trash_named("a.txt", Some(&docs)).unwrap());
+}
+
+/// The rename such a trash replaces may be on the wire and land first. The
+/// file then holds the name it was renamed to, so the trash holds that one
+/// too: a rename onto it landed under a conflict name instead (B358).
+#[test]
+fn a_trash_replacing_a_rename_on_the_wire_holds_the_name_it_goes_to() {
+    let db = Db::open_in_memory().unwrap();
+    db.upsert_node(&folder("root", None, "")).unwrap();
+    db.upsert_node(&folder("docs", Some("root"), "docs"))
+        .unwrap();
+    db.upsert_node(&file("moved", "root", "a.txt", 1)).unwrap();
+    let root = uid("root").to_string();
+    let docs = uid("docs").to_string();
+    let node = uid("moved").to_string();
+    queue_rename(&db, &node, &root, "a.txt", &docs, "b.txt");
+
+    let (trash, _) = db.replace_ops_with_trash(&node, "b.txt", 2).unwrap();
+
+    assert!(db.has_pending_trash_named("b.txt", Some(&docs)).unwrap());
+    assert!(db.has_pending_trash_named("b.txt", None).unwrap());
+    assert!(!db.has_pending_trash_named("b.txt", Some(&root)).unwrap());
+    db.complete_trash_op(trash, &uid("moved")).unwrap();
     assert!(!db.has_pending_trash_named("b.txt", Some(&docs)).unwrap());
 }
 
