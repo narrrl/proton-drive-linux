@@ -66,7 +66,7 @@ use pdfs_core::{Access, CoreError, CoreResult, access_for, perm_bits};
 use pdfs_store::cache::{BLOCK_SIZE, ContentCache, StagedWrite};
 use pdfs_store::db::{
     Db, OP_CREATE, OP_MKDIR, OP_RENAME, OP_REVISION, OP_TRASH, PendingOp, PublishedSharedRoot,
-    StoredNode, StoredSyncFolder, StoredTrash,
+    StoredNode, StoredSyncFolder,
 };
 use proton_drive_rs::proton_sdk::api::ResponseCode;
 use proton_drive_rs::proton_sdk::error::ProtonError;
@@ -75,7 +75,7 @@ use proton_drive_rs::proton_sdk::ids::LinkId;
 use proton_drive_rs::proton_sdk::ids::{DriveEventId, NodeUid, ShareId, VolumeId};
 use proton_drive_rs::{
     AvailableNameTarget, DriveEvent, DriveEventScopeId, Node, NodeKind, NodeMoveItem,
-    ProtonDriveClient, ProtonPhotosClient, SharedWithMeItem, ThumbnailType, TrashedNode,
+    ProtonDriveClient, ProtonPhotosClient, SharedWithMeItem, ThumbnailType,
 };
 
 mod activity;
