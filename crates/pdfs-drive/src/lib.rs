@@ -724,22 +724,99 @@ pub fn remote_name_is_safe(name: &str) -> bool {
         && !name.contains(['/', '\0'])
 }
 
-/// A coarse MIME type guessed from a file name's extension; Proton stores this
-/// on the node but an exact value is not required for correctness.
+/// The media type for a file name, from its extension. Proton's web and mobile
+/// apps go by it to choose how to open a file. `application/octet-stream` when
+/// the extension says nothing.
 pub fn media_type_for(name: &str) -> &'static str {
-    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
-    match ext.as_deref() {
-        Some("txt" | "md" | "log") => "text/plain",
-        Some("png") => "image/png",
-        Some("jpg" | "jpeg") => "image/jpeg",
-        Some("gif") => "image/gif",
-        Some("pdf") => "application/pdf",
-        Some("json") => "application/json",
-        Some("html" | "htm") => "text/html",
-        _ => "application/octet-stream",
+    media_type_of_extension(name).unwrap_or("application/octet-stream")
+}
+
+fn media_type_of_extension(name: &str) -> Option<&'static str> {
+    let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
+    match ext.as_str() {
+        // The registered type is `text/markdown`; every client shows this one.
+        "md" => Some("text/plain"),
+        // MPEG transport stream to the table, TypeScript to most people.
+        "ts" => None,
+        ext => mime_guess::from_ext(ext).first_raw(),
     }
+}
+
+/// The media type to send with a rename of a file that has `current` on Drive
+/// to `new_name`: the one of the new extension, or `current` when that says
+/// nothing. Always sent, since a rename without one leaves the field empty in
+/// the request. A Proton Docs document stays one under any name.
+pub fn media_type_renamed(current: &str, new_name: &str) -> String {
+    if proton_drive_rs::is_proton_document(current) {
+        return current.to_owned();
+    }
+    match media_type_of_extension(new_name) {
+        Some(media_type) => media_type.to_owned(),
+        None if current.is_empty() => media_type_for(new_name).to_owned(),
+        None => current.to_owned(),
+    }
+}
+
+/// Give `node` the name `name` as a rename on Drive does, its media type
+/// included ([`media_type_renamed`]). A second rename sends the type the node
+/// has here, so the old one would come back with it.
+pub fn rename_node_to(node: &mut Node, name: &str) {
+    if let NodeKind::File { media_type, .. } = &mut node.kind {
+        *media_type = media_type_renamed(media_type, name);
+    }
+    node.name = name.to_owned();
 }
 
 /// An in-memory Drive and the seeded randomness the simulations share.
 #[cfg(feature = "sim")]
 pub mod sim;
+
+#[cfg(test)]
+mod media_type_tests {
+    use super::{media_type_for, media_type_renamed};
+
+    #[test]
+    fn a_name_gives_the_media_type_of_its_extension() {
+        for (name, media_type) in [
+            ("a.txt", "text/plain"),
+            ("a.md", "text/plain"),
+            ("a.log", "text/plain"),
+            ("a.PNG", "image/png"),
+            ("a.jpeg", "image/jpeg"),
+            ("a.gif", "image/gif"),
+            ("a.pdf", "application/pdf"),
+            ("a.json", "application/json"),
+            ("a.htm", "text/html"),
+            ("a.webp", "image/webp"),
+            ("a.svg", "image/svg+xml"),
+            ("a.mp4", "video/mp4"),
+            ("a.mp3", "audio/mpeg"),
+            ("a.zip", "application/zip"),
+            (
+                "a.docx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ),
+            ("a.odt", "application/vnd.oasis.opendocument.text"),
+            ("a.ts", "application/octet-stream"),
+            ("a.unheard-of", "application/octet-stream"),
+            ("Makefile", "application/octet-stream"),
+        ] {
+            assert_eq!(media_type_for(name), media_type, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_rename_keeps_a_media_type_the_new_name_says_nothing_about() {
+        assert_eq!(
+            media_type_renamed("application/octet-stream", "a.pdf"),
+            "application/pdf"
+        );
+        assert_eq!(
+            media_type_renamed("application/pdf", "a.old"),
+            "application/pdf"
+        );
+        assert_eq!(media_type_renamed("", "a"), "application/octet-stream");
+        let document = "application/vnd.proton.doc";
+        assert_eq!(media_type_renamed(document, "a.pdf"), document);
+    }
+}

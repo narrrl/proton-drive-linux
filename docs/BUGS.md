@@ -102,6 +102,8 @@ a live account since.
 | Entry | Title |
 |---|---|
 | [B354](#b354--a-mirror-pass-takes-its-own-upload-for-another-computers-edit) | A mirror pass takes its own upload for another computer's edit |
+| [B353](#b353--a-renamed-file-keeps-the-media-type-of-its-old-name-on-drive) | A renamed file keeps the media type of its old name on Drive |
+| [B352](#b352--an-edit-saved-on-another-device-just-before-an-upload-is-replaced-by-it) | An edit saved on another device just before an upload is replaced by it |
 | [B351](#b351--an-open-file-reads-as-damaged-when-it-is-replaced-just-as-its-create-lands) | An open file reads as damaged when it is replaced just as its create lands |
 | [B350](#b350--a-folder-can-read-as-empty-for-a-moment-and-a-rename-can-replace-it-with-its-files) | A folder can read as empty for a moment, and a rename can replace it with its files |
 | [B349](#b349--a-deleted-file-stays-on-drive-when-the-request-to-trash-it-is-lost) | A deleted file stays on Drive when the request to trash it is lost |
@@ -483,6 +485,63 @@ An edit whose row has no revision id is uploaded over the revision its check jus
 **Verified:** without the fix the simulation test fails in 3 of 3 runs, with it 4 of 4 pass. In
 `a_mirror_pass_reports_where_its_time_went` the pass after three new files read three nodes in full,
 and now reads none. The case without a digest, and the row without an id, have no test of their own.
+---
+
+### B353 — A renamed file keeps the media type of its old name on Drive
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, reading which options of the SDK's rename the client uses.
+**Where:** `Core::rename_remote` and `Core::move_rename_remote` in `crates/pdfs-fuse/src/remote.rs`,
+`DriveHost::rename_remote` in `crates/pdfs-vfs/src/standalone.rs`, `media_type_for` in
+`crates/pdfs-drive/src/lib.rs`.
+
+**Repro:** `sim::daemon::tests::a_renamed_file_gets_the_media_type_of_its_new_name`.
+
+**Cause.** Drive keeps a media type beside the name, and the client never sent one with a rename. A
+file saved as `report.new` and renamed to `report.pdf` stayed `application/octet-stream`. The SDK
+also asks for the current type with every rename of a file, and sends `null` without one.
+
+`media_type_for` knew twelve extensions. Videos, office documents, archives and most images were
+uploaded as `application/octet-stream` too.
+
+**Fix.** A rename, and a move that renames, sends the type of the new extension. An extension that
+says nothing keeps the type the file has, and a Proton Docs document keeps its own. The tree changes
+the type with the name, so the next rename starts from the right one. Types come from `mime_guess`,
+which reqwest already brings in. `.ts` stays without a type: the table has it as video, and it is
+mostly TypeScript.
+
+**Not covered:** files already on Drive keep their type until they are renamed.
+
+**Verified:** without the fix the simulation test fails in 2 of 2 runs, on the first rename. How
+Drive itself takes the `null` was not checked.
+---
+
+### B352 — An edit saved on another device just before an upload is replaced by it
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-23, repeating the simulation
+`attached_my_files_views_preserve_concurrent_edits`: in 1 of 145 runs a mirror folder and My files
+sent an edit of the same file within milliseconds. One replaced the other, and no conflict copy was
+made.
+**Where:** `Drain::drain_revision` in `crates/pdfs-vfs/src/drain/revision.rs`.
+
+**Repro:** `sim::daemon::tests::an_upload_does_not_replace_a_revision_made_after_its_check`.
+
+**Cause.** A queued write first reads the file on Drive, to see that nothing changed since the
+revision it is based on. The upload that followed was a revision of whatever Drive had by then.
+Between the two, gaps are filled from Drive and a thumbnail is rendered. An edit another device, or
+a mirror of the same folder, saved in that time was replaced, and stayed only in the version history.
+B249 was the same fault in mirror folders.
+
+**Fix.** The upload goes only over the revision the check saw (`upload_new_revision_over`), which
+costs no request. When the file has changed, nothing is sent. The write is tried again soon, and the
+check then keeps it as a conflict copy. The simulated Drive now refuses a revision over one that is
+no longer the file's, also when it changed after the upload's own read.
+
+**Not covered:** a write with no recorded base is sent as before.
+
+**Verified:** without the fix the simulation test fails in 3 of 3 runs, with the other device's edit
+gone from the file; with it, it passes in 4 of 4.
 
 ---
 
