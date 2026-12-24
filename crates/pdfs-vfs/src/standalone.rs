@@ -947,13 +947,19 @@ mod tests {
         f.write_new(f.root, "a.txt", b"bytes");
         let _drain = f.host.start_drain(1);
         assert!(f.host.wait_drained(LANDS));
-        let items = f.db.activity_list(10).unwrap();
-        assert!(
-            items
+        // The upload leaves the queue before its line is written.
+        let deadline = std::time::Instant::now() + LANDS;
+        loop {
+            let items = f.db.activity_list(10).unwrap();
+            if items
                 .iter()
-                .any(|item| item.ok && item.kind == ActivityKind::Upload && item.target == "a.txt"),
-            "{items:?}"
-        );
+                .any(|item| item.ok && item.kind == ActivityKind::Upload && item.target == "a.txt")
+            {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "{items:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// A file made and written through the services is queued, and the drain
