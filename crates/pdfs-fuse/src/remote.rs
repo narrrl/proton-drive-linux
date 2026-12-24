@@ -7,8 +7,9 @@ impl Core {
     /// Rename `uid` on Drive, riding out an "out of date" answer from a stale
     /// name hash. See [`retry_out_of_date`].
     pub(crate) fn rename_remote(&self, uid: &NodeUid, name: &str) -> Result<(), ProtonError> {
+        let media_type = self.media_type_renamed(uid, name);
         self.change_remote(uid, || {
-            self.block_on_bounded(self.drive.rename_node(uid, name, None))
+            self.block_on_bounded(self.drive.rename_node(uid, name, media_type.as_deref()))
         })
     }
 
@@ -32,11 +33,12 @@ impl Core {
         parent: &NodeUid,
         target_name: Option<&str>,
     ) -> Result<(), ProtonError> {
+        let media_type = target_name.and_then(|name| self.media_type_renamed(uid, name));
         self.change_remote(uid, || {
             let item = NodeMoveItem {
                 uid: uid.clone(),
                 target_name: target_name.map(str::to_string),
-                new_media_type: None,
+                new_media_type: media_type.clone(),
             };
             self.block_on_bounded(async {
                 let mut outcomes =
@@ -50,6 +52,12 @@ impl Core {
                 }
             })
         })
+    }
+
+    /// The media type `uid` has once it is called `name`; `None` for a folder,
+    /// or for a node the tree does not have (`docs/BUGS.md` B353).
+    fn media_type_renamed(&self, uid: &NodeUid, name: &str) -> Option<String> {
+        self.state().media_type_renamed(uid, name)
     }
 
     /// Run a rename or move of `uid`, then drop the SDK's now stale copy of it.

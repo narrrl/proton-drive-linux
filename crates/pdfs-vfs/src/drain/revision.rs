@@ -12,7 +12,7 @@ use parking_lot::Mutex;
 use pdfs_core::control::{ActivityKind, TransferDirection};
 use pdfs_core::timestamp::now_secs;
 use pdfs_core::transfers::CountingReader;
-use pdfs_drive::{media_type_for, node_revision_id, node_size, parse_uid};
+use pdfs_drive::{RevisionUpload, media_type_for, node_revision_id, node_size, parse_uid};
 use pdfs_store::cache::{Baseline, StagedWrite};
 use pdfs_store::db::{OP_RENAME, PendingOp};
 use proton_drive_rs::proton_sdk::error::ProtonError;
@@ -136,8 +136,8 @@ impl<H: DrainHost> Drain<'_, H> {
         }
     }
 
-    /// Why a queued write must not be applied to its node, or `None` when it
-    /// still can be.
+    /// Whether a queued write can still be applied to its node, and over which
+    /// revision.
     ///
     /// A queued write is an edit of a specific revision. Time passes before it
     /// drains — indefinitely, if that is how long the network is gone — and in
@@ -154,20 +154,23 @@ impl<H: DrainHost> Drain<'_, H> {
         uid: &NodeUid,
         meta: &StagedWrite,
         blob: &Path,
-    ) -> DrainResult<Option<String>> {
+    ) -> DrainResult<Checked> {
         let Some(ref base) = meta.based_on else {
-            return Ok(None);
+            return Ok(Checked::Clear(None));
         };
         let Some(node) = self.fetch_node_remote(uid)? else {
-            return Ok(Some("the file no longer exists remotely".into()));
+            return Ok(Checked::Conflict(
+                "the file no longer exists remotely".into(),
+            ));
         };
         if node.trashed {
-            return Ok(Some("the file was trashed remotely".into()));
+            return Ok(Checked::Conflict("the file was trashed remotely".into()));
         }
+        let remote_rev = node_revision_id(&node);
         let placeholder = self.state.placeholders.lock().get(uid).cloned();
         let base = &placeholder_base(base, placeholder.as_ref());
         let Some(reason) = revision_changed(base, &node) else {
-            return Ok(None);
+            return Ok(Checked::Clear(remote_rev));
         };
         // The remote moved on from the baseline — normally a conflict. But if it
         // sits at a revision *this daemon* sealed, no other device changed the
@@ -175,7 +178,6 @@ impl<H: DrainHost> Drain<'_, H> {
         // reopened its download fd; B70 layer B). Chain onto it — supersede
         // instead of forking — so the finished bytes win the name rather than
         // being exiled to a `(sync-conflict)` copy.
-        let remote_rev = node_revision_id(&node);
         // The table, so the answer survives a restart (`own_sealed_rev`).
         let own_rev = self
             .db
@@ -184,7 +186,7 @@ impl<H: DrainHost> Drain<'_, H> {
         if is_own_self_supersede(meta.complete, remote_rev.as_deref(), own_rev.as_deref()) {
             debug!(%uid, ?remote_rev,
                    "queued write chains onto our own sealed revision; not a conflict");
-            return Ok(None);
+            return Ok(Checked::Clear(remote_rev));
         }
         // An earlier attempt at this write may have landed with its answer
         // lost: the remote then holds these very bytes in a revision we never
@@ -199,7 +201,7 @@ impl<H: DrainHost> Drain<'_, H> {
             && remote.eq_ignore_ascii_case(&staged_sha1(blob)?)
         {
             debug!(%uid, ?remote_rev, "the remote already holds the queued write; not a conflict");
-            return Ok(None);
+            return Ok(Checked::Clear(remote_rev));
         }
         // An upload of ours landed and its read-back went unanswered, so its
         // revision id was never recorded as ours. The bytes it sent say the
@@ -215,9 +217,9 @@ impl<H: DrainHost> Drain<'_, H> {
             && sealed.iter().any(|sha| remote.eq_ignore_ascii_case(sha))
         {
             debug!(%uid, ?remote_rev, "queued write chains onto our own unread revision; not a conflict");
-            return Ok(None);
+            return Ok(Checked::Clear(remote_rev));
         }
-        Ok(Some(reason))
+        Ok(Checked::Conflict(reason))
     }
 
     /// Land a queued write that can no longer be applied to its own node as a
@@ -376,7 +378,8 @@ impl<H: DrainHost> Drain<'_, H> {
         if self.state.reading_back.lock().contains(&uid) {
             return Err(super::read_back_pending());
         }
-        if let Some(reason) = self.revision_conflict(&uid, &meta, &blob)? {
+        let checked = self.revision_conflict(&uid, &meta, &blob)?;
+        if let Checked::Conflict(reason) = checked {
             // An unlink sends its trash before it drops the write, and the
             // check may have read the node in between. Asked before the queue
             // below: the unlink lets go of the mark only once the write is
@@ -396,6 +399,9 @@ impl<H: DrainHost> Drain<'_, H> {
             }
             return self.keep_as_conflict_copy(op, &blob, &meta, &uid, &reason);
         }
+        let Checked::Clear(over) = checked else {
+            unreachable!("a conflict returned above");
+        };
 
         // An incomplete blob is authored bytes over zeros; the untouched ranges
         // have to be filled from the base before it can be sent. This is the case
@@ -460,14 +466,35 @@ impl<H: DrainHost> Drain<'_, H> {
         // event sync may put the new revision in the tree before the read-back.
         let replaced = self.tree_revision(&uid);
         let started = Instant::now();
-        let sent = self.host.block_on_within(
-            self.host.upload_limit(meta.len),
-            self.drive
-                .upload_new_revision_from(&uid, reader, meta.len as i64, thumbnails, None),
-        );
+        let len = meta.len as i64;
+        let sent = self
+            .host
+            .block_on_within(self.host.upload_limit(meta.len), async {
+                match over.as_deref() {
+                    // Only over the revision the check saw. Filling the gaps and
+                    // rendering a thumbnail can take a while, and another device,
+                    // or a mirror of the same folder, may have saved since
+                    // (`docs/BUGS.md` B352).
+                    Some(seen) => {
+                        self.drive
+                            .upload_new_revision_over(&uid, seen, reader, len, thumbnails, None)
+                            .await
+                    }
+                    None => self
+                        .drive
+                        .upload_new_revision_from(&uid, reader, len, thumbnails, None)
+                        .await
+                        .map(RevisionUpload::Sealed),
+                }
+            });
         let took = started.elapsed();
         let sealed = match sent {
-            Ok(sealed) => sealed.revision_id,
+            Ok(RevisionUpload::Sealed(sealed)) => sealed.revision_id,
+            // Nothing was sent. The next attempt checks the file again and
+            // keeps the write as a conflict copy.
+            Ok(RevisionUpload::Moved | RevisionUpload::Trashed) => {
+                return Err(super::changed_since_check());
+            }
             Err(e) => {
                 // Drive may have made the revision and lost only its answer. A
                 // retry of these bytes finds them there (B155), but a newer write
@@ -893,6 +920,17 @@ pub fn adaptive_debounce(measured: Option<Duration>) -> Duration {
     measured
         .unwrap_or(DRAIN_REVISION_DEBOUNCE)
         .clamp(DRAIN_REVISION_DEBOUNCE, DRAIN_REVISION_DEBOUNCE_MAX)
+}
+
+/// What [`Drain::revision_conflict`] found.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Checked {
+    /// The write can be applied, over this revision of the file. `None` when
+    /// the write has no recorded base, so Drive was not asked, or when Drive
+    /// named no revision.
+    Clear(Option<String>),
+    /// The write must not be applied, and why.
+    Conflict(String),
 }
 
 /// Whether the remote `node` moved on from the revision a queued write was

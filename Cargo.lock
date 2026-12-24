@@ -3835,6 +3835,7 @@ version = "4.4.3"
 dependencies = [
  "async-trait",
  "futures",
+ "mime_guess",
  "parking_lot 0.13.0",
  "pdfs-core",
  "pdfs-store",
