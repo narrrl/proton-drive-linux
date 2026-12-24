@@ -958,7 +958,7 @@ fn env_float(name: &str, default: f64) -> f64 {
 /// reads of just-written data come from the cache, so neither should depend
 /// on the network. `PDFS_ACCEPTANCE_MIN_MIBPS` and `PDFS_ACCEPTANCE_MIN_OPS`
 /// move the floors; 0 turns one off. Metadata has a lower default floor on a
-/// FUSE target, where a create with `local_first` off waits for Drive.
+/// FUSE target.
 pub fn throughput(ctx: &mut Ctx) -> Result<()> {
     let min_rate = env_float("PDFS_ACCEPTANCE_MIN_MIBPS", 10.0);
     let min_ops = env_float(

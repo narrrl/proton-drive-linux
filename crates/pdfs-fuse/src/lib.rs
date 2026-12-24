@@ -455,38 +455,6 @@ impl pdfs_vfs::namespace::NamespaceHost for Core {
         }
     }
 
-    fn sends_inline(&self) -> bool {
-        Core::sends_inline(self)
-    }
-
-    fn mint(&self, parent_uid: &NodeUid, name: &str, folder: bool) -> Result<Option<Node>, Errno> {
-        // A file starts empty on Drive so it has a real uid at once; what is
-        // written into it is sealed as a new revision on close.
-        let minted = if folder {
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_secs() as i64)
-                .ok();
-            self.block_on_bounded(self.drive.create_folder(parent_uid, name, now))
-        } else {
-            self.block_on_bounded(self.drive.upload_file(
-                parent_uid,
-                name,
-                media_type_for(name),
-                b"",
-            ))
-        };
-        let what = if folder { "mkdir" } else { "create" };
-        match minted {
-            Ok(new_uid) => Ok(self.fetch_minted_node(&new_uid, name)),
-            Err(e) if self.lost_link(&e, what) => Ok(None),
-            Err(e) => {
-                error!(%parent_uid, name, error = %e, "{what} failed on Drive");
-                Err(Errno::EIO)
-            }
-        }
-    }
-
     fn queue_create(
         &self,
         parent_uid: &NodeUid,
@@ -513,27 +481,8 @@ impl pdfs_vfs::namespace::NamespaceHost for Core {
         self.landed_row_uid(ino)
     }
 
-    fn has_pending_moves_out_of(&self, uid: &NodeUid) -> Result<bool, Errno> {
-        Core::has_pending_moves_out_of(self, uid)
-    }
-
     fn queue_trash(&self, uid: &NodeUid, name: &str, open: bool) -> Result<(), Errno> {
         Core::queue_trash(self, uid, name, open)
-    }
-
-    fn trash_remote(&self, uid: &NodeUid, name: &str) -> Result<bool, Errno> {
-        match self
-            .block_on_bounded(self.drive.trash_nodes(std::slice::from_ref(uid)))
-            .and_then(batch::into_unit)
-        {
-            Ok(()) => Ok(true),
-            Err(e) if self.lost_link(&e, "trash") => Ok(false),
-            Err(e) => {
-                error!(%uid, error = %e, "trash failed");
-                self.log_activity(ActivityKind::Trash, name, e.to_string(), false);
-                Err(Errno::EIO)
-            }
-        }
     }
 
     fn remove_replaced(&self, ino: u64, uid: &NodeUid, name: &str) -> Result<(), Errno> {
@@ -576,40 +525,8 @@ impl pdfs_vfs::namespace::NamespaceHost for Core {
         }
     }
 
-    fn rename_remote(
-        &self,
-        uid: &NodeUid,
-        new_parent: Option<&NodeUid>,
-        new_name: Option<&str>,
-    ) -> Result<bool, Errno> {
-        let renamed = match (new_parent, new_name) {
-            (Some(parent), name) => self.move_rename_remote(uid, parent, name),
-            (None, Some(name)) => Core::rename_remote(self, uid, name),
-            (None, None) => Ok(()),
-        };
-        match renamed {
-            Ok(()) => Ok(true),
-            Err(e) if self.lost_link(&e, "rename") => Ok(false),
-            Err(e) => {
-                error!(%uid, error = %e, "rename failed");
-                Err(Errno::EIO)
-            }
-        }
-    }
-
     fn wake_drain(&self) {
         Core::wake_drain(self);
-    }
-
-    fn trashed(&self, uid: &NodeUid, name: &str, open: bool) {
-        if !open {
-            self.evict_reader(uid);
-        }
-        self.invalidate_trash();
-        // Every other trash site records itself; this one did not, which made a
-        // file found in the trash impossible to attribute after the fact — the
-        // activity log was the only record and it showed nothing (`docs/BUGS.md` B2).
-        self.log_activity(ActivityKind::Trash, name, "trashed from the mount", true);
     }
 }
 
@@ -631,7 +548,6 @@ impl Core {
             self.state.clone(),
             self.db.clone(),
             self.cache.clone(),
-            self.writes.clone(),
             self.clone(),
         ))
     }
@@ -883,10 +799,6 @@ struct Core {
     /// What the conflict sweep may do, and the copies it already checked this
     /// run.
     sweep: sweep::SweepState,
-    /// A mkdir, create, rename or delete through the mount is recorded and
-    /// queued, and the drain sends it; the syscall never waits for Drive. Off,
-    /// they go to Drive inline while online, as before 3.0.
-    local_first: bool,
     /// What the Photos and thumbnail jobs are doing right now. See
     /// [`photos::PhotoJobs`].
     photo_jobs: photos::PhotoJobs,
@@ -3473,18 +3385,9 @@ mod tests {
             let function = function_source(namespace, signature);
             assert_before(function, "require_writable", "lookup_child");
         }
-        for (signature, gate, remote_call) in [
-            ("fn make(", "require_uid_writable", ".mint("),
-            ("fn trash_child(", "require_uid_writable", ".trash_remote("),
-        ] {
-            let function = function_source(namespace, signature);
-            assert_before(function, gate, remote_call);
-        }
-
         let rename = function_source(namespace, "pub fn rename(");
         assert_before(rename, "self.authorize_replace(", "remove_replaced");
         assert_before(rename, "remove_replaced", "self.host.queue_rename(");
-        assert_before(rename, "self.require_rename_access(", ".rename_remote(");
         let authorize = function_source(namespace, "fn authorize_replace(");
         assert_before(authorize, "check_replaceable", "require_rename_access");
         assert_before(authorize, "require_rename_access", "ReplaceJournal::begin");
@@ -3494,33 +3397,20 @@ mod tests {
             "require_uid_writable",
             ".create_folder(&parent_uid",
         );
-        for (signature, gate, remote_call, settle) in [
-            (
-                "fn rename(&self, rel: &Path",
-                "require_rename_access",
-                ".rename_remote",
-                "self.relocate_everywhere(&uid",
-            ),
-            (
-                "fn move_to(&self, rel: &Path",
-                "require_rename_access",
-                ".move_remote",
-                "self.relocate_everywhere(&uid",
-            ),
-            (
-                "fn delete(&self, rel: &Path",
-                "require_node_parent_access",
-                ".trash_nodes",
-                "self.forget_everywhere(&uid)",
-            ),
+        for signature in [
+            "fn rename(&self, rel: &Path",
+            "fn move_to(&self, rel: &Path",
         ] {
             let function = function_source(source, signature);
-            assert_before(function, "source_parent_uid", gate);
-            assert_before(function, gate, remote_call);
-            // The kernel did not see this change, so it has to be told the
-            // old name is gone (`docs/BUGS.md` B114).
-            assert_before(function, remote_call, settle);
+            assert_before(function, "source_parent_uid", "require_rename_access");
+            assert_before(function, "require_rename_access", "self.queue_relocation(");
         }
+        let delete = function_source(source, "fn delete(&self, rel: &Path");
+        assert_before(delete, "source_parent_uid", "require_node_parent_access");
+        assert_before(delete, "require_node_parent_access", ".trash_nodes");
+        // The kernel did not see this change, so it has to be told the old
+        // name is gone (`docs/BUGS.md` B114).
+        assert_before(delete, ".trash_nodes", "self.forget_everywhere(&uid)");
 
         let upload = include_str!("upload.rs");
         let run_uploads = function_source(upload, "async fn run_uploads(");
@@ -3903,21 +3793,6 @@ mod tests {
         let drain = function_source(VFS_REVISION_SOURCE, "pub fn drain_revision(");
         let upload = &drain[drain.find("begin_cancellable_upload").unwrap()..];
         assert_before(upload, "self.db.op_exists(op.id)", "File::open(&blob)");
-    }
-
-    #[test]
-    fn an_online_rename_writes_the_move_through_before_it_answers() {
-        // Through the raw lock, the move stayed in the state's outbox, and the
-        // next lookup rebuilt the destination from a database without it
-        // (B135).
-        let rename: String = function_source(
-            include_str!("../../pdfs-vfs/src/namespace.rs"),
-            "pub fn rename(",
-        )
-        .split_whitespace()
-        .collect();
-        assert!(rename.contains("self.state().relocate("));
-        assert!(!rename.contains(".lock().relocate("));
     }
 
     #[test]

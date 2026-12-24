@@ -11,6 +11,13 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Removed
+
+- **The `local_first` setting.** It was there for one release after 3.0.0, to make a new folder, a new
+  file, a rename or a delete through the mount wait for Drive again. These changes are now always
+  recorded locally and sent from the queue, which has been the default since 3.0.0. A
+  `config.json` that still has the setting is read as before; the setting does nothing.
+
 ## [4.4.4] — 2026-12-24
 
 Fixes for changes that meet an upload, another device's edit or a dropped connection at the wrong

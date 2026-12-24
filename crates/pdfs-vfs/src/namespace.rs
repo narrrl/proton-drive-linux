@@ -25,7 +25,6 @@ use crate::ids::is_local_uid;
 use crate::names::{ReplaceError, check_replaceable};
 use crate::open::WriteHandle;
 use crate::tree::{State, StateGuard};
-use crate::writes::WriteState;
 
 /// How often a folder is listed to learn whether it is empty, when each listing
 /// is dropped before it is read.
@@ -154,21 +153,6 @@ pub trait NamespaceHost {
     /// when the folder has no such child.
     fn lookup_child(&self, parent: u64, name: &str) -> Result<Option<(u64, NodeUid)>, Self::Error>;
 
-    /// Whether a change goes to Drive now rather than into the queue.
-    fn sends_inline(&self) -> bool;
-
-    /// Create an empty file, or a folder when `folder`, named `name` under
-    /// `parent_uid` on Drive, and return its node. `None` asks for the create
-    /// to be queued instead: the link went down on the way, or Drive made the
-    /// node but it could not be read back, which the queued create adopts by
-    /// name.
-    fn mint(
-        &self,
-        parent_uid: &NodeUid,
-        name: &str,
-        folder: bool,
-    ) -> Result<Option<Node>, Self::Error>;
-
     /// Queue the create of `name` under `parent_uid` and return the node it is
     /// known by until the drain sends it. A `parked` create waits for a rename
     /// to a real name before it is sent.
@@ -191,23 +175,16 @@ pub trait NamespaceHost {
     /// queued operations were dropped.
     fn landed_uid(&self, ino: u64) -> Option<NodeUid>;
 
-    /// Whether Drive still holds children that were moved out of `uid` here
-    /// and not sent yet.
-    fn has_pending_moves_out_of(&self, uid: &NodeUid) -> Result<bool, Self::Error>;
-
     /// Queue the trash of `uid`. `open` keeps the bytes an open handle still
     /// writes into.
     fn queue_trash(&self, uid: &NodeUid, name: &str, open: bool) -> Result<(), Self::Error>;
 
-    /// Trash `uid` on Drive. `Ok(false)` asks for the trash to be queued
-    /// instead, as the link went down on the way. The host logs a failure.
-    fn trash_remote(&self, uid: &NodeUid, name: &str) -> Result<bool, Self::Error>;
-
-    /// Remove the node `uid` that a rename to `name` replaces: trash it on
-    /// Drive or queue its trash.
+    /// Remove the node `uid` that a rename to `name` replaces: queue its
+    /// trash, or drop its queued create.
     fn remove_replaced(&self, ino: u64, uid: &NodeUid, name: &str) -> Result<(), Self::Error>;
 
-    /// Put back the node a failed rename to `name` under `parent` removed.
+    /// Put back the node a rename to `name` under `parent` removed, when
+    /// the rename could not be queued.
     fn restore_replaced(&self, victim: Option<&(u64, NodeUid)>, parent: &NodeUid, name: &str);
 
     /// Queue the rename of `uid` to `new_name` under `new_parent_uid`.
@@ -225,25 +202,8 @@ pub trait NamespaceHost {
         authorized: bool,
     ) -> Result<(), Self::Error>;
 
-    /// Move `uid` to `new_parent` and rename it to `new_name` on Drive, in
-    /// one request; `None` leaves that part as it is. `Ok(false)` asks for
-    /// the rename to be queued instead, as the link went down on the way. The
-    /// host logs a failure.
-    fn rename_remote(
-        &self,
-        uid: &NodeUid,
-        new_parent: Option<&NodeUid>,
-        new_name: Option<&str>,
-    ) -> Result<bool, Self::Error>;
-
     /// Let the drain look at the queue again.
     fn wake_drain(&self);
-
-    /// Drive accepted the trash of `uid`, and its queued operations and
-    /// cached bytes are gone: forget what else the host keeps of it and record
-    /// the trash. `open` means a handle still has it open, and reads of it
-    /// still work.
-    fn trashed(&self, uid: &NodeUid, name: &str, open: bool);
 }
 
 /// A node the namespace service made, as the tree holds it once made.
@@ -268,21 +228,14 @@ pub struct RenameFlags {
 /// How a rename ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Renamed {
-    /// Drive has the new name, or nothing on Drive had to change.
+    /// Nothing is left to send: the node already had the name, or its own
+    /// create is still queued and now carries it.
     Done,
     /// The rename is queued. The kernel's cached entries for both names are
     /// stale: drop them after the answer, since the kernel updates its cache
     /// while it processes the answer and would overwrite an earlier
     /// invalidation.
     Queued,
-}
-
-/// Whether a rename is queued rather than sent now. Local-first, offline, or
-/// into a folder not created on Drive yet, the API is not called in the
-/// syscall. Only renames between nodes Drive has, sent inline, stay
-/// synchronous, so a successful answer means Drive already has the end state.
-pub fn rename_needs_queue(inline: bool, destination_is_local: bool) -> bool {
-    !inline || destination_is_local
 }
 
 /// A replacing rename's journal entry, ended when the rename returns, however
@@ -333,23 +286,15 @@ pub struct Namespace<H> {
     state: Arc<Ranked<State>>,
     db: Arc<Db>,
     cache: Arc<ContentCache>,
-    writes: WriteState,
     host: H,
 }
 
 impl<H: NamespaceHost> Namespace<H> {
-    pub fn new(
-        state: Arc<Ranked<State>>,
-        db: Arc<Db>,
-        cache: Arc<ContentCache>,
-        writes: WriteState,
-        host: H,
-    ) -> Self {
+    pub fn new(state: Arc<Ranked<State>>, db: Arc<Db>, cache: Arc<ContentCache>, host: H) -> Self {
         Self {
             state,
             db,
             cache,
-            writes,
             host,
         }
     }
@@ -385,42 +330,20 @@ impl<H: NamespaceHost> Namespace<H> {
         }
     }
 
-    /// Mint `name` under `parent_uid` on Drive when changes go there now and
-    /// the parent exists there, or queue its create otherwise.
-    ///
-    /// Offline the server cannot mint a uid, so the queue invents one. A
-    /// parent that is itself still queued forces the same path even online:
-    /// the API has no folder to put this in yet. A create that set out online
-    /// and lost the network on the way lands in the queue too, so a Wi-Fi drop
-    /// costs the caller a wait, never an error.
-    fn make(
-        &self,
-        parent_uid: &NodeUid,
-        name: &str,
-        folder: bool,
-        parked: bool,
-    ) -> Result<Node, NamespaceError<H::Error>> {
-        if !parked && self.host.sends_inline() && !is_local_uid(parent_uid) {
-            self.host.require_uid_writable(parent_uid)?;
-            if let Some(node) = self.host.mint(parent_uid, name, folder)? {
-                return Ok(node);
-            }
-        }
-        Ok(self.host.queue_create(parent_uid, name, folder, parked)?)
-    }
-
     /// Create the file `name` in folder `parent` and open it for writing.
     /// Returns the file and its write handle.
     ///
     /// A transient scratch name, such as a browser's in-flight `*.crdownload`
-    /// or an editor's `*.swp`, is kept local and parked: no remote node is
-    /// minted and its bytes never upload while it has that name. The rename
+    /// or an editor's `*.swp`, is kept local and parked: its create is
+    /// not sent and its bytes never upload while it has that name. The rename
     /// to the real name un-parks the create, so only the finished file reaches
     /// Drive. Minting an empty remote node here instead let a stalled and
     /// resumed download fork a conflict copy (`docs/BUGS.md` B70).
     pub fn create(&self, parent: u64, name: &str) -> Result<Made, NamespaceError<H::Error>> {
         let parent_uid = self.listed_parent(parent, "create")?;
-        let node = self.make(&parent_uid, name, false, is_transient_name(name))?;
+        let node = self
+            .host
+            .queue_create(&parent_uid, name, false, is_transient_name(name))?;
         let (file, path) = self.cache.create_scratch().map_err(|e| {
             error!(uid = %node.uid, error = %e, "create scratch file failed");
             NamespaceError::Io
@@ -447,7 +370,7 @@ impl<H: NamespaceHost> Namespace<H> {
     /// Create the folder `name` in folder `parent`.
     pub fn mkdir(&self, parent: u64, name: &str) -> Result<Made, NamespaceError<H::Error>> {
         let parent_uid = self.listed_parent(parent, "mkdir")?;
-        let node = self.make(&parent_uid, name, true, false)?;
+        let node = self.host.queue_create(&parent_uid, name, true, false)?;
         let mut st = self.state();
         let local = is_local_uid(&node.uid);
         let uid = node.uid.clone();
@@ -543,9 +466,8 @@ impl<H: NamespaceHost> Namespace<H> {
                 return Err(NamespaceError::InvalidArgument);
             }
         }
-        // The destination has to be listed either way: the queued path pushes
-        // the node into that listing, and the online one drops it to force a
-        // re-enumeration.
+        // The destination has to be listed: queueing the rename pushes the
+        // node into that listing.
         if newparent != parent {
             self.host.ensure_children(newparent)?;
         }
@@ -587,7 +509,6 @@ impl<H: NamespaceHost> Namespace<H> {
             }
             None => None,
         };
-        let replacing = victim.is_some();
         let restore = || {
             self.host
                 .restore_replaced(victim.as_ref(), &new_parent_uid, newname)
@@ -645,56 +566,21 @@ impl<H: NamespaceHost> Namespace<H> {
                 }
             }
         }
-        // Offline, or into a folder that does not exist on Drive yet, the
-        // rename is queued. The network going away under the inline path
-        // lands there too, with whatever half already reached Drive: the
-        // queued operation records the end state, so the drain finishes the
-        // rest.
-        let queue = || match self.host.queue_rename(
-            ino,
-            &uid,
-            &old_parent_uid,
-            newparent,
-            &new_parent_uid,
-            newname,
-            replacing,
-        ) {
-            Ok(()) => Ok(Renamed::Queued),
-            Err(error) => {
+        self.host
+            .queue_rename(
+                ino,
+                &uid,
+                &old_parent_uid,
+                newparent,
+                &new_parent_uid,
+                newname,
+                victim.is_some(),
+            )
+            .map_err(|error| {
                 restore();
-                Err(NamespaceError::Host(error))
-            }
-        };
-        if rename_needs_queue(self.host.sends_inline(), is_local_uid(&new_parent_uid)) {
-            return queue();
-        }
-        // A failure past this point has already trashed any node the rename
-        // was replacing, so put it back rather than leaving the caller with
-        // neither the source moved nor the destination intact.
-        if let Err(error) = self.require_rename_access(&uid, &old_parent_uid, &new_parent_uid) {
-            restore();
-            return Err(error);
-        }
-        // A move that also renames is one request, so the name only has to be
-        // free in the destination, and the answer never stands for half of
-        // it.
-        let to_parent = (newparent != parent).then_some(&new_parent_uid);
-        let to_name = (newname != name).then_some(newname);
-        match self.host.rename_remote(&uid, to_parent, to_name) {
-            Ok(true) => {}
-            Ok(false) => return queue(),
-            Err(error) => {
-                restore();
-                return Err(NamespaceError::Host(error));
-            }
-        }
-        // Through the guard, so the database has both folders unlisted before
-        // the answer. The next lookup rebuilds a folder still marked listed
-        // from the database, which did not have the move yet
-        // (`docs/BUGS.md` B135).
-        self.state()
-            .relocate(ino, parent, newparent, &new_parent_uid, newname);
-        Ok(Renamed::Done)
+                NamespaceError::Host(error)
+            })?;
+        Ok(Renamed::Queued)
     }
 
     /// Check that `uid` may replace the victim, and record the replace in the
@@ -772,8 +658,7 @@ impl<H: NamespaceHost> Namespace<H> {
         Ok(())
     }
 
-    /// Trash the child `name` of folder `parent`, on Drive or through the
-    /// queue.
+    /// Queue the trash of the child `name` of folder `parent`.
     fn trash_child(&self, parent: u64, name: &str) -> Result<(), NamespaceError<H::Error>> {
         self.host.require_writable(parent)?;
         let (ino, mut uid) = self
@@ -787,8 +672,7 @@ impl<H: NamespaceHost> Namespace<H> {
             .get(&ino)
             .is_some_and(|e| e.open_count > 0);
         // A node the server has never heard of cannot be trashed there;
-        // deleting it just means its queued creation is no longer wanted. This
-        // works offline, which the remote path below cannot.
+        // deleting it just means its queued creation is no longer wanted.
         if is_local_uid(&uid) {
             self.host.drop_queued(&uid, open_now)?;
             self.state().forget_or_unlink(&uid);
@@ -806,35 +690,9 @@ impl<H: NamespaceHost> Namespace<H> {
                 }
             }
         }
-        // Queue a folder trash while Drive still holds children that were
-        // moved out locally. The drain waits for those moves before sending
-        // it.
-        let queue = !self.host.sends_inline() || self.host.has_pending_moves_out_of(&uid)?;
-        if queue {
-            return Ok(self.host.queue_trash(&uid, name, open_now)?);
-        }
-        self.host.require_uid_writable(&uid)?;
-        // Until the queued write is dropped below, a drain that finds the node
-        // trashed waits for this instead of keeping the write as a conflict
-        // copy (`docs/BUGS.md` B134).
-        let _trashing = self.writes.begin_trash(&uid);
-        if !self.host.trash_remote(&uid, name)? {
-            return Ok(self.host.queue_trash(&uid, name, open_now)?);
-        }
-        // Only remove the entry after Drive accepted the trash. Otherwise an
-        // error answer still made the path disappear here.
-        self.writes.hide(&uid);
-        self.state().forget_or_unlink(&uid);
-        // An open handle keeps its staged bytes, and the drain must not send
-        // them to a node that is already in the trash (`docs/BUGS.md` B106).
-        if let Err(error) = self.host.drop_queued(&uid, open_now) {
-            warn!(%uid, ?error, "remote trash landed but queued-op cleanup failed");
-        }
-        if !open_now {
-            self.cache.evict(&uid);
-        }
-        self.host.trashed(&uid, name, open_now);
-        Ok(())
+        // A folder whose children were moved out here waits in the queue until
+        // those moves are sent.
+        Ok(self.host.queue_trash(&uid, name, open_now)?)
     }
 }
 
@@ -986,14 +844,11 @@ mod service_tests {
         NodeUid::new(VolumeId::from(LOCAL_VOLUME), LinkId::from(link))
     }
 
-    /// A host that records what it was asked to do. `inline` says whether
-    /// changes go to Drive now; `link_up` whether Drive answers when asked.
+    /// A host that records what it was asked to do.
     struct Recorder {
         state: Arc<Ranked<State>>,
         db: Arc<Db>,
-        inline: bool,
-        link_up: bool,
-        /// Drive refuses a rename outright.
+        /// The queue refuses a rename.
         refuse_rename: bool,
         /// A folder whose listing an event drops as soon as it is listed, and
         /// the listing, for the next time it is asked for.
@@ -1051,27 +906,6 @@ mod service_tests {
                 .map(|(ino, entry)| (ino, entry.uid.clone())))
         }
 
-        fn sends_inline(&self) -> bool {
-            self.inline
-        }
-
-        fn mint(
-            &self,
-            parent_uid: &NodeUid,
-            name: &str,
-            folder: bool,
-        ) -> Result<Option<Node>, &'static str> {
-            self.record(format!("mint {name}"));
-            Ok(self.link_up.then(|| {
-                local_node(
-                    uid(&format!("minted-{name}")),
-                    parent_uid.clone(),
-                    name.to_owned(),
-                    folder,
-                )
-            }))
-        }
-
         fn queue_create(
             &self,
             parent_uid: &NodeUid,
@@ -1099,22 +933,9 @@ mod service_tests {
             None
         }
 
-        fn has_pending_moves_out_of(&self, _uid: &NodeUid) -> Result<bool, &'static str> {
-            Ok(false)
-        }
-
         fn queue_trash(&self, uid: &NodeUid, _name: &str, open: bool) -> Result<(), &'static str> {
             self.record(format!("queue trash {uid} open={open}"));
             Ok(())
-        }
-
-        fn trash_remote(&self, uid: &NodeUid, _name: &str) -> Result<bool, &'static str> {
-            self.record(format!("trash {uid}"));
-            Ok(self.link_up)
-        }
-
-        fn trashed(&self, uid: &NodeUid, _name: &str, open: bool) {
-            self.record(format!("trashed {uid} open={open}"));
         }
 
         fn remove_replaced(
@@ -1160,24 +981,10 @@ mod service_tests {
             self.record(format!(
                 "queue rename {uid} to {new_name} authorized={authorized}"
             ));
-            Ok(())
-        }
-
-        fn rename_remote(
-            &self,
-            uid: &NodeUid,
-            new_parent: Option<&NodeUid>,
-            new_name: Option<&str>,
-        ) -> Result<bool, &'static str> {
-            self.record(format!(
-                "rename {uid} parent={} name={}",
-                new_parent.map_or("-".to_owned(), |p| p.to_string()),
-                new_name.unwrap_or("-")
-            ));
             if self.refuse_rename {
                 return Err("refused");
             }
-            Ok(self.link_up)
+            Ok(())
         }
 
         fn wake_drain(&self) {}
@@ -1194,11 +1001,11 @@ mod service_tests {
     }
 
     impl Fixture {
-        fn new(inline: bool, link_up: bool) -> Self {
-            Self::with(inline, link_up, false)
+        fn new() -> Self {
+            Self::with(false)
         }
 
-        fn with(inline: bool, link_up: bool, refuse_rename: bool) -> Self {
+        fn with(refuse_rename: bool) -> Self {
             let tmp = TempDir::new();
             let db = Arc::new(Db::open(&tmp.0.join("cache.db")).unwrap());
             let cache = Arc::new(
@@ -1212,8 +1019,6 @@ mod service_tests {
             let host: &'static Recorder = Box::leak(Box::new(Recorder {
                 state: state.clone(),
                 db: db.clone(),
-                inline,
-                link_up,
                 refuse_rename,
                 dropped: Mutex::default(),
                 calls: Mutex::default(),
@@ -1226,13 +1031,7 @@ mod service_tests {
                 st.children.insert(ino, Vec::new());
                 ino
             };
-            let namespace = Namespace::new(
-                state.clone(),
-                db.clone(),
-                cache,
-                WriteState::default(),
-                host,
-            );
+            let namespace = Namespace::new(state.clone(), db.clone(), cache, host);
             Fixture {
                 namespace,
                 host,
@@ -1274,11 +1073,11 @@ mod service_tests {
     }
 
     #[test]
-    fn an_online_create_mints_the_file_and_opens_it_for_writing() {
-        let fx = Fixture::new(true, true);
+    fn a_create_is_queued_and_opened_for_writing() {
+        let fx = Fixture::new();
         let made = fx.namespace.create(fx.dir, "a.txt").unwrap();
-        assert_eq!(fx.calls(), ["mint a.txt"]);
-        assert_eq!(made.node.uid, uid("minted-a.txt"));
+        assert_eq!(fx.calls(), ["queue create a.txt parked=false"]);
+        assert!(is_local_uid(&made.node.uid));
         assert!(made.fh > 0);
         assert!(fx.listed("a.txt"));
         let st = fx.state();
@@ -1287,26 +1086,15 @@ mod service_tests {
     }
 
     #[test]
-    fn a_create_that_loses_the_link_is_queued() {
-        let fx = Fixture::new(true, false);
-        let made = fx.namespace.create(fx.dir, "a.txt").unwrap();
-        assert_eq!(
-            fx.calls(),
-            ["mint a.txt", "queue create a.txt parked=false"]
-        );
-        assert!(is_local_uid(&made.node.uid));
-    }
-
-    #[test]
-    fn a_transient_name_is_parked_and_never_minted() {
-        let fx = Fixture::new(true, true);
+    fn a_transient_name_is_parked() {
+        let fx = Fixture::new();
         fx.namespace.create(fx.dir, "song.mp3.crdownload").unwrap();
         assert_eq!(fx.calls(), ["queue create song.mp3.crdownload parked=true"]);
     }
 
     #[test]
-    fn an_offline_mkdir_is_queued_and_listed_empty() {
-        let fx = Fixture::new(false, true);
+    fn a_mkdir_is_queued_and_listed_empty() {
+        let fx = Fixture::new();
         let made = fx.namespace.mkdir(fx.dir, "sub").unwrap();
         assert_eq!(fx.calls(), ["queue create sub parked=false"]);
         assert_eq!(made.fh, 0);
@@ -1319,7 +1107,7 @@ mod service_tests {
 
     #[test]
     fn unlink_and_rmdir_keep_to_their_kind_of_node() {
-        let fx = Fixture::new(true, true);
+        let fx = Fixture::new();
         fx.namespace.mkdir(fx.dir, "sub").unwrap();
         fx.namespace.create(fx.dir, "a.txt").unwrap();
         let sub = fx.child(fx.dir, "sub").unwrap().0;
@@ -1343,50 +1131,27 @@ mod service_tests {
     }
 
     #[test]
-    fn an_open_file_trashed_on_drive_keeps_its_bytes() {
-        let fx = Fixture::new(true, true);
-        let made = fx.namespace.create(fx.dir, "a.txt").unwrap();
-        fx.calls();
-        fx.namespace.unlink(fx.dir, "a.txt").unwrap();
-        let uid = made.node.uid;
+    fn a_delete_is_queued_with_whether_the_file_is_open() {
+        let fx = Fixture::new();
+        fx.put(fx.dir, "a", false);
+        let b = fx.put(fx.dir, "b", false);
+        fx.state().entries.get_mut(&b).unwrap().open_count = 1;
+        fx.namespace.unlink(fx.dir, "a").unwrap();
+        fx.namespace.unlink(fx.dir, "b").unwrap();
         assert_eq!(
             fx.calls(),
             [
-                format!("trash {uid}"),
-                format!("drop queued {uid} keep_staged=true"),
-                format!("trashed {uid} open=true"),
+                format!("queue trash {} open=false", uid("a")),
+                format!("queue trash {} open=true", uid("b")),
             ]
         );
-        assert!(!fx.listed("a.txt"));
-        assert!(fx.state().entries[&made.ino].unlinked);
-    }
-
-    #[test]
-    fn a_trash_that_loses_the_link_is_queued_and_keeps_the_entry_until_then() {
-        let fx = Fixture::new(true, false);
-        let on_drive = uid("on-drive");
-        let ino = {
-            let node = local_node(on_drive.clone(), uid("dir"), "b.txt".to_owned(), false);
-            let mut st = fx.state();
-            let ino = st.intern(fx.dir, node);
-            st.children.get_mut(&fx.dir).unwrap().push(ino);
-            ino
-        };
-        fx.namespace.unlink(fx.dir, "b.txt").unwrap();
-        assert_eq!(
-            fx.calls(),
-            [
-                format!("trash {on_drive}"),
-                format!("queue trash {on_drive} open=false"),
-            ]
-        );
-        // The queued trash hides it; the service does not drop it ahead.
-        assert!(fx.state().entries.contains_key(&ino));
+        // Queueing the trash hides it; the service does not drop it ahead.
+        assert!(fx.state().entries.contains_key(&b));
     }
 
     #[test]
     fn deleting_a_queued_create_drops_it_without_a_trash() {
-        let fx = Fixture::new(false, false);
+        let fx = Fixture::new();
         let made = fx.namespace.create(fx.dir, "a.txt").unwrap();
         fx.state().entries.get_mut(&made.ino).unwrap().open_count = 0;
         fx.calls();
@@ -1397,30 +1162,8 @@ mod service_tests {
     }
 
     #[test]
-    fn an_online_move_is_one_request_and_moves_the_entry() {
-        let fx = Fixture::new(true, true);
-        let sub = fx.put(fx.dir, "sub", true);
-        let a = fx.put(fx.dir, "a", false);
-        let renamed = fx
-            .namespace
-            .rename(fx.dir, "a", sub, "b", RenameFlags::default())
-            .unwrap();
-        assert_eq!(renamed, Renamed::Done);
-        assert_eq!(
-            fx.calls(),
-            [format!("rename {} parent={} name=b", uid("a"), uid("sub"))]
-        );
-        // Both folders are unlisted so the next lookup asks Drive again
-        // (`docs/BUGS.md` B135); the entry already has its new place.
-        assert!(!fx.listed("a"));
-        let st = fx.state();
-        assert_eq!(st.entries[&a].parent, sub);
-        assert_eq!(st.entries[&a].node.name, "b");
-    }
-
-    #[test]
-    fn an_offline_rename_is_queued() {
-        let fx = Fixture::new(false, false);
+    fn a_rename_is_queued() {
+        let fx = Fixture::new();
         fx.put(fx.dir, "a", false);
         let renamed = fx
             .namespace
@@ -1434,26 +1177,8 @@ mod service_tests {
     }
 
     #[test]
-    fn a_rename_that_loses_the_link_is_queued() {
-        let fx = Fixture::new(true, false);
-        fx.put(fx.dir, "a", false);
-        let renamed = fx
-            .namespace
-            .rename(fx.dir, "a", fx.dir, "b", RenameFlags::default())
-            .unwrap();
-        assert_eq!(renamed, Renamed::Queued);
-        assert_eq!(
-            fx.calls(),
-            [
-                format!("rename {} parent=- name=b", uid("a")),
-                format!("queue rename {} to b authorized=false", uid("a")),
-            ]
-        );
-    }
-
-    #[test]
     fn a_folder_cannot_move_into_itself() {
-        let fx = Fixture::new(true, true);
+        let fx = Fixture::new();
         let sub = fx.put(fx.dir, "sub", true);
         let inner = fx.put(sub, "inner", true);
         assert!(matches!(
@@ -1479,7 +1204,7 @@ mod service_tests {
 
     #[test]
     fn a_refused_replace_removes_nothing() {
-        let fx = Fixture::new(true, true);
+        let fx = Fixture::new();
         fx.put(fx.dir, "a", false);
         let sub = fx.put(fx.dir, "sub", true);
         fx.put(sub, "inner", false);
@@ -1511,7 +1236,7 @@ mod service_tests {
     /// (`docs/BUGS.md` B350).
     #[test]
     fn a_folder_whose_listing_was_dropped_is_not_replaced_as_empty() {
-        let fx = Fixture::new(true, true);
+        let fx = Fixture::new();
         let sub = fx.put(fx.dir, "sub", true);
         fx.put(sub, "inner", false);
         fx.put(fx.dir, "empty", true);
@@ -1527,22 +1252,21 @@ mod service_tests {
 
     #[test]
     fn a_replace_journals_before_removing_and_ends_the_entry() {
-        let fx = Fixture::new(true, true);
-        let a = fx.put(fx.dir, "a", false);
+        let fx = Fixture::new();
+        fx.put(fx.dir, "a", false);
         fx.put(fx.dir, "b", false);
         let renamed = fx
             .namespace
             .rename(fx.dir, "a", fx.dir, "b", RenameFlags::default())
             .unwrap();
-        assert_eq!(renamed, Renamed::Done);
+        assert_eq!(renamed, Renamed::Queued);
         assert_eq!(
             fx.calls(),
             [
                 format!("remove replaced {} journaled=true", uid("b")),
-                format!("rename {} parent=- name=b", uid("a")),
+                format!("queue rename {} to b authorized=true", uid("a")),
             ]
         );
-        assert_eq!(fx.state().entries[&a].node.name, "b");
         // Ended when the rename returned.
         assert!(
             fx.db
@@ -1553,8 +1277,8 @@ mod service_tests {
     }
 
     #[test]
-    fn a_replace_drive_refuses_brings_the_victim_back() {
-        let fx = Fixture::with(true, true, true);
+    fn a_replace_that_cannot_be_queued_brings_the_victim_back() {
+        let fx = Fixture::with(true);
         fx.put(fx.dir, "a", false);
         fx.put(fx.dir, "b", false);
         assert!(matches!(
@@ -1566,7 +1290,7 @@ mod service_tests {
             fx.calls(),
             [
                 format!("remove replaced {} journaled=true", uid("b")),
-                format!("rename {} parent=- name=b", uid("a")),
+                format!("queue rename {} to b authorized=true", uid("a")),
                 format!("restore {}", uid("b")),
             ]
         );
@@ -1577,7 +1301,7 @@ mod service_tests {
     fn a_rename_whose_queued_create_vanished_asks_to_try_again() {
         // The recording host keeps no queue in the database, so the create
         // this local node stands for is gone, and Drive never landed it.
-        let fx = Fixture::new(false, false);
+        let fx = Fixture::new();
         fx.namespace.create(fx.dir, "a").unwrap();
         fx.calls();
         assert!(matches!(
