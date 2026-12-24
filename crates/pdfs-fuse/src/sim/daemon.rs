@@ -5693,6 +5693,75 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Make `name` available offline while its upload waits, then let the
+    /// upload go. The file stays readable and is kept once it lands (B360).
+    fn pin_with_an_upload_queued(name: &str, before: Option<&[u8]>, written: &[u8]) {
+        let drive = FakeDrive::new();
+        let dir = scratch("pin-queued");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let file = daemon.mountpoint.join(name);
+        let settled = || {
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+            })
+        };
+        if let Some(before) = before {
+            std::fs::write(&file, before).unwrap();
+            assert!(settled());
+        }
+        let paused = |paused| Request::SetSyncPaused {
+            paused,
+            until: None,
+        };
+        daemon.request(&paused(true)).unwrap();
+        std::fs::write(&file, written).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.pending().is_ok_and(|items| !items.is_empty())
+        }));
+
+        // Nothing but the queued bytes holds the file now.
+        daemon.request(&Request::PurgeCache).unwrap();
+        // The pin asks Drive for nothing: it has not got these bytes.
+        let download = drive
+            .lookup(name)
+            .map(|uid| daemon.client.hold_next_download(&uid));
+        let reply = daemon.request(&Request::Pin { path: name.into() }).unwrap();
+        assert!(matches!(reply, Response::Ok { .. }), "{reply:?}");
+        assert!(download.is_none_or(|held| !held.reached()));
+        assert_eq!(std::fs::read(&file).unwrap(), written, "read while queued");
+
+        daemon.request(&paused(false)).unwrap();
+        assert!(settled());
+        let entry = || match daemon.request(&Request::ListDir {
+            path: String::new(),
+        }) {
+            Ok(Response::Entries { entries }) => entries.into_iter().find(|e| e.name == name),
+            _ => None,
+        };
+        assert!(
+            wait_until(Duration::from_secs(10), || {
+                entry().is_some_and(|e| e.pinned && e.cached)
+            }),
+            "kept offline once the upload landed: {:?}",
+            entry()
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), written, "read once landed");
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_new_file_pinned_before_its_upload_is_kept_offline() {
+        pin_with_an_upload_queued("new.txt", None, b"written here");
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn an_edited_file_pinned_before_its_upload_keeps_the_edit() {
+        pin_with_an_upload_queued("edited.txt", Some(b"old bytes"), b"new bytes");
+    }
+
     #[test]
     #[ignore = "mounts FUSE: run explicitly on an isolated fake Drive"]
     fn attaching_my_files_preserves_local_files_and_syncs_both_ways() {
