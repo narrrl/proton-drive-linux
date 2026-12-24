@@ -55,7 +55,7 @@ impl Core {
     }
 
     /// The media type `uid` has once it is called `name`; `None` for a folder,
-    /// or for a node the tree does not have (`docs/BUGS.md` B353).
+    /// or for a node nothing here knows (`docs/BUGS.md` B353).
     fn media_type_renamed(&self, uid: &NodeUid, name: &str) -> Option<String> {
         self.state().media_type_renamed(uid, name)
     }

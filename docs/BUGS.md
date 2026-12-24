@@ -99,6 +99,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B365](#b365--a-file-renamed-as-its-create-lands-can-keep-its-old-media-type) | A file renamed as its create lands can keep its old media type |
 | [B360](#b360--a-file-cannot-be-kept-offline-while-its-upload-waits) | A file cannot be kept offline while its upload waits |
 | [B359](#b359--a-change-made-while-a-folder-is-listed-is-missed) | A change made while a folder is listed is missed |
 | [B358](#b358--a-file-renamed-onto-one-that-was-just-renamed-itself-gets-a-conflict-name) | A file renamed onto one that was just renamed itself gets a conflict name |
@@ -463,6 +464,27 @@ a live account since.
 
 Newest first.
 
+### B365 — A file renamed as its create lands can keep its old media type
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, by `standalone::tests::a_renamed_file_gets_the_media_type_of_its_new_name`, which
+failed once in the Windows job of CI: Drive had `a.pdf` as `application/octet-stream`.
+**Where:** `State::media_type_renamed` in `crates/pdfs-vfs/src/tree.rs`.
+
+**Repro:** `tree::tests::a_file_the_tree_does_not_have_yet_gets_its_media_type_from_its_row`.
+
+**Cause.** A landed create gives its row the real uid first, reads the node back from Drive, and only
+then gives the tree that uid. A rename made in between is queued against the real uid, and another
+worker can send it at once. The media type for the new name (B353) was looked up in the tree, which
+did not know the uid yet, so the rename went out without one.
+
+**Fix.** A node the tree does not have is looked up in its row.
+
+**Verified:** the unit test fails without the fix. That this caused the CI failure follows from the
+code; the failure was not replayed.
+
+---
+
 ### B360 — A file cannot be kept offline while its upload waits
 
 **Status:** Fixed
@@ -684,6 +706,10 @@ B249 was the same fault in mirror folders.
 costs no request. When the file has changed, nothing is sent. The write is tried again soon, and the
 check then keeps it as a conflict copy. The simulated Drive now refuses a revision over one that is
 no longer the file's, also when it changed after the upload's own read.
+
+A small file goes to Drive in one request. When Drive does not take it that way, the SDK sends it in
+blocks. In proton-sdk 0.18.0 that second way read the file's revision again and replaced whatever it
+found. proton-sdk 0.18.1 checks the expected revision there too, and tests it in the SDK.
 
 **Not covered:** a write with no recorded base is sent as before.
 
