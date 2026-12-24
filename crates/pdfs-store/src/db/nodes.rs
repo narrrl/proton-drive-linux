@@ -7,7 +7,9 @@ use rusqlite::types::Value;
 use rusqlite::{OptionalExtension, Transaction, params};
 
 use super::Db;
-use super::ops::{OP_CREATE, OP_MKDIR, OP_RENAME, local_lid, local_uid, wake_ops_waiting_for_tx};
+use super::ops::{
+    OP_CREATE, OP_MKDIR, OP_RENAME, local_lid, local_uid, parse_sent_to, wake_ops_waiting_for_tx,
+};
 use pdfs_core::{Access, Result};
 use proton_drive_rs::proton_sdk::ids::{LinkId, NodeUid, VolumeId};
 use proton_drive_rs::{Node, NodeKind};
@@ -320,17 +322,19 @@ impl Db {
         let uid = uid.to_string();
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
-        let (name, blob): (Option<String>, Option<String>) = tx
+        let (name, blob, sent_to): (Option<String>, Option<String>, Option<String>) = tx
             .query_row(
-                "SELECT name, blob_path FROM pending_op WHERE id = ?1",
+                "SELECT name, blob_path, sent_to FROM pending_op WHERE id = ?1",
                 params![op_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?
             .unwrap_or_default();
         drop_node_row_tx(&tx, &uid)?;
         tx.execute("DELETE FROM pending_op WHERE id = ?1", params![op_id])?;
-        if let Some(name) = name {
+        // The names it held besides its own ([`Db::has_pending_trash_named`]).
+        let sent = parse_sent_to(sent_to.as_deref()).unwrap_or_default();
+        for name in name.into_iter().chain(sent.into_iter().map(|t| t.name)) {
             wake_ops_waiting_for_tx(&tx, &name)?;
         }
         tx.commit()?;
