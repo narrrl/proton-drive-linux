@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B365](#b365--a-file-renamed-as-its-create-lands-can-keep-its-old-media-type) | A file renamed as its create lands can keep its old media type |
 | [B359](#b359--a-change-made-while-a-folder-is-listed-is-missed) | A change made while a folder is listed is missed |
 | [B358](#b358--a-file-renamed-onto-one-that-was-just-renamed-itself-gets-a-conflict-name) | A file renamed onto one that was just renamed itself gets a conflict name |
 | [B356](#b356--a-request-for-a-new-file-fails-as-its-create-lands) | A request for a new file fails as its create lands |
@@ -463,6 +464,27 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B365 — A file renamed as its create lands can keep its old media type
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, by `standalone::tests::a_renamed_file_gets_the_media_type_of_its_new_name`, which
+failed once in the Windows job of CI: Drive had `a.pdf` as `application/octet-stream`.
+**Where:** `State::media_type_renamed` in `crates/pdfs-vfs/src/tree.rs`.
+
+**Repro:** `tree::tests::a_file_the_tree_does_not_have_yet_gets_its_media_type_from_its_row`.
+
+**Cause.** A landed create gives its row the real uid first, reads the node back from Drive, and only
+then gives the tree that uid. A rename made in between is queued against the real uid, and another
+worker can send it at once. The media type for the new name (B353) was looked up in the tree, which
+did not know the uid yet, so the rename went out without one.
+
+**Fix.** A node the tree does not have is looked up in its row.
+
+**Verified:** the unit test fails without the fix. That this caused the CI failure follows from the
+code; the failure was not replayed.
+
+---
 
 ### B359 — A change made while a folder is listed is missed
 
