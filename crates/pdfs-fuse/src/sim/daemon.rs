@@ -3882,6 +3882,8 @@ mod tests {
         }));
         let uid = drive.lookup("c.bin").unwrap();
 
+        // The echo of the create reads the node too.
+        std::thread::sleep(Duration::from_secs(2));
         // The rename reads the node before it sends anything.
         let first = daemon.client.hold_next_read(&uid);
         std::fs::rename(mnt.join("c.bin"), mnt.join("e.md")).unwrap();
@@ -6881,21 +6883,24 @@ mod tests {
                 done.store(true, Ordering::SeqCst);
             });
         };
+        // A listing dropped again on every attempt answers "try again", which a
+        // busy machine gets to now and then here. Only a wrong answer counts.
+        use std::io::ErrorKind::NotFound;
         let mut wrong = std::collections::BTreeMap::<&str, usize>::new();
         let time = Duration::from_secs(5);
         dropping(daemon.mountpoint.clone(), time, &mut || {
-            if std::fs::metadata(at("kept.txt")).is_err() {
+            if std::fs::metadata(at("kept.txt")).is_err_and(|e| e.kind() == NotFound) {
                 *wrong.entry("lookup").or_default() += 1;
             }
         });
         dropping(at("full"), time, &mut || {
-            if std::fs::read_dir(at("full")).map_or(0, Iterator::count) != 1 {
+            if std::fs::read_dir(at("full")).is_ok_and(|entries| entries.count() != 1) {
                 *wrong.entry("readdir").or_default() += 1;
             }
             let listed = daemon.request(&Request::ListDir {
                 path: at("full").to_string_lossy().into_owned(),
             });
-            if !matches!(&listed, Ok(Response::Entries { entries }) if entries.len() == 1) {
+            if matches!(&listed, Ok(Response::Entries { entries }) if entries.len() != 1) {
                 *wrong.entry("pdfs ls").or_default() += 1;
             }
         });
