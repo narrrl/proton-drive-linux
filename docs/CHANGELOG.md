@@ -13,6 +13,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A new file can be kept offline, shared or moved as soon as it is uploaded.** For a moment after the
+  upload, such a request could fail with "file not found" (B356).
 - **A new file deleted at once stays deleted.** Deleted in the moment after its upload, it could come
   back in the folder, and the next delete or rename of a new file with its name then took the old one
   (B355).

@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B356](#b356--a-request-for-a-new-file-fails-as-its-create-lands) | A request for a new file fails as its create lands |
 | [B355](#b355--a-new-file-deleted-as-its-create-lands-comes-back) | A new file deleted as its create lands comes back |
 | [B354](#b354--a-mirror-pass-takes-its-own-upload-for-another-computers-edit) | A mirror pass takes its own upload for another computer's edit |
 | [B353](#b353--a-renamed-file-keeps-the-media-type-of-its-old-name-on-drive) | A renamed file keeps the media type of its old name on Drive |
@@ -459,6 +460,27 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B356 — A request for a new file fails as its create lands
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, `pinning_a_file_in_an_on_demand_folder_keeps_that_folders_copy` failed once in
+a run of the simulation suite.
+**Where:** `Core::resolve` in `crates/pdfs-fuse/src/resolve.rs`.
+
+**Repro:** `sim::daemon::tests::a_request_for_a_new_file_as_its_create_lands_finds_it`.
+
+**Cause.** When a create lands, the database has the uid Drive gave the file a moment before the tree
+does, and the create is out of the queue by then. A request by path took the stand-in uid from the
+tree and sent it to Drive, which knows no such file. Pinning the file failed with "file not found".
+Every request by path goes through `Core::resolve`: rename, move, share and revisions too.
+
+**Fix.** A path that resolves to a stand-in whose row already has the real uid waits for the tree to
+have it, as a trash does (`LandingCreates::wait_for`), and is resolved again.
+
+**Verified:** without the fix the simulation test fails in 3 of 3 runs, with it 5 of 5 pass. It pins
+the file; the other requests have no test of their own.
+---
 
 ### B355 — A new file deleted as its create lands comes back
 
