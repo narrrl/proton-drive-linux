@@ -22,6 +22,8 @@ Nine of these fixes (B349, B350, B352 to B356, B360 and B364) are by André J
 
 ### Fixed
 
+- **A file made on another device is no longer missed when its folder is read at the wrong moment.** It
+  stayed missing here until something else changed in the folder (B366).
 - **A new file renamed just as its upload finishes keeps its new name.** Its old name could come back in
   the mount while Drive had the new one (B364).
 - **A file can be kept offline before its upload is done.** A new file failed with "file not found",

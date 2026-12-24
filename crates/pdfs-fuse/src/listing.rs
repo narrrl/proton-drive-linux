@@ -123,6 +123,7 @@ impl Core {
         folder_uid: &NodeUid,
         cached: bool,
         primary_root: bool,
+        asked: Option<u64>,
     ) -> Result<(), Errno> {
         if cached {
             return Ok(());
@@ -133,7 +134,7 @@ impl Core {
         })?;
         debug!(%folder_uid, count = nodes.len(), "offline: listing a folder from what the DB knows");
         self.link.stale_listings.lock().insert(ino);
-        self.adopt_db_listing(ino, folder_uid, nodes, primary_root)
+        self.adopt_db_listing(ino, folder_uid, nodes, primary_root, asked)
     }
 
     /// Relist every folder [`Core::adopt_stale_listing`] served while offline.
@@ -156,13 +157,16 @@ impl Core {
         }
     }
 
-    /// Install `nodes`, read from the DB, as `ino`'s listing.
+    /// Install `nodes`, read from the DB, as `ino`'s listing. With `asked`,
+    /// answers EAGAIN if the listing was dropped since
+    /// ([`State::listing_dropped_since`]).
     pub(super) fn adopt_db_listing(
         &self,
         ino: u64,
         folder_uid: &NodeUid,
         mut nodes: Vec<Node>,
         primary_root: bool,
+        asked: Option<u64>,
     ) -> Result<(), Errno> {
         let folder_uid = folder_uid.clone();
         if primary_root {
@@ -175,6 +179,9 @@ impl Core {
         let mut st = self.state();
         if st.children.contains_key(&ino) {
             return Ok(());
+        }
+        if asked.is_some_and(|asked| st.listing_dropped_since(ino, asked)) {
+            return Err(Errno::EAGAIN);
         }
         let mut child_inos = Vec::with_capacity(nodes.len());
         let mut needs_size = Vec::new();
@@ -290,6 +297,12 @@ impl Core {
             }
             return Ok(());
         }
+        // Noted before the DB is read, and the DB read once it has every change
+        // the tree has. A listing is dropped under the lock and its row is
+        // written after it, so a caller in between found the folder still
+        // listed and put the dropped listing back (B366).
+        let noted = ListingAsked::begin(self, ino);
+        let asked = (!last).then_some(noted.drops);
         // Offline fast path: a folder the DB still records as fully enumerated
         // can be rebuilt from disk without hitting the API, even if its listing
         // was trimmed from the hot cache mid-run.
@@ -299,7 +312,9 @@ impl Core {
             self.db.children_if_listed(&folder_uid)
         };
         match cached_nodes {
-            Ok(Some(nodes)) => return self.adopt_db_listing(ino, &folder_uid, nodes, primary_root),
+            Ok(Some(nodes)) => {
+                return self.adopt_db_listing(ino, &folder_uid, nodes, primary_root, asked);
+            }
             Ok(None) => {}
             Err(e) => warn!(%folder_uid, error = %e, "db children_if_listed failed"),
         }
@@ -312,10 +327,10 @@ impl Core {
                 warn!(%folder_uid, error = %e, "db known_children failed");
                 Errno::EIO
             })?;
-            return self.adopt_db_listing(ino, &folder_uid, nodes, primary_root);
+            return self.adopt_db_listing(ino, &folder_uid, nodes, primary_root, asked);
         }
         if !self.is_online() {
-            return self.adopt_stale_listing(ino, &folder_uid, cached, primary_root);
+            return self.adopt_stale_listing(ino, &folder_uid, cached, primary_root, asked);
         }
         // Single flight: callers that find the folder unlisted at the same
         // time share one listing. Each used to ask Drive itself, and all but
@@ -342,7 +357,7 @@ impl Core {
         // Read before the queue is: a create that lands from here on may retire
         // a stand-in the listing holds (B330).
         let landings = self.writes.landings();
-        let asked = ListingAsked::begin(self, ino);
+        let fetched = ListingAsked::begin(self, ino);
         // The service asks Drive, inside the daemon's admission of cold
         // listings, and lays the queue over a folder of the account's own
         // (B132, B166). A shared folder's listing is published as Drive has it.
@@ -352,7 +367,7 @@ impl Core {
         } = match self.listings().fetch(&folder_uid, !foreign) {
             Ok(fetched) => fetched,
             Err(ListError::Offline) => {
-                return self.adopt_stale_listing(ino, &folder_uid, cached, primary_root);
+                return self.adopt_stale_listing(ino, &folder_uid, cached, primary_root, asked);
             }
             Err(ListError::Failed) => return Err(Errno::EIO),
         };
@@ -430,7 +445,7 @@ impl Core {
         // so Drive may have answered before the change the event reports.
         // Published, it stayed until something else changed in the folder, and
         // a file or folder made on another device was missing (B359).
-        if !last && st.listing_dropped_since(ino, asked.drops) {
+        if !last && st.listing_dropped_since(ino, fetched.drops) {
             return Err(Errno::EAGAIN);
         }
         let mut child_inos = Vec::with_capacity(filtered_nodes.len());
@@ -494,7 +509,9 @@ struct ListingAsked<'a> {
 
 impl<'a> ListingAsked<'a> {
     fn begin(core: &'a Core, ino: u64) -> Self {
-        let drops = core.state().listing_asked(ino);
+        let mut st = core.state();
+        let drops = st.listing_asked(ino);
+        st.settle();
         Self { core, ino, drops }
     }
 }
