@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B353](#b353--a-renamed-file-keeps-the-media-type-of-its-old-name-on-drive) | A renamed file keeps the media type of its old name on Drive |
 | [B352](#b352--an-edit-saved-on-another-device-just-before-an-upload-is-replaced-by-it) | An edit saved on another device just before an upload is replaced by it |
 | [B351](#b351--an-open-file-reads-as-damaged-when-it-is-replaced-just-as-its-create-lands) | An open file reads as damaged when it is replaced just as its create lands |
 | [B350](#b350--a-folder-can-read-as-empty-for-a-moment-and-a-rename-can-replace-it-with-its-files) | A folder can read as empty for a moment, and a rename can replace it with its files |
@@ -456,6 +457,35 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B353 — A renamed file keeps the media type of its old name on Drive
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, reading which options of the SDK's rename the client uses.
+**Where:** `Core::rename_remote` and `Core::move_rename_remote` in `crates/pdfs-fuse/src/remote.rs`,
+`DriveHost::rename_remote` in `crates/pdfs-vfs/src/standalone.rs`, `media_type_for` in
+`crates/pdfs-drive/src/lib.rs`.
+
+**Repro:** `sim::daemon::tests::a_renamed_file_gets_the_media_type_of_its_new_name`.
+
+**Cause.** Drive keeps a media type beside the name, and the client never sent one with a rename. A
+file saved as `report.new` and renamed to `report.pdf` stayed `application/octet-stream`. The SDK
+also asks for the current type with every rename of a file, and sends `null` without one.
+
+`media_type_for` knew twelve extensions. Videos, office documents, archives and most images were
+uploaded as `application/octet-stream` too.
+
+**Fix.** A rename, and a move that renames, sends the type of the new extension. An extension that
+says nothing keeps the type the file has, and a Proton Docs document keeps its own. The tree changes
+the type with the name, so the next rename starts from the right one. Types come from `mime_guess`,
+which reqwest already brings in. `.ts` stays without a type: the table has it as video, and it is
+mostly TypeScript.
+
+**Not covered:** files already on Drive keep their type until they are renamed.
+
+**Verified:** without the fix the simulation test fails in 2 of 2 runs, on the first rename. How
+Drive itself takes the `null` was not checked.
+---
 
 ### B352 — An edit saved on another device just before an upload is replaced by it
 
