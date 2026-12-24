@@ -11,6 +11,11 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A new file renamed just as its upload finishes keeps its new name.** Its old name could come back in
+  the mount while Drive had the new one (B364).
+
 ## [4.4.4] — 2026-12-24
 
 Fixes for changes that meet an upload, another device's edit or a dropped connection at the wrong

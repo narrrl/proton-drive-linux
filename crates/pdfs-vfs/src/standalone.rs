@@ -723,13 +723,13 @@ mod tests {
     use std::collections::HashMap;
 
     use pdfs_core::lockrank::Rank;
-    use pdfs_drive::sim::fake_drive::{Entry, FakeDrive, Faults};
+    use pdfs_drive::sim::fake_drive::{Entry, FakeClient, FakeDrive, Faults};
 
     use super::*;
     use crate::files::Files;
     use crate::namespace::{Namespace, RenameFlags};
     use crate::tree::StateGuard;
-    use pdfs_store::db::OP_RENAME;
+    use pdfs_store::db::{OP_RENAME, PendingOp};
 
     struct Scratch(std::path::PathBuf);
 
@@ -743,6 +743,7 @@ mod tests {
     /// not started.
     struct Fixture {
         drive: Arc<FakeDrive>,
+        client: FakeClient,
         host: DriveHost,
         files: Files<DriveHost>,
         namespace: Namespace<DriveHost>,
@@ -787,7 +788,7 @@ mod tests {
         };
         let writes = WriteState::default();
         let host = DriveHost::new(
-            Arc::new(client),
+            Arc::new(client.clone()),
             rt.handle().clone(),
             tree.clone(),
             db.clone(),
@@ -805,6 +806,7 @@ mod tests {
             ),
             namespace: Namespace::new(tree.clone(), db.clone(), cache, writes, host.clone()),
             drive,
+            client,
             host,
             tree,
             db,
@@ -1047,5 +1049,70 @@ mod tests {
         });
         assert_eq!(queued_name().as_deref(), Some("b.txt"));
         assert_eq!(f.child(f.root, "b.txt"), ino);
+    }
+
+    /// A create landed and is being adopted while its file is renamed. The
+    /// adoption asked for a queued rename before there was one, and then for
+    /// the name in the tree, which waited for the rename and was the new one.
+    /// The rename landed while Drive answered with the old name, so nothing
+    /// showed that it had been made, and the old name was put back (B364).
+    #[test]
+    fn a_rename_made_as_a_create_is_adopted_keeps_its_name() {
+        let drive = FakeDrive::new();
+        let uid = drive.device().write("d", b"made");
+        let f = fixture("rename-as-adopted", drive);
+        let node = f
+            ._rt
+            .block_on(DriveApi::get_node(&f.client, &uid))
+            .unwrap()
+            .expect("the file exists");
+        let root = f.drive.root();
+        let answer = f.client.hold_answer_to_next_read(&uid);
+        std::thread::scope(|scope| {
+            let mut st = StateGuard::new(f.tree.lock(), &f.db);
+            let ino = st.intern(f.root, node);
+            st.children.entry(f.root).or_default().push(ino);
+            let adopting = scope.spawn(|| {
+                f.host
+                    .drain()
+                    .adopt_real_uid(&uid, &uid, |_| {})
+                    .map_err(|e| e.to_string())
+            });
+            // What it asks before it needs the tree, it has asked by now.
+            std::thread::sleep(Duration::from_millis(300));
+            // `Drain::queue_rename_authorized`, which queues the rename and
+            // moves the node under one guard.
+            let op = PendingOp {
+                id: 0,
+                kind: OP_RENAME.to_string(),
+                uid: uid.to_string(),
+                parent_uid: Some(root.to_string()),
+                name: Some("b.txt".to_string()),
+                blob_path: None,
+                meta_json: None,
+                created_at: 1,
+                attempts: 0,
+                last_error: None,
+                next_attempt_at: 0,
+            };
+            f.db.enqueue_op(&op).unwrap();
+            st.rename_in_place(ino, f.root, &root, "b.txt");
+            drop(st);
+            let deadline = std::time::Instant::now() + LANDS;
+            while !answer.reached() {
+                assert!(std::time::Instant::now() < deadline, "no read-back");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            // The rename lands before the answer does.
+            f.drive.device().rename("d", "b.txt");
+            for op in f.db.pending_ops().unwrap() {
+                f.db.delete_op(op.id).unwrap();
+            }
+            drop(answer);
+            adopting.join().unwrap().unwrap();
+            assert_eq!(f.child(f.root, "b.txt"), ino);
+        });
+        let row = f.db.node_by_uid(&uid.to_string()).unwrap().unwrap();
+        assert_eq!(row.name, "b.txt", "the name a listing would find");
     }
 }
