@@ -1,0 +1,21 @@
+name: Deny
+
+# Known vulnerabilities, licenses and sources of every dependency. Weekly too,
+# because an advisory can appear without a change here.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2

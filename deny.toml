@@ -1,0 +1,39 @@
+# cargo-deny: https://embarkstudios.github.io/cargo-deny/
+[graph]
+all-features = true
+
+[advisories]
+# Unmaintained crates count only when this workspace depends on them directly.
+unmaintained = "workspace"
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; no known vulnerability. rPGP's API uses it too" },
+]
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "bzip2-1.0.6",
+    "Unlicense",
+    "CC0-1.0",
+    "BSL-1.0",
+    "Apache-2.0 WITH LLVM-exception",
+    # The Mozilla root certificates in webpki-roots.
+    "CDLA-Permissive-2.0",
+    # Applies per file, and none of those files is changed here.
+    "MPL-2.0",
+]
+
+[bans]
+multiple-versions = "allow"
+# The crates here name each other by path and are never published.
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
