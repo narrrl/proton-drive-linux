@@ -1006,8 +1006,6 @@ Existing folders stay device backups. Older builds cannot open the upgraded data
 - **`proton-sdk` and `proton-drive-rs` 0.12.0.** Timestamps are converted where they enter
   from the SDK, and a photo keeps its own modification time now that it no longer follows the
   capture time. 0.12.0 fixes the photo duplicate check and failed-upload drafts below.
-  [The 0.11.0 review](SDK-0.11.0.md) and [the 0.12.0 review](SDK-0.12.0.md) list the new
-  features and breaking changes.
 
 - **The Google Photos import brings more of the export along** (B289).
   - Places from Google Photos are kept, so imported photos show up under **Places**.

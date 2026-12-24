@@ -19,6 +19,8 @@
 //! bytes of one revision from the caches or from Drive ([`reads`]); and a
 //! folder's listing from Drive, with exact file sizes ([`listings`]). What
 //! changed on Drive since a stored cursor comes as facts ([`changes`]).
+//! Drive's trash ([`trash`]) and a file's earlier versions ([`revisions`]) are
+//! services of the same kind, so a daemon without FUSE can offer them too.
 //!
 //! A second adapter, [`headless`], serves the same services by path with no
 //! kernel and no Drive. The scenarios in `conformance` (with the
@@ -39,6 +41,8 @@ pub mod nodes;
 pub mod open;
 pub mod pio;
 pub mod reads;
+pub mod revisions;
 pub mod standalone;
+pub mod trash;
 pub mod tree;
 pub mod writes;

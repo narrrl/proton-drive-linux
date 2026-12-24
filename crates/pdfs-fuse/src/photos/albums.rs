@@ -12,6 +12,7 @@
 //! than looked up in our own timeline, where a shared album's photos never
 //! appear.
 
+use pdfs_vfs::trash::listing_stale;
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
@@ -26,7 +27,7 @@ use tracing::warn;
 use super::Photos;
 use crate::{
     ALBUM_SYNCED_PREFIX, ALBUMS_SYNCED_MS, PHOTOS_AVAILABLE, TIMELINE_ENRICH_CHUNK, TIMELINE_TTL,
-    link, listing::listing_stale, now_ms, parse_uid,
+    link, now_ms, parse_uid,
 };
 
 impl Photos {

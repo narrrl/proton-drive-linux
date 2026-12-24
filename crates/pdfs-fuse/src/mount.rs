@@ -619,7 +619,7 @@ pub(crate) fn mount_with(
         drain: super::drain::DrainState::default(),
         pin_work: Arc::new(Mutex::new(Default::default())),
         sizes: super::sizes::SizeState::new(),
-        trash_jobs: super::trash::TrashState::new(),
+        trash_jobs: pdfs_vfs::trash::TrashState::default(),
         shared: super::shared::SharedState::new(),
         quota: super::quota::QuotaCache::new(),
         sharing,

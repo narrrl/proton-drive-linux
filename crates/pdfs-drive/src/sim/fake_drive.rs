@@ -62,7 +62,7 @@ use proton_drive_rs::proton_sdk::ids::{
 };
 use proton_drive_rs::{
     AvailableNameTarget, Device as Computer, DeviceType, DriveEvent, DriveEventScopeId, Node,
-    NodeKind, NodeMoveItem, RevisionState, Thumbnail, ThumbnailType,
+    NodeKind, NodeMoveItem, Revision, RevisionState, Thumbnail, ThumbnailType,
 };
 use sha1::{Digest as _, Sha1};
 
@@ -1846,6 +1846,95 @@ impl DriveApi for FakeClient {
             })
             .await?;
         writer.write_all(&content).map_err(io_error)
+    }
+
+    async fn enumerate_revisions(&self, file_uid: &NodeUid) -> Result<Vec<Revision>> {
+        self.request(false, |server| {
+            let remote = server
+                .current(file_uid)
+                .ok_or_else(|| api(ResponseCode::DoesNotExist, "file not found"))?;
+            let file = remote
+                .file
+                .as_ref()
+                .ok_or_else(|| api(ResponseCode::InvalidRequirements, "not a file"))?;
+            Ok(file
+                .revisions
+                .iter()
+                .rev()
+                .map(|(id, content)| Revision {
+                    file_uid: file_uid.clone(),
+                    revision_id: id.clone(),
+                    state: if *id == file.revision {
+                        RevisionState::Active
+                    } else {
+                        RevisionState::Superseded
+                    },
+                    creation_time: remote.modified,
+                    size_on_storage: content.len() as i64,
+                    claimed_size: Some(content.len() as i64),
+                    claimed_modification_time: None,
+                    claimed_sha1: None,
+                    signature_email: None,
+                    has_thumbnails: false,
+                })
+                .collect())
+        })
+        .await
+    }
+
+    /// As on Drive, a new revision with the old content, and the one that was
+    /// active stays in the history.
+    async fn restore_revision(&self, file_uid: &NodeUid, revision_id: &str) -> Result<()> {
+        self.request(true, |server| {
+            let mut remote = server
+                .current(file_uid)
+                .cloned()
+                .ok_or_else(|| api(ResponseCode::DoesNotExist, "file not found"))?;
+            let content = remote
+                .file
+                .as_ref()
+                .and_then(|file| file.revisions.iter().find(|(id, _)| id == revision_id))
+                .map(|(_, content)| content.clone())
+                .ok_or_else(|| api(ResponseCode::DoesNotExist, "revision not found"))?;
+            let revision = server.mint_revision();
+            let blocks = server.blocks_of(content.len() as u64);
+            let file = remote.file.as_mut().expect("it has a revision");
+            file.revisions.push((revision.clone(), content.clone()));
+            file.revision = revision;
+            file.content = content;
+            file.block_sizes = blocks;
+            remote.modified = now_secs();
+            server.put(file_uid, Some(remote));
+            Ok(())
+        })
+        .await
+    }
+
+    async fn delete_revision(&self, file_uid: &NodeUid, revision_id: &str) -> Result<()> {
+        self.request(true, |server| {
+            let mut remote = server
+                .current(file_uid)
+                .cloned()
+                .ok_or_else(|| api(ResponseCode::DoesNotExist, "file not found"))?;
+            let file = remote
+                .file
+                .as_mut()
+                .ok_or_else(|| api(ResponseCode::InvalidRequirements, "not a file"))?;
+            if file.revision == revision_id {
+                return Err(api(
+                    ResponseCode::InvalidRequirements,
+                    "the active revision cannot be deleted",
+                ));
+            }
+            let before = file.revisions.len();
+            file.revisions.retain(|(id, _)| id != revision_id);
+            if file.revisions.len() == before {
+                return Err(api(ResponseCode::DoesNotExist, "revision not found"));
+            }
+            server.put(file_uid, Some(remote));
+            Ok(())
+        })
+        .await
     }
 
     async fn rename_node(

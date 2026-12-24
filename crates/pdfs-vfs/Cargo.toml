@@ -19,6 +19,7 @@ pdfs-drive.workspace = true
 pdfs-store.workspace = true
 proton-drive-rs.workspace = true
 proton-media-rs.workspace = true
+futures.workspace = true
 libc.workspace = true
 parking_lot.workspace = true
 serde_json.workspace = true
