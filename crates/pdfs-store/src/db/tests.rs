@@ -81,6 +81,41 @@ fn a_write_waits_for_a_competing_writer() {
     drop(db);
     let _ = std::fs::remove_file(&path);
 }
+
+/// A transaction that reads before it writes waits for the lock as well. Begun
+/// as a reader, it was refused at once when it came to write: SQLite does not
+/// wait there. A new file's row was lost that way, and what was written to the
+/// file was refused (B368).
+#[test]
+fn a_transaction_that_reads_first_waits_for_a_competing_writer() {
+    use std::time::Duration;
+
+    let path = std::env::temp_dir().join(format!("pdfs-db-upgrade-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let db = Db::open(&path).unwrap();
+
+    let (held, holding) = std::sync::mpsc::channel();
+    let holder = {
+        let path = path.clone();
+        std::thread::spawn(move || {
+            let other = rusqlite::Connection::open(&path).unwrap();
+            other.execute_batch("BEGIN IMMEDIATE").unwrap();
+            held.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+            other.execute_batch("COMMIT").unwrap();
+        })
+    };
+    holding.recv().unwrap();
+
+    let node = file("file", "root", "new.txt", 3);
+    db.upsert_nodes(std::slice::from_ref(&node)).unwrap();
+
+    holder.join().unwrap();
+    assert!(db.node_by_uid(&node.uid.to_string()).unwrap().is_some());
+
+    drop(db);
+    let _ = std::fs::remove_file(&path);
+}
 use proton_drive_rs::proton_sdk::ids::{LinkId, VolumeId};
 
 fn uid(link: &str) -> NodeUid {

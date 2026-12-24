@@ -24,7 +24,7 @@
 //! and never name a submodule.
 
 use parking_lot::Mutex;
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 
 use pdfs_core::{Error, Result};
 use std::fs::File;
@@ -361,7 +361,7 @@ impl Db {
     /// Open the file, apply every PRAGMA, and migrate. Split out of
     /// [`open`](Self::open) so the corruption path can retry it verbatim.
     fn open_configured(path: &Path) -> Result<Connection> {
-        let conn = Connection::open(path)?;
+        let mut conn = Connection::open(path)?;
         // WAL: readers never block the single writer. NORMAL sync is the
         // standard durability/throughput tradeoff for WAL; the queue commits
         // that need more raise it to FULL for themselves (`Durable`).
@@ -386,6 +386,13 @@ impl Db {
         // (Bare SQLite does default to 0, which is where the belief that this
         // was unset came from. That default is not what we get.)
         conn.busy_timeout(BUSY_TIMEOUT)?;
+        // Take the write lock when a transaction begins. The timeout covers
+        // that, but not a transaction that has read and then comes to write:
+        // SQLite refuses it at once when the lock is taken. The daemon has one
+        // writer, but a read connection takes the lock for a moment as well,
+        // when it catches a commit half-way through the WAL index
+        // (`docs/BUGS.md` B368).
+        conn.set_transaction_behavior(TransactionBehavior::Immediate);
         // Page cache. The default is 2 MiB, against a schema whose hot table
         // stores a JSON blob per node — a listing of a few thousand files
         // evicts itself while it is being read.
