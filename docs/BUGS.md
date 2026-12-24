@@ -662,6 +662,10 @@ costs no request. When the file has changed, nothing is sent. The write is tried
 check then keeps it as a conflict copy. The simulated Drive now refuses a revision over one that is
 no longer the file's, also when it changed after the upload's own read.
 
+A small file goes to Drive in one request. When Drive does not take it that way, the SDK sends it in
+blocks. In proton-sdk 0.18.0 that second way read the file's revision again and replaced whatever it
+found. proton-sdk 0.18.1 checks the expected revision there too, and tests it in the SDK.
+
 **Not covered:** a write with no recorded base is sent as before.
 
 **Verified:** without the fix the simulation test fails in 3 of 3 runs, with the other device's edit
