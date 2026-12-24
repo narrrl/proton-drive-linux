@@ -22,8 +22,10 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use pdfs_core::control::ActivityKind;
+use pdfs_core::lifecycle::ServiceBoard;
 use pdfs_core::lockrank::Ranked;
 use pdfs_core::transfers::TransferRegistry;
+use pdfs_core::{CoreError, CoreResult};
 use pdfs_drive::{DriveApi, is_network_error};
 use pdfs_store::cache::ContentCache;
 use pdfs_store::db::{Db, OP_TRASH};
@@ -44,7 +46,9 @@ use crate::nodes::is_unrevised;
 use crate::open::{Intervals, WriteHandle};
 use crate::pio::FileExt as _;
 use crate::reads::{ReadState, Reads, ReadsHost};
-use crate::tree::{NodeError, State};
+use crate::revisions::{Revisions, RevisionsHost};
+use crate::trash::{Trash, TrashHost, TrashState};
+use crate::tree::{NodeError, State, StateGuard};
 use crate::writes::WriteState;
 
 /// How long a call the drain waits on may go without an answer.
@@ -133,6 +137,8 @@ struct Inner {
     drain: DrainState,
     transfers: Arc<TransferRegistry>,
     link: Link,
+    trash: TrashState,
+    jobs: ServiceBoard,
     stopping: AtomicBool,
     root: NodeUid,
 }
@@ -181,6 +187,8 @@ impl DriveHost {
             drain: DrainState::default(),
             transfers: TransferRegistry::new(),
             link,
+            trash: TrashState::default(),
+            jobs: ServiceBoard::default(),
             stopping: AtomicBool::new(false),
             root,
         }))
@@ -199,6 +207,28 @@ impl DriveHost {
             state: &self.0.drain,
             transfers: &self.0.transfers,
         }
+    }
+
+    /// Drive's trash, over this host.
+    pub fn trash(&self) -> Trash {
+        Trash::new(
+            self.0.drive.clone(),
+            self.0.rt.clone(),
+            self.0.db.clone(),
+            self.0.jobs.clone(),
+            self.0.writes.clone(),
+            self.0.trash.clone(),
+            Arc::new(self.clone()),
+        )
+    }
+
+    /// The versions of a file, over this host.
+    pub fn revisions(&self) -> Revisions {
+        Revisions::new(
+            self.0.drive.clone(),
+            self.0.rt.clone(),
+            Arc::new(self.clone()),
+        )
     }
 
     /// Say whether Drive can be reached. Offline, the drain claims nothing and
@@ -299,6 +329,61 @@ fn node_failure(error: NodeError) -> HostError {
     match error {
         NodeError::NotFound => HostError::NotFound,
         NodeError::NotWritable => HostError::Denied,
+    }
+}
+
+impl TrashHost for DriveHost {
+    fn invalidate_listings_of(&self, parents: &[NodeUid]) {
+        let mut st = StateGuard::new(self.0.tree.lock(), &self.0.db);
+        for parent in parents {
+            if let Some(&ino) = st.by_uid.get(parent) {
+                st.invalidate_listing(ino);
+            }
+        }
+    }
+
+    fn drop_local(&self, uids: &[NodeUid]) {
+        {
+            let mut st = StateGuard::new(self.0.tree.lock(), &self.0.db);
+            for uid in uids {
+                st.forget(uid);
+            }
+        }
+        for uid in uids {
+            self.0.cache.evict(uid);
+            self.0.read_state.evict(uid);
+        }
+    }
+
+    fn changed(&self) {}
+}
+
+impl RevisionsHost for DriveHost {
+    fn require_writable(&self, uid: &NodeUid, what: &str) -> CoreResult<()> {
+        self.require_uid(uid)
+            .map_err(|_| CoreError::denied(format!("{what}: not allowed")))
+    }
+
+    fn content_replaced(&self, uid: &NodeUid) {
+        // A restore may bring back the very revision an upload of ours
+        // replaced, which a listing would otherwise take for a late one
+        // (`docs/BUGS.md` B334).
+        self.0.writes.forget_sealed(uid);
+        self.0.cache.evict(uid);
+        self.0.read_state.evict(uid);
+        let mut st = StateGuard::new(self.0.tree.lock(), &self.0.db);
+        let parent = st
+            .by_uid
+            .get(uid)
+            .and_then(|ino| st.entries.get(ino))
+            .map(|entry| entry.parent);
+        if let Some(parent) = parent {
+            st.invalidate_listing(parent);
+        }
+    }
+
+    fn log_activity(&self, kind: ActivityKind, target: String, detail: String, ok: bool) {
+        DrainHost::log_activity(self, kind, target, detail, ok);
     }
 }
 
@@ -687,7 +772,6 @@ mod tests {
     use super::*;
     use crate::files::Files;
     use crate::namespace::{Namespace, RenameFlags};
-    use crate::tree::StateGuard;
     use pdfs_store::db::{OP_RENAME, PendingOp};
 
     struct Scratch(std::path::PathBuf);
@@ -1008,6 +1092,76 @@ mod tests {
         });
         assert_eq!(queued_name().as_deref(), Some("b.txt"));
         assert_eq!(f.child(f.root, "b.txt"), ino);
+    }
+
+    /// Deleted files are listed, come back where they were, and go for good.
+    #[test]
+    fn the_trash_is_listed_restored_and_emptied() {
+        let f = fixture("trash", FakeDrive::new());
+        f.write_new(f.root, "a.txt", b"one");
+        f.write_new(f.root, "b.txt", b"two");
+        let _workers = f.host.start_drain(2);
+        assert!(f.host.wait_drained(LANDS));
+        f.namespace.unlink(f.root, "a.txt").unwrap();
+        f.namespace.unlink(f.root, "b.txt").unwrap();
+        assert!(f.host.wait_drained(LANDS));
+
+        let trash = f.host.trash();
+        let mut listed = trash.list_trash().unwrap();
+        listed.sort_by(|a, b| a.name.cmp(&b.name));
+        let names: Vec<&str> = listed.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, ["a.txt", "b.txt"]);
+
+        assert_eq!(trash.restore(&[listed[0].uid.clone()]).unwrap(), 1);
+        assert_eq!(f.on_drive("a.txt"), file(b"one"));
+        assert_eq!(f.on_drive("b.txt"), None);
+        let left = trash.list_trash().unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(trash.empty_trash().unwrap(), 1);
+        assert!(trash.list_trash().unwrap().is_empty());
+        assert!(matches!(
+            trash.restore(&[]),
+            Err(error) if error.to_string().contains("no nodes given")
+        ));
+    }
+
+    /// An earlier version is saved beside the file, made current again and
+    /// deleted; the current one cannot be deleted.
+    #[test]
+    fn versions_are_listed_saved_restored_and_deleted() {
+        let drive = FakeDrive::new();
+        let uid = drive.device().write("a.txt", b"first");
+        drive.device().write("a.txt", b"second");
+        let f = fixture("versions", drive);
+        let node = f
+            ._rt
+            .block_on(DriveApi::enumerate_nodes(
+                &*f.host.0.drive,
+                std::slice::from_ref(&uid),
+            ))
+            .unwrap()
+            .remove(0);
+        StateGuard::new(f.tree.lock(), &f.db).intern(f.root, node);
+
+        let versions = f.host.revisions();
+        let listed = versions.list(&uid).unwrap();
+        assert_eq!(listed.len(), 2);
+        let (now, old) = match listed[0].is_active {
+            true => (&listed[0], &listed[1]),
+            false => (&listed[1], &listed[0]),
+        };
+        assert!(versions.delete(&uid, &now.id, "a.txt").is_err());
+
+        let copy = f._dir.0.join("old.txt");
+        assert_eq!(versions.save_as(&uid, &old.id, "a.txt", &copy).unwrap(), 5);
+        assert_eq!(std::fs::read(&copy).unwrap(), b"first");
+        assert!(versions.save_as(&uid, &old.id, "a.txt", &copy).is_err());
+
+        versions.restore(&uid, &old.id, "a.txt").unwrap();
+        assert_eq!(f.on_drive("a.txt"), file(b"first"));
+        assert_eq!(versions.list(&uid).unwrap().len(), 3);
+        versions.delete(&uid, &now.id, "a.txt").unwrap();
+        assert_eq!(versions.list(&uid).unwrap().len(), 2);
     }
 
     /// A create landed and is being adopted while its file is renamed. The

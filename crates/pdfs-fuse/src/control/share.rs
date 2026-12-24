@@ -3,7 +3,7 @@
 //!
 //! Most of them come in two forms, one naming the node by its path under the
 //! mount and one by its uid. Both are resolved to a uid here, once, and the
-//! [`Sharing`](crate::sharing::Sharing) service is only ever asked about a
+//! [`Sharing`](pdfs_vfs::sharing::Sharing) service is only ever asked about a
 //! resolved node.
 
 use std::path::Path;
@@ -14,8 +14,8 @@ use pdfs_core::control::{ActivityKind, Request as CtlRequest, Response as CtlRes
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 
 use super::route_read;
-use crate::sharing::StopSharingOutcome;
 use crate::{Core, parse_uid};
+use pdfs_vfs::sharing::StopSharingOutcome;
 
 /// The requests [`answer`] serves, as a pattern, so the control socket's
 /// match hands exactly these over and the compiler still checks that it covers

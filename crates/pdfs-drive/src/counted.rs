@@ -20,7 +20,7 @@ use proton_drive_rs::proton_sdk::error::Result;
 use proton_drive_rs::proton_sdk::ids::{DriveEventId, NodeUid, ShareId};
 use proton_drive_rs::{
     AvailableNameTarget, Device, DeviceType, DriveEvent, DriveEventScopeId, Node, NodeMoveItem,
-    Thumbnail, ThumbnailType, TrashedNode,
+    Revision, Thumbnail, ThumbnailType, TrashedNode,
 };
 
 use crate::{DriveApi, NodeOutcomes, OutcomeStream, RevisionRead, RevisionUpload, SealedUpload};
@@ -45,6 +45,9 @@ pub enum DriveCall {
     DownloadThumbnail,
     DownloadFile,
     DownloadRevision,
+    EnumerateRevisions,
+    RestoreRevision,
+    DeleteRevision,
     RenameNode,
     MoveNode,
     CopyNode,
@@ -63,7 +66,7 @@ pub enum DriveCall {
 }
 
 impl DriveCall {
-    pub const ALL: [DriveCall; 32] = [
+    pub const ALL: [DriveCall; 35] = [
         DriveCall::GetMyFilesFolder,
         DriveCall::ContextShareId,
         DriveCall::GetNode,
@@ -81,6 +84,9 @@ impl DriveCall {
         DriveCall::DownloadThumbnail,
         DriveCall::DownloadFile,
         DriveCall::DownloadRevision,
+        DriveCall::EnumerateRevisions,
+        DriveCall::RestoreRevision,
+        DriveCall::DeleteRevision,
         DriveCall::RenameNode,
         DriveCall::MoveNode,
         DriveCall::CopyNode,
@@ -118,6 +124,9 @@ impl DriveCall {
             DriveCall::DownloadThumbnail => "download_thumbnail",
             DriveCall::DownloadFile => "download_file_to",
             DriveCall::DownloadRevision => "download_revision_to",
+            DriveCall::EnumerateRevisions => "enumerate_revisions",
+            DriveCall::RestoreRevision => "restore_revision",
+            DriveCall::DeleteRevision => "delete_revision",
             DriveCall::RenameNode => "rename_node",
             DriveCall::MoveNode => "move_node",
             DriveCall::CopyNode => "copy_node",
@@ -328,7 +337,7 @@ impl DriveApi for Counted {
         thumbnails: Vec<Thumbnail>,
         last_modification_time: Option<i64>,
         aead: bool,
-    ) -> Result<NodeUid> {
+    ) -> Result<SealedUpload> {
         self.timed(
             DriveCall::UploadFileFrom,
             self.inner.upload_file_from_dyn(
@@ -456,6 +465,30 @@ impl DriveApi for Counted {
             DriveCall::DownloadRevision,
             self.inner
                 .download_revision_to_dyn(file_uid, revision_id, writer),
+        )
+        .await
+    }
+
+    async fn enumerate_revisions(&self, file_uid: &NodeUid) -> Result<Vec<Revision>> {
+        self.timed(
+            DriveCall::EnumerateRevisions,
+            self.inner.enumerate_revisions(file_uid),
+        )
+        .await
+    }
+
+    async fn restore_revision(&self, file_uid: &NodeUid, revision_id: &str) -> Result<()> {
+        self.timed(
+            DriveCall::RestoreRevision,
+            self.inner.restore_revision(file_uid, revision_id),
+        )
+        .await
+    }
+
+    async fn delete_revision(&self, file_uid: &NodeUid, revision_id: &str) -> Result<()> {
+        self.timed(
+            DriveCall::DeleteRevision,
+            self.inner.delete_revision(file_uid, revision_id),
         )
         .await
     }

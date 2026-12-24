@@ -3958,6 +3958,7 @@ dependencies = [
 name = "pdfs-vfs"
 version = "4.4.4"
 dependencies = [
+ "futures",
  "libc",
  "parking_lot 0.13.0",
  "pdfs-core",

@@ -17,11 +17,14 @@ Fixes for changes that meet an upload, another device's edit or a dropped connec
 moment: files and folders could read as empty, a deleted file could stay on Drive or come back, and
 an edit from another device could be replaced. It moves to proton-sdk 0.18.1.
 
-Nine of these fixes (B349, B350, B352 to B356, B360 and B364) are by André J
+Eleven of these fixes (B349, B350, B352 to B356, B360, B364, B366 and B367) are by André J
 ([@ajnadox](https://github.com/ajnadox)). Thank you.
 
 ### Fixed
 
+- **A file made just before the connection dropped keeps its size and can still be written.** It
+  could show a size about 500 bytes too large, and opening it for writing offline failed with an
+  input/output error (B367).
 - **A file made on another device is no longer missed when its folder is read at the wrong moment.** It
   stayed missing here until something else changed in the folder (B366).
 - **A new file renamed just as its upload finishes keeps its new name.** Its old name could come back in
@@ -1015,8 +1018,6 @@ Existing folders stay device backups. Older builds cannot open the upgraded data
 - **`proton-sdk` and `proton-drive-rs` 0.12.0.** Timestamps are converted where they enter
   from the SDK, and a photo keeps its own modification time now that it no longer follows the
   capture time. 0.12.0 fixes the photo duplicate check and failed-upload drafts below.
-  [The 0.11.0 review](SDK-0.11.0.md) and [the 0.12.0 review](SDK-0.12.0.md) list the new
-  features and breaking changes.
 
 - **The Google Photos import brings more of the export along** (B289).
   - Places from Google Photos are kept, so imported photos show up under **Places**.

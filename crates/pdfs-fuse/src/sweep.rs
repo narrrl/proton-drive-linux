@@ -332,7 +332,7 @@ impl Sweeper {
         if let Err(e) = self.db.delete_node(uid) {
             warn!(%uid, error = ?e, "conflict sweep: db delete after trash failed");
         }
-        super::trash::invalidate_trash(&self.db);
+        pdfs_vfs::trash::invalidate_trash(&self.db);
         self.state.conflict_notified.lock().remove(uid);
         self.host.log_activity(
             ActivityKind::Trash,

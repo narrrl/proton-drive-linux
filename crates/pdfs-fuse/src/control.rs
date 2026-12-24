@@ -74,7 +74,7 @@ fn album_change(
     let Some(album) = parse_uid(uid) else {
         return CtlResponse::error(CoreError::invalid(format!("bad album uid: {uid}")));
     };
-    let photos = match Core::parse_uids(photos) {
+    let photos = match pdfs_vfs::trash::parse_uids(photos) {
         Ok(photos) => photos,
         Err(e) => return CtlResponse::error(e),
     };
@@ -785,7 +785,8 @@ fn handle_control_conn(core: &Core, username: &str, mountpoint: &Path, stream: U
                 }
             }
         },
-        Ok(CtlRequest::TrashNodes { uids, files_only }) => match Core::parse_uids(&uids) {
+        Ok(CtlRequest::TrashNodes { uids, files_only }) => match pdfs_vfs::trash::parse_uids(&uids)
+        {
             Ok(parsed) => match core.trash_photos(&parsed, files_only) {
                 Ok((trashed, failed)) => CtlResponse::Trashed {
                     trashed,

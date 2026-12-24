@@ -494,7 +494,7 @@ impl Core {
     /// already cached, and nothing is downloaded here — the front-end pulls the
     /// thumbnails it actually paints via [`Photos::photo_thumbs`](crate::photos::Photos::photo_thumbs).
     pub(super) fn listing_stale(&self, key: &str, ttl: Duration) -> bool {
-        listing_stale(&self.db, key, ttl)
+        pdfs_vfs::trash::listing_stale(&self.db, key, ttl)
     }
 }
 
@@ -529,13 +529,4 @@ fn lists_a_landed_stand_in(db: &Db, nodes: &[Node]) -> bool {
     nodes.iter().any(|node| {
         is_local_uid(&node.uid) && matches!(db.node_by_uid(&node.uid.to_string()), Ok(None))
     })
-}
-
-/// Whether the listing stamped under `key` is older than `ttl`, or was never
-/// stamped.
-pub(crate) fn listing_stale(db: &Db, key: &str, ttl: Duration) -> bool {
-    match db.state_i64(key).ok().flatten() {
-        Some(ms) => now_ms().saturating_sub(ms) >= ttl.as_millis() as i64,
-        None => true,
-    }
 }

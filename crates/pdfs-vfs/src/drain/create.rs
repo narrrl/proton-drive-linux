@@ -8,7 +8,7 @@ use crate::drain::revision::placeholder_record;
 use pdfs_core::control::{ActivityKind, TransferDirection};
 use pdfs_core::timestamp::now_secs;
 use pdfs_core::transfers::CountingReader;
-use pdfs_drive::{media_type_for, node_revision_id, node_size, parse_uid};
+use pdfs_drive::{SealedUpload, media_type_for, node_revision_id, node_size, parse_uid};
 use pdfs_store::cache::{Baseline, StagedWrite};
 use pdfs_store::db::{
     CreateLanding, CreateRetired, OP_MKDIR, OP_RENAME, OP_REVISION, OP_TRASH, PendingOp,
@@ -25,6 +25,32 @@ use super::{
 use crate::open::PendingRevision;
 
 type DrainResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+/// The node a create made on Drive, or found there from an earlier attempt.
+pub struct CreatedNode {
+    uid: NodeUid,
+    /// The revision the upload sealed. `None` for a folder, and for a node
+    /// found by its name.
+    revision: Option<String>,
+}
+
+impl CreatedNode {
+    fn known_by_uid(uid: NodeUid) -> Self {
+        Self {
+            uid,
+            revision: None,
+        }
+    }
+}
+
+impl From<SealedUpload> for CreatedNode {
+    fn from(sealed: SealedUpload) -> Self {
+        Self {
+            uid: sealed.node_uid,
+            revision: Some(sealed.revision_id),
+        }
+    }
+}
 
 impl<H: DrainHost> Drain<'_, H> {
     /// Finish adopting the node `op` is for, if its create landed but could
@@ -141,7 +167,7 @@ impl<H: DrainHost> Drain<'_, H> {
                 home = was_in;
                 name = was_named;
                 blob_landed = holds_blob;
-                Ok(twin)
+                Ok(CreatedNode::known_by_uid(twin))
             }
             // Drive lists a new node a moment after it answers the create. A
             // retry soon after a lost answer found no node in the listing and
@@ -169,7 +195,7 @@ impl<H: DrainHost> Drain<'_, H> {
             && let Some((twin, holds_blob)) = self.adoptable_twin(op, &parent, &wanted)?
         {
             info!(%local, %twin, wanted, "the name is held by our own unanswered create; adopting it");
-            real = Ok(twin);
+            real = Ok(CreatedNode::known_by_uid(twin));
             blob_landed = holds_blob;
         }
         if real.as_ref().is_err_and(|e| is_already_exists(e.as_ref()))
@@ -225,7 +251,10 @@ impl<H: DrainHost> Drain<'_, H> {
                 );
             }
         }
-        let real = real?;
+        let CreatedNode {
+            uid: real,
+            revision,
+        } = real?;
         // Retiring the op makes the ops behind it due: a child created in a new
         // folder, a rename made while the create was on the wire. Drive answers
         // a create before it lists the node, and those ops sent before then
@@ -269,20 +298,18 @@ impl<H: DrainHost> Drain<'_, H> {
         // says. One that fails is finished before anything else is sent for
         // the node (`docs/BUGS.md` B143).
         if let Err(e) = self.adopt_real_uid(&local, &real, |node| {
-            if let (Some(blob), Some(meta)) = (uploaded, &landed)
-                && node_size(node) == meta.len
-                && keeps_landed_upload(self.cache.is_pinned(&real), meta.len, self.cache.budget())
-            {
-                let _ =
-                    self.cache
-                        .store_file(&real, node.modification_time, meta.len, Path::new(blob));
-            }
+            self.cache_landed(op, &real, node, landed.as_ref());
         }) {
             warn!(%local, %real, error = %e, "reading back a landed create failed; adopting it later");
             self.state
                 .unadopted
                 .lock()
                 .insert(real.clone(), local.clone());
+            if let Some(revision) = revision
+                && let Err(e) = self.adopt_as_sent(&local, &real, op, revision, landed.as_ref())
+            {
+                warn!(%real, error = %e, "keeping what a landed create sent failed");
+            }
         }
         // The feed will report this create back to us; the tree already has it
         // under its real uid, so that event is ours to ignore (`WriteState::note_echo`).
@@ -423,16 +450,14 @@ impl<H: DrainHost> Drain<'_, H> {
         op: &PendingOp,
         parent: &NodeUid,
         name: &str,
-    ) -> DrainResult<NodeUid> {
+    ) -> DrainResult<CreatedNode> {
         self.db
             .note_create_target(op.id, &parent.to_string(), name, now_millis())?;
         match op.kind == OP_MKDIR {
-            true => Ok(self.host.block_on_bounded(self.drive.create_folder(
-                parent,
-                name,
-                Some(now_secs()),
-            ))?),
-            false => self.upload_created_file(op, parent, name),
+            true => Ok(CreatedNode::known_by_uid(self.host.block_on_bounded(
+                self.drive.create_folder(parent, name, Some(now_secs())),
+            )?)),
+            false => Ok(self.upload_created_file(op, parent, name)?.into()),
         }
     }
 
@@ -443,13 +468,17 @@ impl<H: DrainHost> Drain<'_, H> {
         op: &PendingOp,
         parent: &NodeUid,
         name: &str,
-    ) -> DrainResult<NodeUid> {
+    ) -> DrainResult<SealedUpload> {
         let Some(blob) = op.blob_path.as_deref() else {
-            return Ok(self.host.block_on_bounded(self.drive.upload_file(
+            return Ok(self.host.block_on_bounded(self.drive.upload_file_from(
                 parent,
                 name,
                 media_type_for(name),
-                b"",
+                std::io::empty(),
+                0,
+                Vec::new(),
+                None,
+                false,
             ))?);
         };
         let meta: StagedWrite = serde_json::from_str(op.meta_json.as_deref().unwrap_or(""))?;
@@ -469,7 +498,7 @@ impl<H: DrainHost> Drain<'_, H> {
             .transfers
             .begin(name, op.uid.clone(), TransferDirection::Upload, meta.len);
         let reader = CountingReader::new(File::open(blob)?, &guard);
-        let uid = self.host.block_on_within(
+        let sealed = self.host.block_on_within(
             self.host.upload_limit(meta.len),
             self.drive.upload_file_from(
                 parent,
@@ -482,7 +511,7 @@ impl<H: DrainHost> Drain<'_, H> {
                 false,
             ),
         )?;
-        Ok(uid)
+        Ok(sealed)
     }
 
     /// Retire a landed create's op and move its queued state to the real uid,
@@ -569,6 +598,25 @@ impl<H: DrainHost> Drain<'_, H> {
         Ok(retired)
     }
 
+    /// Cache what a landed create uploaded under `real`, keyed as `node` has it.
+    /// `landed` is the upload, unless a newer write took its place.
+    fn cache_landed(
+        &self,
+        op: &PendingOp,
+        real: &NodeUid,
+        node: &Node,
+        landed: Option<&StagedWrite>,
+    ) {
+        if let (Some(blob), Some(meta)) = (op.blob_path.as_deref(), landed)
+            && node_size(node) == meta.len
+            && keeps_landed_upload(self.cache.is_pinned(real), meta.len, self.cache.budget())
+        {
+            let _ = self
+                .cache
+                .store_file(real, node.modification_time, meta.len, Path::new(blob));
+        }
+    }
+
     /// Cache a landed create's uploaded `blob` under `real`, keyed as the tree
     /// has the file.
     ///
@@ -643,7 +691,87 @@ impl<H: DrainHost> Drain<'_, H> {
         let real_key = real.to_string();
         let renaming = self.db.has_pending_op(&real_key, OP_RENAME)?;
         // Drive answers a create before it lists the new node.
-        let mut node = self.host.read_back(real)?;
+        let node = self.host.read_back(real)?;
+        self.adopt_landed_node(local, real, node, renaming, before, adopt)
+    }
+
+    /// Adopt a file whose create landed and could not be read back, as the
+    /// tree has it, at the `revision` the create sealed and the size it sent.
+    ///
+    /// Without its revision the file is one nobody uploaded. The next listing
+    /// gives it one, without a size ([`State::keep_revision_mtime`]), and
+    /// nothing said it was the content already here: the size was dropped, and
+    /// the file showed its ciphertext size and could not be opened for writing
+    /// until Drive was asked (`docs/BUGS.md` B367).
+    ///
+    /// Drive's own stamp is still to be read ([`Drain::finish_adoption`]).
+    fn adopt_as_sent(
+        &self,
+        local: &NodeUid,
+        real: &NodeUid,
+        op: &PendingOp,
+        revision: String,
+        landed: Option<&StagedWrite>,
+    ) -> DrainResult<()> {
+        let sent = match op.meta_json.as_deref() {
+            Some(json) if op.blob_path.is_some() => serde_json::from_str::<StagedWrite>(json)?.len,
+            _ => 0,
+        };
+        let (node, before) = {
+            let st = self.tree();
+            let entry = st.by_uid.get(real).and_then(|ino| st.entries.get(ino));
+            (entry.map(|e| e.node.clone()), placed_in(&st, real))
+        };
+        // Asked after the place is noted: a rename queues its op and moves the
+        // node under one lock, so one made in between shows in one of the two.
+        let renaming = self.db.has_pending_op(&real.to_string(), OP_RENAME)?;
+        let Some(mut node) = node else {
+            return Ok(());
+        };
+        let NodeKind::File {
+            active_revision_id,
+            claimed_size,
+            ..
+        } = &mut node.kind
+        else {
+            return Ok(());
+        };
+        // A listing taken meanwhile may have found another device's revision.
+        if active_revision_id
+            .as_ref()
+            .is_some_and(|id| *id != revision)
+        {
+            return Ok(());
+        }
+        *active_revision_id = Some(revision.clone());
+        *claimed_size = Some(sent as i64);
+        // A write released over the placeholder names its stamp and no
+        // revision. Its base is what the create sent ([`placeholder_base`]).
+        self.state.placeholders.lock().insert(
+            real.clone(),
+            Baseline {
+                mtime: node.modification_time,
+                size: sent,
+                hash: None,
+                revision_id: Some(revision),
+            },
+        );
+        self.adopt_landed_node(local, real, node, renaming, before, |node| {
+            self.cache_landed(op, real, node, landed);
+        })
+    }
+
+    /// [`Drain::adopt_real_uid`] with the landed `node` in hand.
+    fn adopt_landed_node(
+        &self,
+        local: &NodeUid,
+        real: &NodeUid,
+        mut node: Node,
+        renaming: bool,
+        before: Option<(String, Option<NodeUid>)>,
+        adopt: impl FnOnce(&Node),
+    ) -> DrainResult<()> {
+        let real_key = real.to_string();
         // Before open handles are rebased onto the node, so one released in
         // between finds what `adopt` keeps (`docs/BUGS.md` B123).
         adopt(&node);
