@@ -39,7 +39,8 @@ Seven of these fixes (B349, B350 and B352 to B356) are by André J
   the check after an upload with the version before, the next edit was kept as a conflict copy. New
   files are also no longer read once more in full on the pass after their upload (B354).
 - **Files get the right type on Drive.** A renamed file kept the type of its old name, and only a few
-  extensions had one at all, so videos and office documents were uploaded as unknown data (B353).
+  extensions had one at all, so videos and office documents were uploaded as unknown data (B353). This
+  also holds for a file renamed just as its upload finishes (B365).
 - **An edit saved on another device just before an upload is no longer replaced by it.** The edit made
   here is kept as a conflict copy instead (B352). This also holds when Drive does not take a small
   file in one request and it is sent in blocks (proton-sdk 0.18.1).
