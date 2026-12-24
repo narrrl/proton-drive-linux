@@ -13,16 +13,16 @@ use pdfs_core::control::{
     SharedItem, TransferDirection,
 };
 use pdfs_core::lockrank::Ranked;
+use pdfs_core::transfers::{CountingWriter, TransferRegistry};
 use pdfs_core::{CoreError, CoreResult};
+use pdfs_drive::{DriveApi, node_size, parse_uid};
 use pdfs_store::cache::ContentCache;
 use proton_drive_rs::proton_sdk::crypto::VerificationStatus;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 use proton_drive_rs::{MemberRole, Node, NodeKind, ProtonDriveClient};
 use tracing::{debug, warn};
 
-use super::drive::DriveApi;
-use super::transfers::{CountingWriter, TransferRegistry};
-use super::{State, node_size, parse_uid, public_link_info, role_from_str, role_to_str};
+use crate::tree::State;
 
 /// Sharing as a service of its own: what this account shares and with whom,
 /// its public links, what others share with it, and its saved links.
@@ -33,7 +33,7 @@ use super::{State, node_size, parse_uid, public_link_info, role_from_str, role_t
 /// handles it calls: the client, Drive, the content cache and the transfer
 /// list for opening a shared file, and a read of the tree for paths.
 #[derive(Clone)]
-pub(crate) struct Sharing {
+pub struct Sharing {
     client: ProtonDriveClient,
     drive: Arc<dyn DriveApi>,
     rt: tokio::runtime::Handle,
@@ -43,7 +43,7 @@ pub(crate) struct Sharing {
 }
 
 impl Sharing {
-    pub(crate) fn new(
+    pub fn new(
         client: ProtonDriveClient,
         drive: Arc<dyn DriveApi>,
         rt: tokio::runtime::Handle,
@@ -125,7 +125,7 @@ impl Sharing {
 
     /// Invite Proton and/or external emails to the node `uid` at `role`.
     /// Returns `(proton_invited, external_invited)`.
-    pub(crate) fn share_node(
+    pub fn share_node(
         &self,
         uid: &NodeUid,
         emails: &[String],
@@ -141,7 +141,7 @@ impl Sharing {
     }
 
     /// List the members, pending invitations and public link of the node `uid`.
-    pub(crate) fn list_share(
+    pub fn list_share(
         &self,
         uid: &NodeUid,
     ) -> CoreResult<(Vec<ShareEntry>, Option<PublicLinkInfo>)> {
@@ -194,7 +194,7 @@ impl Sharing {
 
     /// Change the role of a member or pending Proton invitation on the node at
     /// `uid`. External invitations have no role-update endpoint.
-    pub(crate) fn update_share_role(
+    pub fn update_share_role(
         &self,
         uid: &NodeUid,
         id: &str,
@@ -235,7 +235,7 @@ impl Sharing {
 
     /// Remove a member, pending Proton invite, or external invite from the node
     /// at `uid`.
-    pub(crate) fn remove_share_entry(
+    pub fn remove_share_entry(
         &self,
         uid: &NodeUid,
         id: &str,
@@ -282,7 +282,7 @@ impl Sharing {
     }
 
     /// Create a public link on the node `uid`, returning its info (with URL).
-    pub(crate) fn create_public_link(
+    pub fn create_public_link(
         &self,
         uid: &NodeUid,
         role: &str,
@@ -301,7 +301,7 @@ impl Sharing {
     ///
     /// The SDK sets all three options on every update, so each `Keep` is
     /// filled in from the link as it stands.
-    pub(crate) fn update_public_link(
+    pub fn update_public_link(
         &self,
         uid: &NodeUid,
         id: &str,
@@ -356,7 +356,7 @@ impl Sharing {
     }
 
     /// Remove the public link `id` from the node `uid`.
-    pub(crate) fn remove_public_link(&self, uid: &NodeUid, id: &str) -> CoreResult<()> {
+    pub fn remove_public_link(&self, uid: &NodeUid, id: &str) -> CoreResult<()> {
         let link = self
             .rt
             .block_on(self.client.get_public_link(uid))
@@ -375,7 +375,7 @@ impl Sharing {
     ///
     /// If the share cannot be deleted, each entry is removed on its own, so the
     /// public link still comes down.
-    pub(crate) fn stop_sharing(&self, uid: &NodeUid) -> CoreResult<StopSharingOutcome> {
+    pub fn stop_sharing(&self, uid: &NodeUid) -> CoreResult<StopSharingOutcome> {
         match self.rt.block_on(self.client.unshare_node(uid)) {
             Ok(()) => return Ok(StopSharingOutcome::default()),
             Err(error) => {
@@ -437,7 +437,7 @@ impl Sharing {
     // ---- shared with me ---------------------------------------------------
 
     /// List nodes shared with me that I have accepted.
-    pub(crate) fn list_shared_with_me(&self) -> CoreResult<Vec<DirEntry>> {
+    pub fn list_shared_with_me(&self) -> CoreResult<Vec<DirEntry>> {
         let uids = self
             .rt
             .block_on(self.client.enumerate_shared_with_me_node_uids())
@@ -460,7 +460,7 @@ impl Sharing {
     /// A shared subtree has no path in this account's mount — the FUSE tree only
     /// spans my own volume — so browsing into one is uid-addressed the whole way
     /// down, each listing handing the front-end the uids it descends with next.
-    pub(crate) fn list_shared_folder(&self, uid: &str) -> CoreResult<Vec<DirEntry>> {
+    pub fn list_shared_folder(&self, uid: &str) -> CoreResult<Vec<DirEntry>> {
         let uid =
             parse_uid(uid).ok_or_else(|| CoreError::invalid(format!("invalid uid: {uid}")))?;
         let child_uids = self
@@ -488,7 +488,7 @@ impl Sharing {
     /// through the inode tree, which does not cover other people's volumes.
     ///
     /// [`Core::open_file`]: super::Core::open_file
-    pub(crate) fn open_shared_file(&self, uid: &str) -> CoreResult<std::path::PathBuf> {
+    pub fn open_shared_file(&self, uid: &str) -> CoreResult<std::path::PathBuf> {
         let uid =
             parse_uid(uid).ok_or_else(|| CoreError::invalid(format!("invalid uid: {uid}")))?;
         let node = self
@@ -522,7 +522,7 @@ impl Sharing {
     }
 
     /// Leave a shared node by its uid.
-    pub(crate) fn leave_shared(&self, uid: &str) -> CoreResult<()> {
+    pub fn leave_shared(&self, uid: &str) -> CoreResult<()> {
         let uid =
             parse_uid(uid).ok_or_else(|| CoreError::invalid(format!("invalid uid: {uid}")))?;
         self.rt
@@ -533,7 +533,7 @@ impl Sharing {
     // ---- incoming invitations ---------------------------------------------
 
     /// List invitations addressed to me, pending accept or reject.
-    pub(crate) fn list_invitations(&self) -> CoreResult<Vec<InvitationInfo>> {
+    pub fn list_invitations(&self) -> CoreResult<Vec<InvitationInfo>> {
         let invitations = self
             .rt
             .block_on(self.client.list_incoming_invitations())
@@ -550,14 +550,14 @@ impl Sharing {
     }
 
     /// Accept an invitation addressed to me by its id.
-    pub(crate) fn accept_invitation(&self, id: &str) -> CoreResult<()> {
+    pub fn accept_invitation(&self, id: &str) -> CoreResult<()> {
         self.rt
             .block_on(self.client.accept_invitation(id))
             .map_err(|e| CoreError::from_api(&e, "accept invitation"))
     }
 
     /// Reject an invitation addressed to me by its id.
-    pub(crate) fn reject_invitation(&self, id: &str) -> CoreResult<()> {
+    pub fn reject_invitation(&self, id: &str) -> CoreResult<()> {
         self.rt
             .block_on(self.client.reject_invitation(id))
             .map_err(|e| CoreError::from_api(&e, "reject invitation"))
@@ -566,7 +566,7 @@ impl Sharing {
     // ---- bookmarks --------------------------------------------------------
 
     /// List public links saved to my account.
-    pub(crate) fn list_bookmarks(&self) -> CoreResult<Vec<BookmarkInfo>> {
+    pub fn list_bookmarks(&self) -> CoreResult<Vec<BookmarkInfo>> {
         let bookmarks = self
             .rt
             .block_on(self.client.list_bookmarks())
@@ -583,14 +583,14 @@ impl Sharing {
     }
 
     /// Save a public link (optionally password-protected) as a bookmark.
-    pub(crate) fn create_bookmark(&self, url: &str, password: Option<&str>) -> CoreResult<()> {
+    pub fn create_bookmark(&self, url: &str, password: Option<&str>) -> CoreResult<()> {
         self.rt
             .block_on(self.client.create_bookmark(url, password))
             .map_err(|e| CoreError::from_api(&e, "create bookmark"))
     }
 
     /// Remove a saved bookmark by its token.
-    pub(crate) fn delete_bookmark(&self, token: &str) -> CoreResult<()> {
+    pub fn delete_bookmark(&self, token: &str) -> CoreResult<()> {
         self.rt
             .block_on(self.client.delete_bookmark(token))
             .map_err(|e| CoreError::from_api(&e, "delete bookmark"))
@@ -609,7 +609,7 @@ impl Sharing {
     /// cannot delete a share, and Drive keeps listing it until its backend gets
     /// round to removing it, minutes later. A share whose details could not all
     /// be read stays listed, so a failed lookup never hides a live share.
-    pub(crate) fn list_shared_by_me(&self) -> CoreResult<Vec<SharedItem>> {
+    pub fn list_shared_by_me(&self) -> CoreResult<Vec<SharedItem>> {
         let uids = self
             .rt
             .block_on(self.client.enumerate_shared_by_me_node_uids())
@@ -664,7 +664,7 @@ impl Sharing {
     /// Whether Drive lists `uid` among the nodes this account shared. That list
     /// is the account's own word that the node is its share, so it stands in
     /// for the residency proof a node never browsed to cannot give.
-    pub(crate) fn shared_by_me(&self, uid: &NodeUid) -> CoreResult<bool> {
+    pub fn shared_by_me(&self, uid: &NodeUid) -> CoreResult<bool> {
         let uids = self
             .rt
             .block_on(self.client.enumerate_shared_by_me_node_uids())
@@ -686,11 +686,11 @@ impl Sharing {
 
 /// What [`Sharing::stop_sharing`] managed to remove.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct StopSharingOutcome {
+pub struct StopSharingOutcome {
     /// Entries removed (the link, invitations and members alike).
-    pub(crate) removed: usize,
+    pub removed: usize,
     /// What could not be removed, by email (or "the public link"), with why.
-    pub(crate) failed: Vec<(String, String)>,
+    pub failed: Vec<(String, String)>,
 }
 
 impl StopSharingOutcome {
@@ -703,7 +703,7 @@ impl StopSharingOutcome {
 
     /// The reply for the control socket: a sentence for a full success, an
     /// error naming what is left otherwise.
-    pub(crate) fn into_result(self) -> Result<String, String> {
+    pub fn into_result(self) -> Result<String, String> {
         if self.failed.is_empty() {
             return Ok(match self.removed {
                 0 => "it was not shared".to_string(),
@@ -728,7 +728,7 @@ impl StopSharingOutcome {
 /// Walk the tree from `uid` up to the root it sits under, building the path.
 /// `None` if the node has never been interned, or if the chain breaks partway —
 /// a broken chain is a missing path, never a partial one.
-fn walk_to_root(st: &super::State, uid: &NodeUid) -> Option<String> {
+fn walk_to_root(st: &State, uid: &NodeUid) -> Option<String> {
     let mut ino = *st.by_uid.get(uid)?;
     let mut parts = Vec::new();
     while !st.roots.contains(&ino) {
@@ -742,6 +742,39 @@ fn walk_to_root(st: &super::State, uid: &NodeUid) -> Option<String> {
     }
     parts.reverse();
     Some(parts.join("/"))
+}
+
+/// Map a [`MemberRole`] to its wire string.
+fn role_to_str(role: MemberRole) -> &'static str {
+    match role {
+        MemberRole::Viewer => "viewer",
+        MemberRole::Editor => "editor",
+        MemberRole::Admin => "admin",
+        MemberRole::Inherited => "inherited",
+    }
+}
+
+/// Parse a wire role string into a [`MemberRole`]. "inherited" is read-only and
+/// rejected here, since it cannot be sent when inviting or updating.
+fn role_from_str(role: &str) -> CoreResult<MemberRole> {
+    match role.to_lowercase().as_str() {
+        "viewer" => Ok(MemberRole::Viewer),
+        "editor" => Ok(MemberRole::Editor),
+        "admin" => Ok(MemberRole::Admin),
+        other => Err(CoreError::invalid(format!("invalid role: {other}"))),
+    }
+}
+
+/// Convert an SDK [`PublicLink`](proton_drive_rs::PublicLink) into the wire form.
+fn public_link_info(link: proton_drive_rs::PublicLink) -> PublicLinkInfo {
+    PublicLinkInfo {
+        id: link.public_link_id,
+        url: link.url,
+        role: role_to_str(link.role).to_string(),
+        expires: link.expiration_time,
+        has_password: link.has_custom_password,
+        created: link.creation_time,
+    }
 }
 
 #[cfg(test)]

@@ -57,12 +57,10 @@ use futures::StreamExt as _;
 use pdfs_core::batch;
 use pdfs_core::config::{AppDirs, SweepMode};
 use pdfs_core::control::{
-    ActivityEntry, ActivityKind, DirEntry, ErrorKind, LocalHit, PhotoKind, PublicLinkInfo,
-    SearchFilters, SearchHit, SearchSource, SyncFolderInfo, SyncIssue, SyncProgress, Topic,
-    TransferDirection,
+    ActivityEntry, ActivityKind, DirEntry, ErrorKind, PhotoKind, SyncFolderInfo, SyncIssue,
+    SyncProgress, Topic, TransferDirection,
 };
 use pdfs_core::localindex;
-use pdfs_core::search::relevance_score;
 use pdfs_core::syncignore::is_transient_name;
 use pdfs_core::{Access, CoreError, CoreResult, access_for, perm_bits};
 use pdfs_store::cache::{BLOCK_SIZE, ContentCache, StagedWrite};
@@ -76,7 +74,7 @@ use proton_drive_rs::proton_sdk::error::ProtonError;
 use proton_drive_rs::proton_sdk::ids::LinkId;
 use proton_drive_rs::proton_sdk::ids::{DriveEventId, NodeUid, ShareId, VolumeId};
 use proton_drive_rs::{
-    AvailableNameTarget, DriveEvent, DriveEventScopeId, MemberRole, Node, NodeKind, NodeMoveItem,
+    AvailableNameTarget, DriveEvent, DriveEventScopeId, Node, NodeKind, NodeMoveItem,
     ProtonDriveClient, ProtonPhotosClient, SharedWithMeItem, ThumbnailType, TrashedNode,
 };
 
@@ -129,7 +127,6 @@ mod revisions;
 mod search;
 mod services;
 mod shared;
-mod sharing;
 mod sizes;
 mod sleep;
 mod trash;
@@ -614,32 +611,6 @@ struct VirtualRootPlan {
     visible: bool,
 }
 
-/// The sync folders a search hit can be opened through, as
-/// (Drive-relative root path, local directory) pairs.
-///
-/// Built once per search by [`Core::search_roots`]; resolving a hit against it
-/// is string arithmetic over the paths the index already carries, with no
-/// further queries.
-struct SearchRoots {
-    roots: Vec<(String, PathBuf)>,
-}
-
-impl SearchRoots {
-    /// The absolute local path for a hit at Drive-relative `path`, through the
-    /// most specific root covering it. A node can sit below several configured
-    /// roots, so the one leaving the shortest descendant path wins.
-    fn resolve(&self, path: &str) -> Option<String> {
-        self.roots
-            .iter()
-            .filter_map(|(root, local)| {
-                let relative = relative_to(root, path)?;
-                Some((relative.split('/').count(), local.join(relative)))
-            })
-            .min_by_key(|(depth, _)| *depth)
-            .map(|(_, path)| path.to_string_lossy().into_owned())
-    }
-}
-
 /// Negative thumbnail knowledge has two different authorities. A remote miss
 /// only says Proton has no thumbnail to download; it must never suppress local
 /// generation. A local miss says this exact file revision was successfully
@@ -677,19 +648,6 @@ impl ThumbnailMissCaches {
         }
         map.insert(key, tag);
     }
-}
-
-/// `path` expressed relative to `root`, or `None` if it is not below it. The
-/// root itself resolves to the empty path; an empty root is the mount itself
-/// and covers everything.
-fn relative_to<'a>(root: &str, path: &'a str) -> Option<&'a str> {
-    if root.is_empty() {
-        return Some(path);
-    }
-    if path == root {
-        return Some("");
-    }
-    path.strip_prefix(root)?.strip_prefix('/')
 }
 
 #[derive(Clone)]
@@ -770,8 +728,8 @@ struct Core {
     /// of it is running.
     quota: quota::QuotaCache,
     /// Sharing, public links, invitations and bookmarks. See
-    /// [`sharing::Sharing`].
-    sharing: sharing::Sharing,
+    /// [`pdfs_vfs::sharing::Sharing`].
+    sharing: pdfs_vfs::sharing::Sharing,
     /// Database maintenance that has been moved off the request thread.
     ///
     /// `VACUUM` and a deep `integrity_check` both hold the single connection for
@@ -1669,45 +1627,12 @@ fn resolve_anywhere_with(
     )))
 }
 
-/// Map a [`MemberRole`] to its wire string.
-fn role_to_str(role: MemberRole) -> &'static str {
-    match role {
-        MemberRole::Viewer => "viewer",
-        MemberRole::Editor => "editor",
-        MemberRole::Admin => "admin",
-        MemberRole::Inherited => "inherited",
-    }
-}
-
-/// Parse a wire role string into a [`MemberRole`]. "inherited" is read-only and
-/// rejected here, since it cannot be sent when inviting or updating.
-fn role_from_str(role: &str) -> CoreResult<MemberRole> {
-    match role.to_lowercase().as_str() {
-        "viewer" => Ok(MemberRole::Viewer),
-        "editor" => Ok(MemberRole::Editor),
-        "admin" => Ok(MemberRole::Admin),
-        other => Err(CoreError::invalid(format!("invalid role: {other}"))),
-    }
-}
-
 /// Map a device type to a display string.
 fn device_type_str(t: proton_drive_rs::DeviceType) -> &'static str {
     match t {
         proton_drive_rs::DeviceType::Windows => "Windows",
         proton_drive_rs::DeviceType::MacOs => "MacOs",
         proton_drive_rs::DeviceType::Linux => "Linux",
-    }
-}
-
-/// Convert an SDK [`PublicLink`](proton_drive_rs::PublicLink) into the wire form.
-fn public_link_info(link: proton_drive_rs::PublicLink) -> PublicLinkInfo {
-    PublicLinkInfo {
-        id: link.public_link_id,
-        url: link.url,
-        role: role_to_str(link.role).to_string(),
-        expires: link.expiration_time,
-        has_password: link.has_custom_password,
-        created: link.creation_time,
     }
 }
 
@@ -4120,74 +4045,5 @@ mod thumbnail_miss_tests {
             misses.remember_local((uid, ThumbnailType::Thumbnail.as_i32()), 42);
         }
         assert_eq!(misses.local.len(), 1);
-    }
-}
-
-#[cfg(test)]
-mod search_root_tests {
-    use super::*;
-
-    fn roots(pairs: &[(&str, &str)]) -> SearchRoots {
-        SearchRoots {
-            roots: pairs
-                .iter()
-                .map(|(root, local)| ((*root).to_string(), PathBuf::from(local)))
-                .collect(),
-        }
-    }
-
-    #[test]
-    fn a_hit_below_a_root_resolves_through_it() {
-        let roots = roots(&[("Videos/Anime", "/home/u/anime")]);
-        assert_eq!(
-            roots.resolve("Videos/Anime/s01/e01.mkv").as_deref(),
-            Some("/home/u/anime/s01/e01.mkv")
-        );
-    }
-
-    #[test]
-    fn a_hit_outside_every_root_resolves_nowhere() {
-        let roots = roots(&[("Videos/Anime", "/home/u/anime")]);
-        assert_eq!(roots.resolve("Documents/tax.pdf"), None);
-    }
-
-    #[test]
-    fn a_sibling_sharing_a_name_prefix_is_not_below_the_root() {
-        // `Videos/Anime2` starts with `Videos/Anime` as a string and is a
-        // different folder; only a `/` boundary makes it a descendant.
-        let roots = roots(&[("Videos/Anime", "/home/u/anime")]);
-        assert_eq!(roots.resolve("Videos/Anime2/e01.mkv"), None);
-    }
-
-    #[test]
-    fn the_most_specific_root_wins() {
-        let roots = roots(&[
-            ("Videos", "/home/u/videos"),
-            ("Videos/Anime", "/home/u/anime"),
-        ]);
-        assert_eq!(
-            roots.resolve("Videos/Anime/e01.mkv").as_deref(),
-            Some("/home/u/anime/e01.mkv"),
-            "the root leaving the shortest descendant path is the one the user \
-             configured for this content"
-        );
-    }
-
-    #[test]
-    fn a_root_covering_the_whole_drive_resolves_everything() {
-        let roots = roots(&[("", "/home/u/drive")]);
-        assert_eq!(
-            roots.resolve("Documents/tax.pdf").as_deref(),
-            Some("/home/u/drive/Documents/tax.pdf")
-        );
-    }
-
-    #[test]
-    fn the_root_folder_itself_resolves_to_its_local_directory() {
-        let roots = roots(&[("Videos/Anime", "/home/u/anime")]);
-        assert_eq!(
-            roots.resolve("Videos/Anime").as_deref(),
-            Some("/home/u/anime/")
-        );
     }
 }

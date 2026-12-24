@@ -582,7 +582,7 @@ pub(crate) fn mount_with(
         Rank::State,
         State::new(db.clone(), share_access),
     ));
-    let sharing = super::sharing::Sharing::new(
+    let sharing = pdfs_vfs::sharing::Sharing::new(
         client.clone(),
         drive.clone(),
         rt.clone(),

@@ -22,6 +22,7 @@
 
 use super::*;
 use pdfs_core::control::{ConflictInfo, ConflictKeep};
+use pdfs_vfs::search::SearchRoots;
 use sweep::{CONFLICT_MARKER, conflict_base_name};
 
 impl Core {
