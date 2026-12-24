@@ -301,7 +301,6 @@ a live account since.
 | [B122](#b122--a-rename-across-folders-fails-with-eio-when-the-source-folder-holds-the-new-name) | A rename across folders fails with `EIO` when the source folder holds the new name |
 | [B121](#b121--a-move-right-after-a-rename-fails-with-eio-and-a-rename-across-folders-takes-seconds) | A move right after a rename fails with `EIO`, and a rename across folders takes seconds |
 | [B120](#b120--a-file-queued-in-a-folder-that-has-just-landed-is-put-off-by-five-seconds) | A file queued in a folder that has just landed is put off by five seconds |
-| [B119](#b119--reading-a-file-just-written-through-the-mount-needs-the-network) | Reading a file just written through the mount needs the network |
 | [B118](#b118--creating-a-file-or-folder-through-the-mount-can-fail-with-enoent-although-it-was-made) | Creating a file or folder through the mount can fail with `ENOENT` although it was made |
 | [B112](#b112--folders-shared-by-the-same-person-disappear-from-shared-with-me) | Folders shared by the same person disappear from Shared with me |
 | [B111](#b111--renaming-a-file-back-right-after-renaming-it-fails-with-eio) | Renaming a file back right after renaming it fails with EIO |
@@ -365,6 +364,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B357](#b357--a-new-file-that-is-written-slowly-is-uploaded-twice) | A new file that is written slowly is uploaded twice |
 | [B328](#b328--a-file-in-a-freshly-listed-large-folder-read-back-with-zeros-after-its-end) | A file in a freshly listed large folder read back with zeros after its end |
 | [B327](#b327--listing-a-shared-folder-after-its-owner-renamed-something-in-it-panicked) | Listing a shared folder after its owner renamed something in it panicked |
 | [B309](#b309--a-file-renamed-while-its-create-was-read-back-went-back-to-its-old-name) | A file renamed while its create was read back went back to its old name |
@@ -398,6 +398,7 @@ a live account since.
 | [B127](#b127--a-file-created-offline-lands-twice-when-the-answer-to-its-upload-is-lost) | A file created offline lands twice when the answer to its upload is lost |
 | [B126](#b126--a-file-created-offline-under-a-name-an-offline-rename-freed-lands-as-a-conflict-copy) | A file created offline under a name an offline rename freed lands as a conflict copy |
 | [B125](#b125--a-folder-made-offline-fails-with-eio-once-its-listing-is-invalidated) | A folder made offline fails with `EIO` once its listing is invalidated |
+| [B119](#b119--reading-a-file-just-written-through-the-mount-needs-the-network) | Reading a file just written through the mount needs the network |
 | [B117](#b117--an-upload-queued-for-a-file-pdfs-move-moved-is-listed-by-its-raw-id-and-put-off-once) | An upload queued for a file `pdfs move` moved is listed by its raw id and put off once |
 | [B116](#b116--trashing-a-folder-keeps-the-queued-creates-in-its-subfolders) | Trashing a folder keeps the queued creates in its subfolders |
 | [B115](#b115--pdfs-ls-shows-a-files-encrypted-size) | `pdfs ls` shows a file's encrypted size |
@@ -460,6 +461,30 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B357 — A new file that is written slowly is uploaded twice
+
+**Status:** Fixed
+**Found:** 2026-12-24, by the acceptance case "perf: 50 small files" on 4.4.4: 346 and 319 calls to
+Drive against a budget of 240. 4.4.3 does it too.
+**Where:** `Drain::queue_local_node_authorized` in `crates/pdfs-vfs/src/drain/enqueue.rs`.
+
+**Repro:** `sim::daemon::tests::a_new_file_still_being_written_is_sent_once`.
+
+**Cause.** The bytes of a new file ride on its create, which is why queueing the create does not wake
+the drain. It was due at once all the same. A worker that was busy with other files took it as soon as
+it was free, while the program still wrote the file. Drive got the file empty, and then its bytes as a
+second revision. Nothing was lost, but each such file took nearly twice the requests, and Drive kept
+an empty first version of it. With slow local writes this happened to 46 of 50 files.
+
+**Fix.** The create of a new file is due five seconds after it is queued (`CREATE_OPEN_GRACE`). Closing
+the file makes it due at once, with bytes (`Db::attach_blob_to_create`) or without
+(`Db::create_due_now`). A file that stays open for longer is still made on Drive before it is closed.
+
+**Verified:** the simulation test keeps a file open while a worker is busy. Without the grace Drive has
+the empty file; with it, the file is made once, with its bytes. On 2026-12-24 the acceptance case passed
+in all five places it ran in, in a full run on two accounts.
+---
 
 ### B356 — A request for a new file fails as its create lands
 
@@ -7260,8 +7285,7 @@ offline catches this race, and B117, if either comes back.
 
 ### B119 — Reading a file just written through the mount needs the network
 
-**Status:** Fixed (unverified since the second fix below; "regression B119" passed on one account
-run of 2026-10-03 and failed on the next).
+**Status:** Fixed.
 **Found:** 2026-10-02, by the account run on flaky Wi-Fi, which crashed at its very end. The
 run's last step reads back a file it wrote to compare digests. The Wi-Fi had dropped, the read
 waited for `open_revision` for 120 seconds and then failed with `EIO`, and the suite stopped with
@@ -7297,10 +7321,29 @@ queue before the count, so it always sees the upload in one of them. The op stil
 op restored after a crash would re-send a revision this daemon has not yet recorded as its own,
 and `revision_conflict` would keep it as a conflict copy.
 
-**Test:** the drain tests `a_landed_upload_stays_cached_unless_it_would_crowd_the_cache_out` and
+**Found again** on 2026-12-24, by "regression B119" in one of six account runs of 4.4.4. It then
+passed 12 of 12 times when run without the rest of the suite.
+
+**Cause, third part.** A listing of the folder that is on the wire while a create lands adds the files
+that left the queue meanwhile (B166), as their rows have them. Until the tree has Drive's answer, the
+row has the time the file was made here and no revision. The landing then put Drive's time into the
+tree and stamped the cached bytes with it, and the listing put the older row back over it. The bytes
+no longer matched the tree, so the file counted as not cached and was downloaded again. Only a file
+whose two times differ by a second or more shows it.
+
+**Fix, third part.** `State::keep_revision_mtime` keeps what the tree has of a file at a revision when
+a node read without one arrives for it: a file does not lose its active revision, so that node is
+older.
+
+**Test:** the simulation test `a_listing_taken_while_a_create_lands_keeps_the_file_cached` (failed
+before the third fix), the drain tests
+`a_landed_upload_stays_cached_unless_it_would_crowd_the_cache_out` and
 `a_landing_upload_counts_until_its_guard_goes`, `a_landed_upload_stays_pending_until_its_bytes_are_cached`
 in `lib.rs`, and the acceptance case "regression B119", which writes two files, waits for the
 queue and expects `pdfs ls` to list both as cached.
+
+**Verified:** on 2026-12-24 "regression B119" passed in all five places it ran in, in a full acceptance run
+on two accounts with the third fix.
 
 ---
 

@@ -13,6 +13,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A file just uploaded is no longer downloaded again to open it.** This happened when its folder was
+  read again while the upload finished, and without a connection the file did not open (B119).
+- **A new file that is written slowly is uploaded once.** It was sent empty first and again with its
+  contents, which took nearly twice the requests (B357).
 - **A new file can be kept offline, shared or moved as soon as it is uploaded.** For a moment after the
   upload, such a request could fail with "file not found" (B356).
 - **A new file deleted at once stays deleted.** Deleted in the moment after its upload, it could come

@@ -147,16 +147,17 @@ impl Budgets {
         let mut over = Vec::new();
         let calls = metrics.get("drive_calls").and_then(Value::as_object);
         for (call, limit) in &budget.max_calls {
-            let made = if call == "*" {
-                metrics
-                    .get("drive_call_total")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0)
-            } else {
+            let total = |key: &str| metrics.get(key).and_then(Value::as_u64).unwrap_or(0);
+            let of_kind = |key: &str| {
                 calls
                     .and_then(|c| c.get(call))
-                    .and_then(|c| c["count"].as_u64())
+                    .and_then(|c| c[key].as_u64())
                     .unwrap_or(0)
+            };
+            let (made, failed) = if call == "*" {
+                (total("drive_call_total"), total("drive_call_errors"))
+            } else {
+                (of_kind("count"), of_kind("errors"))
             };
             if made > *limit {
                 let what = if call == "*" {
@@ -164,7 +165,13 @@ impl Budgets {
                 } else {
                     format!("{call} calls")
                 };
-                over.push(format!("{made} {what}, budget {limit}"));
+                // A call that never reached Drive is made again and counts
+                // twice, so a dropped connection shows here as well.
+                let failed = match failed {
+                    0 => String::new(),
+                    n => format!(" ({n} failed)"),
+                };
+                over.push(format!("{made} {what}{failed}, budget {limit}"));
             }
         }
         if let Some(limit) = budget.max_errors {
@@ -288,7 +295,7 @@ mod tests {
         assert_eq!(
             over,
             [
-                "11 Drive calls, budget 10",
+                "11 Drive calls (1 failed), budget 10",
                 "3 upload calls, budget 2",
                 "1 failed Drive calls, budget 0"
             ]

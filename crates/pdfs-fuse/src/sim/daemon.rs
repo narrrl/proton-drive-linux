@@ -878,6 +878,40 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_new_file_still_being_written_is_sent_once() {
+        // A worker with other work took a new file's create while the file was
+        // still open, sent the file empty and then its bytes as a second
+        // revision (B357).
+        use std::io::Write;
+        let drive = FakeDrive::new();
+        let dir = scratch("sent-once");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+        let before = drive.event_count();
+
+        let mut file = std::fs::File::create(daemon.mountpoint.join("slow.txt")).unwrap();
+        // A folder is due at once and wakes the workers.
+        std::fs::create_dir(daemon.mountpoint.join("other")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.lookup("other").is_some()
+        }));
+        std::thread::sleep(Duration::from_secs(1));
+        file.write_all(b"written slowly").unwrap();
+        drop(file);
+        assert!(wait_until(Duration::from_secs(4), || daemon.drained()));
+        assert_eq!(
+            drive.tree().get("slow.txt"),
+            Some(&Entry::File(Arc::new(b"written slowly".to_vec())))
+        );
+        // One for the folder and one for the file.
+        assert_eq!(drive.event_count() - before, 2);
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_file_whose_upload_was_not_read_back_takes_two_writes_at_once() {
         // The read-back after an upload went unanswered, and the drain let go of
         // the uploaded bytes without caching them. A partial write had nothing
@@ -2311,6 +2345,62 @@ mod tests {
             .map(|entry| (entry.name.as_str(), entry.size))
             .collect();
         assert_eq!(sizes, [("c.bin", 3)]);
+        assert_eq!(std::fs::read(mnt.join("x/c.bin")).unwrap(), b"abc");
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_listing_taken_while_a_create_lands_keeps_the_file_cached() {
+        // The folder's listing read the file's row after its create left the
+        // queue and before the tree had what Drive answered. The row still had
+        // the time the file was made here, and put into the tree after the
+        // landing it hid the cached bytes, which have the time Drive gave the
+        // file: reading it needed the network (B119).
+        let drive = FakeDrive::new();
+        let dir = scratch("listed-while-landing");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        std::fs::create_dir(mnt.join("x")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+        let folder = drive.lookup("x").unwrap();
+
+        let create = daemon.client.hold_next_create();
+        daemon.write_new(&mnt.join("x/c.bin"), b"abc").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || create.reached()));
+        // A file made on another device drops the folder's listing with the
+        // next event poll. Drive gives the new file a later time than it has
+        // here by then.
+        drive.device().write("x/other.txt", b"elsewhere");
+        std::thread::sleep(crate::POLL_INTERVAL + Duration::from_secs(3));
+
+        let asked = daemon.client.hold_next_children_of(&folder);
+        let lister = {
+            let x = mnt.join("x");
+            std::thread::spawn(move || std::fs::read_dir(x).unwrap().count())
+        };
+        assert!(wait_until(Duration::from_secs(30), || asked.reached()));
+        let landing = daemon.client.hold_next_landing_of_any();
+        drop(create);
+        assert!(wait_until(Duration::from_secs(30), || landing.reached()));
+        let listing = daemon.client.hold_next_listed(&folder);
+        drop(asked);
+        assert!(wait_until(Duration::from_secs(30), || listing.reached()));
+        drop(landing);
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+        drop(listing);
+        assert_eq!(lister.join().unwrap(), 2);
+
+        let path = mnt.join("x").to_string_lossy().into_owned();
+        let Ok(Response::Entries { entries }) = daemon.request(&Request::ListDir { path }) else {
+            panic!("the daemon did not list x");
+        };
+        let landed = entries.iter().find(|entry| entry.name == "c.bin").unwrap();
+        assert_eq!(landed.uid, drive.lookup("x/c.bin").unwrap().to_string());
+        assert_eq!(landed.size, 3);
+        assert!(landed.cached, "{landed:?}");
+        daemon.client.set_online(false);
         assert_eq!(std::fs::read(mnt.join("x/c.bin")).unwrap(), b"abc");
         assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
         let _ = std::fs::remove_dir_all(&dir);
