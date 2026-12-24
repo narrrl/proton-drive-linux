@@ -49,7 +49,7 @@ button.sidebar-account { padding: 4px 8px; font-weight: normal; }
 .badge-cached { color: var(--success-color); }
 .badge-cloud { color: color-mix(in srgb, currentColor 55%, transparent); }
 .badge-issue { color: var(--error-color); }
-.browser-statusbar { background-color: alpha(currentColor, 0.025); }
+.browser-statusbar { padding: 0 12px; background-color: alpha(currentColor, 0.025); }
 /* The folder on screen, last in the breadcrumb trail: a flat button's side
  * padding, so the "›" before it is spaced like the ones between buttons. */
 .crumb-current { padding: 0 10px; }
@@ -122,6 +122,7 @@ scale.browser-status-meter trough { min-width: 140px; min-height: 6px; }
 .memory-cover { border-radius: 12px; background: alpha(currentColor, 0.06); }
 .memory-label { font-weight: 700; color: white; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); padding: 22px 10px 6px 10px; background: linear-gradient(to top, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0)); }
 /* The button handles hover and clicks. The FlowBox cell can be wider than it. */
+flowbox.photo-album-grid > flowboxchild { padding: 0; }
 flowbox.photo-album-grid > flowboxchild:hover,
 flowbox.photo-album-grid > flowboxchild:active { background: transparent; }
 .album-card { padding: 0; border-radius: 16px; transition: background 180ms ease; }
@@ -138,18 +139,25 @@ listview.drive-gallery-rows > row { padding: 0; }
 
 /* Activity: the feed sits on the window background as one card per row, under
  * day headings, like a boxed list with its rows set apart. */
-listview.activity-feed { background: none; color: inherit; padding: 0 12px 18px 12px; }
+listview.activity-feed { background: none; color: inherit; padding: 0 18px 18px 18px; }
 listview.activity-feed > row { padding: 0; margin-bottom: 6px; background: none; }
-listview.activity-feed > header { padding: 18px 6px 6px 6px; background: none; }
+listview.activity-feed > header { padding: 18px 0 6px 0; background: none; }
 listview.activity-feed list.boxed-list { border-radius: 12px; }
 
 /* Photos: how many timeline filters are on, as a small badge on the Filters button. */
 .filter-count { min-width: 18px; padding: 0 5px; border-radius: 999px; font-size: 0.8em; font-weight: 700; color: var(--accent-fg-color); background-color: var(--accent-bg-color); }
 /* The Places map: sea and land come in the map's own colours; markers (drawn
- * in the area's own colour) in the accent. */
+ * in the widget's own colour) in the accent. */
 .places-map-frame { border-radius: 12px; }
 .places-map { color: var(--accent-bg-color); }
 /* Credit on the Places street map, in the corner as on every web map. */
-.places-spot-photo { padding: 0; }
-.places-spot-photo picture { border-radius: 6px; }
 .places-map-credit { padding: 2px 8px; border-top-left-radius: 8px; color: var(--window-fg-color); background: color-mix(in srgb, var(--window-bg-color) 80%, transparent); }
+/* The towns beside the map. */
+.places-side { padding: 12px; }
+/* Beside the map the list is part of the page; only over it, a panel. */
+.places-split:not(.collapsed) > .sidebar-pane { background: none; box-shadow: none; border: none; }
+.places-split:not(.collapsed) .places-side { padding: 0 0 0 12px; }
+.places-list { background: none; padding: 0; }
+.places-list > row { padding: 6px 6px 6px 8px; }
+.places-cover { border-radius: 8px; background: color-mix(in srgb, currentColor 8%, transparent); }
+.places-notice { padding: 12px; }

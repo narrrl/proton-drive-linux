@@ -812,7 +812,8 @@ pub(crate) fn wire_settings(
         let on = row.is_active();
         ui_map
             .gallery
-            .places_map
+            .places
+            .map
             .set_online(on, ui_map.dirs.cache_dir());
         if let Err(e) = ui_map.dirs.update_config(|config| config.online_map = on) {
             toast_error(

@@ -1073,7 +1073,7 @@ fn gallery_total(ui: &Rc<Ui>) -> Option<usize> {
         return Some(album.photo_count);
     }
     if let Some(place) = ui.gallery.place.borrow().as_ref() {
-        return Some(place.photo_count);
+        return Some(place.len());
     }
     if ui.gallery.range.get().is_some()
         || ui.gallery.favorites.get()

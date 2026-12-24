@@ -11,7 +11,7 @@ use super::Db;
 use pdfs_core::Result;
 
 /// Current schema version. Bump on every forward migration added below.
-pub(super) const SCHEMA_VERSION: i64 = 53;
+pub(super) const SCHEMA_VERSION: i64 = 54;
 
 impl Db {
     pub(super) fn migrate(&self) -> Result<()> {
@@ -614,6 +614,9 @@ impl Db {
             if !has_column {
                 tx.execute_batch(MIGRATION_V53)?;
             }
+        }
+        if current < 54 {
+            tx.execute_batch(MIGRATION_V54)?;
         }
         tx.execute(
             "INSERT INTO sync_state (key, value) VALUES ('schema_version', ?1)
@@ -1690,6 +1693,20 @@ ALTER TABLE sync_intent ADD COLUMN sent_sha1s TEXT;
 /// walk resumed from it still keeps a local edit of one as a conflict copy.
 const MIGRATION_V53: &str = "
 ALTER TABLE sync_walk_item ADD COLUMN document INTEGER NOT NULL DEFAULT 0;
+";
+
+/// v54: what reading photo files for their location came to (see
+/// `photo_locations`). A row with `attempts` 0 is settled, with or without a
+/// location; one above 0 failed that often and is read again at `retry_at`.
+const MIGRATION_V54: &str = "
+CREATE TABLE IF NOT EXISTS photo_file_locations (
+  uid          TEXT PRIMARY KEY,
+  content_hash TEXT,
+  latitude     REAL,
+  longitude    REAL,
+  attempts     INTEGER NOT NULL DEFAULT 0,
+  retry_at     INTEGER NOT NULL DEFAULT 0
+);
 ";
 
 /// See [`MIGRATION_V49_COLUMNS`].

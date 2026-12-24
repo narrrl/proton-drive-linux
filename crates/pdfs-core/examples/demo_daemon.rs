@@ -25,13 +25,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use chrono::{Datelike, Local, TimeZone};
 use pdfs_core::config::AppDirs;
 use pdfs_core::control::Pin;
 use pdfs_core::control::{
-    ActivityEntry, ActivityKind, AlbumInfo, DeviceInfo, DirEntry, Event, LocalHit, PhotoItem,
-    PhotoKind, PhotoLocation, PhotoMonth, PhotoThumb, PlaceInfo, Request, Response, SearchHit,
-    SyncFolderInfo, Topic,
+    ActivityEntry, ActivityKind, AlbumInfo, BookmarkInfo, DeviceInfo, DirEntry, Event,
+    GalleryAction, GalleryAlbum, GalleryFolder, GalleryPlace, InvitationInfo, LocalHit,
+    LocationReads, MapPoint, PhotoItem, PhotoKind, PhotoMonth, PhotoThumb, PublicLinkInfo, Request,
+    Response, SearchHit, SharedItem, SyncFolderInfo, Topic,
 };
 use pdfs_core::mounts::{MountAccess, MountKind, MountMode, MountSpec};
 
@@ -297,7 +300,10 @@ impl Demo {
                 favorite: i % 11 == 3,
                 group_size: 0,
                 has_raw: kind == PhotoKind::Raw,
-                place_id: place.map(|p| p as u32 + 1),
+                place_id: place.and_then(|p| {
+                    let (_, _, latitude, longitude) = PLACES[p];
+                    pdfs_core::places::nearest(latitude, longitude).map(|city| city.id)
+                }),
             });
             self.place_of.push(place);
         }
@@ -308,8 +314,8 @@ impl Demo {
             username: USERNAME.into(),
             mountpoint: MOUNTPOINT.into(),
             pinned: 3,
-            used: 6 * GIB + 300 * (1 << 20),
-            budget: 20 * GIB,
+            used: 3 * GIB + 300 * (1 << 20),
+            budget: 5 * GIB,
             pins: self.pins(),
             online: true,
             pending_uploads: 0,
@@ -436,20 +442,33 @@ impl Demo {
                     counts: None,
                 }
             }
-            Request::PhotoPlaces => Response::Places {
-                items: self.places(),
+            Request::DriveGallery {
+                action: GalleryAction::List { album: None, .. },
+            } => Response::GalleryPage {
+                albums: self.galleries(),
+                items: Vec::new(),
+                total: 0,
+            },
+            Request::GalleryThumbnail { uid, .. } => Response::GalleryThumbnail {
+                data: self
+                    .file_picture(uid)
+                    .and_then(|path| std::fs::read(path).ok())
+                    .map(|bytes| BASE64.encode(bytes)),
+            },
+            Request::PhotoMap => Response::PhotoMap {
+                points: self.photo_map(),
+                reads: LocationReads {
+                    left: 1_260,
+                    ..LocationReads::default()
+                },
                 mapping: None,
             },
-            Request::PlaceLocations { id } => Response::PhotoLocations {
-                items: self.place_locations(*id),
-            },
-            Request::PlacePhotos { id, offset, limit } => Response::Photos {
+            Request::PhotosByUid { uids } => Response::Photos {
                 available: true,
                 items: self
-                    .in_place(*id)
-                    .map(|(_, p)| p)
-                    .skip(*offset)
-                    .take(*limit)
+                    .photos
+                    .iter()
+                    .filter(|photo| uids.contains(&photo.uid))
                     .cloned()
                     .collect(),
                 counts: None,
@@ -470,8 +489,32 @@ impl Demo {
             Request::ListActivity { limit } => Response::Activity {
                 items: self.activity().into_iter().take(*limit).collect(),
             },
-            Request::ListInvitations => Response::Invitations { items: Vec::new() },
-            Request::ListBookmarks => Response::Bookmarks { items: Vec::new() },
+            Request::ListSharedByMe => Response::SharedByMe {
+                items: self.shared_by_me(),
+            },
+            Request::ListSharedWithMe => Response::Entries {
+                entries: self.shared_with_me(),
+            },
+            Request::ListInvitations => Response::Invitations {
+                items: vec![InvitationInfo {
+                    id: "demo-invitation".into(),
+                    inviter_email: "robin@example.com".into(),
+                    name: Some("Garden plans".into()),
+                    is_dir: true,
+                }],
+            },
+            Request::ListBookmarks => Response::Bookmarks {
+                items: [("Trail maps", true), ("Concert programme.pdf", false)]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (name, is_dir))| BookmarkInfo {
+                        token: format!("demo-link-{i}"),
+                        url: format!("https://drive.example/urls/DEMO{i}#demo"),
+                        name: Some(name.into()),
+                        is_dir,
+                    })
+                    .collect(),
+            },
             Request::GetQueueStatus => Response::Transfers {
                 items: Vec::new(),
                 jobs: Vec::new(),
@@ -543,6 +586,31 @@ impl Demo {
             .collect()
     }
 
+    /// Folders of My files shown as galleries.
+    fn galleries(&self) -> Vec<GalleryAlbum> {
+        [("Scanned prints", 214, 3), ("Wedding", 486, 0)]
+            .into_iter()
+            .map(|(name, items, folders)| {
+                let uid = format!("demo-files~/{name}");
+                GalleryAlbum {
+                    place: GalleryPlace {
+                        gallery: uid.clone(),
+                        album: uid.clone(),
+                    },
+                    proton: false,
+                    folder: GalleryFolder {
+                        uid,
+                        name: name.into(),
+                    },
+                    cover: Some(format!("demo-files~/{name}/Cover.jpg")),
+                    items,
+                    folders,
+                    hidden: false,
+                }
+            })
+            .collect()
+    }
+
     fn album_photos(&self, album: usize) -> impl Iterator<Item = &PhotoItem> {
         let stride = 3 + album;
         self.photos
@@ -552,50 +620,115 @@ impl Demo {
             .take(40 + album * 17)
     }
 
-    fn in_place(&self, id: u32) -> impl Iterator<Item = (usize, &PhotoItem)> {
+    fn photo_map(&self) -> Vec<MapPoint> {
         self.photos
             .iter()
             .enumerate()
-            .filter(move |(i, _)| self.place_of[*i].is_some_and(|p| p as u32 + 1 == id))
-    }
-
-    fn places(&self) -> Vec<PlaceInfo> {
-        PLACES
-            .iter()
-            .enumerate()
-            .filter_map(|(i, (name, country, latitude, longitude))| {
-                let id = i as u32 + 1;
-                let count = self.in_place(id).count();
-                let cover = self.in_place(id).next()?.1.clone();
-                Some(PlaceInfo {
-                    id,
-                    name: (*name).into(),
-                    country: (*country).into(),
-                    latitude: *latitude,
-                    longitude: *longitude,
-                    photo_count: count,
-                    cover,
+            .filter_map(|(i, photo)| {
+                let (_, _, latitude, longitude) = PLACES[self.place_of[i]?];
+                // Spread around the centre, the same way on every run.
+                let angle = i as f64 * 2.399;
+                let reach = 0.004 + (i % 9) as f64 * 0.003;
+                Some(MapPoint {
+                    uid: photo.uid.clone(),
+                    capture_time: photo.capture_time,
+                    latitude: latitude + reach * angle.sin(),
+                    longitude: longitude + reach * angle.cos(),
+                    place_id: photo.place_id,
                 })
             })
             .collect()
     }
 
-    fn place_locations(&self, id: u32) -> Vec<PhotoLocation> {
-        let Some((_, _, latitude, longitude)) = PLACES.get(id as usize - 1) else {
-            return Vec::new();
+    /// What others shared with this account, in each of the roles.
+    fn shared_with_me(&self) -> Vec<DirEntry> {
+        [
+            (
+                "Choir recordings",
+                true,
+                0,
+                "viewer",
+                "robin@example.com",
+                3,
+            ),
+            ("Holiday house", true, 0, "editor", "sam@example.com", 12),
+            (
+                "Cabin.jpg",
+                false,
+                3_120_400,
+                "viewer",
+                "sam@example.com",
+                12,
+            ),
+            (
+                "Floor plan.pdf",
+                false,
+                1_920_113,
+                "editor",
+                "kim@example.com",
+                40,
+            ),
+            (
+                "Reading list.md",
+                false,
+                5_310,
+                "admin",
+                "robin@example.com",
+                90,
+            ),
+        ]
+        .into_iter()
+        .map(|(name, is_dir, size, role, from, days)| DirEntry {
+            name: name.into(),
+            is_dir,
+            size,
+            modified: self.now - days * DAY,
+            uid: format!("demo-shared~/{name}"),
+            role: role.into(),
+            shared_by: from.into(),
+            shared_at: self.now - days * DAY,
+            ..Default::default()
+        })
+        .collect()
+    }
+
+    /// What this account shares: with people, by invitation and by link.
+    fn shared_by_me(&self) -> Vec<SharedItem> {
+        let link = |id: &str, expires: Option<i64>, has_password| PublicLinkInfo {
+            id: id.into(),
+            url: Some(format!("https://drive.example/urls/{id}#demo")),
+            role: "viewer".into(),
+            expires,
+            has_password,
+            created: self.now - 9 * DAY,
         };
-        self.in_place(id)
-            .map(|(i, photo)| {
-                // Spread around the centre, the same way on every run.
-                let angle = i as f64 * 2.399;
-                let reach = 0.004 + (i % 9) as f64 * 0.003;
-                PhotoLocation {
-                    photo: photo.clone(),
-                    latitude: latitude + reach * angle.sin(),
-                    longitude: longitude + reach * angle.cos(),
-                }
-            })
-            .collect()
+        [
+            ("Projects", true, 3, 1, None),
+            ("Recipes", true, 1, 0, Some(link("RECIPES", None, false))),
+            ("Budget 2026.ods", false, 1, 0, None),
+            (
+                "Road trip.jpg",
+                false,
+                0,
+                0,
+                Some(link("ROADTRIP", Some(self.now + 12 * DAY), true)),
+            ),
+            ("Thesis draft.odt", false, 0, 2, None),
+        ]
+        .into_iter()
+        .map(
+            |(name, is_dir, member_count, invite_count, link)| SharedItem {
+                uid: format!("demo-files~/{name}"),
+                name: name.into(),
+                is_dir,
+                modified: self.now - 4 * DAY,
+                path: name.into(),
+                member_count,
+                invite_count,
+                link,
+            },
+        )
+        .collect()
     }
 
     /// The trash: things deleted from a few folders, and a deleted folder with

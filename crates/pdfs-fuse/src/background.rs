@@ -557,6 +557,15 @@ pub(super) async fn run_photos_event_sync(core: Core) {
         }
     };
     info!("photo event sync started");
+    if let Err(error) = core.db.photos_retry_unnamed() {
+        warn!(%error, "marking the photos without metadata failed");
+    }
+    let adopting = core.photos();
+    tokio::task::spawn_blocking(move || {
+        if let Err(error) = adopting.adopt_gallery_locations() {
+            debug!(%error, "Proton Gallery's photo locations were not taken over");
+        }
+    });
 
     loop {
         let events = match link::bounded(photos.enumerate_events(&scope, cursor.as_ref())).await {
@@ -597,6 +606,8 @@ pub(super) async fn run_photos_event_sync(core: Core) {
         }
         if core.db.photos_need_work().unwrap_or(true) {
             core.photos().spawn_timeline_refresh_when_due();
+        } else {
+            core.photos().spawn_location_reads_when_due();
         }
         core.next_poll(POLL_INTERVAL).await;
     }

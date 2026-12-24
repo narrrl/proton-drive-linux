@@ -153,11 +153,18 @@ fn follow_changes(ui: &Rc<Ui>, state: &FeedState, topics: &[Topic]) {
         ui.gallery.thumb_queue.borrow_mut().clear();
         ui.gallery.decode_queue.borrow_mut().clear();
         ui.gallery.thumb_wanted.borrow_mut().clear();
+        ui.gallery.map_covers.borrow_mut().clear();
         ui.gallery.photo_tex.borrow_mut().clear();
         ui.gallery.model.remove_all();
         ui.gallery.groups.remove_all();
         ui.gallery.row_by_photo.borrow_mut().clear();
         ui.gallery.timeline_stale.set(true);
+        if changed(Topic::GalleryVisibility) {
+            ui.gallery.places.forget();
+        } else {
+            ui.gallery.places.map.ask_again();
+        }
+        ui.gallery.places.stale.set(true);
         if page.as_deref() == Some("gallery") {
             match ui.gallery.content.visible_child_name().as_deref() {
                 Some("albums") => load_albums(ui),
@@ -173,6 +180,14 @@ fn follow_changes(ui: &Rc<Ui>, state: &FeedState, topics: &[Topic]) {
             ui.gallery.timeline_stale.set(true);
         } else {
             refresh_visible_photos(ui);
+        }
+    }
+    // The map changes in place, so this can run while the user looks around.
+    if changed(Topic::Photos) || changed(Topic::Places) {
+        if page.as_deref() == Some("gallery") && places_shown(ui) {
+            load_places(ui);
+        } else {
+            ui.gallery.places.stale.set(true);
         }
     }
     match page.as_deref() {

@@ -19,3 +19,20 @@ pub(crate) fn crumb_current(label: &str) -> gtk4::Widget {
     l.add_css_class("crumb-current");
     l.upcast()
 }
+
+/// The row that says which folder a page shows: `lead`, the way back, and the
+/// breadcrumbs `crumb`, which the page fills on each load. They scroll sideways
+/// rather than push what comes after them off the edge.
+pub(crate) fn path_bar(lead: &impl IsA<gtk4::Widget>, crumb: &gtk4::Box) -> gtk4::Box {
+    let scroll = gtk4::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::External)
+        .vscrollbar_policy(gtk4::PolicyType::Never)
+        .hexpand(true)
+        .propagate_natural_width(true)
+        .child(crumb)
+        .build();
+    let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    bar.append(lead);
+    bar.append(&scroll);
+    bar
+}

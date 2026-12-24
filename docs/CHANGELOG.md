@@ -11,25 +11,59 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
-### Fixed
+## [4.5.0] — Unreleased
 
-- **Reading files from the mount keeps to the download limit.** Only whole-file downloads did, so opening
-  or copying a file used the full speed of the connection (B375).
-- **An album no longer shows a photo that was just taken out of it.** The daemon's own change, reported
-  back by the event feed, could stop the album from being read again. A new album could be missing from
-  the list the same way (B374).
-
-## [4.4.4] — 2026-12-24
-
-Fixes for changes that meet an upload, another device's edit or a dropped connection at the wrong
-moment: files and folders could read as empty, a deleted file could stay on Drive or come back, and
-an edit from another device could be replaced. It moves to proton-sdk 0.18.1.
+A new Places map, one layout for all pages, and fixes for changes that meet an upload, another
+device's edit or a dropped connection at the wrong moment: files and folders could read as empty, a
+deleted file could stay on Drive or come back, and an edit from another device could be replaced. It
+moves to proton-sdk 0.18.1.
 
 Eleven of these fixes (B349, B350, B352 to B356, B360, B364, B366 and B367) are by André J
 ([@ajnadox](https://github.com/ajnadox)). Thank you.
 
+Schema: 54.
+
+### Added
+
+- **The Places map finds many more of your photos.** Proton knows the location only of photos whose
+  uploader sent it along. The app can now also look in the photos themselves, when you ask it to on the
+  Places page, and it takes over what Proton Gallery has read on the same computer (B369).
+- **The map can be used with the keyboard:** arrow keys, `+`, `-` and `0`.
+- **The Sync page's Overview lists what happened last,** with a way to the whole History. It was nearly
+  empty while everything was up to date.
+
+### Changed
+
+- **Places is one page: a map with the list of towns in view beside it.** It replaces the choice between
+  a grid and a map. A town, or everything in view, opens as a grid of photos, and a single photo opens in
+  the viewer, which steps through the photos in view.
+- **The map moves and zooms smoothly,** and markers no longer regroup while you drag it. Photos taken far
+  from any town are on it too.
+- **Town names on the map stay readable.** They are drawn on top of the map instead of into it, so they are
+  sharp at every zoom, make room for the markers and the buttons, and name the town a marker stands on.
+- **The path of the open folder is in the header of My files,** in place of the title and the row below it.
+  In a narrow window it has a row of its own. Icons in the grid start out larger.
+- **Pages have the same margins, column width and headers.** The search of the Trash moved to its header.
+- **Narrow windows have room for what matters.** The tabs of Sync and Shared with me move to the bottom
+  instead of being cut short, lists leave out their less important columns, and the photo filters show
+  their whole names.
+- **Albums and Drive galleries have their buttons beside their headings.** Hidden albums is the lock there.
+- **Shared with me shows a path only inside a shared folder.**
+
 ### Fixed
 
+- **Places no longer starts over all the time.** Every change in Photos showed the progress of the whole
+  library, photos Drive did not answer for were asked for every few seconds, and the page was built anew
+  each time. New photos now appear in place, and the map stays where you left it (B370).
+- **Photos on the map show their picture.** Markers of single photos often stayed empty (B371).
+- **Pictures in a folder get their thumbnails.** They kept a generic icon when the folder was read again
+  before the thumbnails had arrived (B372).
+- **An album no longer shows a photo that was just taken out of it.** The daemon's own change, reported
+  back by the event feed, could stop the album from being read again. A new album could be missing from
+  the list the same way (B374).
+- **Reading files from the mount keeps to the download limit.** Only whole-file downloads did, so opening
+  or copying a file used the full speed of the connection (B375).
+- **The History starts at its first heading.** It opened with "Today" scrolled out of sight (B373).
 - **A new file no longer stays empty when the local database is busy for a moment.** What was written to
   it was refused and kept only in the recovery folder (B368).
 - **A file made just before the connection dropped keeps its size and can still be written.** It

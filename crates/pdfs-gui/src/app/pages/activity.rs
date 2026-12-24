@@ -13,6 +13,8 @@ pub(crate) struct ActivityState {
     /// changed, so the page polling every couple of seconds keeps the user's
     /// scroll position.
     pub(crate) model: gio::ListStore,
+    /// How far the feed is scrolled.
+    pub(crate) scroll: gtk4::Adjustment,
     /// The list, or the "No matching activity" status when the filter leaves
     /// nothing.
     pub(crate) feed: gtk4::Stack,
@@ -55,6 +57,7 @@ pub(crate) struct ActivityWidgets {
     pub(crate) status: adw::StatusPage,
     pub(crate) model: gio::ListStore,
     pub(crate) list: gtk4::ListView,
+    pub(crate) scroll: gtk4::Adjustment,
     pub(crate) feed: gtk4::Stack,
     /// One option per [`ActivityFilter::ALL`], in that order.
     pub(crate) filters: ToggleGroup,
@@ -128,13 +131,9 @@ pub(crate) fn build_activity_page() -> (gtk4::Widget, ActivityWidgets) {
     top.append(&options);
     top.set_margin_top(12);
     top.set_margin_bottom(6);
-    top.set_margin_start(12);
-    top.set_margin_end(12);
-    let bar_clamp = adw::Clamp::builder()
-        .maximum_size(900)
-        .tightening_threshold(600)
-        .child(&top)
-        .build();
+    let bar_clamp = column(&top);
+    bar_clamp.set_margin_start(COLUMN_MARGIN);
+    bar_clamp.set_margin_end(COLUMN_MARGIN);
 
     // Rows are sectioned by the key each item carries: the conflicts first,
     // then one section per day. The items already arrive in that order, and
@@ -156,16 +155,7 @@ pub(crate) fn build_activity_page() -> (gtk4::Widget, ActivityWidgets) {
         .build();
     list.add_css_class("activity-feed");
     list.set_header_factory(Some(&feed_header_factory()));
-    let clamp = adw::ClampScrollable::builder()
-        .maximum_size(900)
-        .tightening_threshold(600)
-        .child(&list)
-        .build();
-    let scroll = gtk4::ScrolledWindow::builder()
-        .vexpand(true)
-        .hscrollbar_policy(gtk4::PolicyType::Never)
-        .child(&clamp)
-        .build();
+    let scroll = scrollable_column(&list);
 
     let no_match = adw::StatusPage::builder()
         .icon_name("edit-find-symbolic")
@@ -182,13 +172,7 @@ pub(crate) fn build_activity_page() -> (gtk4::Widget, ActivityWidgets) {
     column.append(&bar_clamp);
     column.append(&feed);
 
-    let retry = gtk4::Button::builder()
-        .label(gettext("Retry"))
-        .halign(gtk4::Align::Center)
-        .build();
-    retry.add_css_class("pill");
-    retry.add_css_class("suggested-action");
-    retry.set_visible(false);
+    let retry = retry_button();
     let status = adw::StatusPage::builder()
         .icon_name("document-open-recent-symbolic")
         .vexpand(true)
@@ -209,6 +193,7 @@ pub(crate) fn build_activity_page() -> (gtk4::Widget, ActivityWidgets) {
             status,
             model,
             list,
+            scroll: scroll.vadjustment(),
             feed,
             filters,
             options,
@@ -881,7 +866,14 @@ pub(crate) fn paint_activity(ui: &Rc<Ui>) {
             more: items.len() >= limit && limit < ACTIVITY_KEPT,
         },
     );
+    // A list view keeps its first row at the top edge, and with that the
+    // heading over it out of sight. The rows are measured by the next idle.
+    let at_top = state.scroll.value() < 1.0;
     replace_items(&state.model, &rows);
+    if at_top {
+        let scroll = state.scroll.clone();
+        glib::idle_add_local_once(move || scroll.set_value(0.0));
+    }
     let shows_entries = rows.iter().any(|row| !matches!(row, FeedItem::More { .. }));
     state
         .feed
@@ -890,7 +882,7 @@ pub(crate) fn paint_activity(ui: &Rc<Ui>) {
 }
 
 /// A time label for the end of a row, with the whole moment in its tooltip.
-fn time_label(when: &str, time: i64) -> gtk4::Label {
+pub(super) fn time_label(when: &str, time: i64) -> gtk4::Label {
     let label = gtk4::Label::new(Some(when));
     label.add_css_class("dim-label");
     label.add_css_class("numeric");
@@ -911,7 +903,7 @@ fn boxed(row: &impl IsA<gtk4::Widget>) -> gtk4::ListBox {
 }
 
 /// One logged row of the feed, with the fields of [`FeedItem::Logged`].
-fn feed_row(
+pub(super) fn feed_row(
     ui: &Rc<Ui>,
     a: &ActivityEntry,
     count: usize,
@@ -974,8 +966,8 @@ fn feed_row(
     widget
 }
 
-/// A burst row: one line for the whole run, expanding to one row per item.
-fn burst_row(kind: ActivityKind, entries: &[ActivityEntry], when: &str) -> adw::ExpanderRow {
+/// What a burst did, and the names of the items it did it to.
+pub(super) fn burst_title(kind: ActivityKind, entries: &[ActivityEntry]) -> (String, String) {
     let n = entries.len() as u64;
     let title = match kind {
         ActivityKind::Upload => ngettext_f("Uploaded {n} item", "Uploaded {n} items", n, &[]),
@@ -1001,9 +993,15 @@ fn burst_row(kind: ActivityKind, entries: &[ActivityEntry], when: &str) -> adw::
         _ => ngettext_f("{n} change", "{n} changes", n, &[]),
     };
     let names: Vec<&str> = entries.iter().map(|e| file_name(&e.target)).collect();
+    (title, names.join(", "))
+}
+
+/// A burst row: one line for the whole run, expanding to one row per item.
+fn burst_row(kind: ActivityKind, entries: &[ActivityEntry], when: &str) -> adw::ExpanderRow {
+    let (title, names) = burst_title(kind, entries);
     let row = adw::ExpanderRow::builder()
         .title(title)
-        .subtitle(names.join(", "))
+        .subtitle(names)
         .use_markup(false)
         .title_lines(1)
         .subtitle_lines(1)

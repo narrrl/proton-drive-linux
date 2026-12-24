@@ -20,8 +20,8 @@ pub(crate) struct TrashState {
     pub(crate) delete_selected: gtk4::Button,
     /// Runs the loads; the rows stay up while one runs.
     pub(crate) loader: Rc<Loader>,
-    /// Back, the breadcrumb and the search entry over the list.
-    pub(crate) back: gtk4::Button,
+    /// The way back and the breadcrumb, over the list of a place's items.
+    pub(crate) path_bar: gtk4::Box,
     pub(crate) crumb: gtk4::Box,
     pub(crate) search: gtk4::SearchEntry,
     /// On: the trash as the folders things were deleted from. Off: one list.
@@ -56,6 +56,7 @@ pub(crate) struct TrashWidgets {
     pub(crate) selection_label: gtk4::Label,
     pub(crate) restore_selected: gtk4::Button,
     pub(crate) delete_selected: gtk4::Button,
+    pub(crate) path_bar: gtk4::Box,
     pub(crate) back: gtk4::Button,
     pub(crate) crumb: gtk4::Box,
     pub(crate) search: gtk4::SearchEntry,
@@ -67,6 +68,21 @@ pub(crate) struct TrashWidgets {
 const LOCATION_UID: &str = "trash-location:";
 /// The location key of the folder that is not known.
 const UNKNOWN_LOCATION: &str = "\u{0}";
+
+/// Fit the page to a narrow window: Empty Trash shows as an icon, and the list
+/// without its last column.
+pub(crate) fn set_trash_narrow(ui: &Ui, narrow: bool) {
+    label_empty_button(&ui.trash.empty, narrow);
+    ui.trash.files.set_narrow(narrow);
+}
+
+fn label_empty_button(button: &gtk4::Button, narrow: bool) {
+    if narrow {
+        button.set_icon_name("user-trash-symbolic");
+    } else {
+        button.set_label(&gettext("Empty Trash…"));
+    }
+}
 
 /// The Trash page: everything Drive is holding in the trash, as a list with
 /// the folder each item came from and when it was deleted, or as a grid, where
@@ -80,18 +96,12 @@ const UNKNOWN_LOCATION: &str = "\u{0}";
 /// [`wire_trash`].
 pub(crate) fn build_trash_page() -> (gtk4::Widget, TrashWidgets) {
     let empty = gtk4::Button::builder()
-        .label(gettext("Empty Trash…"))
         .tooltip_text(gettext("Permanently delete everything in the Trash"))
         .visible(false)
         .build();
+    label_empty_button(&empty, false);
 
-    let retry = gtk4::Button::builder()
-        .label(gettext("Retry"))
-        .halign(gtk4::Align::Center)
-        .build();
-    retry.add_css_class("pill");
-    retry.add_css_class("suggested-action");
-    retry.set_visible(false);
+    let retry = retry_button();
     let status = adw::StatusPage::builder()
         .icon_name("user-trash-symbolic")
         .vexpand(true)
@@ -114,25 +124,16 @@ pub(crate) fn build_trash_page() -> (gtk4::Widget, TrashWidgets) {
     let back = gtk4::Button::builder()
         .icon_name("go-previous-symbolic")
         .tooltip_text(gettext("Back"))
-        .visible(false)
         .build();
     back.add_css_class("flat");
     let crumb = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
     crumb.set_valign(gtk4::Align::Center);
-    let crumb_scroll = gtk4::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk4::PolicyType::External)
-        .vscrollbar_policy(gtk4::PolicyType::Never)
-        .hexpand(true)
-        .child(&crumb)
-        .build();
     let search = gtk4::SearchEntry::builder()
         .placeholder_text(gettext("Search the trash"))
         .width_chars(24)
         .build();
-    let path_bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    path_bar.append(&back);
-    path_bar.append(&crumb_scroll);
-    path_bar.append(&search);
+    let path_bar = path_bar(&back, &crumb);
+    path_bar.set_visible(false);
 
     let grouped = gtk4::ToggleButton::builder()
         .icon_name("folder-symbolic")
@@ -141,10 +142,7 @@ pub(crate) fn build_trash_page() -> (gtk4::Widget, TrashWidgets) {
         .build();
 
     let inner = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
-    inner.set_margin_top(12);
-    inner.set_margin_bottom(12);
-    inner.set_margin_start(12);
-    inner.set_margin_end(12);
+    set_page_margins(&inner);
     inner.append(&path_bar);
     inner.append(&content);
 
@@ -168,6 +166,7 @@ pub(crate) fn build_trash_page() -> (gtk4::Widget, TrashWidgets) {
     header.pack_start(&empty);
     header.pack_end(&layout);
     header.pack_end(&grouped);
+    header.pack_end(&search);
 
     (
         frame.upcast(),
@@ -182,6 +181,7 @@ pub(crate) fn build_trash_page() -> (gtk4::Widget, TrashWidgets) {
             selection_label,
             restore_selected,
             delete_selected,
+            path_bar,
             back,
             crumb,
             search,
@@ -219,18 +219,16 @@ pub(crate) fn wire_trash(ui: &Rc<Ui>, widgets: &TrashWidgets) {
                 "—".to_string()
             }
         }));
-    files
-        .column_view
-        .append_column(&text_column(&pgettext("column", "Size"), |e| {
-            if location_key(&e.uid).is_some() {
-                // A location row carries how many items it holds as its size.
-                ngettext_f("{n} item", "{n} items", e.size, &[])
-            } else if e.is_dir {
-                "—".to_string()
-            } else {
-                human_bytes(e.size)
-            }
-        }));
+    files.append_wide_column(&text_column(&pgettext("column", "Size"), |e| {
+        if location_key(&e.uid).is_some() {
+            // A location row carries how many items it holds as its size.
+            ngettext_f("{n} item", "{n} items", e.size, &[])
+        } else if e.is_dir {
+            "—".to_string()
+        } else {
+            human_bytes(e.size)
+        }
+    }));
 
     let ui_empty = ui.clone();
     widgets
@@ -696,7 +694,7 @@ pub(crate) fn render_trash(ui: &Rc<Ui>) {
     ui.trash.subtitle.set_subtitle(&subtitle);
     // Only the rows that changed are swapped, so a refresh keeps the
     // selection and the scroll position.
-    replace_items(&ui.trash.files.model, &rows);
+    show_entries(ui, &ui.trash.files, &rows);
     sync_trash_selection(ui);
 }
 
@@ -842,7 +840,7 @@ fn repaint_trash_crumb(ui: &Rc<Ui>) {
     while let Some(child) = crumb.first_child() {
         crumb.remove(&child);
     }
-    ui.trash.back.set_visible(!nav.is_empty());
+    ui.trash.path_bar.set_visible(!nav.is_empty());
     crumb.append(&trash_crumb_node(ui, &gettext("Trash"), 0, nav.is_empty()));
     for (i, step) in nav.iter().enumerate() {
         let label = match step {

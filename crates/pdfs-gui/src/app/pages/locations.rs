@@ -29,8 +29,10 @@ pub(crate) struct LocationsState {
     pub(crate) card: SyncCard,
     pub(crate) queue: QueueState,
     pub(crate) conflicts: ConflictsState,
+    pub(crate) recent: RecentState,
     /// Overview, Folders and History.
     pub(crate) views: adw::ViewStack,
+    pub(crate) tabs: PageTabs,
     /// Points at the Overview while conflicts or failures wait there.
     pub(crate) banner: adw::Banner,
     /// Changes the daemon failed to upload, from the last status.
@@ -120,7 +122,9 @@ pub(crate) struct LocationsWidgets {
     pub(crate) queue_group: adw::PreferencesGroup,
     pub(crate) retry_all: gtk4::Button,
     pub(crate) conflicts_group: adw::PreferencesGroup,
+    pub(crate) recent: RecentState,
     pub(crate) views: adw::ViewStack,
+    pub(crate) tabs: PageTabs,
     pub(crate) banner: adw::Banner,
     pub(crate) exclusions_group: adw::PreferencesGroup,
     pub(crate) add_pattern: gtk4::Button,
@@ -155,13 +159,16 @@ pub(crate) fn build_locations_page(history: &gtk4::Widget) -> (gtk4::Widget, Loc
         .visible(false)
         .build();
 
+    let recent = RecentState::new();
+
     // Overview: what sync is doing, then what needs a decision, then what is
-    // moving.
+    // moving, then what it did last.
     let overview = gtk4::Box::new(gtk4::Orientation::Vertical, 24);
     overview.append(&card);
     overview.append(&conflicts_group);
     overview.append(&transfers_group);
     overview.append(&queue_group);
+    overview.append(&recent.group);
 
     // Folders: the explanation of the two modes waits behind a "?" rather
     // than sitting over the list as a paragraph.
@@ -190,13 +197,7 @@ pub(crate) fn build_locations_page(history: &gtk4::Widget) -> (gtk4::Widget, Loc
         .header_suffix(&suffix)
         .build();
 
-    let retry = gtk4::Button::builder()
-        .label(gettext("Retry"))
-        .halign(gtk4::Align::Center)
-        .build();
-    retry.add_css_class("pill");
-    retry.add_css_class("suggested-action");
-    retry.set_visible(false);
+    let retry = retry_button();
     let status = adw::StatusPage::builder()
         .icon_name("drive-harddisk-symbolic")
         .title(gettext("Loading…"))
@@ -252,11 +253,7 @@ pub(crate) fn build_locations_page(history: &gtk4::Widget) -> (gtk4::Widget, Loc
     column.append(&banner);
     column.append(&views);
 
-    let switcher = adw::ViewSwitcher::builder()
-        .stack(&views)
-        .policy(adw::ViewSwitcherPolicy::Wide)
-        .build();
-    let (frame, header) = page_frame_with(&switcher, &column);
+    let (frame, header, tabs) = page_frame_tabbed(&gettext("Sync"), &views, &column);
     header.pack_start(&pause);
 
     let widgets = LocationsWidgets {
@@ -275,31 +272,14 @@ pub(crate) fn build_locations_page(history: &gtk4::Widget) -> (gtk4::Widget, Loc
         queue_group,
         retry_all,
         conflicts_group,
+        recent,
         views,
+        tabs,
         banner,
         exclusions_group,
         add_pattern,
     };
     (frame.upcast(), widgets)
-}
-
-/// `child` across the page's full width, scrolling vertically only, with page
-/// margins.
-fn scrolled_column(child: &impl IsA<gtk4::Widget>) -> gtk4::ScrolledWindow {
-    let column = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    column.append(child);
-    column.set_margin_top(18);
-    column.set_margin_bottom(18);
-    column.set_margin_start(18);
-    column.set_margin_end(18);
-    // Never scroll sideways: a location's subtitle holds a full path, and letting
-    // the row grow to fit one pushes the controls at its end off screen.
-    // Constrained, the path ellipsizes and the controls stay reachable.
-    gtk4::ScrolledWindow::builder()
-        .vexpand(true)
-        .hscrollbar_policy(gtk4::PolicyType::Never)
-        .child(&column)
-        .build()
 }
 
 pub(crate) fn wire_locations(ui: &Rc<Ui>, retry: &gtk4::Button, add_folder: &gtk4::Button) {
@@ -310,6 +290,7 @@ pub(crate) fn wire_locations(ui: &Rc<Ui>, retry: &gtk4::Button, add_folder: &gtk
     let ui_add = ui.clone();
     add_folder.connect_clicked(move |_| prompt_add_sync_folder(&ui_add));
     wire_pause(ui);
+    wire_recent(ui);
     let ui_sign_in = ui.clone();
     ui.locations
         .card
@@ -348,6 +329,7 @@ pub(crate) fn load_sync_view(ui: &Rc<Ui>) {
         Some("history") => load_activity(ui),
         _ => {
             refresh_conflicts(ui);
+            refresh_recent(ui);
             load_locations(ui);
         }
     }
@@ -359,6 +341,7 @@ pub(crate) fn reload_sync_view(ui: &Rc<Ui>) {
         load_activity(ui);
     } else {
         refresh_conflicts(ui);
+        refresh_recent(ui);
         load_locations(ui);
     }
 }
@@ -377,6 +360,9 @@ pub(crate) fn follow_sync_view(ui: &Rc<Ui>, topics: &[Topic]) {
         }
         if topics.contains(&Topic::Queue) {
             refresh_queue(ui);
+        }
+        if topics.contains(&Topic::Activity) {
+            refresh_recent(ui);
         }
     }
 }

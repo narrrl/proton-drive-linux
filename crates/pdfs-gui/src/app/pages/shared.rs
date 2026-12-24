@@ -8,6 +8,7 @@ pub(crate) struct SharedState {
     pub(crate) files: FileList,
     /// "files" and "links".
     pub(crate) views: adw::ViewStack,
+    pub(crate) tabs: PageTabs,
     /// "list", or "status" while the page loads or can't be read.
     pub(crate) content: gtk4::Stack,
     pub(crate) status: adw::StatusPage,
@@ -15,8 +16,8 @@ pub(crate) struct SharedState {
     /// The files view: "list", or "empty" with [`SharedState::files_empty`].
     pub(crate) files_content: gtk4::Stack,
     pub(crate) files_empty: adw::StatusPage,
-    /// Leaves the current shared folder.
-    pub(crate) back: gtk4::Button,
+    /// The way back and the breadcrumb, over the files of a shared folder.
+    pub(crate) path_bar: gtk4::Box,
     /// The breadcrumb trail from "Shared with me" down to the current folder.
     pub(crate) crumb: gtk4::Box,
     /// "{n} invitations waiting", with Review opening the invitations dialog.
@@ -49,12 +50,13 @@ impl SharedState {
         SharedState {
             files: widgets.files.clone(),
             views: widgets.views.clone(),
+            tabs: widgets.tabs.clone(),
             content: widgets.content.clone(),
             status: widgets.status.clone(),
             retry: widgets.retry.clone(),
             files_content: widgets.files_content.clone(),
             files_empty: widgets.files_empty.clone(),
-            back: widgets.back.clone(),
+            path_bar: widgets.path_bar.clone(),
             crumb: widgets.crumb.clone(),
             invitations_banner: widgets.invitations_banner.clone(),
             invitations: RefCell::new(Vec::new()),
@@ -74,12 +76,14 @@ impl SharedState {
 pub(crate) struct SharedWidgets {
     pub(crate) files: FileList,
     pub(crate) views: adw::ViewStack,
+    pub(crate) tabs: PageTabs,
     pub(crate) content: gtk4::Stack,
     pub(crate) status: adw::StatusPage,
     pub(crate) retry: gtk4::Button,
     pub(crate) files_content: gtk4::Stack,
     pub(crate) files_empty: adw::StatusPage,
     pub(crate) back: gtk4::Button,
+    pub(crate) path_bar: gtk4::Box,
     pub(crate) crumb: gtk4::Box,
     pub(crate) invitations_banner: adw::Banner,
     pub(crate) links_content: gtk4::Stack,
@@ -100,27 +104,19 @@ pub(crate) fn build_shared_page() -> (gtk4::Widget, SharedWidgets) {
         .build();
     add_link.add_css_class("flat");
 
-    // Files: a path bar over the list, as in My files.
+    // Files: a path bar over the list while a shared folder is open.
     let files = FileList::new();
     files.show_list(true);
     let layout = layout_button(&files);
     let back = gtk4::Button::builder()
         .icon_name("go-previous-symbolic")
         .tooltip_text(gettext("Back"))
-        .sensitive(false)
         .build();
     back.add_css_class("flat");
     let crumb = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
     crumb.set_valign(gtk4::Align::Center);
-    let crumb_scroll = gtk4::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk4::PolicyType::External)
-        .vscrollbar_policy(gtk4::PolicyType::Never)
-        .hexpand(true)
-        .child(&crumb)
-        .build();
-    let path_bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    path_bar.append(&back);
-    path_bar.append(&crumb_scroll);
+    let path_bar = path_bar(&back, &crumb);
+    path_bar.set_visible(false);
 
     let files_empty = adw::StatusPage::builder()
         .icon_name("pdfs-people-symbolic")
@@ -131,15 +127,13 @@ pub(crate) fn build_shared_page() -> (gtk4::Widget, SharedWidgets) {
     files_content.add_named(&files.views, Some("list"));
     files_content.add_named(&files_empty, Some("empty"));
     let files_page = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+    set_page_margins(&files_page);
     files_page.append(&path_bar);
     files_page.append(&files_content);
 
     // Saved links: few enough, and plain enough, for a boxed list.
     let links_group = adw::PreferencesGroup::new();
-    let links_scroll = gtk4::ScrolledWindow::builder()
-        .vexpand(true)
-        .child(&adw::Clamp::builder().child(&links_group).build())
-        .build();
+    let links_scroll = scrolled_column(&links_group);
     let add_link_empty = gtk4::Button::builder()
         .label(gettext("Save Link…"))
         .halign(gtk4::Align::Center)
@@ -174,18 +168,8 @@ pub(crate) fn build_shared_page() -> (gtk4::Widget, SharedWidgets) {
         &gettext("Saved Links"),
         "pdfs-link-symbolic",
     );
-    let switcher = adw::ViewSwitcher::builder()
-        .stack(&views)
-        .policy(adw::ViewSwitcherPolicy::Wide)
-        .build();
 
-    let retry = gtk4::Button::builder()
-        .label(gettext("Retry"))
-        .halign(gtk4::Align::Center)
-        .build();
-    retry.add_css_class("pill");
-    retry.add_css_class("suggested-action");
-    retry.set_visible(false);
+    let retry = retry_button();
     let status = adw::StatusPage::builder()
         .icon_name("pdfs-people-symbolic")
         .vexpand(true)
@@ -199,18 +183,11 @@ pub(crate) fn build_shared_page() -> (gtk4::Widget, SharedWidgets) {
     content.add_named(&views, Some("list"));
     content.add_named(&status, Some("status"));
 
-    let inner = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
-    inner.set_margin_top(12);
-    inner.set_margin_bottom(12);
-    inner.set_margin_start(12);
-    inner.set_margin_end(12);
-    inner.append(&content);
-
     let invitations_banner = adw::Banner::builder()
         .button_label(gettext("Review"))
         .build();
 
-    let (frame, header) = page_frame_with(&switcher, &inner);
+    let (frame, header, tabs) = page_frame_tabbed(&gettext("Shared with me"), &views, &content);
     // Under the header, above both views: an invitation is waiting for a
     // decision whichever view is open.
     frame.add_top_bar(&invitations_banner);
@@ -222,12 +199,14 @@ pub(crate) fn build_shared_page() -> (gtk4::Widget, SharedWidgets) {
         SharedWidgets {
             files,
             views,
+            tabs,
             content,
             status,
             retry,
             files_content,
             files_empty,
             back,
+            path_bar,
             crumb,
             invitations_banner,
             links_content,
@@ -259,24 +238,20 @@ pub(crate) fn wire_shared(ui: &Rc<Ui>, widgets: &SharedWidgets) {
         .append_column(&text_column(&pgettext("column", "Access"), |e| {
             role_access(&e.role).unwrap_or_else(|| "—".to_string())
         }));
-    files
-        .column_view
-        .append_column(&text_column(&pgettext("column", "Date Shared"), |e| {
-            if e.shared_at > 0 {
-                dates::short_date(e.shared_at)
-            } else {
-                "—".to_string()
-            }
-        }));
-    files
-        .column_view
-        .append_column(&text_column(&pgettext("column", "Size"), |e| {
-            if e.is_dir {
-                "—".to_string()
-            } else {
-                human_bytes(e.size)
-            }
-        }));
+    files.append_wide_column(&text_column(&pgettext("column", "Date Shared"), |e| {
+        if e.shared_at > 0 {
+            dates::short_date(e.shared_at)
+        } else {
+            "—".to_string()
+        }
+    }));
+    files.append_wide_column(&text_column(&pgettext("column", "Size"), |e| {
+        if e.is_dir {
+            "—".to_string()
+        } else {
+            human_bytes(e.size)
+        }
+    }));
 
     let ui_back = ui.clone();
     widgets.back.connect_clicked(move |_| shared_back(&ui_back));
@@ -474,7 +449,7 @@ fn repaint_shared_files(ui: &Rc<Ui>, entries: &[DirEntry]) {
     ui.shared.files_content.set_visible_child_name("list");
     // Only the rows that changed are swapped, so a refresh keeps the selection
     // and the scroll position. Another folder starts from its first entry.
-    replace_items(&ui.shared.files.model, entries);
+    show_entries(ui, &ui.shared.files, entries);
     if another_folder {
         ui.shared.files.scroll_to_top();
     }
@@ -487,7 +462,7 @@ fn repaint_shared_crumb(ui: &Rc<Ui>, nav: &[(String, String)]) {
     while let Some(child) = crumb.first_child() {
         crumb.remove(&child);
     }
-    ui.shared.back.set_sensitive(!nav.is_empty());
+    ui.shared.path_bar.set_visible(!nav.is_empty());
     crumb.append(&shared_crumb_node(
         ui,
         &gettext("Shared with me"),

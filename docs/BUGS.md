@@ -101,6 +101,11 @@ a live account since.
 |---|---|
 | [B375](#b375--reading-files-from-the-mount-ignores-the-download-limit) | Reading files from the mount ignores the download limit |
 | [B374](#b374--an-album-still-shows-a-photo-just-taken-out-of-it) | An album still shows a photo just taken out of it |
+| [B373](#b373--history-opens-with-its-first-heading-out-of-sight) | History opens with its first heading out of sight |
+| [B372](#b372--file-thumbnails-stay-away-after-a-folder-is-read-again) | File thumbnails stay away after a folder is read again |
+| [B371](#b371--markers-of-single-photos-on-the-places-map-stay-empty) | Markers of single photos on the Places map stay empty |
+| [B370](#b370--places-reads-the-whole-library-again-after-every-change) | Places reads the whole library again after every change |
+| [B369](#b369--most-photos-with-a-location-are-missing-from-places) | Most photos with a location are missing from Places |
 | [B368](#b368--a-new-file-can-stay-empty-when-the-database-is-busy-for-a-moment) | A new file can stay empty when the database is busy for a moment |
 | [B367](#b367--a-new-file-whose-size-was-not-read-back-shows-a-wrong-size-and-cannot-be-opened-offline) | A new file whose size was not read back shows a wrong size and cannot be opened offline |
 | [B366](#b366--a-folder-read-as-an-event-drops-its-listing-keeps-the-old-one) | A folder read as an event drops its listing keeps the old one |
@@ -513,6 +518,99 @@ the refresh giving up between the removal and the wrong answer.
 
 ---
 
+### B373 — History opens with its first heading out of sight
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, in the screenshots of the reworked pages.
+**Where:** `paint_activity` in `crates/pdfs-gui/src/app/pages/activity.rs`.
+
+**Repro:** `scripts/screenshots.sh --only conflicts`: the list starts at the first row, "Today" is above it.
+
+**Cause.** GTK keeps the first row at the top edge when rows are put into a list view, and the heading of
+its section is laid out above that edge.
+
+**Fix.** A feed that was at the top is scrolled back there once its rows are measured.
+
+---
+
+### B372 — File thumbnails stay away after a folder is read again
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, in the screenshots of the reworked pages.
+**Where:** `load_browser` in `crates/pdfs-gui/src/app/pages/browser.rs`,
+`crates/pdfs-gui/src/app/widgets/thumbnails.rs`.
+
+**Repro:** Open a folder with pictures while the service reconnects or something in the folder changes.
+The pictures keep their generic icon until the folder is opened again.
+
+**Cause.** Every load cancels the thumbnail requests of the listing before. A reload of the folder on
+screen keeps the rows that did not change, and only a newly bound row asks for its thumbnail.
+
+**Fix.** `show_entries` fills every file list and asks again for the tiles that still show their icon.
+
+---
+
+### B371 — Markers of single photos on the Places map stay empty
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, reading the code for B369.
+**Where:** `flush_thumbs` in `crates/pdfs-gui/src/app/pages/photos.rs`.
+
+**Repro:** Zoom in on the Places map until photos have markers of their own. A photo whose thumbnail no
+other page has loaded keeps a plain disc.
+
+**Cause.** The thumbnail queue drops what no picture on screen waits for, so that a fast scroll does not
+download every row it passes. The map draws its markers itself and waited with a picture that is never
+on screen, so its requests were dropped.
+
+**Fix.** The map's requests are kept in a set of their own, `GalleryState::map_covers`, which the queue
+and the decoder respect. Markers a zoom only passes ask for nothing.
+
+---
+
+### B370 — Places reads the whole library again after every change
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, reported by a user: the map "always keeps rescanning".
+**Where:** `Photos::refresh_timeline` in `crates/pdfs-fuse/src/photos/timeline.rs`, `load_places` in
+`crates/pdfs-gui/src/app/pages/places.rs`.
+
+**Repro:** `a_photo_drive_has_no_answer_for_is_settled` in `crates/pdfs-store/src/db/tests.rs`
+for the photos asked for over and over.
+
+**Cause.** Three things that looked alike:
+
+- A change on Drive marks the photos it touches as stale. Reading those again showed the same progress
+  as the first read of the library, counted over all of it.
+- A photo Drive gave no answer for stayed pending, so every poll started a refresh for it.
+- The page was cleared and built anew for each listing, and it asked for a new one every 2 s while a
+  progress was shown.
+
+**Fix.** Progress is shown only for a library that is read for the first time. An unanswered photo is
+settled until the next change on Drive. The page asks for one listing when the daemon says that
+something changed, and changes only what differs; the map keeps its position.
+
+---
+
+### B369 — Most photos with a location are missing from Places
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, reported by a user: the map "doesn't show everything". Proton Gallery
+had found a location for more than three times as many photos of the same library.
+**Where:** `crates/pdfs-fuse/src/photos/locations.rs`, `crates/pdfs-store/src/db/photo_locations.rs`.
+
+**Repro:** `a_location_read_from_a_file_survives_every_refresh` in `crates/pdfs-store/src/db/tests.rs`.
+
+**Cause.** The location was taken only from the metadata Proton keeps for a photo. It is there only when
+the uploader wrote it, which the web app and older apps do not. Photos taken far from any town were left
+out as well, because the page listed towns.
+
+**Fix.** The location is also read from the photo's own EXIF data, once per photo and content. Locations
+Proton Gallery has read on this computer are taken over; downloading the rest starts only when the user
+asks for it. The map shows every located photo, with or without a town.
+
+---
+
 ### B368 — A new file can stay empty when the database is busy for a moment
 
 **Status:** Fixed (unverified)
@@ -725,8 +823,8 @@ under a conflict name; with it, as `c.txt`.
 ### B357 — A new file that is written slowly is uploaded twice
 
 **Status:** Fixed
-**Found:** 2026-12-24, by the acceptance case "perf: 50 small files" on 4.4.4: 346 and 319 calls to
-Drive against a budget of 240. 4.4.3 does it too.
+**Found:** 2026-12-24, by the acceptance case "perf: 50 small files" on the code for
+4.5.0: 346 and 319 calls to Drive against a budget of 240. 4.4.3 does it too.
 **Where:** `Drain::queue_local_node_authorized` in `crates/pdfs-vfs/src/drain/enqueue.rs`.
 
 **Repro:** `sim::daemon::tests::a_new_file_still_being_written_is_sent_once`.
@@ -7585,8 +7683,8 @@ queue before the count, so it always sees the upload in one of them. The op stil
 op restored after a crash would re-send a revision this daemon has not yet recorded as its own,
 and `revision_conflict` would keep it as a conflict copy.
 
-**Found again** on 2026-12-24, by "regression B119" in one of six account runs of 4.4.4. It then
-passed 12 of 12 times when run without the rest of the suite.
+**Found again** on 2026-12-24, by "regression B119" in one of six account runs of the code
+for 4.5.0. It then passed 12 of 12 times when run without the rest of the suite.
 
 **Cause, third part.** A listing of the folder that is on the wire while a create lands adds the files
 that left the queue meanwhile (B166), as their rows have them. Until the tree has Drive's answer, the

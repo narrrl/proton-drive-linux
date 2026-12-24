@@ -28,6 +28,11 @@ pub(crate) struct BrowserState {
     /// Clickable breadcrumb trail (a button per path segment); rebuilt per load
     /// by [`repaint_crumb`] so each ancestor folder navigates on click.
     pub(crate) crumb: gtk4::Box,
+    /// The way back and forward and the breadcrumbs: in the header, or in a row
+    /// of their own below it when the window is narrow.
+    pub(crate) header: adw::HeaderBar,
+    pub(crate) path_bar: gtk4::Box,
+    pub(crate) path_row: adw::Bin,
     /// Swaps the Files content area between the grid/list views and the status
     /// page below; see [`browser_status`].
     pub(crate) content: gtk4::Stack,
@@ -118,8 +123,25 @@ pub(crate) const SEARCH_LIMIT: usize = 200;
 /// 512 px, so they stay sharp up to it on a 2× screen.
 pub(crate) const GRID_THUMB_MIN: i32 = 48;
 pub(crate) const GRID_THUMB_MAX: i32 = 256;
-pub(crate) const GRID_THUMB_DEFAULT: i32 = 72;
+pub(crate) const GRID_THUMB_DEFAULT: i32 = 96;
 pub(crate) const GRID_THUMB_STEP: i32 = 8;
+
+/// Give the path a row of its own while the window is too narrow for it to
+/// share the header with the search and the buttons.
+pub(crate) fn set_files_narrow(ui: &Ui, narrow: bool) {
+    let browser = &ui.browser;
+    if narrow == browser.path_row.get_visible() {
+        return;
+    }
+    if narrow {
+        browser.header.remove(&browser.path_bar);
+        browser.path_row.set_child(Some(&browser.path_bar));
+    } else {
+        browser.path_row.set_child(gtk4::Widget::NONE);
+        browser.header.pack_start(&browser.path_bar);
+    }
+    browser.path_row.set_visible(narrow);
+}
 
 /// The Files page: a Nautilus-style file manager. A back/breadcrumb header with
 /// a grid/list view toggle sits over a [`FileList`] with Name / Size / Modified
@@ -136,6 +158,9 @@ pub(crate) const GRID_THUMB_STEP: i32 = 8;
 pub(crate) struct BrowserWidgets {
     pub(crate) files: FileList,
     pub(crate) crumb: gtk4::Box,
+    pub(crate) header: adw::HeaderBar,
+    pub(crate) path_bar: gtk4::Box,
+    pub(crate) path_row: adw::Bin,
     /// Swaps the content area between the grid/list views and the status page.
     pub(crate) content: gtk4::Stack,
     pub(crate) drop_hint: gtk4::Label,
@@ -187,17 +212,9 @@ pub(crate) fn build_browser_page() -> (gtk4::Widget, BrowserWidgets) {
     nav.add_css_class("linked");
     nav.append(&back);
     nav.append(&forward);
-    // Clickable breadcrumb trail; `repaint_crumb` fills it per load. Wrapped in a
-    // horizontally-scrolling viewport so a deep path can't shove the search box
-    // and view toggles off the right edge.
+    // Clickable breadcrumb trail; `repaint_crumb` fills it per load.
     let crumb = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
     crumb.set_valign(gtk4::Align::Center);
-    let crumb_scroll = gtk4::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk4::PolicyType::External)
-        .vscrollbar_policy(gtk4::PolicyType::Never)
-        .hexpand(true)
-        .child(&crumb)
-        .build();
 
     // Everything that makes something new here, in one menu: three bare icons
     // side by side read as a toolbar puzzle.
@@ -287,11 +304,7 @@ pub(crate) fn build_browser_page() -> (gtk4::Widget, BrowserWidgets) {
         .build();
     search_scope.add_css_class("flat");
 
-    // The path bar stays in the page, under the header bar: the header's title
-    // slot carries the page name and the busy spinner.
-    let path_bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    path_bar.append(&nav);
-    path_bar.append(&crumb_scroll);
+    let path_bar = path_bar(&nav, &crumb);
 
     let thumbnail_status = gtk4::Label::builder()
         .halign(gtk4::Align::Start)
@@ -306,13 +319,7 @@ pub(crate) fn build_browser_page() -> (gtk4::Widget, BrowserWidgets) {
     thumbnail_build_row.set_visible(false);
 
     // Empty / loading / error surface, shown in place of the views.
-    let retry = gtk4::Button::builder()
-        .label(gettext("Retry"))
-        .halign(gtk4::Align::Center)
-        .build();
-    retry.add_css_class("pill");
-    retry.add_css_class("suggested-action");
-    retry.set_visible(false);
+    let retry = retry_button();
     // The empty-folder state's way out. `StatusPage` takes one child, so Retry
     // and these share a box; each is shown only for the state it belongs to.
     let empty_upload = gtk4::Button::builder()
@@ -457,8 +464,6 @@ pub(crate) fn build_browser_page() -> (gtk4::Widget, BrowserWidgets) {
 
     let status_bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
     status_bar.add_css_class("browser-statusbar");
-    status_bar.set_margin_start(6);
-    status_bar.set_margin_end(2);
     status_bar.append(&summary);
     status_bar.append(&zoom_box);
 
@@ -483,7 +488,6 @@ pub(crate) fn build_browser_page() -> (gtk4::Widget, BrowserWidgets) {
     body.set_margin_bottom(6);
     body.set_margin_start(12);
     body.set_margin_end(12);
-    body.append(&path_bar);
     body.append(&thumbnail_build_row);
     body.append(&bulk);
     body.append(&split);
@@ -493,8 +497,17 @@ pub(crate) fn build_browser_page() -> (gtk4::Widget, BrowserWidgets) {
     page.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
     page.append(&status_bar);
 
-    let (frame, header, _) = page_frame(&gettext("My files"), &page);
+    // The path stands for the title, and starts where the files do.
+    let (frame, header, _) = page_frame("", &page);
     header.pack_start(&new_button);
+    header.pack_start(&path_bar);
+    let path_row = adw::Bin::builder()
+        .margin_start(6)
+        .margin_end(6)
+        .margin_bottom(6)
+        .visible(false)
+        .build();
+    frame.add_top_bar(&path_row);
     header.pack_end(&folder_button);
     header.pack_end(&details_toggle);
     header.pack_end(&view_button);
@@ -508,6 +521,9 @@ pub(crate) fn build_browser_page() -> (gtk4::Widget, BrowserWidgets) {
         BrowserWidgets {
             files,
             crumb,
+            header,
+            path_bar,
+            path_row,
             content,
             drop_hint,
             status,
@@ -3492,7 +3508,7 @@ pub(crate) fn repaint_browser(ui: &Rc<Ui>, entries: &[DirEntry]) {
     sort_entries(&mut sorted, ui.browser.view.get());
     // Only the rows that changed are swapped, so a refresh keeps the
     // selection, the scroll position and the thumbnails already drawn.
-    replace_items(&ui.browser.files.model, &sorted);
+    show_entries(ui, &ui.browser.files, &sorted);
     // Back, Forward and Up return to a folder as it was left; any other way
     // in starts at the top.
     let restore = ui.browser.restore.take().filter(|target| *target == path);
@@ -3681,7 +3697,7 @@ pub(crate) fn repaint_search(ui: &Rc<Ui>, hits: &[SearchHit]) {
         })
         .collect();
     sort_entries(&mut entries, ui.browser.view.get());
-    replace_items(&ui.browser.files.model, &entries);
+    show_entries(ui, &ui.browser.files, &entries);
     // Every search starts over (`run_search` forgets the listing), so its hits
     // read from the first one.
     ui.browser.files.scroll_to_top();

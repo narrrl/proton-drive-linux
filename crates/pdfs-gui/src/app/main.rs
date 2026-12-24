@@ -27,9 +27,9 @@ use pages::login::*;
 use pages::photo_viewer::*;
 use pages::photos::*;
 use pages::places::*;
-use pages::places_map::*;
 use pages::preferences_apps::*;
 use pages::preferences_sync::*;
+use pages::recent::*;
 use pages::shared::*;
 use pages::shared_by_me::*;
 use pages::status::*;
@@ -46,6 +46,7 @@ use widgets::details::*;
 use widgets::file_list::*;
 use widgets::ignore_dialog::*;
 use widgets::menu::*;
+use widgets::page::*;
 use widgets::photo_drag::*;
 use widgets::player::*;
 use widgets::scrubber::*;
@@ -86,10 +87,10 @@ use pdfs_core::config::{
 use pdfs_core::control::{
     ActivityEntry, ActivityKind, AlbumInfo, BookmarkInfo, ConflictInfo, ConflictKeep, DeviceInfo,
     DirEntry, ErrorKind, ImportPhase, ImportProgress, ImportSummary, InvitationInfo, JobItem,
-    LinkChange, MappingProgress, PendingOpInfo, PhotoItem, PhotoKind, PhotoMonth, PlaceInfo,
-    PublicLinkInfo, RefreshScope, Request, Response, RestorableFolder, RestoreItem, RevisionInfo,
-    SearchHit, ShareEntry, ShareEntryKind, SharedItem, SyncFolderInfo, SyncIssue, SyncPhase,
-    SyncProgress, ThumbnailBuildStatus, Topic, TransferDirection, TransferItem, send,
+    LinkChange, MappingProgress, PendingOpInfo, PhotoItem, PhotoKind, PhotoMonth, PublicLinkInfo,
+    RefreshScope, Request, Response, RestorableFolder, RestoreItem, RevisionInfo, SearchHit,
+    ShareEntry, ShareEntryKind, SharedItem, SyncFolderInfo, SyncIssue, SyncPhase, SyncProgress,
+    ThumbnailBuildStatus, Topic, TransferDirection, TransferItem, send,
 };
 
 use pdfs_core::mounts::{MountAccess, MountKind, MountMode, MountSpec};
@@ -319,13 +320,12 @@ fn preferences_page(page: &str) -> Option<&'static str> {
     }
 }
 
-/// The Photos view a `--page` name opens, and whether Places shows its map:
-/// "albums", "places" and "places-map". Other names are stack pages.
-fn photos_view(page: &str) -> Option<(u32, bool)> {
+/// The Photos view a `--page` name opens: "albums" or "places". "places-map"
+/// is from when the map was one of two layouts. Other names are stack pages.
+fn photos_view(page: &str) -> Option<u32> {
     match page {
-        "albums" => Some((VIEW_ALBUMS, false)),
-        "places" => Some((VIEW_PLACES, false)),
-        "places-map" => Some((VIEW_PLACES, true)),
+        "albums" => Some(VIEW_ALBUMS),
+        "places" | "places-map" => Some(VIEW_PLACES),
         _ => None,
     }
 }
@@ -501,6 +501,9 @@ fn build_window(app: &adw::Application) {
             places: RefCell::new(HashMap::new()),
             restore: RefCell::new(None),
             crumb: browser_widgets.crumb.clone(),
+            header: browser_widgets.header.clone(),
+            path_bar: browser_widgets.path_bar.clone(),
+            path_row: browser_widgets.path_row.clone(),
             content: browser_widgets.content.clone(),
             drop_hint: browser_widgets.drop_hint.clone(),
             status: browser_widgets.status.clone(),
@@ -554,7 +557,7 @@ fn build_window(app: &adw::Application) {
             restore_selected: trash_widgets.restore_selected.clone(),
             delete_selected: trash_widgets.delete_selected.clone(),
             loader: Loader::new(&trash_widgets.content),
-            back: trash_widgets.back.clone(),
+            path_bar: trash_widgets.path_bar.clone(),
             crumb: trash_widgets.crumb.clone(),
             search: trash_widgets.search.clone(),
             grouped: trash_widgets.grouped.clone(),
@@ -592,16 +595,7 @@ fn build_window(app: &adw::Application) {
             view_switch: gallery_widgets.view_switch.clone(),
             albums_loading: Cell::new(false),
             places: gallery_widgets.places.clone(),
-            places_stack: gallery_widgets.places_stack.clone(),
-            places_status: gallery_widgets.places_status.clone(),
-            places_loading: Cell::new(false),
-            places_mapping: gallery_widgets.places_mapping.clone(),
-            places_mapping_label: gallery_widgets.places_mapping_label.clone(),
-            places_mapping_bar: gallery_widgets.places_mapping_bar.clone(),
-            places_poll: RefCell::new(None),
-            places_map: gallery_widgets.places_map.clone(),
-            places_layout: gallery_widgets.places_layout.clone(),
-            place_count: Cell::new(0),
+            map_covers: RefCell::default(),
             place: RefCell::new(None),
             album: RefCell::new(None),
             timeline_stale: Cell::new(false),
@@ -696,7 +690,9 @@ fn build_window(app: &adw::Application) {
                 painted: RefCell::new(Vec::new()),
                 inflight: Cell::new(false),
             },
+            recent: locations_widgets.recent,
             views: locations_widgets.views.clone(),
+            tabs: locations_widgets.tabs.clone(),
             banner: locations_widgets.banner.clone(),
             failing: Cell::new(0),
             exclusions: ExclusionsState {
@@ -712,6 +708,7 @@ fn build_window(app: &adw::Application) {
             status: activity_widgets.status.clone(),
             retry: activity_widgets.retry.clone(),
             model: activity_widgets.model.clone(),
+            scroll: activity_widgets.scroll.clone(),
             feed: activity_widgets.feed.clone(),
             inflight: Cell::new(false),
             loader: Loader::new(&activity_widgets.content),
@@ -881,7 +878,9 @@ fn build_window(app: &adw::Application) {
     let narrow = adw::Breakpoint::new(
         adw::BreakpointCondition::parse("max-width: 760sp").expect("static breakpoint"),
     );
-    narrow.add_setter(&ui.browser.search, "width-chars", Some(&8.to_value()));
+    for search in [&ui.browser.search, &ui.trash.search] {
+        narrow.add_setter(search, "width-chars", Some(&8.to_value()));
+    }
     let ui_narrow = ui.clone();
     narrow.connect_apply(move |_| set_narrow(&ui_narrow, true));
     let ui_wide = ui.clone();
@@ -905,6 +904,12 @@ fn build_window(app: &adw::Application) {
 fn set_narrow(ui: &Ui, narrow: bool) {
     ui.narrow.set(narrow);
     set_photos_narrow(ui, narrow);
+    set_files_narrow(ui, narrow);
+    ui.locations.tabs.set_narrow(narrow);
+    ui.shared.tabs.set_narrow(narrow);
+    ui.shared.files.set_narrow(narrow);
+    ui.shared_by_me.files.set_narrow(narrow);
+    set_trash_narrow(ui, narrow);
     if ui.session.borrow().is_some() {
         ui.nav.set_collapsed(narrow);
     }
@@ -1081,40 +1086,6 @@ fn scroll_sideways(row: &impl IsA<gtk4::Widget>) -> gtk4::ScrolledWindow {
         .propagate_natural_height(true)
         .child(row)
         .build()
-}
-
-/// A destination page's frame: its own header bar over the page content, the
-/// way GNOME apps lay a split view out. The title sits in the middle with the
-/// busy spinner beside it; the page packs its actions into the returned header
-/// bar and may give the returned title a subtitle.
-fn page_frame(
-    title: &str,
-    content: &impl IsA<gtk4::Widget>,
-) -> (adw::ToolbarView, adw::HeaderBar, adw::WindowTitle) {
-    let window_title = adw::WindowTitle::new(title, "");
-    let (toolbar, header) = page_frame_with(&window_title, content);
-    (toolbar, header, window_title)
-}
-
-/// [`page_frame`] with `title` in the header's title slot instead of a plain
-/// title, such as a view switcher.
-fn page_frame_with(
-    title: &impl IsA<gtk4::Widget>,
-    content: &impl IsA<gtk4::Widget>,
-) -> (adw::ToolbarView, adw::HeaderBar) {
-    let spinner = spinner();
-    spinner.set_visible(false);
-    BUSY_SPINNERS.with(|spinners| spinners.borrow_mut().push(spinner.clone()));
-    let title_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
-    title_box.append(title);
-    title_box.append(&spinner);
-
-    let header = adw::HeaderBar::new();
-    header.set_title_widget(Some(&title_box));
-    let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&header);
-    toolbar.set_content(Some(content));
-    (toolbar, header)
 }
 
 /// The sidebar destination a page belongs under. Most pages are their own
@@ -1553,14 +1524,8 @@ fn install_launch_actions(ui: &Rc<Ui>, app: &adw::Application, window: &adw::App
         } else if let Some(view) = sync_view(page) {
             ui_page.locations.views.set_visible_child_name(view);
             ui_page.stack.set_visible_child_name("locations");
-        } else if let Some((view, map)) = photos_view(page) {
+        } else if let Some(view) = photos_view(page) {
             ui_page.stack.set_visible_child_name("gallery");
-            if view == VIEW_PLACES {
-                ui_page
-                    .gallery
-                    .places_layout
-                    .set_active(if map { PLACES_MAP } else { 0 });
-            }
             ui_page.gallery.view_switch.set_active(view);
         } else if ui_page.stack.child_by_name(page).is_some() {
             ui_page.stack.set_visible_child_name(page);
@@ -2135,9 +2100,9 @@ mod tests {
 
     #[test]
     fn a_page_name_can_open_a_photos_or_sync_view() {
-        assert_eq!(photos_view("albums"), Some((VIEW_ALBUMS, false)));
-        assert_eq!(photos_view("places"), Some((VIEW_PLACES, false)));
-        assert_eq!(photos_view("places-map"), Some((VIEW_PLACES, true)));
+        assert_eq!(photos_view("albums"), Some(VIEW_ALBUMS));
+        assert_eq!(photos_view("places"), Some(VIEW_PLACES));
+        assert_eq!(photos_view("places-map"), Some(VIEW_PLACES));
         // The timeline is the Photos stack page itself.
         assert_eq!(photos_view("gallery"), None);
         assert_eq!(sync_view("activity"), Some("history"));

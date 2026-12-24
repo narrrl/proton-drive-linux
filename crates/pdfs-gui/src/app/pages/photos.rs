@@ -67,26 +67,13 @@ pub(crate) struct GalleryState {
     /// True while the album listing is in flight, so a re-entry into the Albums
     /// view can't stack requests.
     pub(crate) albums_loading: Cell<bool>,
-    /// The Places grid and its own status page, like the album grid's.
-    pub(crate) places: gtk4::FlowBox,
-    pub(crate) places_stack: gtk4::Stack,
-    pub(crate) places_status: adw::StatusPage,
-    /// True while the place listing is in flight.
-    pub(crate) places_loading: Cell<bool>,
-    /// The row above the place grid saying how far the daemon has got reading
-    /// photo locations, its label and bar, and the timer that asks again while
-    /// it is reading.
-    pub(crate) places_mapping: gtk4::Box,
-    pub(crate) places_mapping_label: gtk4::Label,
-    pub(crate) places_mapping_bar: gtk4::ProgressBar,
-    pub(crate) places_poll: RefCell<Option<glib::SourceId>>,
-    /// The place map, and the Grid/Map toggle (see [`PLACES_MAP`]).
-    pub(crate) places_map: Rc<PlacesMap>,
-    pub(crate) places_layout: ToggleGroup,
-    /// How many places the grid shows, for the subtitle when back returns there.
-    pub(crate) place_count: Cell<usize>,
-    /// The place currently open, paged by [`load_gallery`] like an album.
-    pub(crate) place: RefCell<Option<PlaceInfo>>,
+    /// The Places view: the map and the list of towns beside it.
+    pub(crate) places: Rc<PlacesPage>,
+    /// The photos opened from the map, paged by [`load_gallery`] like an album.
+    pub(crate) place: RefCell<Option<Rc<PlaceScope>>>,
+    /// Photos the map waits for a thumbnail of. No picture on screen stands
+    /// for them, so [`Self::thumb_wanted`] cannot.
+    pub(crate) map_covers: RefCell<HashSet<String>>,
     /// The album currently open, or `None` when the timeline is showing. Set by
     /// [`open_album`]; read by [`load_gallery`], which pages that album instead
     /// of the timeline while it is set.
@@ -552,14 +539,7 @@ pub(crate) struct GalleryWidgets {
     pub(crate) albums_stack: gtk4::Stack,
     pub(crate) albums_status: adw::StatusPage,
     pub(crate) view_switch: ToggleGroup,
-    pub(crate) places: gtk4::FlowBox,
-    pub(crate) places_stack: gtk4::Stack,
-    pub(crate) places_status: adw::StatusPage,
-    pub(crate) places_mapping: gtk4::Box,
-    pub(crate) places_mapping_label: gtk4::Label,
-    pub(crate) places_mapping_bar: gtk4::ProgressBar,
-    pub(crate) places_map: Rc<PlacesMap>,
-    pub(crate) places_layout: ToggleGroup,
+    pub(crate) places: Rc<PlacesPage>,
     pub(crate) back: gtk4::Button,
     /// The kind toggles and date jump, as one box so an album view can hide them.
     pub(crate) filters: gtk4::Box,
@@ -600,13 +580,7 @@ pub(crate) fn build_gallery_page() -> (gtk4::Widget, GalleryWidgets) {
     list.add_css_class("gallery-sections");
 
     // Shown only when a load failed because the mount is down; restarts it.
-    let retry = gtk4::Button::builder()
-        .label(gettext("Retry"))
-        .halign(gtk4::Align::Center)
-        .build();
-    retry.add_css_class("pill");
-    retry.add_css_class("suggested-action");
-    retry.set_visible(false);
+    let retry = retry_button();
 
     // The empty-timeline state's two ways forward. `StatusPage` takes one child,
     // so Retry and these share a box and each is shown only for its own state.
@@ -862,8 +836,8 @@ pub(crate) fn build_gallery_page() -> (gtk4::Widget, GalleryWidgets) {
     let albums = gtk4::FlowBox::builder()
         .selection_mode(gtk4::SelectionMode::None)
         .homogeneous(true)
-        .row_spacing(TILE_GAP as u32 * 2)
-        .column_spacing(TILE_GAP as u32 * 2)
+        .row_spacing(18)
+        .column_spacing(12)
         .min_children_per_line(2)
         .max_children_per_line(8)
         .valign(gtk4::Align::Start)
@@ -885,14 +859,12 @@ pub(crate) fn build_gallery_page() -> (gtk4::Widget, GalleryWidgets) {
                 .icon_name("list-add-symbolic")
                 .build(),
         )
-        .halign(gtk4::Align::Start)
         .action_name("win.new-album")
         .build();
-    new_album.add_css_class("pill");
     let drive_galleries = gtk4::FlowBox::builder()
         .selection_mode(gtk4::SelectionMode::None)
         .homogeneous(true)
-        .row_spacing(12)
+        .row_spacing(18)
         .column_spacing(12)
         .min_children_per_line(1)
         .max_children_per_line(8)
@@ -901,29 +873,34 @@ pub(crate) fn build_gallery_page() -> (gtk4::Widget, GalleryWidgets) {
     drive_galleries.add_css_class("photo-album-grid");
     let drive_status = gtk4::Label::builder().xalign(0.0).wrap(true).build();
     drive_status.add_css_class("dim-label");
-    let add_gallery = gtk4::Button::with_label(&gettext("Add gallery"));
-    add_gallery.add_css_class("pill");
-    let hidden_albums = gtk4::Button::builder()
+    let add_gallery = gtk4::Button::builder()
         .child(
             &adw::ButtonContent::builder()
-                .icon_name("changes-prevent-symbolic")
-                .label(gettext("Hidden albums"))
+                .label(gettext("Add gallery"))
+                .icon_name("list-add-symbolic")
                 .build(),
         )
-        .halign(gtk4::Align::Start)
         .build();
-    hidden_albums.add_css_class("flat");
-    let album_sections = gtk4::Box::new(gtk4::Orientation::Vertical, 16);
-    album_sections.append(&hidden_albums);
-    album_sections.append(&album_section_header(&gettext("Proton albums"), &new_album));
-    album_sections.append(&albums_stack);
-    album_sections.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
-    album_sections.append(&album_section_header(
-        &gettext("Drive galleries"),
-        &add_gallery,
+    let hidden_albums = gtk4::Button::builder()
+        .icon_name("changes-prevent-symbolic")
+        .tooltip_text(gettext("Hidden albums"))
+        .build();
+    let proton_section = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+    proton_section.append(&album_section_header(
+        &gettext("Proton albums"),
+        &[&hidden_albums, &new_album],
     ));
-    album_sections.append(&drive_status);
-    album_sections.append(&drive_galleries);
+    proton_section.append(&albums_stack);
+    let drive_section = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+    drive_section.append(&album_section_header(
+        &gettext("Drive galleries"),
+        &[&add_gallery],
+    ));
+    drive_section.append(&drive_status);
+    drive_section.append(&drive_galleries);
+    let album_sections = gtk4::Box::new(gtk4::Orientation::Vertical, 24);
+    album_sections.append(&proton_section);
+    album_sections.append(&drive_section);
     albums_stack.set_vexpand(false);
     let albums_page = gtk4::ScrolledWindow::builder()
         .vexpand(true)
@@ -931,56 +908,7 @@ pub(crate) fn build_gallery_page() -> (gtk4::Widget, GalleryWidgets) {
         .child(&album_sections)
         .build();
 
-    // The place grid: the same cards, one per town the photos were taken in.
-    let places = gtk4::FlowBox::builder()
-        .selection_mode(gtk4::SelectionMode::None)
-        .homogeneous(true)
-        .row_spacing(TILE_GAP as u32 * 2)
-        .column_spacing(TILE_GAP as u32 * 2)
-        .min_children_per_line(2)
-        .max_children_per_line(8)
-        .valign(gtk4::Align::Start)
-        .build();
-    let places_scroll = gtk4::ScrolledWindow::builder()
-        .vexpand(true)
-        .hscrollbar_policy(gtk4::PolicyType::Never)
-        .child(&places)
-        .build();
-    let places_status = adw::StatusPage::builder()
-        .icon_name("mark-location-symbolic")
-        .vexpand(true)
-        .build();
-    places_status.add_css_class("compact");
-    let places_stack = gtk4::Stack::new();
-    places_stack.set_vexpand(true);
-    places_stack.add_named(&places_scroll, Some("grid"));
-    places_stack.add_named(&places_status, Some("status"));
-    let places_map = PlacesMap::new();
-    places_stack.add_named(places_map.widget(), Some("map"));
-    // The places as cards or on the map.
-    let places_layout = ToggleGroup::new(&[
-        (&pgettext("layout", "Grid"), None),
-        (&pgettext("layout", "Map"), None),
-    ]);
-    // While a refresh reads the library's locations (the first one after an
-    // update reads all of them), a bar says how far it has got.
-    let places_mapping_label = gtk4::Label::new(None);
-    places_mapping_label.add_css_class("dim-label");
-    let places_mapping_bar = gtk4::ProgressBar::builder()
-        .hexpand(true)
-        .valign(gtk4::Align::Center)
-        .build();
-    let places_mapping = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-    places_mapping.set_hexpand(true);
-    places_mapping.append(&places_mapping_label);
-    places_mapping.append(&places_mapping_bar);
-    places_mapping.set_visible(false);
-    let places_bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
-    places_bar.append(&places_layout.widget());
-    places_bar.append(&places_mapping);
-    let places_page = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
-    places_page.append(&places_bar);
-    places_page.append(&places_stack);
+    let places = PlacesPage::new();
 
     let content = gtk4::Stack::new();
     content.set_vexpand(true);
@@ -988,7 +916,7 @@ pub(crate) fn build_gallery_page() -> (gtk4::Widget, GalleryWidgets) {
     content.add_named(&timeline, Some("timeline"));
     content.add_named(&status, Some("status"));
     content.add_named(&albums_page, Some("albums"));
-    content.add_named(&places_page, Some("places"));
+    content.add_named(places.widget(), Some("places"));
 
     let import_banner = adw::Banner::builder()
         .title(gettext("Importing from Google Photos…"))
@@ -999,10 +927,7 @@ pub(crate) fn build_gallery_page() -> (gtk4::Widget, GalleryWidgets) {
     let upload_bar = UploadBar::new();
 
     let inner = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
-    inner.set_margin_top(12);
-    inner.set_margin_bottom(12);
-    inner.set_margin_start(12);
-    inner.set_margin_end(12);
+    set_page_margins(&inner);
     inner.append(&filters);
     inner.append(&content);
 
@@ -1074,29 +999,25 @@ pub(crate) fn build_gallery_page() -> (gtk4::Widget, GalleryWidgets) {
             albums_status,
             view_switch,
             places,
-            places_stack,
-            places_status,
-            places_mapping,
-            places_mapping_label,
-            places_mapping_bar,
-            places_map,
-            places_layout,
             back,
             filters,
         },
     )
 }
 
-fn album_section_header(title: &str, action: &gtk4::Button) -> gtk4::Box {
-    let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+fn album_section_header(title: &str, actions: &[&gtk4::Button]) -> gtk4::Box {
+    let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     let heading = gtk4::Label::builder()
         .label(title)
         .xalign(0.0)
         .hexpand(true)
         .build();
-    heading.add_css_class("title-3");
+    heading.add_css_class("title-4");
     header.append(&heading);
-    header.append(action);
+    for action in actions {
+        action.add_css_class("flat");
+        header.append(*action);
+    }
     header
 }
 
@@ -1189,6 +1110,9 @@ pub(crate) fn set_photos_narrow(ui: &Ui, narrow: bool) {
     } else {
         pgettext("verb", "Upload")
     });
+    if let Some(counts) = ui.gallery.counts.get() {
+        update_gallery_tabs(ui, counts);
+    }
 }
 
 /// The [`PhotoKind`] filter a gallery tab index selects: index 0 is All (no
@@ -1304,18 +1228,21 @@ pub(crate) fn refresh_photo_months(ui: &Rc<Ui>) {
 /// Label the filter toggles with the whole-timeline `(photos, videos, raw)`
 /// counts, so a glance shows how much sits behind each tab. A tab with nothing
 /// behind it is disabled — you can't filter to an empty set — but the currently
-/// selected one stays clickable so you can always switch back off it.
-pub(crate) fn update_gallery_tabs(ui: &Rc<Ui>, counts: (usize, usize, usize)) {
+/// selected one stays clickable so you can always switch back off it. A narrow
+/// window has room for the names only.
+pub(crate) fn update_gallery_tabs(ui: &Ui, counts: (usize, usize, usize)) {
     ui.gallery.counts.set(Some(counts));
     let (photos, videos, raw) = counts;
     let totals = [photos + videos + raw, photos, videos, raw];
     let active = ui.gallery.tabs.active() as usize;
     for (index, n) in totals.into_iter().enumerate() {
         let tabs = &ui.gallery.tabs;
-        tabs.set_label(
-            index as u32,
-            &format!("{}  {}", tab_label(index), thousands(n)),
-        );
+        let label = if ui.narrow.get() {
+            tab_label(index)
+        } else {
+            format!("{}  {}", tab_label(index), thousands(n))
+        };
+        tabs.set_label(index as u32, &label);
         tabs.set_enabled(index as u32, n > 0 || index == active);
     }
 }
@@ -1324,10 +1251,6 @@ pub(crate) fn update_gallery_tabs(ui: &Rc<Ui>, counts: (usize, usize, usize)) {
 pub(crate) const VIEW_TIMELINE: u32 = 0;
 pub(crate) const VIEW_ALBUMS: u32 = 1;
 pub(crate) const VIEW_PLACES: u32 = 2;
-
-/// The Places view's Map layout, as an index into its Grid/Map toggle; the
-/// grid is the other one.
-pub(crate) const PLACES_MAP: u32 = 1;
 
 /// The name of filter tab `index`: All, Photos, Videos or Raw.
 fn tab_label(index: usize) -> String {
@@ -3343,11 +3266,13 @@ pub(crate) fn flush_thumbs(ui: &Rc<Ui>) {
     let uids: Vec<String> = {
         let mut queue = ui.gallery.thumb_queue.borrow_mut();
         let wanted = ui.gallery.thumb_wanted.borrow();
+        let map_covers = ui.gallery.map_covers.borrow();
         let cached = ui.gallery.photo_tex.borrow();
         queue.retain(|uid| {
-            wanted
-                .get(uid)
-                .is_some_and(|tiles| tiles.iter().any(WidgetExt::is_mapped))
+            (map_covers.contains(uid)
+                || wanted
+                    .get(uid)
+                    .is_some_and(|tiles| tiles.iter().any(WidgetExt::is_mapped)))
                 && !cached.contains_key(uid)
         });
         let take = queue.len().min(THUMB_BATCH);
@@ -3528,6 +3453,9 @@ pub(crate) fn schedule_decode(ui: &Rc<Ui>) {
                     continue;
                 }
                 ui.store_texture(&uid, texture.clone());
+                if ui.gallery.map_covers.borrow_mut().remove(&uid) {
+                    ui.gallery.places.map.set_cover(&uid, &texture);
+                }
                 let waiting = ui.gallery.thumb_wanted.borrow_mut().remove(&uid);
                 for picture in waiting.into_iter().flatten() {
                     picture.set_paintable(Some(&texture));
@@ -3559,7 +3487,10 @@ fn next_decode_batch(ui: &Rc<Ui>) -> Vec<(String, String)> {
             })
         })
     };
-    queue.retain(|(uid, _)| wanted.contains_key(uid) && !cached.contains_key(uid));
+    let map_covers = ui.gallery.map_covers.borrow();
+    queue.retain(|(uid, _)| {
+        (wanted.contains_key(uid) || map_covers.contains(uid)) && !cached.contains_key(uid)
+    });
     (0..DECODE_BATCH)
         .filter_map(|_| {
             queue
@@ -4588,7 +4519,7 @@ fn load_gallery_page(ui: &Rc<Ui>, append: bool, keep_scroll: Option<f64>) {
     // downstream — the model, the sections, the thumbnails, the lightbox — is
     // the same.
     let album = ui.gallery.album.borrow().as_ref().map(|a| a.uid.clone());
-    let place = ui.gallery.place.borrow().as_ref().map(|p| p.id);
+    let place = ui.gallery.place.borrow().clone();
     let collection = album.is_some() || place.is_some();
     if !append && keep_scroll.is_none() {
         // A scrubber jump looks for a month of the listing being replaced:
@@ -4635,9 +4566,11 @@ fn load_gallery_page(ui: &Rc<Ui>, append: bool, keep_scroll: Option<f64>) {
     ui.gallery.pager.set_visible(append);
 
     ui.busy_begin();
-    let request = match (album, place) {
+    let request = match (album, &place) {
         (Some(uid), _) => Request::AlbumPhotos { uid, offset, limit },
-        (None, Some(id)) => Request::PlacePhotos { id, offset, limit },
+        (None, Some(scope)) => Request::PhotosByUid {
+            uids: scope.page(offset, limit),
+        },
         (None, None) => Request::PhotosTimeline {
             offset,
             limit,
@@ -4696,7 +4629,10 @@ fn load_gallery_page(ui: &Rc<Ui>, append: bool, keep_scroll: Option<f64>) {
                     );
                     return;
                 }
-                ui.gallery.has_more.set(items.len() == limit);
+                ui.gallery.has_more.set(match &place {
+                    Some(scope) => scope.settle(offset, limit, &items),
+                    None => items.len() == limit,
+                });
                 // Label the filter tabs with live per-kind counts.
                 if let Some(counts) = counts {
                     update_gallery_tabs(&ui, counts);

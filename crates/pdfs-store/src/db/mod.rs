@@ -40,6 +40,7 @@ mod migrations;
 mod mounts;
 mod nodes;
 mod ops;
+mod photo_locations;
 mod photos;
 mod pins;
 mod replace;
@@ -61,7 +62,8 @@ pub use ops::{
     OP_CREATE, OP_MKDIR, OP_RENAME, OP_REVISION, OP_TRASH, PARK_EXPIRY_MS, PARK_UNTIL,
     PendingCounts, PendingOp, RenameMeta, local_lid, local_uid, op_supersedes,
 };
-pub use photos::{StoredPhoto, StoredPlace, THUMB_HAVE, THUMB_NONE, THUMB_UNKNOWN, TimelineRow};
+pub use photo_locations::{FileLocation, FileLocationCounts, StoredMapPoint, gallery_locations};
+pub use photos::{StoredPhoto, THUMB_HAVE, THUMB_NONE, THUMB_UNKNOWN, TimelineRow};
 pub use pins::PinRow;
 pub use replace::ReplaceIntent;
 pub use sync::{

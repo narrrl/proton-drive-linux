@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use proton_gallery_rs::grouping::{Grouped, group_photos, name_stem};
 
-use super::Db;
+use super::{Db, photo_locations};
 use pdfs_core::Result;
 
 /// A photo whose thumbnail state is not known yet: it has never been asked for.
@@ -44,15 +44,6 @@ pub struct StoredPhoto {
     pub has_raw: bool,
     /// The town the photo was taken in, once its location has been read.
     pub place_id: Option<u32>,
-}
-
-/// A town photos were taken in: its GeoNames id (see [`pdfs_core::places`]), how
-/// many photos it holds, and the newest of them.
-#[derive(Clone, Debug, PartialEq)]
-pub struct StoredPlace {
-    pub id: u32,
-    pub count: usize,
-    pub cover: StoredPhoto,
 }
 
 /// One row of a timeline replacement. Everything but the uid and the capture
@@ -308,6 +299,51 @@ impl Db {
         })
     }
 
+    /// How many photos have never been read from Drive, as opposed to read
+    /// once and marked stale by a change since. Only the first are news to the
+    /// user: a library that is known does not look like one being set up.
+    pub fn photos_never_resolved(&self) -> Result<usize> {
+        let count: i64 = self.read()?.query_row(
+            "SELECT COUNT(*) FROM photos WHERE resolved_at IS NULL AND name IS NULL",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(count as usize)
+    }
+
+    /// Settle photos Drive was asked for and gave nothing for: one it no longer
+    /// has, or one that cannot be decrypted. They keep what is stored. Left
+    /// unresolved they were asked for again at every poll, for as long as the
+    /// photo stayed that way. The next change to the photo marks it again.
+    pub fn photos_settle_at(&self, generation: i64, uids: &[&str], now: i64) -> Result<bool> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        if photos_generation(&tx)? != generation {
+            return Ok(false);
+        }
+        {
+            let mut settle = tx.prepare(
+                "UPDATE photos SET resolved_at = ?2 WHERE uid = ?1 AND resolved_at IS NULL",
+            )?;
+            for uid in uids {
+                settle.execute(params![uid, now])?;
+            }
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Ask Drive once more for the photos it gave nothing for (see
+    /// [`Self::photos_settle_at`]). For a daemon starting: what kept a photo
+    /// from being decrypted may be gone with the last run.
+    pub fn photos_retry_unnamed(&self) -> Result<()> {
+        self.conn.lock().execute(
+            "UPDATE photos SET resolved_at = NULL WHERE name IS NULL",
+            [],
+        )?;
+        Ok(())
+    }
+
     /// Persist one enrichment batch. The generation check and UPDATE share the
     /// writer transaction with deletion, so a stale batch cannot restore a row.
     pub fn photos_resolve_at(&self, generation: i64, rows: &[TimelineRow]) -> Result<bool> {
@@ -328,6 +364,10 @@ impl Db {
                     row.name.as_deref(),
                     row.media_type.as_deref(),
                 );
+                let location = match row.location {
+                    Some(at) => Some(at),
+                    None => photo_locations::from_file(&tx, &row.uid, row.content_hash.as_deref())?,
+                };
                 update.execute(params![
                     row.uid,
                     row.name,
@@ -336,9 +376,9 @@ impl Db {
                     row.favorite.unwrap_or(false),
                     row.content_hash,
                     row.main_uid,
-                    row.location.map(|p| p.0),
-                    row.location.map(|p| p.1),
-                    row.location
+                    location.map(|p| p.0),
+                    location.map(|p| p.1),
+                    location
                         .and_then(|(lat, lon)| pdfs_core::places::nearest(lat, lon))
                         .map(|city| city.id),
                     row.resolved_at
@@ -470,7 +510,7 @@ impl Db {
         let resolved: Vec<(&TimelineRow, Learned, pdfs_core::control::PhotoKind)> = items
             .iter()
             .filter(|row| !tombstones.contains(&row.uid))
-            .map(|row| {
+            .map(|row| -> rusqlite::Result<_> {
                 let mut carried = learned.get(&row.uid).cloned().unwrap_or(Learned {
                     thumb_state: THUMB_UNKNOWN,
                     ..Learned::default()
@@ -489,7 +529,12 @@ impl Db {
                     }
                     carried.content_hash = row.content_hash.clone();
                     carried.main_uid = row.main_uid.clone();
-                    carried.location = row.location;
+                    carried.location = match row.location {
+                        Some(at) => Some(at),
+                        None => {
+                            photo_locations::from_file(&tx, &row.uid, row.content_hash.as_deref())?
+                        }
+                    };
                 } else {
                     carried.name = row.name.clone().or(carried.name);
                     carried.media_type = row.media_type.clone().or(carried.media_type);
@@ -506,9 +551,9 @@ impl Db {
                     carried.name.as_deref(),
                     carried.media_type.as_deref(),
                 );
-                (row, carried, kind)
+                Ok((row, carried, kind))
             })
-            .collect();
+            .collect::<rusqlite::Result<_>>()?;
 
         let entries: Vec<Grouped> = resolved
             .iter()
@@ -558,6 +603,12 @@ impl Db {
                     carried.similar_hash,
                 ])?;
             }
+        }
+        if stamp.is_some() && !items.is_empty() {
+            tx.execute(
+                "DELETE FROM photo_file_locations WHERE uid NOT IN (SELECT uid FROM photos)",
+                [],
+            )?;
         }
         if let Some((_, available, now)) = stamp {
             gallery_state(&tx, PHOTOS_AVAILABLE, available as i64)?;
@@ -852,103 +903,6 @@ impl Db {
             .query_map(params![today, limit as i64, excluded], stored_photo)?
             .collect::<rusqlite::Result<_>>()?;
         Ok(rows)
-    }
-
-    /// Every town photos were taken in, with how many and the newest one as its
-    /// cover, most photographed first. Counted per group, like the timeline;
-    /// photos without a location, or taken far from any town, are in none.
-    pub fn photo_places(&self) -> Result<Vec<StoredPlace>> {
-        self.photo_places_visible("[]")
-    }
-
-    pub fn photo_places_visible(&self, excluded: &str) -> Result<Vec<StoredPlace>> {
-        let rows: Vec<(u32, usize, String)> = {
-            let conn = self.read()?;
-            // SQLite fills the bare `uid` from the row `MIN(seq)` picked, which
-            // is the newest photo of the place.
-            let mut stmt = conn.prepare(
-                "SELECT place_id, COUNT(*), uid, MIN(seq) FROM photos \
-                 WHERE uid = COALESCE(group_key, uid) AND place_id IS NOT NULL \
-                 AND uid NOT IN (SELECT value FROM json_each(?1))
-                 GROUP BY place_id ORDER BY COUNT(*) DESC, MIN(seq)",
-            )?;
-            stmt.query_map([excluded], |r| {
-                Ok((r.get(0)?, r.get::<_, i64>(1)? as usize, r.get(2)?))
-            })?
-            .collect::<rusqlite::Result<_>>()?
-        };
-        let uids: Vec<String> = rows.iter().map(|(_, _, uid)| uid.clone()).collect();
-        let mut covers: HashMap<String, StoredPhoto> = self
-            .photos_by_uid(&uids)?
-            .into_iter()
-            .map(|photo| (photo.uid.clone(), photo))
-            .collect();
-        Ok(rows
-            .into_iter()
-            .filter_map(|(id, count, uid)| {
-                Some(StoredPlace {
-                    id,
-                    count,
-                    cover: covers.remove(&uid)?,
-                })
-            })
-            .collect())
-    }
-
-    /// One page of the photos taken in a town, newest first, one per group.
-    pub fn photos_at_place(
-        &self,
-        id: u32,
-        offset: usize,
-        limit: usize,
-    ) -> Result<Vec<StoredPhoto>> {
-        self.photos_at_place_visible(id, offset, limit, "[]")
-    }
-
-    pub fn photos_at_place_visible(
-        &self,
-        id: u32,
-        offset: usize,
-        limit: usize,
-        excluded: &str,
-    ) -> Result<Vec<StoredPhoto>> {
-        let conn = self.read()?;
-        let sql = format!(
-            "{PHOTO_SELECT} WHERE p.uid = COALESCE(p.group_key, p.uid) AND p.place_id = ?1
-             AND p.uid NOT IN (SELECT value FROM json_each(?4))
-             ORDER BY p.seq LIMIT ?2 OFFSET ?3"
-        );
-        let mut stmt = conn.prepare(&sql)?;
-        let rows = stmt
-            .query_map(
-                params![id, limit as i64, offset as i64, excluded],
-                stored_photo,
-            )?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(rows)
-    }
-
-    /// Every photo taken in a town, one per group as in [`Self::photos_at_place`],
-    /// with where exactly it was taken. A group's own location is that of the
-    /// photo standing for it.
-    pub fn photo_locations_at_place(&self, id: u32) -> Result<Vec<(StoredPhoto, (f64, f64))>> {
-        let photos = self.photos_at_place(id, 0, usize::MAX >> 1)?;
-        let located: HashMap<String, (f64, f64)> = {
-            let conn = self.read()?;
-            let mut stmt = conn.prepare(
-                "SELECT uid, latitude, longitude FROM photos \
-                 WHERE place_id = ?1 AND latitude IS NOT NULL AND longitude IS NOT NULL",
-            )?;
-            stmt.query_map(params![id], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
-                .collect::<rusqlite::Result<_>>()?
-        };
-        Ok(photos
-            .into_iter()
-            .filter_map(|photo| {
-                let at = *located.get(&photo.uid)?;
-                Some((photo, at))
-            })
-            .collect())
     }
 
     /// Sets of photos with the same content hash, each set ordered with the

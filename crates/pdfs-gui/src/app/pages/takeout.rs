@@ -212,13 +212,10 @@ pub(crate) fn build_takeout_page() -> (gtk4::Widget, TakeoutWidgets) {
         .label(gettext(
             "Add a Google Takeout export to your Proton Photos timeline.",
         ))
-        .halign(gtk4::Align::Start)
         .wrap(true)
-        .xalign(0.0)
+        .justify(gtk4::Justification::Center)
         .build();
     subtitle.add_css_class("dim-label");
-
-    let subtitle_clamp = adw::Clamp::builder().child(&subtitle).build();
 
     // Drop zone. It is a hint, not the only way in — the button under it does
     // the same thing for anyone not dragging, and the drop target covers the
@@ -347,6 +344,7 @@ pub(crate) fn build_takeout_page() -> (gtk4::Widget, TakeoutWidgets) {
     resume_group.add(&resume_row);
 
     let groups = gtk4::Box::new(gtk4::Orientation::Vertical, 18);
+    groups.append(&subtitle);
     groups.append(&resume_group);
     groups.append(&dropzone);
     groups.append(&list_group);
@@ -355,6 +353,10 @@ pub(crate) fn build_takeout_page() -> (gtk4::Widget, TakeoutWidgets) {
     groups.append(&summary_group);
     let clamp = adw::Clamp::builder()
         .maximum_size(640)
+        .margin_top(COLUMN_MARGIN)
+        .margin_bottom(COLUMN_MARGIN)
+        .margin_start(COLUMN_MARGIN)
+        .margin_end(COLUMN_MARGIN)
         .child(&groups)
         .build();
     let scroll = gtk4::ScrolledWindow::builder()
@@ -363,20 +365,13 @@ pub(crate) fn build_takeout_page() -> (gtk4::Widget, TakeoutWidgets) {
         .child(&clamp)
         .build();
 
-    let page = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
-    page.set_margin_top(18);
-    page.set_margin_bottom(18);
-    page.set_margin_start(18);
-    page.set_margin_end(18);
-    page.append(&subtitle_clamp);
-    page.append(&scroll);
-    let (frame, header, _) = page_frame(&gettext("Import from Google Photos"), &page);
+    let (frame, header, _) = page_frame(&gettext("Import from Google Photos"), &scroll);
     header.pack_start(&back_button);
 
     let widgets = TakeoutWidgets {
         list_group: list_group.clone(),
         dropzone: dropzone.clone(),
-        page: page.clone().upcast(),
+        page: scroll.clone().upcast(),
         choose_button,
         scan_button: scan_button.clone(),
         import_button: import_button.clone(),

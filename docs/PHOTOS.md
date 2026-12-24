@@ -9,12 +9,12 @@ gallery by choosing a folder from **My files**. Opening it or any subfolder
 keeps you in Photos. Back or Escape returns to the parent and its scroll
 position.
 
-**Hidden albums** opens with your Linux sign-in. The app uses the desktop
-polkit prompt, so it needs a running authentication agent and the installed
-polkit policy. Existing hidden albums remain hidden after upgrading. This view
-includes hidden Proton albums and hidden Drive folders, including folders
-inside public galleries. Leaving Hidden albums or switching away from the
-window locks it and closes its previews.
+**Hidden albums**, the lock beside **Proton albums**, opens with your Linux
+sign-in. The app uses the desktop polkit prompt, so it needs a running
+authentication agent and the installed polkit policy. Existing hidden albums
+remain hidden after upgrading. This view includes hidden Proton albums and
+hidden Drive folders, including folders inside public galleries. Leaving Hidden
+albums or switching away from the window locks it and closes its previews.
 
 In the Axion build, on an [Axion](https://github.com/narrrl/axion/blob/main/docs/AXION.md)
 server that hides albums itself, a hidden Proton album is hidden on the server
@@ -73,8 +73,24 @@ albums, and add or remove photos. Deleting an album keeps its photos in the time
 
 ![Places on the map](../images/photos_map.png)
 
-**Places** groups photos by the town they were taken in, as cards or on a map. Town names come
-from [GeoNames](https://www.geonames.org/) data (CC BY 4.0) and the map from
+**Places** shows every photo that says where it was taken on a map, and lists the towns on the part
+of the map you look at. Photos that would overlap share a marker with their count. Click a marker to go
+closer until they part, or a single photo to open it; the arrow keys in the viewer then step through
+the photos in view. A town in the list opens its photos, and **View Photos** opens all in view.
+
+Drag the map to move it and scroll to zoom. With the keyboard, use the arrow keys, `+` and `-`, and `0`
+to show all photos.
+
+Proton knows the location only of photos whose uploader sent it along; the web app does not. For the
+others, the photo itself often says where it was taken:
+
+- What [Proton Gallery](https://github.com/narrrl/proton-gallery) has already read on the same computer
+  is taken over.
+- For the rest, **Look in Photos** below the list reads the start of each photo in the background, once.
+  That downloads up to 4 MB per photo, so it starts only when you ask for it, and you can stop it at any
+  time. Photos added later are then read as well.
+
+Locations read this way stay on this computer. Videos and PNG images are not read. Town names come from [GeoNames](https://www.geonames.org/) data (CC BY 4.0) and the map from
 [Natural Earth](https://www.naturalearthdata.com/) (public domain): seas by depth, lakes, rivers,
 built-up areas, borders and town names, in light and dark. Both ship with the app as
 `/usr/share/proton-drive-linux/basemap-v1.pmtiles`, so nothing is fetched online. Without that file,

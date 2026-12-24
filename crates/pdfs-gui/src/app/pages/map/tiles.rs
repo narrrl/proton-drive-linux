@@ -4,7 +4,7 @@
 //! The offline basemap is a PMTiles file installed with the app and drawn by
 //! `proton-map-rs`, the same map Proton Gallery shows: seas, lakes, rivers,
 //! built-up areas, borders and town names from Natural Earth and GeoNames.
-//! It sends nothing anywhere. Its names are drawn into the tiles.
+//! It sends nothing anywhere.
 //!
 //! The online street map is vector tiles from OpenFreeMap.
 //! It is off unless turned on in Preferences, since every tile fetched tells
@@ -14,18 +14,20 @@
 //!
 //! Tiles are kept on disk under the cache directory, per build of the tile
 //! set. A build never changes, so a cached tile is good until OpenFreeMap
-//! publishes the next one, and then the old build's directory goes. Town and
-//! country names are not baked into the images: they come back as [`Label`]s
-//! for the map to set on top, where it can keep them upright, sharp and apart
-//! from each other.
+//! publishes the next one, and then the old build's directory goes.
+//!
+//! Town and country names are not baked into the images of either: they come
+//! back as [`Label`]s for the map to set on top, where it can keep them
+//! upright, sharp, apart from each other and clear of the markers.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use gtk4::cairo;
-use proton_map::{Basemap, Style, TileId};
+use gtk4::prelude::*;
+use gtk4::{cairo, gdk, glib};
+use proton_map::{Basemap, Style, TileId, schema};
 
 use super::mvt::{self, Kind, Layer};
 
@@ -181,6 +183,9 @@ pub(crate) enum LabelClass {
     Suburb,
     Hamlet,
     Water,
+    /// A town of the offline basemap, by its size: 0 for the largest cities, up
+    /// to 3. The basemap holds at each zoom only those worth showing there.
+    Place(u8),
 }
 
 impl LabelClass {
@@ -200,7 +205,7 @@ impl LabelClass {
     /// The zoom from which such names are shown at all.
     pub(crate) fn min_zoom(self) -> u8 {
         match self {
-            Self::Country | Self::Water | Self::City => 0,
+            Self::Country | Self::Water | Self::City | Self::Place(_) => 0,
             Self::State => 4,
             Self::Town => 8,
             Self::Village => 11,
@@ -231,26 +236,29 @@ pub(crate) struct Label {
     pub(crate) rank: f64,
 }
 
-/// A finished tile: premultiplied ARGB pixels, as cairo keeps them.
+/// A finished tile, as premultiplied pixels.
 pub(crate) struct Raster {
     pub(crate) key: TileKey,
     pub(crate) dark: bool,
     pub(crate) edge: i32,
     pub(crate) pixels: Vec<u8>,
+    pub(crate) format: gdk::MemoryFormat,
     pub(crate) labels: Vec<Label>,
 }
 
+/// How cairo lays out the pixels of an `ARgb32` surface: one word per pixel
+/// in the machine's byte order.
+pub(super) const CAIRO_FORMAT: gdk::MemoryFormat = if cfg!(target_endian = "little") {
+    gdk::MemoryFormat::B8g8r8a8Premultiplied
+} else {
+    gdk::MemoryFormat::A8r8g8b8Premultiplied
+};
+
 impl Raster {
-    pub(crate) fn surface(self) -> Option<cairo::ImageSurface> {
-        let stride = self.edge * 4;
-        cairo::ImageSurface::create_for_data(
-            self.pixels,
-            cairo::Format::ARgb32,
-            self.edge,
-            self.edge,
-            stride,
-        )
-        .ok()
+    pub(crate) fn texture(self) -> gdk::Texture {
+        let stride = self.edge as usize * 4;
+        let bytes = glib::Bytes::from_owned(self.pixels);
+        gdk::MemoryTexture::new(self.edge, self.edge, self.format, &bytes, stride).upcast()
     }
 }
 
@@ -585,11 +593,20 @@ fn draw_basemap(
 
 /// One basemap tile at `scale` device px per logical px.
 fn draw_basemap_tile(basemap: &Basemap, job: Job, scale: i32) -> Raster {
-    let style = if job.dark {
+    let mut style = if job.dark {
         Style::dark()
     } else {
         Style::light()
     };
+    // The map sets the names itself, where no marker covers them.
+    for color in [
+        &mut style.label,
+        &mut style.label_halo,
+        &mut style.dot,
+        &mut style.dot_ring,
+    ] {
+        *color = color.with_alpha(0);
+    }
     let key = job.key;
     let tile = proton_map::render_tile(
         basemap,
@@ -601,19 +618,53 @@ fn draw_basemap_tile(basemap: &Basemap, job: Job, scale: i32) -> Raster {
         key,
         dark: job.dark,
         edge: tile.width as i32,
-        pixels: rgba_to_cairo(tile.rgba),
-        labels: Vec::new(),
+        pixels: tile.rgba,
+        format: gdk::MemoryFormat::R8g8b8a8Premultiplied,
+        labels: basemap_labels(basemap, key),
     }
 }
 
-/// Premultiplied RGBA bytes to cairo's premultiplied ARGB, one native-endian
-/// word per pixel.
-fn rgba_to_cairo(mut pixels: Vec<u8>) -> Vec<u8> {
-    for px in pixels.as_chunks_mut::<4>().0 {
-        let [r, g, b, a] = *px;
-        *px = u32::from_be_bytes([a, r, g, b]).to_ne_bytes();
+/// The towns the basemap names within tile `key`.
+fn basemap_labels(basemap: &Basemap, key: TileKey) -> Vec<Label> {
+    let deepest = basemap.layer_max_zoom(schema::PLACES);
+    let mut data = key;
+    while data.z > deepest {
+        data = data.parent().unwrap_or(data);
     }
-    pixels
+    let Some(layers) = basemap.layers(TileId::new(data.z, data.x, data.y)) else {
+        return Vec::new();
+    };
+    let tiles = |z: u8| f64::from(1u32 << z);
+    let mut labels = Vec::new();
+    for layer in layers.iter().filter(|layer| layer.name == schema::PLACES) {
+        for (rank, feature) in layer.features.iter().enumerate() {
+            let (Some(name), Some(&(x, y))) = (
+                layer.text(feature, schema::NAME),
+                feature.parts.first().and_then(|part| part.first()),
+            ) else {
+                continue;
+            };
+            let world = |tile: u32, at: f32| {
+                (f64::from(tile) + f64::from(at) / f64::from(layer.extent)) / tiles(data.z)
+            };
+            let (x, y) = (world(data.x, x), world(data.y, y));
+            // A tile also holds the towns just around it, whose own tiles
+            // name them.
+            let within = |at: f64, tile: u32| (at * tiles(key.z)).floor() == f64::from(tile);
+            if !within(x, key.x) || !within(y, key.y) {
+                continue;
+            }
+            let class = layer.number(feature, schema::CLASS).unwrap_or(3.0);
+            labels.push(Label {
+                x,
+                y,
+                text: name.to_owned(),
+                class: LabelClass::Place(class.clamp(0.0, 3.0) as u8),
+                rank: rank as f64,
+            });
+        }
+    }
+    labels
 }
 
 /// The first tile URL template in a TileJSON document.
@@ -701,6 +752,7 @@ fn render(
         dark,
         edge,
         pixels,
+        format: CAIRO_FORMAT,
         labels,
     })
 }
@@ -986,13 +1038,6 @@ mod tests {
     }
 
     #[test]
-    fn rgba_pixels_become_cairo_words() {
-        let pixels = rgba_to_cairo(vec![0x11, 0x22, 0x33, 0xff]);
-        let word = u32::from_ne_bytes(pixels.try_into().expect("one pixel"));
-        assert_eq!(word, 0xff11_2233);
-    }
-
-    #[test]
     fn basemap_tiles_come_at_the_screen_density_in_the_theme_asked() {
         let basemap = empty_basemap();
         let key = TileKey { z: 3, x: 4, y: 2 };
@@ -1003,12 +1048,7 @@ mod tests {
             assert_eq!(raster.pixels.len(), 512 * 512 * 4);
             // An empty basemap is all open sea.
             let sea = if dark { Style::dark() } else { Style::light() }.water[0];
-            let word = u32::from_ne_bytes(raster.pixels[..4].try_into().expect("a pixel"));
-            assert_eq!(
-                word & 0x00ff_ffff,
-                u32::from_be_bytes([0, sea.r, sea.g, sea.b])
-            );
-            assert!(raster.surface().is_some());
+            assert_eq!(raster.pixels[..3], [sea.r, sea.g, sea.b]);
         }
     }
 
