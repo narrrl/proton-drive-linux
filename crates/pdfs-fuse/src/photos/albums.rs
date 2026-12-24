@@ -30,6 +30,29 @@ use crate::{
     link, now_ms, parse_uid,
 };
 
+/// How often a refresh starts over when the photos change under it.
+const REFRESH_ATTEMPTS: usize = 3;
+
+/// Run `refresh` until the photos hold still for one pass of it. It answers
+/// `None` when they changed since it started, and what it read was not stored.
+///
+/// The change is often our own: the feed reports it a moment after the call
+/// that made it, while the listing is being read again. Giving up then left the
+/// album showing what was just taken out of it (`docs/BUGS.md` B374).
+async fn until_settled<T, F>(mut refresh: impl FnMut() -> F) -> CoreResult<T>
+where
+    F: Future<Output = CoreResult<Option<T>>>,
+{
+    for _ in 0..REFRESH_ATTEMPTS {
+        if let Some(done) = refresh().await? {
+            return Ok(done);
+        }
+    }
+    Err(CoreError::remote(
+        "Photos changed during the album refresh. Try again shortly.",
+    ))
+}
+
 impl Photos {
     /// The album listing, served from disk and refreshed behind the caller when
     /// stale. `None` means the account has no photos volume — the same signal
@@ -64,6 +87,10 @@ impl Photos {
     /// the persisted listing. Returns false when the account has no photos
     /// volume.
     pub(crate) async fn refresh_albums(&self) -> CoreResult<bool> {
+        until_settled(|| self.refresh_albums_once()).await
+    }
+
+    async fn refresh_albums_once(&self) -> CoreResult<Option<bool>> {
         let generation = self
             .db
             .photo_projection_generation()
@@ -74,10 +101,11 @@ impl Photos {
             .map_err(|e| CoreError::from_api(&e, "photos root"))?
             .is_none()
         {
-            self.db
+            let stored = self
+                .db
                 .albums_replace_at(&[], generation, now_ms())
                 .map_err(CoreError::from)?;
-            return Ok(false);
+            return Ok(stored.then_some(false));
         }
         let mut uids = link::bounded(photos.enumerate_album_node_uids())
             .await
@@ -120,16 +148,11 @@ impl Photos {
                 .cmp(&a.last_activity)
                 .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
         });
-        if !self
+        let stored = self
             .db
             .albums_replace_at(&albums, generation, now_ms())
-            .map_err(CoreError::from)?
-        {
-            return Err(CoreError::remote(
-                "Photos changed during the album refresh. Try again shortly.",
-            ));
-        }
-        Ok(true)
+            .map_err(CoreError::from)?;
+        Ok(stored.then_some(true))
     }
 
     /// Refresh the album listing off the request path. At most one runs at a time.
@@ -227,6 +250,10 @@ impl Photos {
 
     /// Re-enumerate one album's photos and replace its persisted contents.
     pub(crate) async fn refresh_album(&self, album: &NodeUid) -> CoreResult<()> {
+        until_settled(|| self.refresh_album_once(album)).await
+    }
+
+    async fn refresh_album_once(&self, album: &NodeUid) -> CoreResult<Option<()>> {
         let generation = self
             .db
             .photo_projection_generation()
@@ -268,16 +295,11 @@ impl Photos {
                 (uid, item.capture_time, name, media_type)
             })
             .collect();
-        if !self
+        let stored = self
             .db
             .album_photos_replace_at(&key, &rows, generation, now_ms())
-            .map_err(CoreError::from)?
-        {
-            return Err(CoreError::remote(
-                "Photos changed during the album refresh. Try again shortly.",
-            ));
-        }
-        Ok(())
+            .map_err(CoreError::from)?;
+        Ok(stored.then_some(()))
     }
 
     /// Create an album and return its uid. The listing is refreshed before
@@ -392,5 +414,69 @@ fn album_info(album: StoredAlbum) -> AlbumInfo {
         cover_uid: album.cover_uid.filter(|uid| parse_uid(uid).is_some()),
         last_activity: album.last_activity,
         shared: album.shared,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use pdfs_store::db::Db;
+
+    use super::*;
+
+    fn block_on<T>(future: impl Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(future)
+    }
+
+    /// The photo leaves the album, and the feed's word of that lands between
+    /// reading the album and storing it.
+    #[test]
+    fn a_photo_taken_out_is_gone_when_the_feed_reports_it_during_the_refresh() {
+        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        let photo = ("v~photo".to_owned(), 1, None, None);
+        db.album_photos_replace("v~album", std::slice::from_ref(&photo))
+            .unwrap();
+
+        let reads = Cell::new(0);
+        let refreshed = block_on(until_settled(|| async {
+            let generation = db.photo_projection_generation().unwrap();
+            reads.set(reads.get() + 1);
+            if reads.get() == 1 {
+                db.photos_apply_events("cursor", "1", &[], &["v~photo".into()], false, false)
+                    .unwrap();
+            }
+            let stored = db.album_photos_replace_at("v~album", &[], generation, 1);
+            Ok(stored.unwrap().then_some(()))
+        }));
+
+        assert!(refreshed.is_ok());
+        assert_eq!(reads.get(), 2);
+        assert_eq!(db.album_photos_count("v~album").unwrap(), 0);
+    }
+
+    #[test]
+    fn a_refresh_that_never_settles_gives_up() {
+        let reads = Cell::new(0);
+        let refreshed: CoreResult<()> = block_on(until_settled(|| async {
+            reads.set(reads.get() + 1);
+            Ok(None)
+        }));
+        assert!(refreshed.is_err());
+        assert_eq!(reads.get(), REFRESH_ATTEMPTS);
+    }
+
+    #[test]
+    fn a_failed_read_is_not_repeated() {
+        let reads = Cell::new(0);
+        let refreshed: CoreResult<()> = block_on(until_settled(|| async {
+            reads.set(reads.get() + 1);
+            Err(CoreError::remote("no answer"))
+        }));
+        assert_eq!(refreshed.unwrap_err().message, "no answer");
+        assert_eq!(reads.get(), 1);
     }
 }

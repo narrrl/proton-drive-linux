@@ -99,6 +99,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B374](#b374--an-album-still-shows-a-photo-just-taken-out-of-it) | An album still shows a photo just taken out of it |
 | [B368](#b368--a-new-file-can-stay-empty-when-the-database-is-busy-for-a-moment) | A new file can stay empty when the database is busy for a moment |
 | [B367](#b367--a-new-file-whose-size-was-not-read-back-shows-a-wrong-size-and-cannot-be-opened-offline) | A new file whose size was not read back shows a wrong size and cannot be opened offline |
 | [B366](#b366--a-folder-read-as-an-event-drops-its-listing-keeps-the-old-one) | A folder read as an event drops its listing keeps the old one |
@@ -467,6 +468,28 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B374 — An album still shows a photo just taken out of it
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, by the acceptance suite against a live account, in one of its four runs that day:
+"the album still holds 1 photo(s) after the removal".
+**Where:** `refresh_album` and `refresh_albums` in `crates/pdfs-fuse/src/photos/albums.rs`.
+
+**Repro:** `photos::albums::tests::a_photo_taken_out_is_gone_when_the_feed_reports_it_during_the_refresh`.
+
+**Cause.** After a change to an album the daemon reads it again before it answers. What it read is not
+stored when the event feed changed the photos meanwhile, because it could be older than the event. The
+feed reports our own change as well, a moment later, so it could land in just that time. The refresh
+then gave up, and the album kept its old contents until it was opened a second time. The list of albums
+had the same fault: a new album could be missing from it.
+
+**Fix.** Such a refresh starts over, up to three times.
+
+**Verified:** the test fails without the second attempt. The daemon's log of the acceptance run shows
+the refresh giving up between the removal and the wrong answer.
+
+---
 
 ### B368 — A new file can stay empty when the database is busy for a moment
 
