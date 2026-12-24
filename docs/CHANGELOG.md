@@ -11,6 +11,15 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+## [4.4.4] — 2026-12-24
+
+Fixes for changes that meet an upload, another device's edit or a dropped connection at the wrong
+moment: files and folders could read as empty, a deleted file could stay on Drive or come back, and
+an edit from another device could be replaced. It moves to proton-sdk 0.18.
+
+Seven of these fixes (B349, B350 and B352 to B356) are by André J
+([@ajnadox](https://github.com/ajnadox)). Thank you.
+
 ### Fixed
 
 - **A file renamed onto another keeps its name when the other was just renamed itself.** It could end up
@@ -43,10 +52,6 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   folder albums asked you to check your connection (proton-gallery-app-rs 0.6).
 - **A connection dropped while several files wait for the same key is retried.** The error lost
   its kind on the way and counted as a permanent one (proton-sdk 0.18).
-
-### Security
-
-- Dependencies with known vulnerabilities are updated.
 
 ## [4.4.3] — 2026-12-21
 
