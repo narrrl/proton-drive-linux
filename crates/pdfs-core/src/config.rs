@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use directories::ProjectDirs;
+use directories::{BaseDirs, ProjectDirs};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::{Error, Result};
@@ -111,6 +111,13 @@ pub fn keyring_service() -> &'static str {
 /// suffixed with the [`instance`] when one is set.
 pub fn app_dir_name() -> String {
     instance_suffixed(APP_NAME, '-')
+}
+
+/// Where the Proton Gallery desktop app keeps its catalog, whether or not it
+/// is installed. This app only ever reads it.
+pub fn gallery_catalog() -> Option<PathBuf> {
+    let dirs = BaseDirs::new()?;
+    Some(dirs.data_dir().join("protongallery/desktop/catalog.db"))
 }
 
 /// Default soft cap on the on-disk content cache (5 GiB). LRU-evicts unpinned

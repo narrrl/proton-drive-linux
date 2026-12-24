@@ -49,7 +49,7 @@ button.sidebar-account { padding: 4px 8px; font-weight: normal; }
 .badge-cached { color: var(--success-color); }
 .badge-cloud { color: color-mix(in srgb, currentColor 55%, transparent); }
 .badge-issue { color: var(--error-color); }
-.browser-statusbar { background-color: alpha(currentColor, 0.025); }
+.browser-statusbar { padding: 0 12px; background-color: alpha(currentColor, 0.025); }
 /* The folder on screen, last in the breadcrumb trail: a flat button's side
  * padding, so the "›" before it is spaced like the ones between buttons. */
 .crumb-current { padding: 0 10px; }
@@ -146,10 +146,17 @@ listview.activity-feed list.boxed-list { border-radius: 12px; }
 /* Photos: how many timeline filters are on, as a small badge on the Filters button. */
 .filter-count { min-width: 18px; padding: 0 5px; border-radius: 999px; font-size: 0.8em; font-weight: 700; color: var(--accent-fg-color); background-color: var(--accent-bg-color); }
 /* The Places map: sea and land come in the map's own colours; markers (drawn
- * in the area's own colour) in the accent. */
+ * in the widget's own colour) in the accent. */
 .places-map-frame { border-radius: 12px; }
 .places-map { color: var(--accent-bg-color); }
 /* Credit on the Places street map, in the corner as on every web map. */
-.places-spot-photo { padding: 0; }
-.places-spot-photo picture { border-radius: 6px; }
 .places-map-credit { padding: 2px 8px; border-top-left-radius: 8px; color: var(--window-fg-color); background: color-mix(in srgb, var(--window-bg-color) 80%, transparent); }
+/* The towns beside the map. */
+.places-side { padding: 12px; }
+/* Beside the map the list is part of the page; only over it, a panel. */
+.places-split:not(.collapsed) > .sidebar-pane { background: none; box-shadow: none; border: none; }
+.places-split:not(.collapsed) .places-side { padding: 0 0 0 12px; }
+.places-list { background: none; padding: 0; }
+.places-list > row { padding: 6px 6px 6px 8px; }
+.places-cover { border-radius: 8px; background: color-mix(in srgb, currentColor 8%, transparent); }
+.places-notice { padding: 12px; }

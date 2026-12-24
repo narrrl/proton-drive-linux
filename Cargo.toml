@@ -18,7 +18,7 @@ proton-gallery-app-rs = "0.6.0"
 proton-gallery-drive-rs = "0.6.0"
 # Axion's own API, for the `axion` build only.
 axion-client = "0.3.0"
-proton-gallery-rs = "0.3.0"
+proton-gallery-rs = "0.3.1"
 proton-map-rs = "0.1.1"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 

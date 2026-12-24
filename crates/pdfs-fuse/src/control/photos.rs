@@ -10,9 +10,9 @@ macro_rules! request {
         ::pdfs_core::control::Request::PhotosTimeline { .. }
             | ::pdfs_core::control::Request::PhotoDuplicates
             | ::pdfs_core::control::Request::PhotoSimilar
-            | ::pdfs_core::control::Request::PhotoPlaces
-            | ::pdfs_core::control::Request::PlacePhotos { .. }
-            | ::pdfs_core::control::Request::PlaceLocations { .. }
+            | ::pdfs_core::control::Request::PhotoMap
+            | ::pdfs_core::control::Request::PhotosByUid { .. }
+            | ::pdfs_core::control::Request::SetLocationReads { .. }
             | ::pdfs_core::control::Request::PhotosOnThisDay { .. }
             | ::pdfs_core::control::Request::PhotoGroup { .. }
             | ::pdfs_core::control::Request::SetPhotoFavorite { .. }
@@ -102,18 +102,20 @@ pub(super) fn answer(ask: &Ask<'_>, request: CtlRequest) -> CtlResponse {
             },
             Err(e) => CtlResponse::error(e),
         },
-        CtlRequest::PhotoPlaces => match core.photos().photo_places(excluded) {
-            Ok(items) => CtlResponse::Places {
-                items,
-                mapping: core.photos().timeline_progress(),
-            },
-            Err(e) => CtlResponse::error(e),
-        },
-        CtlRequest::PlacePhotos { id, offset, limit } => {
-            match core
-                .photos()
-                .place_photos(id, offset, clamp_limit(limit), excluded)
-            {
+        CtlRequest::PhotoMap => {
+            let photos = core.photos();
+            match (photos.photo_map(excluded), photos.location_reads()) {
+                (Ok(points), Ok(reads)) => CtlResponse::PhotoMap {
+                    points,
+                    reads,
+                    mapping: photos.timeline_progress(),
+                },
+                (Err(e), _) | (_, Err(e)) => CtlResponse::error(e),
+            }
+        }
+        CtlRequest::PhotosByUid { mut uids } => {
+            uids.truncate(MAX_ROW_LIMIT);
+            match core.photos().photos_of(&uids, excluded) {
                 Ok(items) => CtlResponse::Photos {
                     available: true,
                     items,
@@ -122,8 +124,14 @@ pub(super) fn answer(ask: &Ask<'_>, request: CtlRequest) -> CtlResponse {
                 Err(e) => CtlResponse::error(e),
             }
         }
-        CtlRequest::PlaceLocations { id } => match core.photos().place_locations(id) {
-            Ok(items) => CtlResponse::PhotoLocations { items },
+        CtlRequest::SetLocationReads { on } => match core.photos().set_location_reads(on) {
+            Ok(()) => CtlResponse::Ok {
+                message: if on {
+                    "reading photo locations".to_string()
+                } else {
+                    "stopped reading photo locations".to_string()
+                },
+            },
             Err(e) => CtlResponse::error(e),
         },
         CtlRequest::PhotosOnThisDay { limit } => {

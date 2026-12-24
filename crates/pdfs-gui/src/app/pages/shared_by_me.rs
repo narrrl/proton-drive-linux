@@ -90,13 +90,7 @@ pub(crate) fn build_shared_by_me_page() -> (gtk4::Widget, SharedByMeWidgets) {
     filter.set_valign(gtk4::Align::Center);
     filter.set_tooltip_text(Some(&gettext("Show only some shared items")));
 
-    let retry = gtk4::Button::builder()
-        .label(gettext("Retry"))
-        .halign(gtk4::Align::Center)
-        .build();
-    retry.add_css_class("pill");
-    retry.add_css_class("suggested-action");
-    retry.set_visible(false);
+    let retry = retry_button();
     let status = adw::StatusPage::builder()
         .icon_name("pdfs-share-symbolic")
         .vexpand(true)
@@ -111,10 +105,7 @@ pub(crate) fn build_shared_by_me_page() -> (gtk4::Widget, SharedByMeWidgets) {
     content.add_named(&status, Some("status"));
 
     let inner = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
-    inner.set_margin_top(12);
-    inner.set_margin_bottom(12);
-    inner.set_margin_start(12);
-    inner.set_margin_end(12);
+    set_page_margins(&inner);
     inner.append(&content);
 
     let (frame, header, subtitle) = page_frame(&gettext("Shared by me"), &inner);
@@ -439,7 +430,7 @@ pub(crate) fn repaint_shared_by_me(ui: &Rc<Ui>, items: &[SharedItem]) {
     ));
     // Only the rows that changed are swapped, so a refresh keeps the selection
     // and the scroll position.
-    replace_items(&ui.shared_by_me.files.model, &shown);
+    show_entries(ui, &ui.shared_by_me.files, &shown);
 }
 
 /// The uids in `new` whose people or link differ from `old`. Their rows show

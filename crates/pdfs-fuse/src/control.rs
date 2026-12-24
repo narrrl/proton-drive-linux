@@ -431,6 +431,7 @@ fn touched_topics(request: &CtlRequest) -> &'static [Topic] {
         | R::RemoveFromAlbum { .. }
         | R::SetPhotoFavorite { .. }
         | R::UploadPhoto { .. } => &[Topic::Photos],
+        R::SetLocationReads { .. } => &[Topic::Places],
         R::TrashNodes { .. } => &[Topic::Files, Topic::Photos, Topic::Trash, Topic::Conflicts],
         R::Rename { .. } | R::Move { .. } | R::CreateFolder { .. } | R::UploadPaths { .. } => {
             &[Topic::Files, Topic::Conflicts]
@@ -634,9 +635,8 @@ fn handle_control_conn(core: &Core, username: &str, mountpoint: &Path, stream: U
         Ok(CtlRequest::PhotosTimeline { .. }
             | CtlRequest::PhotoDuplicates
             | CtlRequest::PhotoSimilar
-            | CtlRequest::PhotoPlaces
-            | CtlRequest::PlacePhotos { .. }
-            | CtlRequest::PlaceLocations { .. }
+            | CtlRequest::PhotoMap
+            | CtlRequest::PhotosByUid { .. }
             | CtlRequest::PhotosOnThisDay { .. }
             | CtlRequest::PhotoGroup { .. }
             | CtlRequest::PhotoAlbums
@@ -1117,7 +1117,9 @@ fn filter_gallery_response(
             }
             sets.retain(|set| set.len() > 1);
         }
-        CtlResponse::PhotoLocations { items } => items.retain(|located| visible(&located.photo)),
+        CtlResponse::PhotoMap { points, .. } => {
+            points.retain(|point| !visibility.media.contains(&point.uid));
+        }
         _ => {}
     }
     response

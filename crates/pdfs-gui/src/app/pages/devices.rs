@@ -69,11 +69,7 @@ pub(crate) struct DevicesWidgets {
 /// computer's row opens its backup read-only, in the same list as My files.
 pub(crate) fn build_devices_page() -> (gtk4::Widget, DevicesWidgets) {
     let group = adw::PreferencesGroup::new();
-    let clamp = adw::Clamp::builder().child(&group).build();
-    let scroll = gtk4::ScrolledWindow::builder()
-        .vexpand(true)
-        .child(&clamp)
-        .build();
+    let scroll = scrolled_column(&group);
 
     // Browse: a path bar over the list, as on Shared with me.
     let files = FileList::new();
@@ -87,15 +83,7 @@ pub(crate) fn build_devices_page() -> (gtk4::Widget, DevicesWidgets) {
     back.add_css_class("flat");
     let crumb = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
     crumb.set_valign(gtk4::Align::Center);
-    let crumb_scroll = gtk4::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk4::PolicyType::External)
-        .vscrollbar_policy(gtk4::PolicyType::Never)
-        .hexpand(true)
-        .child(&crumb)
-        .build();
-    let path_bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    path_bar.append(&back);
-    path_bar.append(&crumb_scroll);
+    let path_bar = path_bar(&back, &crumb);
     let files_empty = adw::StatusPage::builder()
         .icon_name("folder-open-symbolic")
         .title(gettext("This folder is empty"))
@@ -107,16 +95,11 @@ pub(crate) fn build_devices_page() -> (gtk4::Widget, DevicesWidgets) {
     files_content.add_named(&files.views, Some("list"));
     files_content.add_named(&files_empty, Some("empty"));
     let browse = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+    set_page_margins(&browse);
     browse.append(&path_bar);
     browse.append(&files_content);
 
-    let retry = gtk4::Button::builder()
-        .label(gettext("Retry"))
-        .halign(gtk4::Align::Center)
-        .build();
-    retry.add_css_class("pill");
-    retry.add_css_class("suggested-action");
-    retry.set_visible(false);
+    let retry = retry_button();
     let status = adw::StatusPage::builder()
         .icon_name("computer-symbolic")
         .vexpand(true)
@@ -131,13 +114,7 @@ pub(crate) fn build_devices_page() -> (gtk4::Widget, DevicesWidgets) {
     content.add_named(&browse, Some("browse"));
     content.add_named(&status, Some("status"));
 
-    let inner = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
-    inner.set_margin_top(18);
-    inner.set_margin_bottom(18);
-    inner.set_margin_start(18);
-    inner.set_margin_end(18);
-    inner.append(&content);
-    let (frame, header, _) = page_frame(&gettext("Computers"), &inner);
+    let (frame, header, _) = page_frame(&gettext("Computers"), &content);
     header.pack_end(&layout);
 
     (
@@ -311,7 +288,7 @@ fn load_device_folder(ui: &Rc<Ui>, nav: &[(String, String)]) {
             ui.devices.files_content.set_visible_child_name("empty");
         } else {
             ui.devices.files_content.set_visible_child_name("list");
-            replace_items(&ui.devices.files.model, &entries);
+            show_entries(&ui, &ui.devices.files, &entries);
             // A refresh keeps its place; another folder starts at the top.
             if another_folder {
                 ui.devices.files.scroll_to_top();

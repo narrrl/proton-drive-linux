@@ -11,6 +11,38 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+Schema: 54.
+
+### Added
+
+- **The Places map finds many more of your photos.** Proton knows the location only of photos whose
+  uploader sent it along. The app can now also look in the photos themselves, when you ask it to on the
+  Places page, and it takes over what Proton Gallery has read on the same computer (B369).
+- **The map can be used with the keyboard:** arrow keys, `+`, `-` and `0`.
+
+### Changed
+
+- **Places is one page: a map with the list of towns in view beside it.** It replaces the choice between
+  a grid and a map. A town, or everything in view, opens as a grid of photos, and a single photo opens in
+  the viewer, which steps through the photos in view.
+- **The map moves and zooms smoothly,** and markers no longer regroup while you drag it. Photos taken far
+  from any town are on it too.
+- **Town names on the map stay readable.** They are drawn on top of the map instead of into it, so they are
+  sharp at every zoom, make room for the markers and the buttons, and name the town a marker stands on.
+- **The path of the open folder is in the header of My files,** in place of the title and the row below it.
+  In a narrow window it has a row of its own. Icons in the grid start out larger.
+- **Pages have the same margins, column width and headers.** The search of the Trash moved to its header.
+
+### Fixed
+
+- **Places no longer starts over all the time.** Every change in Photos showed the progress of the whole
+  library, photos Drive did not answer for were asked for every few seconds, and the page was built anew
+  each time. New photos now appear in place, and the map stays where you left it (B370).
+- **Photos on the map show their picture.** Markers of single photos often stayed empty (B371).
+- **Pictures in a folder get their thumbnails.** They kept a generic icon when the folder was read again
+  before the thumbnails had arrived (B372).
+- **The History starts at its first heading.** It opened with "Today" scrolled out of sight (B373).
+
 ## [4.4.4] — 2026-12-24
 
 Fixes for changes that meet an upload, another device's edit or a dropped connection at the wrong

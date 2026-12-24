@@ -145,22 +145,18 @@ pub enum Request {
     /// the sets found so far; a front-end asks again until the reply's
     /// `hashing` is `None`. Replies with [`Response::PhotoSimilar`].
     PhotoSimilar,
-    /// The towns the photos were taken in, the one with the most photos first.
-    /// Only photos whose uploader recorded a location count. Replies with
-    /// [`Response::Places`].
-    PhotoPlaces,
-    /// Fetch a page of the photos taken in one town, newest first. `id` is the
-    /// town's id from [`Request::PhotoPlaces`]. Replies with
-    /// [`Response::Photos`], like an album page.
-    PlacePhotos {
-        id: u32,
-        offset: usize,
-        limit: usize,
+    /// Every located photo and where it was taken, for the map. Replies with
+    /// [`Response::PhotoMap`].
+    PhotoMap,
+    /// The timeline's photos among `uids`, newest first, for the photos picked
+    /// on the map. Replies with [`Response::Photos`].
+    PhotosByUid {
+        uids: Vec<String>,
     },
-    /// Every photo taken in one town with where exactly it was taken, for the
-    /// map's close-up. Replies with [`Response::PhotoLocations`].
-    PlaceLocations {
-        id: u32,
+    /// Start or stop reading photo files for the location Proton does not
+    /// list. The choice is kept for photos added later.
+    SetLocationReads {
+        on: bool,
     },
     /// List the account's photo albums, newest activity first, including the
     /// albums other people share with us. Metadata only — an album's cover
@@ -972,6 +968,8 @@ pub enum Topic {
     Files,
     /// The photos timeline or albums.
     Photos,
+    /// Where photos were taken: a location was read that was not known.
+    Places,
     /// The visible set of gallery media changed.
     GalleryVisibility,
     /// A remote Gallery visibility update arrived or its state became unavailable.
@@ -1000,9 +998,10 @@ impl Topic {
     /// Every topic a front-end can act on. A new subscription is told all of
     /// them have changed, so it catches up on whatever happened while it was
     /// not connected.
-    pub const ALL: [Topic; 12] = [
+    pub const ALL: [Topic; 13] = [
         Topic::Files,
         Topic::Photos,
+        Topic::Places,
         Topic::GalleryVisibility,
         Topic::GalleryVisibilitySynced,
         Topic::Trash,
@@ -1983,34 +1982,32 @@ pub struct AlbumInfo {
     pub shared: bool,
 }
 
-/// One town in a [`Response::Places`] listing.
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct PlaceInfo {
-    /// The town's GeoNames id — what [`Request::PlacePhotos`] takes.
-    pub id: u32,
-    /// The town's name, as the town itself spells it.
-    pub name: String,
-    /// ISO 3166-1 alpha-2 code of the town's country.
-    pub country: String,
-    /// Where the town is, in decimal degrees, for the map. Zero from a daemon
-    /// older than the map.
-    #[serde(default)]
+/// One photo on the map and where it was taken, in decimal degrees. Part of
+/// [`Response::PhotoMap`], which holds a whole library's: it carries only what
+/// the map draws, and [`Request::PhotosByUid`] gives the rest.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct MapPoint {
+    pub uid: String,
+    pub capture_time: i64,
     pub latitude: f64,
-    #[serde(default)]
     pub longitude: f64,
-    /// How many photos were taken there, counting a RAW+JPEG shot once.
-    pub photo_count: usize,
-    /// The newest photo taken there, shown as the place's cover.
-    pub cover: PhotoItem,
+    /// The town it was taken in; `None` far from any.
+    #[serde(default)]
+    pub place_id: Option<u32>,
 }
 
-/// One photo and where it was taken, in decimal degrees. Part of
-/// [`Response::PhotoLocations`].
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct PhotoLocation {
-    pub photo: PhotoItem,
-    pub latitude: f64,
-    pub longitude: f64,
+/// How reading photo files for their location stands. Part of
+/// [`Response::PhotoMap`].
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LocationReads {
+    /// Whether the user asked for it.
+    pub enabled: bool,
+    /// Whether a pass is reading right now.
+    pub running: bool,
+    /// Files read so far.
+    pub read: usize,
+    /// Photos without a location whose file has not been read.
+    pub left: usize,
 }
 
 /// How many of the timeline's photos a running refresh has read the metadata
@@ -2915,18 +2912,15 @@ pub enum Response {
         #[serde(default)]
         uncompared: usize,
     },
-    /// The towns the photos were taken in (reply to [`Request::PhotoPlaces`]),
-    /// and how far a running timeline refresh has got reading photo locations
-    /// — `None` when none is reading any.
-    Places {
-        items: Vec<PlaceInfo>,
+    /// Every located photo, newest first (reply to [`Request::PhotoMap`]).
+    /// `mapping` says how far a running timeline refresh has got reading the
+    /// metadata of photos it sees for the first time, `None` when none is.
+    PhotoMap {
+        points: Vec<MapPoint>,
+        #[serde(default)]
+        reads: LocationReads,
         #[serde(default)]
         mapping: Option<MappingProgress>,
-    },
-    /// The photos of one town, each with its location (reply to
-    /// [`Request::PlaceLocations`]).
-    PhotoLocations {
-        items: Vec<PhotoLocation>,
     },
     /// Thumbnails for a [`Request::PhotoThumbs`] batch.
     Thumbs {
@@ -3874,53 +3868,36 @@ mod tests {
         }
     }
 
-    /// A place listing and a place page cross the wire intact: a mangled id
-    /// would open the wrong town.
+    /// The map and the photos picked on it cross the wire intact, and a reply
+    /// that leaves out the progress fields still parses.
     #[test]
-    fn places_requests_and_reply_roundtrip() {
+    fn photo_map_requests_and_reply_roundtrip() {
         for req in [
-            Request::PhotoPlaces,
-            Request::PlacePhotos {
-                id: 2950159,
-                offset: 60,
-                limit: 30,
+            Request::PhotoMap,
+            Request::PhotosByUid {
+                uids: vec!["vol~b2".into()],
             },
-            Request::PlaceLocations { id: 2950159 },
+            Request::SetLocationReads { on: true },
         ] {
             let line = serde_json::to_string(&req).unwrap();
             let back: Request = serde_json::from_str(&line).unwrap();
             assert_eq!(line, serde_json::to_string(&back).unwrap());
         }
 
-        let line = r#"{"Places":{"items":[{"id":2950159,"name":"Berlin","country":"DE","photo_count":2,
-            "cover":{"uid":"vol~b2","capture_time":1700000000,"thumb_path":null,"name":"b2.jpg","ratio":null,"no_thumb":false}}]}}"#;
-        let Response::Places { items, mapping } = serde_json::from_str(line).unwrap() else {
-            panic!("not a place listing");
-        };
-        assert_eq!(items.len(), 1);
-        assert_eq!((items[0].id, items[0].country.as_str()), (2950159, "DE"));
-        assert_eq!(items[0].cover.uid, "vol~b2");
-        // A daemon from before the progress field still parses: no mapping.
-        assert_eq!(mapping, None);
-
-        let reply = Response::Places {
-            items: Vec::new(),
-            mapping: Some(MappingProgress {
-                done: 120,
-                total: 480,
-            }),
-        };
-        let line = serde_json::to_string(&reply).unwrap();
-        let Response::Places { mapping, .. } = serde_json::from_str(&line).unwrap() else {
-            panic!("not a place listing");
-        };
-        assert_eq!(
+        let line = r#"{"PhotoMap":{"points":[{"uid":"vol~b2","capture_time":1700000000,
+            "latitude":52.52,"longitude":13.405}]}}"#;
+        let Response::PhotoMap {
+            points,
+            reads,
             mapping,
-            Some(MappingProgress {
-                done: 120,
-                total: 480
-            })
-        );
+        } = serde_json::from_str(line).unwrap()
+        else {
+            panic!("not a photo map");
+        };
+        assert_eq!(points.len(), 1);
+        assert_eq!((points[0].latitude, points[0].longitude), (52.52, 13.405));
+        assert_eq!(points[0].place_id, None);
+        assert_eq!((reads, mapping), (LocationReads::default(), None));
     }
 
     /// The sharing and devices requests must survive the same line-delimited JSON

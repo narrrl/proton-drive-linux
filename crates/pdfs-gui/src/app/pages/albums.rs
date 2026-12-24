@@ -721,7 +721,7 @@ pub(crate) fn wire_albums(ui: &Rc<Ui>) {
             return;
         }
         if ui_back.gallery.place.borrow().is_some() {
-            show_place_grid(&ui_back);
+            show_places_as_left(&ui_back);
             return;
         }
         show_album_grid(&ui_back);

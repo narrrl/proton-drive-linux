@@ -21,6 +21,8 @@ Options:
   --website DIR    afterwards, copy them into the website checkout at DIR
                    with its scripts/sync-screenshots.sh
   --settle SECS    how long a page gets to load before its capture (default 3)
+  --size WxH       size of the app's window (default 1836x1006)
+  --light          capture the light theme instead of the dark one
   --debug          use a debug build instead of a release build
   --skip-build     reuse binaries from the selected profile
   --keep           keep the temporary directory, for a look at the logs
@@ -69,7 +71,7 @@ if [[ "${1:-}" == --capture ]]; then
         wait "$@" 2>/dev/null || true
     }
 
-    output 1836x1006
+    output "$SIZE"
     if wants login; then
         "$BIN/pdfs-app" &
         app=$!
@@ -138,6 +140,8 @@ out="$repo/images"
 shots=$all
 website=
 settle=3
+window_size=1836x1006
+scheme=prefer-dark
 profile=release
 skip_build=
 keep=
@@ -147,6 +151,8 @@ while (($#)); do
         --only) shots=${2:?}; shift ;;
         --website) website=$(realpath -- "${2:?}"); shift ;;
         --settle) settle=${2:?}; shift ;;
+        --size) window_size=${2:?}; shift ;;
+        --light) scheme=prefer-light ;;
         --debug) profile=debug ;;
         --skip-build) skip_build=1 ;;
         --keep) keep=1 ;;
@@ -245,8 +251,8 @@ env -i \
     XDG_RUNTIME_DIR="$root/run" \
     PDFS_DEMO_ROOT="$root" PDFS_DEMO_OUTER_BUS="$outer_bus" \
     PDFS_BASEMAP="$repo/data/basemap-v1.pmtiles" \
-    GSETTINGS_BACKEND=memory ADW_DEBUG_COLOR_SCHEME=prefer-dark GTK_A11Y=none GDK_DEBUG=no-portals \
-    BIN="$bin" PHOTOS="$photos" OUT="$out" SHOTS="$shots" SETTLE="$settle" \
+    GSETTINGS_BACKEND=memory ADW_DEBUG_COLOR_SCHEME="$scheme" GTK_A11Y=none GDK_DEBUG=no-portals \
+    BIN="$bin" PHOTOS="$photos" OUT="$out" SHOTS="$shots" SETTLE="$settle" SIZE="$window_size" \
     dbus-run-session -- "$repo/scripts/screenshots.sh" --session 2>"$root/session.log"
 
 for shot in ${shots//,/ }; do

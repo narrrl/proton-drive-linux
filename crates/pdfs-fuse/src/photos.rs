@@ -19,9 +19,8 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use parking_lot::Mutex;
 use pdfs_core::control::{
-    FileThumbRequest, MappingProgress, PhotoItem, PhotoKind, PhotoLocation, PhotoThumb, PlaceInfo,
-    ThumbnailBuildStatus, Topic, is_audio_file_name, is_raw_image_name, is_thumbnail_image_name,
-    is_thumbnail_media_name,
+    FileThumbRequest, MappingProgress, PhotoItem, PhotoKind, PhotoThumb, ThumbnailBuildStatus,
+    Topic, is_audio_file_name, is_raw_image_name, is_thumbnail_image_name, is_thumbnail_media_name,
 };
 use pdfs_core::{CoreError, CoreResult};
 use pdfs_store::db::{self, StoredPhoto};
@@ -139,6 +138,7 @@ const DECODE_BUDGET_BYTES: u64 = 512 * 1024 * 1024;
 static DECODE_BUDGET: DecodeBudget = DecodeBudget::new(DECODE_BUDGET_BYTES);
 
 mod albums;
+mod locations;
 pub(crate) mod redate;
 pub(crate) mod takeout;
 pub(crate) use albums::AlbumOutcome;
@@ -263,7 +263,11 @@ pub(crate) struct PhotoJobs {
     /// still need metadata; without this pause, a refresh that always fails
     /// redid the same work every few seconds (#347).
     pub(crate) timeline_retry: Arc<Mutex<(u32, Option<Instant>)>>,
-    /// The same, for the album listing.
+    /// True while photo files are read for their location (see
+    /// [`locations`]), and when the next pass may start.
+    pub(crate) location_reading: Arc<AtomicBool>,
+    pub(crate) location_next: Arc<Mutex<Option<Instant>>>,
+    /// True while a background refresh of the album listing runs.
     pub(crate) albums_refreshing: Arc<AtomicBool>,
     /// True while the similar-photo pass hashes thumbnails (see
     /// [`Photos::photo_similar`]), so asking again doesn't start a second one.
@@ -306,6 +310,8 @@ impl PhotoJobs {
             timeline_progress: Arc::new(Mutex::new(None)),
             timeline_chunk: Arc::new(AtomicUsize::new(TIMELINE_ENRICH_CHUNK)),
             timeline_retry: Arc::new(Mutex::new((0, None))),
+            location_reading: Arc::new(AtomicBool::new(false)),
+            location_next: Arc::new(Mutex::new(None)),
             albums_refreshing: Arc::new(AtomicBool::new(false)),
             similar_hashing: Arc::new(AtomicBool::new(false)),
             thumb_gen: Arc::new(Mutex::new(HashSet::new())),

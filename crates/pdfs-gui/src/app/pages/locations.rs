@@ -190,13 +190,7 @@ pub(crate) fn build_locations_page(history: &gtk4::Widget) -> (gtk4::Widget, Loc
         .header_suffix(&suffix)
         .build();
 
-    let retry = gtk4::Button::builder()
-        .label(gettext("Retry"))
-        .halign(gtk4::Align::Center)
-        .build();
-    retry.add_css_class("pill");
-    retry.add_css_class("suggested-action");
-    retry.set_visible(false);
+    let retry = retry_button();
     let status = adw::StatusPage::builder()
         .icon_name("drive-harddisk-symbolic")
         .title(gettext("Loading…"))
@@ -281,25 +275,6 @@ pub(crate) fn build_locations_page(history: &gtk4::Widget) -> (gtk4::Widget, Loc
         add_pattern,
     };
     (frame.upcast(), widgets)
-}
-
-/// `child` across the page's full width, scrolling vertically only, with page
-/// margins.
-fn scrolled_column(child: &impl IsA<gtk4::Widget>) -> gtk4::ScrolledWindow {
-    let column = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    column.append(child);
-    column.set_margin_top(18);
-    column.set_margin_bottom(18);
-    column.set_margin_start(18);
-    column.set_margin_end(18);
-    // Never scroll sideways: a location's subtitle holds a full path, and letting
-    // the row grow to fit one pushes the controls at its end off screen.
-    // Constrained, the path ellipsizes and the controls stay reachable.
-    gtk4::ScrolledWindow::builder()
-        .vexpand(true)
-        .hscrollbar_policy(gtk4::PolicyType::Never)
-        .child(&column)
-        .build()
 }
 
 pub(crate) fn wire_locations(ui: &Rc<Ui>, retry: &gtk4::Button, add_folder: &gtk4::Button) {

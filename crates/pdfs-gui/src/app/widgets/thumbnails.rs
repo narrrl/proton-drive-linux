@@ -146,6 +146,29 @@ fn prune_blank(blank: &mut HashMap<String, BlankTile>) {
 /// daemon says thumbnails landed, so a folder fills in while a build runs in
 /// it, or after its own requests were cancelled, without being opened again.
 pub(crate) fn refresh_file_thumbnails(ui: &Rc<Ui>) {
+    // A miss from before the thumbnail landed is no verdict any more.
+    let mut blank: Vec<String> = ui.file_thumbs.blank.borrow().keys().cloned().collect();
+    let mut missing = ui.file_thumbs.missing.borrow_mut();
+    blank.retain(|key| missing.remove(key));
+    drop(missing);
+    ui.file_thumbs
+        .missing_order
+        .borrow_mut()
+        .retain(|key| !blank.contains(key));
+    want_blank_tiles(ui);
+}
+
+/// Put `entries` in `files`, changing only the rows that differ, and ask for
+/// the thumbnails still to come. Loading a listing cancels the requests of the
+/// one before, and a row that stays is not bound again to renew its own.
+pub(crate) fn show_entries(ui: &Rc<Ui>, files: &FileList, entries: &[DirEntry]) {
+    replace_items(&files.model, entries);
+    want_blank_tiles(ui);
+}
+
+/// Queue a request for every tile on screen still showing its icon, except
+/// where the daemon said there is no thumbnail.
+fn want_blank_tiles(ui: &Rc<Ui>) {
     let tiles: Vec<(String, FileThumbRequest, Vec<gtk4::Picture>)> = {
         let mut blank = ui.file_thumbs.blank.borrow_mut();
         prune_blank(&mut blank);
@@ -169,8 +192,9 @@ pub(crate) fn refresh_file_thumbnails(ui: &Rc<Ui>) {
             ui.file_thumbs.blank.borrow_mut().remove(&key);
             continue;
         }
-        // A miss from before the thumbnail landed is no verdict any more.
-        ui.file_thumbs.missing.borrow_mut().remove(&key);
+        if ui.file_thumbs.missing.borrow().contains(&key) {
+            continue;
+        }
         let mut wanted = ui.file_thumbs.wanted.borrow_mut();
         let waiters = wanted.entry(key).or_default();
         for picture in pictures {

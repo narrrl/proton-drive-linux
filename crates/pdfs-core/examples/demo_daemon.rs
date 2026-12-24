@@ -29,8 +29,8 @@ use chrono::{Datelike, Local, TimeZone};
 use pdfs_core::config::AppDirs;
 use pdfs_core::control::Pin;
 use pdfs_core::control::{
-    ActivityEntry, ActivityKind, AlbumInfo, DeviceInfo, DirEntry, Event, LocalHit, PhotoItem,
-    PhotoKind, PhotoLocation, PhotoMonth, PhotoThumb, PlaceInfo, Request, Response, SearchHit,
+    ActivityEntry, ActivityKind, AlbumInfo, DeviceInfo, DirEntry, Event, LocalHit, LocationReads,
+    MapPoint, PhotoItem, PhotoKind, PhotoMonth, PhotoThumb, Request, Response, SearchHit,
     SyncFolderInfo, Topic,
 };
 use pdfs_core::mounts::{MountAccess, MountKind, MountMode, MountSpec};
@@ -297,7 +297,10 @@ impl Demo {
                 favorite: i % 11 == 3,
                 group_size: 0,
                 has_raw: kind == PhotoKind::Raw,
-                place_id: place.map(|p| p as u32 + 1),
+                place_id: place.and_then(|p| {
+                    let (_, _, latitude, longitude) = PLACES[p];
+                    pdfs_core::places::nearest(latitude, longitude).map(|city| city.id)
+                }),
             });
             self.place_of.push(place);
         }
@@ -436,20 +439,20 @@ impl Demo {
                     counts: None,
                 }
             }
-            Request::PhotoPlaces => Response::Places {
-                items: self.places(),
+            Request::PhotoMap => Response::PhotoMap {
+                points: self.photo_map(),
+                reads: LocationReads {
+                    left: 1_260,
+                    ..LocationReads::default()
+                },
                 mapping: None,
             },
-            Request::PlaceLocations { id } => Response::PhotoLocations {
-                items: self.place_locations(*id),
-            },
-            Request::PlacePhotos { id, offset, limit } => Response::Photos {
+            Request::PhotosByUid { uids } => Response::Photos {
                 available: true,
                 items: self
-                    .in_place(*id)
-                    .map(|(_, p)| p)
-                    .skip(*offset)
-                    .take(*limit)
+                    .photos
+                    .iter()
+                    .filter(|photo| uids.contains(&photo.uid))
                     .cloned()
                     .collect(),
                 counts: None,
@@ -552,48 +555,22 @@ impl Demo {
             .take(40 + album * 17)
     }
 
-    fn in_place(&self, id: u32) -> impl Iterator<Item = (usize, &PhotoItem)> {
+    fn photo_map(&self) -> Vec<MapPoint> {
         self.photos
             .iter()
             .enumerate()
-            .filter(move |(i, _)| self.place_of[*i].is_some_and(|p| p as u32 + 1 == id))
-    }
-
-    fn places(&self) -> Vec<PlaceInfo> {
-        PLACES
-            .iter()
-            .enumerate()
-            .filter_map(|(i, (name, country, latitude, longitude))| {
-                let id = i as u32 + 1;
-                let count = self.in_place(id).count();
-                let cover = self.in_place(id).next()?.1.clone();
-                Some(PlaceInfo {
-                    id,
-                    name: (*name).into(),
-                    country: (*country).into(),
-                    latitude: *latitude,
-                    longitude: *longitude,
-                    photo_count: count,
-                    cover,
-                })
-            })
-            .collect()
-    }
-
-    fn place_locations(&self, id: u32) -> Vec<PhotoLocation> {
-        let Some((_, _, latitude, longitude)) = PLACES.get(id as usize - 1) else {
-            return Vec::new();
-        };
-        self.in_place(id)
-            .map(|(i, photo)| {
+            .filter_map(|(i, photo)| {
+                let (_, _, latitude, longitude) = PLACES[self.place_of[i]?];
                 // Spread around the centre, the same way on every run.
                 let angle = i as f64 * 2.399;
                 let reach = 0.004 + (i % 9) as f64 * 0.003;
-                PhotoLocation {
-                    photo: photo.clone(),
+                Some(MapPoint {
+                    uid: photo.uid.clone(),
+                    capture_time: photo.capture_time,
                     latitude: latitude + reach * angle.sin(),
                     longitude: longitude + reach * angle.cos(),
-                }
+                    place_id: photo.place_id,
+                })
             })
             .collect()
     }

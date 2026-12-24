@@ -207,62 +207,6 @@ impl Photos {
         }
     }
 
-    /// The towns the photos were taken in, as wire items. A town the bundled
-    /// table no longer knows (the stored id came from an older table) is left
-    /// out rather than shown without a name.
-    pub(crate) fn photo_places(&self, excluded: &str) -> CoreResult<Vec<PlaceInfo>> {
-        let places = self
-            .db
-            .photo_places_visible(excluded)
-            .map_err(CoreError::from)?;
-        Ok(places
-            .into_iter()
-            .filter_map(|place| {
-                let city = pdfs_core::places::city(place.id)?;
-                Some(PlaceInfo {
-                    id: place.id,
-                    name: city.name.to_string(),
-                    country: city.country.to_string(),
-                    latitude: city.latitude,
-                    longitude: city.longitude,
-                    photo_count: place.count,
-                    cover: self.photo_item(place.cover),
-                })
-            })
-            .collect())
-    }
-
-    /// A page of the photos taken in town `id`, as wire items.
-    pub(crate) fn place_photos(
-        &self,
-        id: u32,
-        offset: usize,
-        limit: usize,
-        excluded: &str,
-    ) -> CoreResult<Vec<PhotoItem>> {
-        let photos = self
-            .db
-            .photos_at_place_visible(id, offset, limit, excluded)
-            .map_err(CoreError::from)?;
-        Ok(photos.into_iter().map(|p| self.photo_item(p)).collect())
-    }
-
-    /// Every photo taken in town `id` with its own location, as wire items.
-    pub(crate) fn place_locations(&self, id: u32) -> CoreResult<Vec<PhotoLocation>> {
-        let photos = self
-            .db
-            .photo_locations_at_place(id)
-            .map_err(CoreError::from)?;
-        Ok(photos
-            .into_iter()
-            .map(|(photo, (latitude, longitude))| PhotoLocation {
-                photo: self.photo_item(photo),
-                latitude,
-                longitude,
-            })
-            .collect())
-    }
-
     /// Photos taken on today's date in earlier years, as wire items. Served
     /// from the stored timeline only: the strip is a nicety, not worth a wait
     /// on the network, and the timeline's own load keeps that store fresh.
@@ -370,13 +314,24 @@ impl Photos {
         let total = self.db.photos_count().map_err(CoreError::from)?;
         let skipped = total.saturating_sub(pending.len());
         let mut resolved = 0;
+        // Only a library being read for the first time is worth a progress
+        // bar. A change on Drive marks known photos stale, and reading those
+        // again used to look like the whole library being mapped anew.
+        let first_read = self
+            .db
+            .photos_never_resolved()
+            .is_ok_and(|new| new > TIMELINE_ENRICH_CHUNK);
         let progress = ProgressGuard(&self.jobs.timeline_progress);
         let mut done = 0;
         while done < pending.len() {
             if self.shutdown.is_stopping() {
                 break;
             }
-            *progress.0.lock() = Some((skipped + done, total));
+            *progress.0.lock() = first_read.then_some((skipped + done, total));
+            if first_read {
+                // The map shows how far this has got, and what it has found.
+                self.events.publish(&[Topic::Places]);
+            }
             let size = self
                 .jobs
                 .timeline_chunk
@@ -447,6 +402,29 @@ impl Photos {
                     "Photos changed during the refresh. Try again shortly.",
                 ));
             }
+            // A photo Drive names but gives nothing readable for would be asked
+            // for again at every poll.
+            let answered: HashSet<&str> = rows.iter().map(|row| row.uid.as_str()).collect();
+            let unanswered: Vec<&str> = chunk
+                .iter()
+                .map(String::as_str)
+                .filter(|uid| !answered.contains(uid))
+                .collect();
+            if !unanswered.is_empty() {
+                debug!(
+                    photos = unanswered.len(),
+                    "photos without readable metadata"
+                );
+                if !self
+                    .db
+                    .photos_settle_at(generation, &unanswered, now_ms())
+                    .map_err(CoreError::from)?
+                {
+                    return Err(CoreError::remote(
+                        "Photos changed during the refresh. Try again shortly.",
+                    ));
+                }
+            }
             resolved += rows.len();
         }
         info!(
@@ -512,6 +490,9 @@ impl Photos {
                 match refreshed {
                     Ok(_) => {
                         *this.jobs.timeline_retry.lock() = (0, None);
+                        if let Err(error) = this.adopt_gallery_locations() {
+                            debug!(%error, "Proton Gallery's photo locations were not taken over");
+                        }
                         this.events.publish(&[Topic::Photos]);
                     }
                     Err(e) => {

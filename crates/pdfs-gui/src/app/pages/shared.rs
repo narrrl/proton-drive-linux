@@ -112,15 +112,7 @@ pub(crate) fn build_shared_page() -> (gtk4::Widget, SharedWidgets) {
     back.add_css_class("flat");
     let crumb = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
     crumb.set_valign(gtk4::Align::Center);
-    let crumb_scroll = gtk4::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk4::PolicyType::External)
-        .vscrollbar_policy(gtk4::PolicyType::Never)
-        .hexpand(true)
-        .child(&crumb)
-        .build();
-    let path_bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    path_bar.append(&back);
-    path_bar.append(&crumb_scroll);
+    let path_bar = path_bar(&back, &crumb);
 
     let files_empty = adw::StatusPage::builder()
         .icon_name("pdfs-people-symbolic")
@@ -131,15 +123,13 @@ pub(crate) fn build_shared_page() -> (gtk4::Widget, SharedWidgets) {
     files_content.add_named(&files.views, Some("list"));
     files_content.add_named(&files_empty, Some("empty"));
     let files_page = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+    set_page_margins(&files_page);
     files_page.append(&path_bar);
     files_page.append(&files_content);
 
     // Saved links: few enough, and plain enough, for a boxed list.
     let links_group = adw::PreferencesGroup::new();
-    let links_scroll = gtk4::ScrolledWindow::builder()
-        .vexpand(true)
-        .child(&adw::Clamp::builder().child(&links_group).build())
-        .build();
+    let links_scroll = scrolled_column(&links_group);
     let add_link_empty = gtk4::Button::builder()
         .label(gettext("Save Link…"))
         .halign(gtk4::Align::Center)
@@ -179,13 +169,7 @@ pub(crate) fn build_shared_page() -> (gtk4::Widget, SharedWidgets) {
         .policy(adw::ViewSwitcherPolicy::Wide)
         .build();
 
-    let retry = gtk4::Button::builder()
-        .label(gettext("Retry"))
-        .halign(gtk4::Align::Center)
-        .build();
-    retry.add_css_class("pill");
-    retry.add_css_class("suggested-action");
-    retry.set_visible(false);
+    let retry = retry_button();
     let status = adw::StatusPage::builder()
         .icon_name("pdfs-people-symbolic")
         .vexpand(true)
@@ -199,18 +183,11 @@ pub(crate) fn build_shared_page() -> (gtk4::Widget, SharedWidgets) {
     content.add_named(&views, Some("list"));
     content.add_named(&status, Some("status"));
 
-    let inner = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
-    inner.set_margin_top(12);
-    inner.set_margin_bottom(12);
-    inner.set_margin_start(12);
-    inner.set_margin_end(12);
-    inner.append(&content);
-
     let invitations_banner = adw::Banner::builder()
         .button_label(gettext("Review"))
         .build();
 
-    let (frame, header) = page_frame_with(&switcher, &inner);
+    let (frame, header) = page_frame_with(&switcher, &content);
     // Under the header, above both views: an invitation is waiting for a
     // decision whichever view is open.
     frame.add_top_bar(&invitations_banner);
@@ -474,7 +451,7 @@ fn repaint_shared_files(ui: &Rc<Ui>, entries: &[DirEntry]) {
     ui.shared.files_content.set_visible_child_name("list");
     // Only the rows that changed are swapped, so a refresh keeps the selection
     // and the scroll position. Another folder starts from its first entry.
-    replace_items(&ui.shared.files.model, entries);
+    show_entries(ui, &ui.shared.files, entries);
     if another_folder {
         ui.shared.files.scroll_to_top();
     }

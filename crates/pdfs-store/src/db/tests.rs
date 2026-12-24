@@ -305,10 +305,20 @@ fn located(uid: &str, capture_time: i64, name: &str, at: (f64, f64)) -> Timeline
 const BERLIN: (f64, f64) = (52.52, 13.405);
 const PARIS: (f64, f64) = (48.857, 2.352);
 
-/// Places count shots, not files, lead with the most photographed town, and
-/// leave out photos with no location or taken far from any town.
+/// The town of each photo on the map.
+fn towns(db: &Db) -> Vec<Option<&'static str>> {
+    db.photo_map_points("[]")
+        .unwrap()
+        .into_iter()
+        .map(|point| point.place_id.and_then(pdfs_core::places::city))
+        .map(|city| city.map(|city| city.name))
+        .collect()
+}
+
+/// The map counts shots, not files, and knows the town of each; a photo taken
+/// far from any town is on it all the same, and a hidden one is not.
 #[test]
-fn places_group_photos_by_the_nearest_town() {
+fn the_map_names_the_nearest_town() {
     let db = Db::open_in_memory().unwrap();
     db.photos_replace(&[
         located("b2", 500, "IMG_5.JPG", BERLIN),
@@ -319,52 +329,17 @@ fn places_group_photos_by_the_nearest_town() {
         TimelineRow::new("nowhere", 100),
     ])
     .unwrap();
-
-    let places = db.photo_places().unwrap();
-    let summary: Vec<(&str, usize, &str)> = places
-        .iter()
-        .map(|place| {
-            let city = pdfs_core::places::city(place.id).expect("a known town");
-            (city.name, place.count, place.cover.uid.as_str())
-        })
-        .collect();
-    assert_eq!(summary, [("Berlin", 2, "b2"), ("Paris", 1, "p1")]);
-
-    let berlin: Vec<String> = db
-        .photos_at_place(places[0].id, 0, 10)
-        .unwrap()
-        .into_iter()
-        .map(|p| p.uid)
-        .collect();
-    assert_eq!(berlin, ["b2", "b1-jpeg"]);
-    let visible = db.photo_places_visible(r#"["b2","p1"]"#).unwrap();
-    assert_eq!(visible.len(), 1);
-    assert_eq!(visible[0].count, 1);
-    assert_eq!(visible[0].cover.uid, "b1-jpeg");
-}
-
-/// A town's photos come with where each was taken, one per RAW+JPEG shot.
-#[test]
-fn place_photos_carry_their_own_location() {
-    let db = Db::open_in_memory().unwrap();
-    let kreuzberg = (52.497, 13.411);
-    db.photos_replace(&[
-        located("b2", 500, "IMG_5.JPG", BERLIN),
-        located("b1-jpeg", 300, "IMG_3.JPG", kreuzberg),
-        located("b1-raw", 300, "IMG_3.CR2", kreuzberg),
-    ])
-    .unwrap();
-    let id = db.photo_places().unwrap()[0].id;
-    let located: Vec<(String, (f64, f64))> = db
-        .photo_locations_at_place(id)
-        .unwrap()
-        .into_iter()
-        .map(|(photo, at)| (photo.uid, at))
-        .collect();
     assert_eq!(
-        located,
-        [("b2".to_owned(), BERLIN), ("b1-jpeg".to_owned(), kreuzberg)]
+        towns(&db),
+        [Some("Berlin"), Some("Paris"), Some("Berlin"), None]
     );
+    let visible: Vec<String> = db
+        .photo_map_points(r#"["b2","p1"]"#)
+        .unwrap()
+        .into_iter()
+        .map(|point| point.uid)
+        .collect();
+    assert_eq!(visible, ["b1-jpeg", "sea"]);
 }
 
 /// A timeline photo names the town it was taken in, so the viewer can show it;
@@ -377,11 +352,12 @@ fn timeline_photos_name_their_town() {
         TimelineRow::new("n", 400),
     ])
     .unwrap();
-    let berlin = db.photo_places().unwrap()[0].id;
+    let berlin = db.photo_map_points("[]").unwrap()[0].place_id;
     let mut photos = db.photos_by_uid(&["b".into(), "n".into()]).unwrap();
     photos.sort_by(|a, b| a.uid.cmp(&b.uid));
     let towns: Vec<Option<u32>> = photos.iter().map(|photo| photo.place_id).collect();
-    assert_eq!(towns, [Some(berlin), None]);
+    assert!(berlin.is_some());
+    assert_eq!(towns, [berlin, None]);
 }
 
 /// A refresh that skips an already-resolved photo keeps where it was taken; one
@@ -392,14 +368,14 @@ fn a_skipped_refresh_keeps_a_photos_location() {
     db.photos_replace(&[located("a", 100, "IMG_1.JPG", BERLIN)])
         .unwrap();
     db.photos_replace(&[TimelineRow::new("a", 100)]).unwrap();
-    assert_eq!(db.photo_places().unwrap().len(), 1);
+    assert_eq!(towns(&db), [Some("Berlin")]);
 
     db.photos_replace(&[TimelineRow {
         resolved_at: Some(2),
         ..TimelineRow::new("a", 100)
     }])
     .unwrap();
-    assert!(db.photo_places().unwrap().is_empty());
+    assert!(towns(&db).is_empty());
 }
 
 /// A copy an album holds is the one kept; the files of one RAW+JPEG shot are
@@ -9406,4 +9382,181 @@ fn a_create_holds_the_name_it_was_sent_under_from_other_creates() {
     db.delete_op(id).unwrap();
     db.wake_ops_waiting_for("f.txt").unwrap();
     assert_eq!(due(waiting), 0);
+}
+
+/// A photo whose file `store_file_locations` can answer for.
+fn unlocated(uid: &str, capture_time: i64, hash: &str) -> TimelineRow {
+    TimelineRow {
+        name: Some(format!("{uid}.jpg")),
+        media_type: Some("image/jpeg".into()),
+        content_hash: Some(hash.into()),
+        resolved_at: Some(1),
+        ..TimelineRow::new(uid, capture_time)
+    }
+}
+
+fn found(uid: &str, at: Option<(f64, f64)>) -> FileLocation {
+    FileLocation {
+        uid: uid.into(),
+        location: Ok(at),
+    }
+}
+
+/// The map's whole complaint: a photo read once stays located, through a
+/// change on Drive, a new metadata read and a rewritten timeline.
+#[test]
+fn a_location_read_from_a_file_survives_every_refresh() {
+    let db = Db::open_in_memory().unwrap();
+    db.photos_replace(&[unlocated("a", 200, "h1"), unlocated("b", 100, "h2")])
+        .unwrap();
+    assert_eq!(db.file_locations_wanted(0, 10).unwrap(), ["a", "b"]);
+
+    let gained = db
+        .store_file_locations(&[found("a", Some(BERLIN)), found("b", None)], 0)
+        .unwrap();
+    assert_eq!(gained, 1);
+    let located = |db: &Db| -> Vec<String> {
+        db.photo_map_points("[]")
+            .unwrap()
+            .into_iter()
+            .map(|point| point.uid)
+            .collect()
+    };
+    assert_eq!(located(&db), ["a"]);
+    assert_eq!(
+        db.file_location_counts().unwrap(),
+        FileLocationCounts { read: 2, left: 0 }
+    );
+
+    // Drive says the photo changed, and its metadata is read again: Proton
+    // still lists no location, and the file's own is kept.
+    db.photos_apply_events("cursor", "1", &[], &["a".into()], false, false)
+        .unwrap();
+    let generation = db.photo_projection_generation().unwrap();
+    assert!(
+        db.photos_resolve_at(generation, &[unlocated("a", 200, "h1")])
+            .unwrap()
+    );
+    assert_eq!(located(&db), ["a"]);
+    // The whole timeline is written anew.
+    db.photos_replace(&[unlocated("a", 200, "h1"), unlocated("b", 100, "h2")])
+        .unwrap();
+    assert_eq!(located(&db), ["a"]);
+    assert_eq!(towns(&db).len(), 1);
+    assert!(db.file_locations_wanted(0, 10).unwrap().is_empty());
+}
+
+/// New bytes may have been taken elsewhere, so they are read again.
+#[test]
+fn new_content_is_read_for_its_location_again() {
+    let db = Db::open_in_memory().unwrap();
+    db.photos_replace(&[unlocated("a", 200, "h1")]).unwrap();
+    db.store_file_locations(&[found("a", Some(BERLIN))], 0)
+        .unwrap();
+    db.photos_replace(&[unlocated("a", 200, "h2")]).unwrap();
+    assert!(db.photo_map_points("[]").unwrap().is_empty());
+    assert_eq!(db.file_locations_wanted(0, 10).unwrap(), ["a"]);
+}
+
+/// A file that can't be read waits longer each time, and what Proton itself
+/// lists is never replaced or read.
+#[test]
+fn an_unreadable_file_is_tried_less_and_less_often() {
+    let db = Db::open_in_memory().unwrap();
+    db.photos_replace(&[
+        located("known", 300, "IMG_1.JPG", BERLIN),
+        unlocated("a", 200, "h1"),
+        TimelineRow {
+            media_type: Some("video/mp4".into()),
+            name: Some("clip.mp4".into()),
+            ..unlocated("clip", 100, "h2")
+        },
+    ])
+    .unwrap();
+    let failed = [FileLocation {
+        uid: "a".into(),
+        location: Err(()),
+    }];
+    assert_eq!(db.file_locations_wanted(0, 10).unwrap(), ["a"]);
+    db.store_file_locations(&failed, 0).unwrap();
+    assert!(db.file_locations_wanted(599, 10).unwrap().is_empty());
+    assert_eq!(db.file_locations_wanted(600, 10).unwrap(), ["a"]);
+    db.store_file_locations(&failed, 600).unwrap();
+    assert!(db.file_locations_wanted(1_799, 10).unwrap().is_empty());
+    assert_eq!(db.file_locations_wanted(1_800, 10).unwrap(), ["a"]);
+    assert_eq!(db.file_location_counts().unwrap().left, 1);
+}
+
+/// The map shows photos far from any town and leaves out hidden ones and the
+/// second file of a shot.
+#[test]
+fn the_map_has_every_located_photo_once() {
+    let db = Db::open_in_memory().unwrap();
+    db.photos_replace(&[
+        located("sea", 500, "IMG_9.JPG", (-40.0, -120.0)),
+        located("hidden", 400, "IMG_5.JPG", BERLIN),
+        located("jpeg", 300, "IMG_3.JPG", BERLIN),
+        located("raw", 300, "IMG_3.CR2", BERLIN),
+        located("null", 200, "IMG_2.JPG", (0.0, 0.0)),
+    ])
+    .unwrap();
+    let points = db.photo_map_points(r#"["hidden"]"#).unwrap();
+    let shown: Vec<(&str, bool)> = points
+        .iter()
+        .map(|point| (point.uid.as_str(), point.place_id.is_some()))
+        .collect();
+    assert_eq!(shown, [("sea", false), ("jpeg", true)]);
+}
+
+/// A photo Drive gives nothing for is not asked for at every poll, and a
+/// known photo that changed does not count as a library being set up.
+#[test]
+fn a_photo_drive_has_no_answer_for_is_settled() {
+    let db = Db::open_in_memory().unwrap();
+    db.photos_replace(&[unlocated("a", 200, "h1"), TimelineRow::new("gone", 100)])
+        .unwrap();
+    assert_eq!(db.photos_never_resolved().unwrap(), 1);
+    let generation = db.photo_projection_generation().unwrap();
+    assert!(db.photos_settle_at(generation, &["gone"], 5).unwrap());
+    assert!(db.photos_pending().unwrap().is_empty());
+    assert!(!db.photos_settle_at(generation + 1, &["gone"], 5).unwrap());
+
+    db.photos_apply_events("cursor", "1", &[], &["a".into()], false, false)
+        .unwrap();
+    assert_eq!(db.photos_pending().unwrap(), ["a"]);
+    assert_eq!(db.photos_never_resolved().unwrap(), 0);
+
+    // A restart asks once more for the photos that never got a name.
+    db.photos_retry_unnamed().unwrap();
+    assert_eq!(db.photos_pending().unwrap(), ["a", "gone"]);
+}
+
+/// Another program's catalog is read, never written, and a layout this does
+/// not know is an error.
+#[test]
+fn gallery_locations_are_read_from_its_catalog() {
+    let dir = std::env::temp_dir().join(format!("pdfs-gallery-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("catalog.db");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    assert!(gallery_locations(&path).is_err());
+    conn.execute_batch(
+        "CREATE TABLE photo_locations (account TEXT, volume TEXT, node TEXT, revision TEXT, \
+             latitude REAL, longitude REAL);
+         INSERT INTO photo_locations VALUES ('u', 'v', 'a', 'r', 52.5, 13.4), \
+             ('u', 'v', 'b', 'r', NULL, NULL);",
+    )
+    .unwrap();
+    let mut read = gallery_locations(&path).unwrap();
+    read.sort_by(|a, b| a.uid.cmp(&b.uid));
+    let read: Vec<_> = read.into_iter().map(|p| (p.uid, p.location)).collect();
+    assert_eq!(
+        read,
+        [
+            ("v~a".to_owned(), Ok(Some((52.5, 13.4)))),
+            ("v~b".to_owned(), Ok(None))
+        ]
+    );
+    assert!(gallery_locations(&dir.join("missing.db")).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
 }
