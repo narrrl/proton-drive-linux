@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B355](#b355--a-new-file-deleted-as-its-create-lands-comes-back) | A new file deleted as its create lands comes back |
 | [B351](#b351--an-open-file-reads-as-damaged-when-it-is-replaced-just-as-its-create-lands) | An open file reads as damaged when it is replaced just as its create lands |
 | [B350](#b350--a-folder-can-read-as-empty-for-a-moment-and-a-rename-can-replace-it-with-its-files) | A folder can read as empty for a moment, and a rename can replace it with its files |
 | [B349](#b349--a-deleted-file-stays-on-drive-when-the-request-to-trash-it-is-lost) | A deleted file stays on Drive when the request to trash it is lost |
@@ -455,6 +456,31 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B355 — A new file deleted as its create lands comes back
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, simulation `one_client_on_a_slow_link` (profile `one-client-wifi`, seed 3).
+**Where:** `Drain::adopt_real_uid` in `crates/pdfs-vfs/src/drain/create.rs`.
+
+**Repro:** `sim::daemon::tests::a_new_file_deleted_while_it_is_read_back_stays_deleted`.
+
+**Cause.** After a create lands, the drain reads the node back and writes its row. A file deleted
+while Drive answered was no longer in the tree, and its row was written all the same, under the name
+the create was sent with. The next listing of the folder from the database showed the deleted file.
+
+In the simulation a new `y/c.bin` got the same name as such a file. The delete of `y/c.bin` and the
+rename of the next one both took the old node. The deleted file stayed on Drive, and the rename was
+refused for good: "is in Proton Drive Trash. Restore it before retrying this move."
+
+**Fix.** The row is not written for a node this mount has deleted (`WriteState::hidden`). A rename
+that replaces a file now marks it before it takes it out of the tree, as a delete does.
+
+**Verified:** without the fix the simulation test fails in 3 of 3 runs, with it 5 of 5 pass. That
+the seed 3 run hit this is read from its log and its database: the row of the trashed node had the
+name of its create. The run fails too rarely to show it gone.
+
+---
 
 ### B351 — An open file reads as damaged when it is replaced just as its create lands
 

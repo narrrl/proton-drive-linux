@@ -659,8 +659,15 @@ impl<H: DrainHost> Drain<'_, H> {
             if let Some(ino) = st.by_uid.remove(local) {
                 st.by_uid.insert(real.clone(), ino);
             }
+            // Deleted while Drive answered. A delete marks the node before it
+            // takes the entry out under this lock, so the mark is seen here.
+            // Written now, the row brought the deleted file back into the
+            // folder's next listing (`docs/BUGS.md` B355).
+            let deleted = self.writes.hidden().contains(real);
             let Some(&ino) = st.by_uid.get(real) else {
-                st.write_through(node.clone());
+                if !deleted {
+                    st.write_through(node.clone());
+                }
                 return;
             };
             // Asked again under the lock: `Core::queue_rename` queues its op
@@ -674,7 +681,10 @@ impl<H: DrainHost> Drain<'_, H> {
                 node.name = e.node.name.clone();
                 node.parent_uid = e.node.parent_uid.clone();
             }
-            st.write_through(node.clone());
+            // A deleted file that is still open keeps its entry, not its row.
+            if !deleted {
+                st.write_through(node.clone());
+            }
             if let Some(e) = st.entries.get(&ino)
                 && node_revision_id(&e.node).is_none()
             {

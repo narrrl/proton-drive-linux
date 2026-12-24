@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A new file deleted at once stays deleted.** Deleted in the moment after its upload, it could come
+  back in the folder, and the next delete or rename of a new file with its name then took the old one
+  (B355).
 - **A file that is open keeps its contents when another file is renamed over it.** Right after the
   file was made, a program that still had it open could read it as empty or get an error (B351).
 - **A folder no longer reads as empty for a moment when Drive reports a change in it.** A program

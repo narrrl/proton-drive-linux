@@ -1143,6 +1143,38 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_new_file_deleted_while_it_is_read_back_stays_deleted() {
+        // The create landed, and the file was deleted while the drain read the
+        // node back. The answer put the row of the deleted file back, and the
+        // folder's next listing showed it, next to a new file of its name.
+        let drive = FakeDrive::new();
+        let dir = scratch("delete-as-create-is-read-back");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = daemon.mountpoint.join("f.txt");
+
+        let landing = daemon.client.hold_next_landing_of_any();
+        std::fs::write(&path, b"0123456789").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || landing.reached()));
+        let uid = drive.lookup("f.txt").unwrap();
+        let read_back = daemon.client.hold_answer_to_next_read(&uid);
+        drop(landing);
+        assert!(wait_until(Duration::from_secs(30), || read_back.reached()));
+        std::fs::remove_file(&path).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || drive
+            .tree()
+            .is_empty()));
+        drop(read_back);
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+
+        assert!(!path.exists());
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let row = reopen(&dir).node_by_uid(&uid.to_string()).unwrap();
+        assert!(row.as_ref().is_none_or(|node| node.trashed), "{row:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_restart_does_not_bring_back_the_write_of_a_file_deleted_while_open() {
         // The bytes kept for the open handle outlived a restart, which queued
         // them again as a revision; the trash then landed and removed them, and
