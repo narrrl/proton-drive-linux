@@ -22,6 +22,8 @@ Nine of these fixes (B349, B350, B352 to B356, B360 and B364) are by André J
 
 ### Fixed
 
+- **A new file no longer stays empty when the local database is busy for a moment.** What was written to
+  it was refused and kept only in the recovery folder (B368).
 - **A file made just before the connection dropped keeps its size and can still be written.** It
   could show a size about 500 bytes too large, and opening it for writing offline failed with an
   input/output error (B367).

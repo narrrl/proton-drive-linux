@@ -99,6 +99,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B368](#b368--a-new-file-can-stay-empty-when-the-database-is-busy-for-a-moment) | A new file can stay empty when the database is busy for a moment |
 | [B367](#b367--a-new-file-whose-size-was-not-read-back-shows-a-wrong-size-and-cannot-be-opened-offline) | A new file whose size was not read back shows a wrong size and cannot be opened offline |
 | [B365](#b365--a-file-renamed-as-its-create-lands-can-keep-its-old-media-type) | A file renamed as its create lands can keep its old media type |
 | [B364](#b364--a-file-renamed-as-its-create-is-adopted-can-still-get-its-old-name-back) | A file renamed as its create is adopted can still get its old name back |
@@ -465,6 +466,33 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B368 — A new file can stay empty when the database is busy for a moment
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, by the acceptance suite against a live account, in one of its runs so far: one file
+of 128 written at once showed no bytes ("wrong sizes in a wide directory").
+**Where:** `Db::open_configured` in `crates/pdfs-store/src/db/mod.rs`.
+
+**Repro:** `db::tests::a_transaction_that_reads_first_waits_for_a_competing_writer`.
+
+**Cause.** The row of the new file was not written: "db write-through failed error=database: database is
+locked". Without a row nothing could say who may write the file, so what was written to it was refused
+when it was closed. The bytes were kept in `staging/`, but the file was uploaded empty.
+
+The transaction began as a reader, as SQLite's do by default, and asked for the write lock at its first
+change. The five-second timeout does not cover that: SQLite refuses at once, since waiting could end in
+a deadlock. The daemon has a single write connection. A read connection takes the write lock too, for a
+moment, when it catches a commit half-way through the WAL index, and that is the only other holder in
+the daemon.
+
+**Fix.** Transactions on the write connection take the lock when they begin, which waits.
+
+**Verified:** the test holds the lock from a second connection. Without the fix it fails with the same
+error, with it it passes. That a read connection held the lock in the acceptance run is read from
+SQLite's code; 25 seconds of reads and writes at once did not hit it.
+
+---
 
 ### B367 — A new file whose size was not read back shows a wrong size and cannot be opened offline
 
