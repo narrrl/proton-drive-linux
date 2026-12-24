@@ -8,10 +8,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use futures::StreamExt as _;
-use pdfs_core::control::DirEntry;
+use pdfs_core::control::{DirEntry, ErrorKind};
 use pdfs_core::lifecycle::ServiceBoard;
 use pdfs_core::timestamp::now_secs;
-use pdfs_core::{CoreError, CoreResult, ErrorKind};
+use pdfs_core::{CoreError, CoreResult};
 use pdfs_drive::{DriveApi, node_size, parse_uid};
 use pdfs_store::db::{Db, StoredTrash};
 use proton_drive_rs::TrashedNode;
@@ -24,8 +24,8 @@ use crate::writes::WriteState;
 
 /// How long the stored trash listing is served before it is refreshed. Short,
 /// because the trash is the one listing a user changes and then immediately
-/// looks at — though our own
-/// mutations also invalidate it outright, so this only covers other clients.
+/// looks at — though our own mutations also invalidate it outright, so this
+/// only covers other clients.
 const TRASH_TTL: Duration = Duration::from_secs(60);
 /// How many trashed nodes are materialized per
 /// [`ProtonDriveClient::enumerate_nodes`] call, and persisted as a batch. The

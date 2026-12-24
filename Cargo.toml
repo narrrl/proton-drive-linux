@@ -12,8 +12,8 @@ repository = "https://github.com/narrrl/proton-drive-linux"
 homepage = "https://proton-drive.narl.io"
 
 [workspace.dependencies]
-proton-sdk = { version = "0.18.0" }
-proton-drive-rs = { version = "0.18.0" }
+proton-sdk = { version = "0.18.1" }
+proton-drive-rs = { version = "0.18.1" }
 proton-gallery-app-rs = "0.6.0"
 proton-gallery-drive-rs = "0.6.0"
 # Axion's own API, for the `axion` build only.

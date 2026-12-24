@@ -5,7 +5,8 @@ use super::*;
 
 impl Core {
     /// Pin the node at mountpoint-relative `rel`. A file downloads its full
-    /// plaintext into the content cache before this returns. A folder records a
+    /// plaintext into the content cache before this returns, unless its upload
+    /// is queued ([`Core::pin_queued`]). A folder records a
     /// recursive pin and downloads every descendant file on a background thread,
     /// reported as a job: a big folder far outlasts the socket read timeout.
     /// Returns a human message.
@@ -49,6 +50,12 @@ impl Core {
                 .map_err(|e| CoreError::internal(format!("spawn pin: {e}")))?;
             return Ok(format!("{name}: downloading its files in the background"));
         }
+        // The upload queue has the bytes: Drive has no file yet, or the one the
+        // write replaces. The upload leaves them in the cache once it lands.
+        if is_local_uid(&uid) || self.writes.is_queued(&uid) {
+            self.pin_queued(ino, &uid, recorded)?;
+            return Ok(name);
+        }
         // Stored under a provisional size, the copy would never match the
         // plaintext it holds (`docs/BUGS.md` B282).
         let size = match self.kept_file(ino) {
@@ -60,6 +67,32 @@ impl Core {
             .add_pin(&uid, recorded, false)
             .map_err(|e| CoreError::from_api(&e, "pin"))?;
         Ok(name)
+    }
+
+    /// Pin the file at `ino`, `uid`, whose upload is still queued.
+    ///
+    /// A create that lands moves the pins on its stand-in to the uid Drive
+    /// gave the file. One recorded just after that is moved here. The keeper
+    /// looks at the pin too: a large upload that landed before the pin was
+    /// recorded left no copy.
+    fn pin_queued(&self, ino: u64, uid: &NodeUid, recorded: &Path) -> CoreResult<()> {
+        let pin = |uid: &NodeUid| {
+            self.cache
+                .add_pin(uid, recorded, false)
+                .map_err(|e| CoreError::from_api(&e, "pin"))
+        };
+        pin(uid)?;
+        let landed = is_local_uid(uid)
+            .then(|| self.landed_row_uid(ino))
+            .flatten();
+        if let Some(real) = &landed {
+            pin(real)?;
+            self.cache
+                .remove_pin(uid)
+                .map_err(|e| CoreError::from_api(&e, "pin"))?;
+        }
+        self.recheck_pinned(landed.as_ref().unwrap_or(uid));
+        Ok(())
     }
 
     /// Download and cache every file in the subtree rooted at the pinned folder

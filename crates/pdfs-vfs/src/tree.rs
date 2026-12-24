@@ -496,12 +496,18 @@ impl State {
     }
 
     /// The media type `uid` has once it is called `name`; `None` for a folder,
-    /// or for a node the tree does not have (`docs/BUGS.md` B353).
+    /// or for a node nothing here knows (`docs/BUGS.md` B353).
     pub fn media_type_renamed(&self, uid: &NodeUid, name: &str) -> Option<String> {
-        let entry = self.by_uid.get(uid).and_then(|ino| self.entries.get(ino))?;
-        match &entry.node.kind {
+        let entry = self.by_uid.get(uid).and_then(|ino| self.entries.get(ino));
+        // A create that landed has its real uid in its row before the tree
+        // takes it, and a rename can be sent in between (`docs/BUGS.md` B365).
+        let kind = match entry {
+            Some(entry) => entry.node.kind.clone(),
+            None => self.db.node_by_uid(&uid.to_string()).ok().flatten()?.kind,
+        };
+        match kind {
             NodeKind::File { media_type, .. } => {
-                Some(pdfs_drive::media_type_renamed(media_type, name))
+                Some(pdfs_drive::media_type_renamed(&media_type, name))
             }
             NodeKind::Folder => None,
         }
@@ -1530,6 +1536,23 @@ mod tests {
         st.flushed_db().set_listed(&uid("src"), true).unwrap();
         st.flushed_db().set_listed(&uid("dst"), true).unwrap();
         (st, dir, src, dst)
+    }
+
+    /// A create's row takes its real uid before the tree does. A rename sent in
+    /// between went out without a type, and Drive kept the old one (B365).
+    #[test]
+    fn a_file_the_tree_does_not_have_yet_gets_its_media_type_from_its_row() {
+        let (st, _dir) = state();
+        st.db
+            .upsert_node(&node("f", "root", "f.new", false))
+            .unwrap();
+        st.db.upsert_node(&node("d", "root", "d", true)).unwrap();
+        assert_eq!(
+            st.media_type_renamed(&uid("f"), "f.pdf").as_deref(),
+            Some("application/pdf")
+        );
+        assert_eq!(st.media_type_renamed(&uid("d"), "d.pdf"), None);
+        assert_eq!(st.media_type_renamed(&uid("gone"), "gone.pdf"), None);
     }
 
     /// A node's inode comes from its row's local id, so it is the same in

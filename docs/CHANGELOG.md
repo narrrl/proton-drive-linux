@@ -11,24 +11,22 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
-### Removed
-
-- **The `local_first` setting.** It was there for one release after 3.0.0, to make a new folder, a new
-  file, a rename or a delete through the mount wait for Drive again. These changes are now always
-  recorded locally and sent from the queue, which has been the default since 3.0.0. A
-  `config.json` that still has the setting is read as before; the setting does nothing.
-
 ## [4.4.4] — 2026-12-24
 
 Fixes for changes that meet an upload, another device's edit or a dropped connection at the wrong
 moment: files and folders could read as empty, a deleted file could stay on Drive or come back, and
-an edit from another device could be replaced. It moves to proton-sdk 0.18.
+an edit from another device could be replaced. It moves to proton-sdk 0.18.1.
 
-Seven of these fixes (B349, B350 and B352 to B356) are by André J
+Nine of these fixes (B349, B350, B352 to B356, B360 and B364) are by André J
 ([@ajnadox](https://github.com/ajnadox)). Thank you.
 
 ### Fixed
 
+- **A new file renamed just as its upload finishes keeps its new name.** Its old name could come back in
+  the mount while Drive had the new one (B364).
+- **A file can be kept offline before its upload is done.** A new file failed with "file not found",
+  and for an edited one the version before the edit was downloaded, which also failed without a
+  connection (B360).
 - **A change made on another device while a folder is being read is no longer missed.** The file stayed
   missing here until something else changed in the folder (B359).
 - **A file renamed onto another keeps its name when the other was just renamed itself.** It could end up
@@ -46,9 +44,11 @@ Seven of these fixes (B349, B350 and B352 to B356) are by André J
   the check after an upload with the version before, the next edit was kept as a conflict copy. New
   files are also no longer read once more in full on the pass after their upload (B354).
 - **Files get the right type on Drive.** A renamed file kept the type of its old name, and only a few
-  extensions had one at all, so videos and office documents were uploaded as unknown data (B353).
+  extensions had one at all, so videos and office documents were uploaded as unknown data (B353). This
+  also holds for a file renamed just as its upload finishes (B365).
 - **An edit saved on another device just before an upload is no longer replaced by it.** The edit made
-  here is kept as a conflict copy instead (B352).
+  here is kept as a conflict copy instead (B352). This also holds when Drive does not take a small
+  file in one request and it is sent in blocks (proton-sdk 0.18.1).
 - **A file that is open keeps its contents when another file is renamed over it.** Right after the
   file was made, a program that still had it open could read it as empty or get an error (B351).
 - **A folder no longer reads as empty for a moment when Drive reports a change in it.** A program
@@ -61,6 +61,13 @@ Seven of these fixes (B349, B350 and B352 to B356) are by André J
   folder albums asked you to check your connection (proton-gallery-app-rs 0.6).
 - **A connection dropped while several files wait for the same key is retried.** The error lost
   its kind on the way and counted as a permanent one (proton-sdk 0.18).
+
+### Removed
+
+- **The `local_first` setting.** It was there for one release after 3.0.0, to make a new folder, a new
+  file, a rename or a delete through the mount wait for Drive again. These changes are now always
+  recorded locally and sent from the queue, which has been the default since 3.0.0. A
+  `config.json` that still has the setting is read as before; the setting does nothing.
 
 ## [4.4.3] — 2026-12-21
 
