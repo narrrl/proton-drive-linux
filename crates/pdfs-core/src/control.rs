@@ -774,6 +774,19 @@ pub enum Request {
         id: String,
         kind: ShareEntryKind,
     },
+    /// Send the email of a pending invitation on the node at `path` again.
+    /// Replies with [`Response::Ok`]; a member has no invitation to send.
+    ResendShareInvite {
+        path: String,
+        id: String,
+        kind: ShareEntryKind,
+    },
+    /// The by-uid twin of [`Request::ResendShareInvite`].
+    ResendShareInviteByUid {
+        uid: String,
+        id: String,
+        kind: ShareEntryKind,
+    },
     /// Create a public link on the node at `path`. `role` is "viewer" or "editor";
     /// `password` optionally adds a custom password; `expires` is an optional Unix
     /// expiry. Replies with [`Response::PublicLink`] (carrying the shareable URL).
@@ -4000,6 +4013,11 @@ mod tests {
                 kind: ShareEntryKind::Member,
                 role: "admin".into(),
             },
+            Request::ResendShareInvite {
+                path: "a/b".into(),
+                id: "inv-1".into(),
+                kind: ShareEntryKind::ExternalInvite,
+            },
             Request::RemoveShareEntry {
                 path: "a/b".into(),
                 id: "iid-1".into(),
@@ -4407,6 +4425,14 @@ mod tests {
                 "RemoveShareEntryByUid",
             ),
             (
+                Request::ResendShareInviteByUid {
+                    uid: "vol~link".into(),
+                    id: "invite".into(),
+                    kind: ShareEntryKind::ProtonInvite,
+                },
+                "ResendShareInviteByUid",
+            ),
+            (
                 Request::CreatePublicLinkByUid {
                     uid: "vol~link".into(),
                     role: "viewer".into(),
@@ -4455,6 +4481,7 @@ mod tests {
                 | Request::ListShareByUid { uid }
                 | Request::UpdateShareRoleByUid { uid, .. }
                 | Request::RemoveShareEntryByUid { uid, .. }
+                | Request::ResendShareInviteByUid { uid, .. }
                 | Request::CreatePublicLinkByUid { uid, .. }
                 | Request::RemovePublicLinkByUid { uid, .. }
                 | Request::UpdatePublicLinkByUid { uid, .. }

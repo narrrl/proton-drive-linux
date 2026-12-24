@@ -81,7 +81,8 @@ impl Fact {
             DriveEvent::ContinuityLost { .. }
             | DriveEvent::ScopeAccessLost { .. }
             | DriveEvent::SharedWithMeUpdated { .. } => Some(Fact::Rebuild),
-            DriveEvent::CursorAdvanced { .. } => None,
+            DriveEvent::CursorAdvanced { .. }
+            | DriveEvent::ExternalInvitationsConvertible { .. } => None,
         }
     }
 }

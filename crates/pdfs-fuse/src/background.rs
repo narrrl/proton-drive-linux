@@ -110,6 +110,9 @@ fn event_serializes_shared_publication(event: &DriveEvent, own_volume: &VolumeId
 /// read-side twin of `docs/BUGS.md` B74. [`Core::for_each_mount`] sends what
 /// the kernel needs to hear to every session.
 fn apply_event(core: &Core, event: &DriveEvent, dirty: &mut DirtyParents) -> pdfs_core::Result<()> {
+    if let DriveEvent::ExternalInvitationsConvertible { node_uids, .. } = event {
+        return account::remember_convertible(&core.db, node_uids);
+    }
     let foreign_delete = is_foreign_node_delete(event, &core.primary_root_uid.volume_id);
     let serializes_shared_publication =
         event_serializes_shared_publication(event, &core.primary_root_uid.volume_id);
@@ -461,8 +464,9 @@ pub(super) async fn run_event_sync(
     }
     info!(cursor = ?changes.cursor(), "event sync started");
 
+    let mut access_lost = false;
     loop {
-        core.next_poll(POLL_INTERVAL).await;
+        core.next_poll(poll_interval(access_lost)).await;
         let events = match link::bounded(changes.poll()).await {
             Ok(events) => events,
             Err(e) if core.lost_link(&e, "poll events") => continue,
@@ -471,6 +475,14 @@ pub(super) async fn run_event_sync(
                 continue;
             }
         };
+        if closed_scope(&events) {
+            if std::mem::replace(&mut access_lost, true) {
+                continue;
+            }
+            error!("Drive closed the event feed of My files to this account");
+        } else {
+            access_lost = false;
+        }
         if events.is_empty() {
             core.sync
                 .events_read_at
@@ -567,6 +579,7 @@ pub(super) async fn run_photos_event_sync(core: Core) {
         }
     });
 
+    let mut access_lost = false;
     loop {
         let events = match link::bounded(photos.enumerate_events(&scope, cursor.as_ref())).await {
             Ok(events) => events,
@@ -578,9 +591,33 @@ pub(super) async fn run_photos_event_sync(core: Core) {
                 continue;
             }
         };
+        if closed_scope(&events) {
+            if std::mem::replace(&mut access_lost, true) {
+                core.next_poll(poll_interval(true)).await;
+                continue;
+            }
+            warn!("Drive closed the event feed of the photos volume to this account");
+        } else {
+            access_lost = false;
+        }
         if let Some(head) = events.last().map(|event| event.id().clone()) {
             if let Err(error) = invalidate_photo_events(&core, &events).await {
                 warn!(%error, "invalidating photo event metadata failed");
+                core.next_poll(POLL_INTERVAL).await;
+                continue;
+            }
+            let convertible: Vec<NodeUid> = events
+                .iter()
+                .filter_map(|event| match event {
+                    DriveEvent::ExternalInvitationsConvertible { node_uids, .. } => {
+                        Some(node_uids.clone())
+                    }
+                    _ => None,
+                })
+                .flatten()
+                .collect();
+            if let Err(error) = account::remember_convertible(&core.db, &convertible) {
+                warn!(%error, "noting registered invitees failed");
                 core.next_poll(POLL_INTERVAL).await;
                 continue;
             }
@@ -609,7 +646,22 @@ pub(super) async fn run_photos_event_sync(core: Core) {
         } else {
             core.photos().spawn_location_reads_when_due();
         }
-        core.next_poll(POLL_INTERVAL).await;
+        core.next_poll(poll_interval(access_lost)).await;
+    }
+}
+
+/// Whether Drive closed the feed to us. Every later poll answers the same.
+fn closed_scope(events: &[DriveEvent]) -> bool {
+    matches!(events.last(), Some(DriveEvent::ScopeAccessLost { .. }))
+}
+
+/// How long to wait for the next poll of a feed. One that is closed is asked
+/// now and then only: it was applied once, and may open again.
+fn poll_interval(access_lost: bool) -> Duration {
+    if access_lost {
+        Duration::from_secs(60 * 60)
+    } else {
+        POLL_INTERVAL
     }
 }
 
@@ -682,7 +734,9 @@ fn classify_photo_events(
             DriveEvent::ContinuityLost { .. } | DriveEvent::ScopeAccessLost { .. } => {
                 plan.full = true;
             }
-            DriveEvent::CursorAdvanced { .. } | DriveEvent::SharedWithMeUpdated { .. } => {}
+            DriveEvent::CursorAdvanced { .. }
+            | DriveEvent::SharedWithMeUpdated { .. }
+            | DriveEvent::ExternalInvitationsConvertible { .. } => {}
         }
     }
     plan.gone.reverse();

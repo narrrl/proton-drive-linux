@@ -14,6 +14,12 @@ others share with you.
 2. Enter one or more email addresses and choose **Can view** or **Can edit**.
 3. Send the invitation. People appear as members once they accept.
 
+You can also invite an address that has no Proton account. The person gets an email that asks them to
+create one. Once they have, the client that invited them completes the invitation, so it has to run
+at some point after that.
+
+To send an invitation's email again, choose the envelope next to the person in **Share…**.
+
 The admin role, which may also manage the share, is available from the command line
 (`--role admin`).
 
@@ -24,7 +30,7 @@ pdfs share Documents/Plans alex@example.com --role editor
 pdfs members Documents/Plans          # members, pending invitations and the public link
 ```
 
-`pdfs share-role` changes someone's role, and `pdfs unshare` removes one person or stops sharing
+`pdfs share-role` changes someone's role, `pdfs share-resend` sends an invitation again, and `pdfs unshare` removes one person or stops sharing
 altogether. See the [command-line reference](CLI.md#sharing).
 
 ## Create a public link

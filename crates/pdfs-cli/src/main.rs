@@ -596,6 +596,17 @@ enum Command {
         #[arg(value_parser = ["viewer", "editor", "admin"], ignore_case = true)]
         role: String,
     },
+    /// Send the email of a pending invitation again.
+    ShareResend {
+        /// File/folder path, inside the mountpoint or relative to it.
+        #[arg(add = ArgValueCompleter::new(complete::drive_path))]
+        path: PathBuf,
+        /// Invitation id, from `pdfs members`.
+        #[arg(add = ArgValueCompleter::new(complete::share_entry_id))]
+        id: String,
+        /// Entry kind: proton or external.
+        kind: ShareKindArg,
+    },
     /// Stop sharing a node, or remove one member or pending invitation.
     ///
     /// With only a path, removes the public link, every invitation and every
@@ -1267,6 +1278,7 @@ fn main() -> Result<()> {
             kind,
             role,
         } => cmd_share_role(path, id, kind, role),
+        Command::ShareResend { path, id, kind } => cmd_share_resend(path, id, kind),
         Command::Unshare { path, id, kind } => cmd_unshare(path, id, kind),
         Command::Versions { action } => cmd_versions(action),
         Command::PublicLink { action } => cmd_public_link(action),

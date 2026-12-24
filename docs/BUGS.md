@@ -98,6 +98,8 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B378](#b378--a-volume-that-was-closed-to-us-is-polled-forever) | A volume that was closed to us is polled forever |
+| [B377](#b377--an-invitee-who-joins-proton-stays-invited-as-external) | An invitee who joins Proton stays invited as external |
 | [B374](#b374--an-album-still-shows-a-photo-just-taken-out-of-it) | An album still shows a photo just taken out of it |
 | [B373](#b373--history-opens-with-its-first-heading-out-of-sight) | History opens with its first heading out of sight |
 | [B372](#b372--file-thumbnails-stay-away-after-a-folder-is-read-again) | File thumbnails stay away after a folder is read again |
@@ -475,6 +477,42 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B378 — A volume that was closed to us is polled forever
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, comparing the client with the official SDK
+**Where:** `pdfs-fuse/src/background.rs`, `proton-drive-rs` `enumerate_events`
+
+**Cause:** Drive answers the event feed of a volume the account may no longer
+read with HTTP 422 and code 2011 or 2501. The SDK returned that as an ordinary
+error, so the poll loop logged it and tried again every 10 seconds, and the
+handling of `ScopeAccessLost` never ran.
+
+**Fix:** The SDK reports it as `ScopeAccessLost` (0.19). The loop applies it
+once, then asks once an hour.
+
+---
+
+### B377 — An invitee who joins Proton stays invited as external
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, comparing the client with the official SDK
+**Where:** `pdfs-fuse/src/account.rs`, `proton-drive-rs` `convert_external_invitations`
+
+**Repro:** Invite an email address without a Proton account. The person signs up
+with it. They never get access, and `pdfs members` goes on showing them as
+invited without an account.
+
+**Cause:** The share's key can only be encrypted to the invitee once they have
+one, and only a client of the inviter can do that. Drive says in the event feed
+which shares have such invitees. The SDK did not read that part of the answer.
+
+**Fix:** The shares named are stored with the event cursor, and each invitation
+is replaced by one for the Proton account after its signature is checked. One
+that fails is tried again every hour, for a day.
+
+---
 
 ### B376 — Read-ahead never grows past two blocks
 

@@ -262,6 +262,21 @@ impl ShareTarget {
         }
     }
 
+    fn resend(&self, id: String, kind: ShareEntryKind) -> Request {
+        match self {
+            ShareTarget::Path(path) => Request::ResendShareInvite {
+                path: path.clone(),
+                id,
+                kind,
+            },
+            ShareTarget::Uid(uid) => Request::ResendShareInviteByUid {
+                uid: uid.clone(),
+                id,
+                kind,
+            },
+        }
+    }
+
     fn create_link(&self, role: String, password: Option<String>, expires: Option<i64>) -> Request {
         match self {
             ShareTarget::Path(path) => Request::CreatePublicLink {
@@ -569,49 +584,61 @@ pub(crate) fn repaint_share_people(state: &Rc<ShareDialog>, entries: &[ShareEntr
             .build();
         row.add_prefix(&adw::Avatar::new(32, Some(&entry.email), true));
 
-        // External invites can't have their role changed; show it read-only.
-        // Members and Proton invites get a role dropdown.
-        if matches!(
-            entry.kind,
-            ShareEntryKind::Member | ShareEntryKind::ProtonInvite
-        ) {
-            let model = string_list(&share_roles());
-            let drop = gtk4::DropDown::builder()
-                .model(&model)
-                .selected(role_wire_to_index(&entry.role))
+        let model = string_list(&share_roles());
+        let drop = gtk4::DropDown::builder()
+            .model(&model)
+            .selected(role_wire_to_index(&entry.role))
+            .valign(gtk4::Align::Center)
+            .build();
+        // Weak, here and in every row below: the rows belong to groups the
+        // dialog state holds, so a strong handle in a row's handler is a
+        // cycle that kept each closed dialog in memory.
+        let state_role = Rc::downgrade(state);
+        let id = entry.id.clone();
+        let kind = entry.kind;
+        drop.connect_selected_notify(move |d| {
+            let Some(state_role) = state_role.upgrade() else {
+                return;
+            };
+            share_dialog_op(
+                &state_role,
+                state_role.target.update_role(
+                    id.clone(),
+                    kind,
+                    role_index_to_wire(d.selected()).to_string(),
+                ),
+                &gettext("Role updated"),
+                &gettext("Couldn't update the role"),
+                None,
+                None,
+            );
+        });
+        row.add_suffix(&drop);
+
+        if entry.kind != ShareEntryKind::Member {
+            let resend = gtk4::Button::builder()
+                .icon_name("mail-send-symbolic")
+                .tooltip_text(gettext("Send the invitation again"))
                 .valign(gtk4::Align::Center)
                 .build();
-            // Weak, here and in every row below: the rows belong to groups the
-            // dialog state holds, so a strong handle in a row's handler is a
-            // cycle that kept each closed dialog in memory.
-            let state_role = Rc::downgrade(state);
+            resend.add_css_class("flat");
+            let state_resend = Rc::downgrade(state);
             let id = entry.id.clone();
             let kind = entry.kind;
-            drop.connect_selected_notify(move |d| {
-                let Some(state_role) = state_role.upgrade() else {
+            resend.connect_clicked(move |button| {
+                let Some(state) = state_resend.upgrade() else {
                     return;
                 };
                 share_dialog_op(
-                    &state_role,
-                    state_role.target.update_role(
-                        id.clone(),
-                        kind,
-                        role_index_to_wire(d.selected()).to_string(),
-                    ),
-                    &gettext("Role updated"),
-                    &gettext("Couldn't update the role"),
-                    None,
+                    &state,
+                    state.target.resend(id.clone(), kind),
+                    &gettext("Invitation sent again"),
+                    &gettext("Couldn't send the invitation"),
+                    Some(Busy::start(button)),
                     None,
                 );
             });
-            row.add_suffix(&drop);
-        } else {
-            let label = gtk4::Label::builder()
-                .label(role_label(&entry.role).unwrap_or_else(|| capitalize(&entry.role)))
-                .valign(gtk4::Align::Center)
-                .build();
-            label.add_css_class("dim-label");
-            row.add_suffix(&label);
+            row.add_suffix(&resend);
         }
 
         let remove = gtk4::Button::builder()

@@ -31,19 +31,33 @@ disagree, the source is right.
 graph TD
     CLI["pdfs-cli: pdfs, pdfs daemon"]
     GUI["pdfs-gui: pdfs-app, pdfs-tray, pdfs-prompt"]
-    FUSE["pdfs-fuse: the daemon"]
-    CORE["pdfs-core: database, cache, config, control protocol"]
-    SDK["proton-drive-rs: Drive API and cryptography"]
+    DAEMON["pdfs-daemon: run loop"]
+    FUSE["pdfs-fuse: mounts, photos, control server"]
+    VFS["pdfs-vfs: mounted files"]
+    SYNC["pdfs-sync: synced folders"]
+    SCHED["pdfs-sched: admission"]
+    DRIVE["pdfs-drive: DriveApi, FakeDrive"]
+    STORE["pdfs-store: database, content cache"]
+    CORE["pdfs-core: config, control protocol, sign-in"]
+    SHARED["proton-gallery-*, proton-media-rs: shared with the other apps"]
+    SDK["proton-drive-rs, proton-sdk: Drive API and cryptography"]
 
-    CLI --> FUSE
-    CLI --> CORE
+    CLI --> DAEMON --> FUSE
     GUI --> CORE
-    FUSE --> CORE
-    FUSE --> SDK
+    FUSE --> VFS & SYNC & SHARED
+    SYNC --> SCHED
+    VFS --> DRIVE & STORE
+    SYNC --> DRIVE & STORE
+    STORE --> CORE
+    DRIVE --> CORE
+    SHARED --> SDK
     CORE --> SDK
     CLI -.->|control socket| FUSE
     GUI -.->|control socket| FUSE
 ```
+
+An arrow means "depends on". Where a crate also depends on one further down, the arrow is left out.
+`pdfs-acceptance`, which runs the client against a real account, is not shown.
 
 | Crate | Holds |
 |---|---|
@@ -299,6 +313,32 @@ event for a revision in `own_sealed_rev` is our own echo, not a change from else
 `run_photos_event_sync` follows the photos volume with its own cursor. Photos are not in the mount,
 so it only drops gallery rows or marks the timeline stale (`TIMELINE_TTL`, 60 s).
 
+A feed that Drive closes to the account ends in `ScopeAccessLost`. It is applied once, and the feed is
+then asked once an hour.
+
+`run_account_sync` (`account.rs`) follows the account's own feed, which says that something was shared
+with the account or taken back. While it is read, the list under `Shared with me` is trusted for
+15 minutes instead of one. What is inside a shared folder lies on its owner's volume, which has no feed
+for us, so those listings stay at one minute (`SHARED_LISTING_TTL`). An account whose session may not read
+the feed falls back to one minute for both.
+
+The volume feeds also name shares with external invitees who have a Proton account now. They are stored
+under `convertible_invitations` before the cursor moves, and the same task turns each invitation into one
+for the account.
+
+```mermaid
+flowchart LR
+    F["My files feed"] --> E["run_event_sync"]
+    P["Photos feed"] --> H["run_photos_event_sync"]
+    A["Account feed"] --> S["run_account_sync"]
+    E --> T["Tree, database, kernel"]
+    H --> G["Gallery rows, timeline"]
+    S --> L["Shared with me list"]
+    E -->|registered invitees| C["convertible_invitations"]
+    H -->|registered invitees| C
+    C --> S
+```
+
 `pdfs refresh` drops a cached listing so the next read fetches it again.
 
 ---
@@ -312,14 +352,16 @@ its changes go through the queue like My files.
 
 ### A sync pass
 
-A filesystem watcher (`notify`) and a remote poll every 120 s feed a debounced pass (2 s, at most
-30 s). Passes are serialized per daemon. A pass:
+Three things start a debounced pass (2 s, at most 30 s): the filesystem watcher (`notify`), a change
+the event feed reports in the folder (§6), and a poll every 120 s. Passes are serialized per daemon. A pass:
 
 1. **Walks the local tree.** A path the user may not read, an entry that vanishes mid-scan and a
    name that is not UTF-8 are left out, and the pass drops everything under them, as it drops
    ignored paths, so a left-out path is never read as deleted. An unreadable root and any other
-   I/O error fail the pass.
-2. **Walks the remote tree.**
+   I/O error fail the pass. Between full walks, at most an hour apart, it reads again only what the
+   watcher marked dirty.
+2. **Walks the remote tree.** Between full walks, a day apart, it lists only the folders the event
+   feed marked dirty, as long as the feed is being read.
 3. **Loads the baseline**, the `sync_entry` rows: both sides as of the last successful pass.
 4. **Classifies each path** by comparing local, remote and baseline, with `(mtime, size)` as the
    change signal:
@@ -376,7 +418,8 @@ baseline therefore also records the active revision id each file was synced at (
 - **A first sync compares content.** A path present on both sides without a baseline is adopted
   only when the local SHA-1 matches Drive's digest; otherwise it is a conflict.
 
-Remote changes still reach a mirror only through the 120 s poll.
+A remote change reaches a mirror within a poll of the event feed (10 s). The 120 s poll stays as a
+safety net. [SYNC_ENGINE.md](SYNC_ENGINE.md) describes the dirty sets.
 
 ### Moves between locations
 
@@ -483,7 +526,7 @@ both with `pdfs_core::search::relevance_score`, so the prompt can merge them int
 | `pdfs-control` | Accepts control connections; at most 64 handlers |
 | `pdfs-events` | Publishes status, transfer and topic changes to subscribers |
 | `pdfs-sync`, `pdfs-sync-poll` | Mirror passes and the remote poll (§7) |
-| `pdfs-event-sync`, `pdfs-photo-events` | Async tasks on the Tokio runtime that follow the Drive and photos event streams (§6) |
+| `pdfs-event-sync`, `pdfs-photo-events`, `pdfs-account-events` | Async tasks on the Tokio runtime that follow the Drive, photos and account event streams (§6) |
 | `pdfs-gallery` | Async task. Refreshes the gallery's visibility when the photo event feed reports a change, at most once a minute, and otherwise every 10 minutes; listings check it themselves once it is a minute old |
 | Tokio runtime | Remote calls |
 | `pdfs-online-probe` | Probes Drive while offline |

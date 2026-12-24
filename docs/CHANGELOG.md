@@ -11,6 +11,29 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+Moves to proton-sdk 0.19.
+
+### Added
+
+- **People you invited before they had a Proton account get in on their own once they join.** Their
+  invitation used to stay at "no Proton account yet" until you invited them a second time (B377).
+- **Send an invitation email again.** In the Share dialog, or with `pdfs share-resend`.
+- **The role of someone without a Proton account can be changed** before they accept.
+- **Photos uploaded from here carry their size.** Other Proton apps can lay out the gallery before they
+  have loaded the pictures.
+
+### Changed
+
+- **Shared with me follows Drive's own notice** when something is shared with you or taken back, instead
+  of asking for the whole list every minute.
+- **Many requests at once cope better with Drive's rate limits.** One "too many requests" answer now makes
+  all requests of that kind wait, not only the one that got it.
+
+### Fixed
+
+- **A volume Drive closed to the account is no longer asked about every 10 seconds** as if the request had
+  failed by chance (B378).
+
 ## [4.5.0] — 2026-12-25
 
 A new Places map, one layout for all pages, and fixes for changes that meet an upload, another
