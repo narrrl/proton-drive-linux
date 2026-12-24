@@ -69,8 +69,6 @@ original wording.
 | Entry | Title | What is left |
 |---|---|---|
 | [B307](#b307--a-write-in-the-echoes-simulation-can-wait-20-s-for-a-drive-call-that-never-answers) | A write in the echoes simulation can wait 20 s for a Drive call that never answers | Cause not found; seen once in CI |
-| [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy | Cause not found; seen once in CI |
-| [B134](#b134--a-file-deleted-online-while-the-drain-checks-its-write-is-kept-as-a-conflict-copy) | A file deleted online while the drain checks its write is kept as a conflict copy | Only with `local_first` off |
 | [B91](#b91--the-daemon-hung-overnight-and-nothing-could-say-what-it-was-waiting-on) | The daemon hung overnight, and nothing could say what it was waiting on | The cause is not diagnosed; the daemon now reports where it is stuck and is restarted |
 | [B67](#b67--fresh-state-restore-can-silently-select-a-new-device-high-22) | Fresh-state restore can silently select a new device (HIGH-22) | An ambiguous device after a loss of local state is not asked about |
 | [B65](#b65--release-artifacts-lack-supply-chain-verification-med-11) | Release artifacts lack supply-chain verification (MED-11) | No SBOM, provenance or checksums |
@@ -101,7 +99,9 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B365](#b365--a-file-renamed-as-its-create-lands-can-keep-its-old-media-type) | A file renamed as its create lands can keep its old media type |
 | [B364](#b364--a-file-renamed-as-its-create-is-adopted-can-still-get-its-old-name-back) | A file renamed as its create is adopted can still get its old name back |
+| [B360](#b360--a-file-cannot-be-kept-offline-while-its-upload-waits) | A file cannot be kept offline while its upload waits |
 | [B359](#b359--a-change-made-while-a-folder-is-listed-is-missed) | A change made while a folder is listed is missed |
 | [B358](#b358--a-file-renamed-onto-one-that-was-just-renamed-itself-gets-a-conflict-name) | A file renamed onto one that was just renamed itself gets a conflict name |
 | [B356](#b356--a-request-for-a-new-file-fails-as-its-create-lands) | A request for a new file fails as its create lands |
@@ -465,6 +465,27 @@ a live account since.
 
 Newest first.
 
+### B365 — A file renamed as its create lands can keep its old media type
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, by `standalone::tests::a_renamed_file_gets_the_media_type_of_its_new_name`, which
+failed once in the Windows job of CI: Drive had `a.pdf` as `application/octet-stream`.
+**Where:** `State::media_type_renamed` in `crates/pdfs-vfs/src/tree.rs`.
+
+**Repro:** `tree::tests::a_file_the_tree_does_not_have_yet_gets_its_media_type_from_its_row`.
+
+**Cause.** A landed create gives its row the real uid first, reads the node back from Drive, and only
+then gives the tree that uid. A rename made in between is queued against the real uid, and another
+worker can send it at once. The media type for the new name (B353) was looked up in the tree, which
+did not know the uid yet, so the rename went out without one.
+
+**Fix.** A node the tree does not have is looked up in its row.
+
+**Verified:** the unit test fails without the fix. That this caused the CI failure follows from the
+code; the failure was not replayed.
+
+---
+
 ### B364 — A file renamed as its create is adopted can still get its old name back
 
 **Status:** Fixed
@@ -488,6 +509,30 @@ the file was not found under the name Drive had.
 **Verified:** the test makes the rename between the two steps and lets it land while the answer is held.
 It fails without the fix and passes with it, 20 of 20. That this was the cause of the two failures fits
 their logs, but was not replayed.
+
+---
+
+### B360 — A file cannot be kept offline while its upload waits
+
+**Status:** Fixed
+**Found:** 2026-12-24, by reading the pin code; the simulation tests confirmed it.
+**Where:** `Core::pin` in `crates/pdfs-fuse/src/pins.rs`.
+
+**Repro:** `sim::daemon::tests::a_new_file_pinned_before_its_upload_is_kept_offline` and
+`sim::daemon::tests::an_edited_file_pinned_before_its_upload_keeps_the_edit`: pause syncing, write the
+file, and pin it.
+
+**Cause.** `Core::pin` downloads a file before it records the pin. For a new file it asked Drive for the
+stand-in uid, which Drive does not know, so the pin failed with "file not found". For an edited file it
+downloaded the revision the edit replaces. `kept_file` tells the keeper and folder pins to leave a
+queued file to the drain, but a pin on the file itself took its `None` for an unknown size and went on.
+
+**Fix.** A file whose upload is queued is pinned without a download. The landed upload stays in the
+cache as the file's content, as it does for every pinned file, and `finish_create` moves the pin to the
+uid Drive gives the file. A pin recorded just after that is moved by `Core::pin_queued`.
+
+**Verified:** without the fix the new file's pin fails, and the edited file's pin starts a download;
+with it both are kept offline once the upload lands.
 
 ---
 
@@ -688,6 +733,10 @@ B249 was the same fault in mirror folders.
 costs no request. When the file has changed, nothing is sent. The write is tried again soon, and the
 check then keeps it as a conflict copy. The simulated Drive now refuses a revision over one that is
 no longer the file's, also when it changed after the upload's own read.
+
+A small file goes to Drive in one request. When Drive does not take it that way, the SDK sends it in
+blocks. In proton-sdk 0.18.0 that second way read the file's revision again and replaced whatever it
+found. proton-sdk 0.18.1 checks the expected revision there too, and tests it in the SDK.
 
 **Not covered:** a write with no recorded base is sent as before.
 
