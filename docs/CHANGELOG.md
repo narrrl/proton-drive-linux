@@ -13,6 +13,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A file just uploaded is no longer downloaded again to open it.** This happened when its folder was
+  read again while the upload finished, and without a connection the file did not open (B119).
+- **A new file that is written slowly is uploaded once.** It was sent empty first and again with its
+  contents, which took nearly twice the requests (B357).
 - **A file that is open keeps its contents when another file is renamed over it.** Right after the
   file was made, a program that still had it open could read it as empty or get an error (B351).
 - **A folder no longer reads as empty for a moment when Drive reports a change in it.** A program

@@ -682,6 +682,14 @@ pub fn sent_sha1(sent: &mut File) -> Result<String, Box<dyn std::error::Error>> 
 /// Retry backoff for a queued op, doubling per attempt between these. The
 /// floor is short because the common failure is a brief network blip; the
 /// ceiling keeps a persistently failing op from spinning.
+/// How long the create of a new file waits for the file to be closed.
+///
+/// The bytes ride on the create, and closing the file makes it due at once. A
+/// worker that was busy used to take it as soon as it was queued, so a file
+/// written slowly was sent empty first and again with its bytes: two uploads
+/// for one (`docs/BUGS.md` B357). A file open for longer is still made on
+/// Drive before it is closed.
+pub const CREATE_OPEN_GRACE: Duration = Duration::from_secs(5);
 pub const DRAIN_BACKOFF_MIN: Duration = Duration::from_secs(2);
 pub const DRAIN_BACKOFF_MAX: Duration = Duration::from_secs(300);
 

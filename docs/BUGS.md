@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B357](#b357--a-new-file-that-is-written-slowly-is-uploaded-twice) | A new file that is written slowly is uploaded twice |
 | [B351](#b351--an-open-file-reads-as-damaged-when-it-is-replaced-just-as-its-create-lands) | An open file reads as damaged when it is replaced just as its create lands |
 | [B350](#b350--a-folder-can-read-as-empty-for-a-moment-and-a-rename-can-replace-it-with-its-files) | A folder can read as empty for a moment, and a rename can replace it with its files |
 | [B349](#b349--a-deleted-file-stays-on-drive-when-the-request-to-trash-it-is-lost) | A deleted file stays on Drive when the request to trash it is lost |
@@ -455,6 +456,30 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B357 — A new file that is written slowly is uploaded twice
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, by the acceptance case "perf: 50 small files" on 4.4.4: 346 and 319 calls to
+Drive against a budget of 240. 4.4.3 does it too.
+**Where:** `Drain::queue_local_node_authorized` in `crates/pdfs-vfs/src/drain/enqueue.rs`.
+
+**Repro:** `sim::daemon::tests::a_new_file_still_being_written_is_sent_once`.
+
+**Cause.** The bytes of a new file ride on its create, which is why queueing the create does not wake
+the drain. It was due at once all the same. A worker that was busy with other files took it as soon as
+it was free, while the program still wrote the file. Drive got the file empty, and then its bytes as a
+second revision. Nothing was lost, but each such file took nearly twice the requests, and Drive kept
+an empty first version of it. With slow local writes this happened to 46 of 50 files.
+
+**Fix.** The create of a new file is due five seconds after it is queued (`CREATE_OPEN_GRACE`). Closing
+the file makes it due at once, with bytes (`Db::attach_blob_to_create`) or without
+(`Db::create_due_now`). A file that stays open for longer is still made on Drive before it is closed.
+
+**Verified:** the simulation test keeps a file open while a worker is busy. Without the grace Drive has
+the empty file; with it, the file is made once, with its bytes.
+
+---
 
 ### B351 — An open file reads as damaged when it is replaced just as its create lands
 

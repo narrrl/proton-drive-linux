@@ -878,6 +878,40 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_new_file_still_being_written_is_sent_once() {
+        // A worker with other work took a new file's create while the file was
+        // still open, sent the file empty and then its bytes as a second
+        // revision (B357).
+        use std::io::Write;
+        let drive = FakeDrive::new();
+        let dir = scratch("sent-once");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+        let before = drive.event_count();
+
+        let mut file = std::fs::File::create(daemon.mountpoint.join("slow.txt")).unwrap();
+        // A folder is due at once and wakes the workers.
+        std::fs::create_dir(daemon.mountpoint.join("other")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.lookup("other").is_some()
+        }));
+        std::thread::sleep(Duration::from_secs(1));
+        file.write_all(b"written slowly").unwrap();
+        drop(file);
+        assert!(wait_until(Duration::from_secs(4), || daemon.drained()));
+        assert_eq!(
+            drive.tree().get("slow.txt"),
+            Some(&Entry::File(Arc::new(b"written slowly".to_vec())))
+        );
+        // One for the folder and one for the file.
+        assert_eq!(drive.event_count() - before, 2);
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_file_whose_upload_was_not_read_back_takes_two_writes_at_once() {
         // The read-back after an upload went unanswered, and the drain let go of
         // the uploaded bytes without caching them. A partial write had nothing

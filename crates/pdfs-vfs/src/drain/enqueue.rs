@@ -12,7 +12,7 @@ use proton_drive_rs::Node;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 use tracing::{debug, error};
 
-use super::{Drain, DrainHost, now_millis};
+use super::{CREATE_OPEN_GRACE, Drain, DrainHost, now_millis};
 use crate::ids::local_node_uid;
 use crate::nodes::local_node;
 
@@ -65,7 +65,11 @@ impl<H: DrainHost> Drain<'_, H> {
             created_at: now_millis(),
             attempts: 0,
             last_error: None,
-            next_attempt_at: if hold { PARK_UNTIL } else { 0 },
+            next_attempt_at: match (hold, is_dir) {
+                (true, _) => PARK_UNTIL,
+                (false, true) => 0,
+                (false, false) => now_millis() + CREATE_OPEN_GRACE.as_millis() as i64,
+            },
         };
         self.db.enqueue_op(&op).map_err(|e| {
             error!(%parent_uid, name, error = %e, "queueing local node failed");
@@ -74,7 +78,8 @@ impl<H: DrainHost> Drain<'_, H> {
         debug!(%uid, %parent_uid, name, is_dir, "created node offline; queued");
         // A folder is due now; without this the workers slept through it to
         // the idle poll (B160). A file is not: its bytes ride on the create, and
-        // its release wakes the drain, with bytes or without (B192).
+        // its release makes the create due and wakes the drain, with bytes or
+        // without (B192).
         if is_dir {
             self.wake();
         }

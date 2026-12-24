@@ -137,6 +137,9 @@ impl<H: DrainHost> Drain<'_, H> {
             // (`Drain::queue_local_node_authorized`). Closed empty, it attached nothing
             // that would, and sat until the idle poll (`docs/BUGS.md` B192).
             if is_local_uid(&h.uid) {
+                if let Err(error) = self.db.create_due_now(&h.uid.to_string()) {
+                    warn!(uid = %h.uid, %error, "making the create of a closed file due failed");
+                }
                 self.wake();
             }
             return Ok(());
