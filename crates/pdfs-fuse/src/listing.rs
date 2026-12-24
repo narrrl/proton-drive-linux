@@ -214,16 +214,20 @@ impl Core {
     /// root listed again after a restart, an event, a newer refresh of a shared
     /// folder. The listing is still owed, so it is taken again rather than
     /// handed to the lookup or open that asked (B159).
+    ///
+    /// The last attempt takes what Drive answers even if the listing was
+    /// dropped meanwhile: a folder that changes without pause still has to be
+    /// listed, and its next change drops the listing again.
     pub(super) fn ensure_children(&self, ino: u64) -> Result<(), Errno> {
         for _ in 1..LISTING_ATTEMPTS {
-            match self.list_children(ino) {
+            match self.list_children(ino, false) {
                 Err(e) if e.code() == Errno::EAGAIN.code() => {
                     debug!(ino, "listing changed while it was published; listing again");
                 }
                 done => return done,
             }
         }
-        self.list_children(ino)
+        self.list_children(ino, true)
     }
 
     /// What `read` finds in the listing of folder `ino`, listed first if it is
@@ -260,7 +264,8 @@ impl Core {
         Ok(st.children.get(&ino).map(|kids| read(&st, kids)))
     }
 
-    pub(super) fn list_children(&self, ino: u64) -> Result<(), Errno> {
+    /// One attempt of [`Core::ensure_children`], the last one if `last`.
+    pub(super) fn list_children(&self, ino: u64, last: bool) -> Result<(), Errno> {
         let (folder_uid, cached) = {
             let st = self.state();
             match st.entries.get(&ino) {
@@ -337,6 +342,7 @@ impl Core {
         // Read before the queue is: a create that lands from here on may retire
         // a stand-in the listing holds (B330).
         let landings = self.writes.landings();
+        let asked = ListingAsked::begin(self, ino);
         // The service asks Drive, inside the daemon's admission of cold
         // listings, and lays the queue over a folder of the account's own
         // (B132, B166). A shared folder's listing is published as Drive has it.
@@ -420,6 +426,13 @@ impl Core {
         {
             return Err(Errno::EAGAIN);
         }
+        // An event dropped the folder's listing while this one was on its way,
+        // so Drive may have answered before the change the event reports.
+        // Published, it stayed until something else changed in the folder, and
+        // a file or folder made on another device was missing (B359).
+        if !last && st.listing_dropped_since(ino, asked.drops) {
+            return Err(Errno::EAGAIN);
+        }
         let mut child_inos = Vec::with_capacity(filtered_nodes.len());
         // Files whose real size the cheap enumeration could not read. Collected
         // before interning so the upgrade below has the uids without re-walking.
@@ -467,6 +480,28 @@ impl Core {
     /// thumbnails it actually paints via [`Photos::photo_thumbs`](crate::photos::Photos::photo_thumbs).
     pub(super) fn listing_stale(&self, key: &str, ttl: Duration) -> bool {
         listing_stale(&self.db, key, ttl)
+    }
+}
+
+/// A listing asked of Drive, noted in the tree until it is dropped
+/// ([`State::listing_asked`]).
+struct ListingAsked<'a> {
+    core: &'a Core,
+    ino: u64,
+    /// How often the folder's listing had been dropped when it was asked.
+    drops: u64,
+}
+
+impl<'a> ListingAsked<'a> {
+    fn begin(core: &'a Core, ino: u64) -> Self {
+        let drops = core.state().listing_asked(ino);
+        Self { core, ino, drops }
+    }
+}
+
+impl Drop for ListingAsked<'_> {
+    fn drop(&mut self) {
+        self.core.state().listing_answered(self.ino);
     }
 }
 

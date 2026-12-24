@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B359](#b359--a-change-made-while-a-folder-is-listed-is-missed) | A change made while a folder is listed is missed |
 | [B358](#b358--a-file-renamed-onto-one-that-was-just-renamed-itself-gets-a-conflict-name) | A file renamed onto one that was just renamed itself gets a conflict name |
 | [B356](#b356--a-request-for-a-new-file-fails-as-its-create-lands) | A request for a new file fails as its create lands |
 | [B355](#b355--a-new-file-deleted-as-its-create-lands-comes-back) | A new file deleted as its create lands comes back |
@@ -462,6 +463,31 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B359 — A change made while a folder is listed is missed
+
+**Status:** Fixed
+**Found:** 2026-12-24, by `sim::run::tests::three_clients_one_writer_each` in CI, once with seed 1 and not
+again in 22 replays: a client never showed another client's whole folder. The code is older.
+**Where:** `Core::list_children` in `crates/pdfs-fuse/src/listing.rs`.
+
+**Repro:** `sim::daemon::tests::a_change_made_while_a_folder_is_listed_is_not_missed`.
+
+**Cause.** An event for a folder drops its cached listing, and the next access asks Drive again. When the
+folder was being listed at that moment, there was nothing cached to drop. The answer on its way could be
+older than the change, and was put in after the event. It was recorded as complete, so a file made on
+another device stayed missing, also after a restart, until something else changed in that folder. The
+longer a listing takes, the wider the window: a large folder over a slow link takes seconds. Shared
+folders were not affected; their listings are checked against a generation (B327).
+
+**Fix.** The tree notes when a listing is dropped while one is on its way (`State::listing_asked`), and
+such an answer is taken again. After four attempts it is taken as it is: a folder that changes without
+pause has to be listed too, and its next change drops the listing again.
+
+**Verified:** the simulation test holds a listing back while another device makes a file. Without the fix
+the file is missing; with it, it is there.
+
+---
 
 ### B358 — A file renamed onto one that was just renamed itself gets a conflict name
 
