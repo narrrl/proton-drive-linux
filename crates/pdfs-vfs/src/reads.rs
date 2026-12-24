@@ -13,7 +13,7 @@
 //! [`ReadsHost`]. What it keeps between reads lives in [`ReadState`], which
 //! the host owns and shares across every mount.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
 use std::future::Future;
 use std::sync::Arc;
@@ -56,6 +56,11 @@ const PREFETCH_MAX: u64 = 8;
 
 /// Window a sequential read starts at, and returns to after a seek.
 const PREFETCH_MIN: u64 = 2;
+
+/// How many blocks behind the cursor a read may start and still belong to the
+/// sequential reader: the block it is in, and the one before, because workers
+/// serve the kernel's read-ahead of one file out of order.
+const PREFETCH_REORDER: u64 = 2;
 
 /// Largest file `Reads::repair_block` will pull down whole to work around a
 /// revision whose block table understates it. Past this a single read would cost
@@ -236,9 +241,45 @@ pub struct ReadState {
     /// Permits bounding speculative block fetches, so prefetch cannot queue in
     /// front of a read someone is waiting on.
     prefetch_budget: Arc<tokio::sync::Semaphore>,
+    /// Blocks being prefetched. The window moves on one block at a time, so most
+    /// of it is already on its way whenever it does.
+    prefetching: Arc<Mutex<HashSet<BlockKey>>>,
+}
+
+/// The right to prefetch one block, given back when dropped.
+struct PrefetchClaim {
+    key: BlockKey,
+    prefetching: Arc<Mutex<HashSet<BlockKey>>>,
+    _permit: tokio::sync::OwnedSemaphorePermit,
+}
+
+impl Drop for PrefetchClaim {
+    fn drop(&mut self) {
+        self.prefetching.lock().remove(&self.key);
+    }
 }
 
 impl ReadState {
+    /// Claim a block for prefetching. `None` when it is on its way already, or
+    /// when the budget is spent and the demand path can have the line.
+    ///
+    /// A block on its way must not take a second permit to wait for the first:
+    /// with a window as large as the budget, the block at its far end would
+    /// never get one.
+    fn claim_prefetch(&self, key: BlockKey) -> Option<PrefetchClaim> {
+        let mut prefetching = self.prefetching.lock();
+        if prefetching.contains(&key) {
+            return None;
+        }
+        let permit = self.prefetch_budget.clone().try_acquire_owned().ok()?;
+        prefetching.insert(key.clone());
+        Some(PrefetchClaim {
+            key,
+            prefetching: self.prefetching.clone(),
+            _permit: permit,
+        })
+    }
+
     /// Drop what is kept for `uid`: its open reader, an open in flight, its
     /// decrypted blocks and its read-ahead cursor. See [`Reads::evict_reader`].
     pub fn evict(&self, uid: &NodeUid) {
@@ -259,6 +300,7 @@ impl Default for ReadState {
             content_repairs: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             prefetch: Arc::new(Prefetch::default()),
             prefetch_budget: Arc::new(tokio::sync::Semaphore::new(PREFETCH_BUDGET)),
+            prefetching: Arc::new(Mutex::new(HashSet::new())),
         }
     }
 }
@@ -387,19 +429,30 @@ impl Prefetch {
     /// How far past `last` to read ahead for a read of blocks `[first, last]`,
     /// and record where that read leaves the file's cursor.
     ///
-    /// A read that starts where the last one stopped doubles the window (from
-    /// [`PREFETCH_MIN`], up to [`PREFETCH_MAX`]); anything else is a seek and
+    /// A read that goes on from where the last one stopped doubles the window
+    /// (from [`PREFETCH_MIN`], up to [`PREFETCH_MAX`]); anything else is a seek and
     /// earns nothing, so random access — a database file, a linker — never pays
     /// for speculative blocks it will not read. The first read of a file counts
     /// as sequential: `(0, 0)` is both the initial cursor and block zero.
+    ///
+    /// The kernel asks for far less than a block at a time, so most reads of a
+    /// sequential reader stay inside blocks it has reached already. Those keep
+    /// the window and ask for nothing: the read that entered the block did. Seen
+    /// as seeks, they threw the window away 31 times in every block, and it never
+    /// grew past [`PREFETCH_MIN`].
     fn window(&self, uid: &NodeUid, first: u64, last: u64) -> u64 {
         let mut streams = self.streams.lock();
         if streams.len() > MAX_PREFETCH_STREAMS {
             streams.clear();
         }
         let stream = streams.entry(uid.clone()).or_insert((0, 0));
-        let depth = if stream.0 == first {
-            (stream.1 * 2).clamp(PREFETCH_MIN, PREFETCH_MAX)
+        let (next, depth) = *stream;
+        let in_order = first <= next && first + PREFETCH_REORDER >= next;
+        if in_order && last < next {
+            return 0;
+        }
+        let depth = if in_order {
+            (depth * 2).clamp(PREFETCH_MIN, PREFETCH_MAX)
         } else {
             0
         };
@@ -626,10 +679,10 @@ impl<H: ReadsHost> Reads<H> {
     /// real sizes and clamps to what was asked for either way. It costs a
     /// straddling fetch and a cached block the next read will not ask for, and
     /// both settle once the geometry is known.
-    fn block_geometry(&self, uid: &NodeUid, mtime: i64, fsize: u64) -> BlockGeometry {
+    fn block_geometry(&self, uid: &NodeUid, mtime: i64, fsize: u64) -> Arc<BlockGeometry> {
         self.cache
             .block_geometry(uid, mtime, fsize)
-            .unwrap_or_else(|| BlockGeometry::uniform(fsize))
+            .unwrap_or_else(|| Arc::new(BlockGeometry::uniform(fsize)))
     }
 
     /// Serve bytes `[offset, offset + len)` of `uid`'s active revision, hitting
@@ -1002,12 +1055,13 @@ impl<H: ReadsHost> Reads<H> {
             // finishes.
             let mut set = tokio::task::JoinSet::new();
             for span in wanted {
-                let Ok(permit) = core.state.prefetch_budget.clone().try_acquire_owned() else {
-                    break; // the budget is spent; the demand path can have it
+                let key = (uid.clone(), mtime, fsize, span);
+                let Some(claim) = core.state.claim_prefetch(key) else {
+                    continue;
                 };
                 let (core, reader, uid) = (core.clone(), reader.clone(), uid.clone());
                 set.spawn(async move {
-                    let _permit = permit;
+                    let _claim = claim;
                     if let Err(error) = core
                         .fetch_block(&reader, &uid, mtime, fsize, span, cache_blocks)
                         .await
@@ -1384,6 +1438,77 @@ mod prefetch_tests {
 
     fn uid(link: &str) -> NodeUid {
         NodeUid::new(VolumeId::from("vol"), LinkId::from(link))
+    }
+
+    /// Read `blocks` blocks in order, `request` bytes at a time, and return the
+    /// window each block was entered with.
+    fn windows_of_reads(request: u64, blocks: u64) -> Vec<u64> {
+        let block = pdfs_store::cache::BLOCK_SIZE;
+        let prefetch = Prefetch::default();
+        let node = uid("a");
+        let mut windows = Vec::new();
+        let mut at = 0;
+        while at < blocks * block {
+            let window = prefetch.window(&node, at / block, (at + request - 1) / block);
+            match at % block {
+                0 => windows.push(window),
+                _ => assert_eq!(window, 0, "asked for again inside a block"),
+            }
+            at += request;
+        }
+        windows
+    }
+
+    #[test]
+    fn reads_smaller_than_a_block_ramp_up_too() {
+        for request in [4 << 10, 128 << 10, 1 << 20, 4 << 20] {
+            assert_eq!(
+                windows_of_reads(request, 5),
+                [PREFETCH_MIN, 4, PREFETCH_MAX, PREFETCH_MAX, PREFETCH_MAX],
+                "{request} bytes at a time"
+            );
+        }
+    }
+
+    #[test]
+    fn a_late_read_of_the_block_before_keeps_the_window() {
+        let prefetch = Prefetch::default();
+        let node = uid("a");
+        for block in 0..3 {
+            prefetch.window(&node, block, block);
+        }
+        assert_eq!(prefetch.window(&node, 1, 1), 0);
+        assert_eq!(prefetch.window(&node, 3, 3), PREFETCH_MAX);
+    }
+
+    /// Drive files do not all have 4 MiB blocks, so a read can begin in one block
+    /// and end in the next.
+    #[test]
+    fn a_read_across_a_block_boundary_goes_on() {
+        let prefetch = Prefetch::default();
+        let node = uid("a");
+        let depths: Vec<u64> = (0..4)
+            .map(|block| prefetch.window(&node, block, block + 1))
+            .collect();
+        assert_eq!(depths, vec![PREFETCH_MIN, 4, PREFETCH_MAX, PREFETCH_MAX]);
+    }
+
+    #[test]
+    fn a_block_on_its_way_takes_no_second_permit() {
+        let state = ReadState::default();
+        let key = |idx: u64| {
+            let span = pdfs_store::cache::BlockGeometry::uniform(1 << 30).span(idx);
+            (uid("a"), 1, 1 << 30, span.unwrap())
+        };
+        let budget = PREFETCH_BUDGET as u64;
+        let mut claims: Vec<_> = (0..budget - 1)
+            .map(|idx| state.claim_prefetch(key(idx)).expect("the budget has room"))
+            .collect();
+        assert!(state.claim_prefetch(key(0)).is_none(), "claimed twice");
+        claims.push(state.claim_prefetch(key(budget - 1)).expect("one is left"));
+        assert!(state.claim_prefetch(key(budget)).is_none(), "over budget");
+        drop(claims);
+        assert!(state.claim_prefetch(key(0)).is_some(), "not given back");
     }
 
     #[test]

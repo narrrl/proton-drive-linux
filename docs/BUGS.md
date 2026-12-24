@@ -99,6 +99,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B376](#b376--read-ahead-never-grows-past-two-blocks) | Read-ahead never grows past two blocks |
 | [B375](#b375--reading-files-from-the-mount-ignores-the-download-limit) | Reading files from the mount ignores the download limit |
 | [B374](#b374--an-album-still-shows-a-photo-just-taken-out-of-it) | An album still shows a photo just taken out of it |
 | [B373](#b373--history-opens-with-its-first-heading-out-of-sight) | History opens with its first heading out of sight |
@@ -474,6 +475,31 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B376 — Read-ahead never grows past two blocks
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, by reading the code for a performance review of the suite.
+**Where:** `Prefetch::window` in `crates/pdfs-vfs/src/reads.rs`.
+
+**Repro:** `reads::prefetch_tests::reads_smaller_than_a_block_ramp_up_too`.
+
+**Cause.** A sequential reader earns a window of 2, 4 and then 8 blocks. The window grew when a read
+began at the block after the last one read, and any other read counted as a seek. A block is 4 MiB and
+the kernel asks for 128 KiB to 1 MiB, so the second read of every block was a "seek" that set the window
+back to nothing. The next block started again at 2. The tests read whole blocks, and so did not show it.
+
+**Fix.** A read inside the blocks the reader has already reached keeps the window and loads nothing. So
+does one in the block before, because reads of one file are served by several threads and can arrive out
+of order. A read that begins in one block and ends in the next goes on too.
+
+A window of 8 is as large as the budget for all read-ahead. Blocks already on their way asked for a second
+permit whenever the window moved on, which left none for the block at its far end. They no longer do.
+
+**Verified:** the test reads five blocks 4 KiB, 128 KiB, 1 MiB and 4 MiB at a time and expects the same
+window for each. How much faster a file reads on a real connection has not been measured.
+
+---
 
 ### B375 — Reading files from the mount ignores the download limit
 

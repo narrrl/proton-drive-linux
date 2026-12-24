@@ -394,6 +394,17 @@ impl std::error::Error for PreserveWriteError {
     }
 }
 
+/// Files whose block geometry stays in memory. A table takes 16 bytes a block,
+/// about 160 KB for a 40 GB file.
+const MAX_KNOWN_GEOMETRIES: usize = 64;
+
+/// A block geometry in memory, with the revision it belongs to.
+struct KnownGeometry {
+    mtime: i64,
+    size: u64,
+    geometry: Arc<BlockGeometry>,
+}
+
 /// Content cache rooted at a directory, with a sibling pin-registry file.
 pub struct ContentCache {
     /// Directory holding `<key>` blobs and `<key>.meta` tags.
@@ -468,6 +479,9 @@ pub struct ContentCache {
     /// path that parks a still-authoritative scratch file), both of which set
     /// this; a scan that finds nothing actionable clears it.
     recovery_pending: AtomicBool,
+    /// The block geometry of files read lately, so a read does not parse its
+    /// sidecar again. See [`block_geometry`](Self::block_geometry).
+    geometries: Mutex<HashMap<NodeUid, KnownGeometry>>,
 }
 
 impl ContentCache {
@@ -549,6 +563,7 @@ impl ContentCache {
             thumb_bytes: AtomicU64::new(0),
             db,
             touches: Mutex::new(HashMap::new()),
+            geometries: Mutex::new(HashMap::new()),
             // The rescue above has already run, so start by looking once.
             recovery_pending: AtomicBool::new(true),
         };
@@ -752,7 +767,7 @@ impl ContentCache {
         }
         let geometry = self
             .block_geometry(uid, mtime, size)
-            .unwrap_or_else(|| BlockGeometry::uniform(size));
+            .unwrap_or_else(|| Arc::new(BlockGeometry::uniform(size)));
         if geometry.size() != size {
             return false;
         }
@@ -867,7 +882,17 @@ impl ContentCache {
     ///
     /// Callers fall back to [`BlockGeometry::uniform`], which is what every
     /// read did unconditionally before `docs/BUGS.md` B85.
-    pub fn block_geometry(&self, uid: &NodeUid, mtime: i64, size: u64) -> Option<BlockGeometry> {
+    pub fn block_geometry(
+        &self,
+        uid: &NodeUid,
+        mtime: i64,
+        size: u64,
+    ) -> Option<Arc<BlockGeometry>> {
+        if let Some(known) = self.geometries.lock().get(uid)
+            && (known.mtime, known.size) == (mtime, size)
+        {
+            return Some(known.geometry.clone());
+        }
         let meta: GeometryMeta =
             serde_json::from_slice(&std::fs::read(self.geometry_meta(uid)).ok()?).ok()?;
         if meta.mtime != mtime || meta.size != size {
@@ -878,7 +903,35 @@ impl ContentCache {
         // file than the one being read; planning on it would place every block
         // after the discrepancy wrongly. Refusing it costs a fallback to the
         // uniform assumption, which is where B84's repair path takes over.
-        (geometry.size() == size).then_some(geometry)
+        (geometry.size() == size).then(|| self.remember_geometry(uid, mtime, size, geometry))
+    }
+
+    /// Keep `geometry` in memory. A read plans on it, and the kernel reads a
+    /// 4 MiB block in some 32 pieces: parsing the sidecar for each cost a file
+    /// read and a JSON list as long as the file has blocks.
+    fn remember_geometry(
+        &self,
+        uid: &NodeUid,
+        mtime: i64,
+        size: u64,
+        geometry: BlockGeometry,
+    ) -> Arc<BlockGeometry> {
+        let geometry = Arc::new(geometry);
+        let mut known = self.geometries.lock();
+        if known.len() >= MAX_KNOWN_GEOMETRIES && !known.contains_key(uid) {
+            // Only files being read matter, and one that is costs a small file
+            // read to learn again.
+            known.clear();
+        }
+        known.insert(
+            uid.clone(),
+            KnownGeometry {
+                mtime,
+                size,
+                geometry: geometry.clone(),
+            },
+        );
+        geometry
     }
 
     /// Record the block geometry `sizes` for this revision of `uid`.
@@ -888,6 +941,14 @@ impl ContentCache {
     /// correctness. Not counted against the block budget — it is tens of bytes
     /// per file and is what keeps the blocks that *are* counted addressable.
     pub fn store_block_geometry(&self, uid: &NodeUid, mtime: i64, size: u64, sizes: &[u64]) {
+        // Called for every block fetched, and the answer rarely changes.
+        let geometry = BlockGeometry::from_sizes(sizes);
+        if self
+            .block_geometry(uid, mtime, size)
+            .is_some_and(|known| *known == geometry)
+        {
+            return;
+        }
         let meta = GeometryMeta {
             mtime,
             size,
@@ -896,6 +957,9 @@ impl ContentCache {
         if let Ok(bytes) = serde_json::to_vec(&meta) {
             let _ = std::fs::write(self.geometry_meta(uid), bytes);
         }
+        // After the write, so a read in between cannot bring the old table back.
+        // The next read takes the new one from the file and checks its size.
+        self.geometries.lock().remove(uid);
     }
 
     /// Whether `span` of `uid` is cached and fresh for `(mtime, size)`, without
@@ -1712,6 +1776,7 @@ impl ContentCache {
         // here because eviction targets one uid's files by name prefix, not by
         // LRU order; the index rows are removed in one shot by
         // `cache_remove_all` below.
+        self.geometries.lock().remove(uid);
         let _ = std::fs::remove_file(self.geometry_meta(uid));
         let prefix = format!("{}.b", Self::key(uid));
         if let Ok(rd) = std::fs::read_dir(&self.block_dir) {
@@ -2897,8 +2962,8 @@ mod tests {
 
         c.store_block_geometry(&u, 1, size, &sizes);
         assert_eq!(
-            c.block_geometry(&u, 1, size),
-            Some(BlockGeometry::from_sizes(&sizes))
+            c.block_geometry(&u, 1, size).as_deref(),
+            Some(&BlockGeometry::from_sizes(&sizes))
         );
         assert!(
             c.block_geometry(&u, 2, size).is_none(),
