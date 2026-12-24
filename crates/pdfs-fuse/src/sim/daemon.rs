@@ -2467,6 +2467,51 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_change_made_while_a_folder_is_listed_is_not_missed() {
+        // Drive answered the listing of a folder, and another device made a
+        // file in it before the tree had the answer. The event found no listing
+        // to drop, and the older one was put in after it: the file was missing
+        // until something else changed in the folder (B359). Seen in
+        // `three-clients` seed 1, where a client's whole folder was missing.
+        let drive = FakeDrive::new();
+        let dir = scratch("changed-while-listed");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        std::fs::create_dir(mnt.join("x")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+        let folder = drive.lookup("x").unwrap();
+        // The next event poll drops the folder's listing.
+        drive.device().write("x/first.txt", b"one");
+        std::thread::sleep(crate::POLL_INTERVAL + Duration::from_secs(3));
+
+        let listing = daemon.client.hold_next_listed(&folder);
+        let lister = {
+            let x = mnt.join("x");
+            std::thread::spawn(move || std::fs::read_dir(x).unwrap().count())
+        };
+        assert!(wait_until(Duration::from_secs(30), || listing.reached()));
+        drive.device().write("x/second.txt", b"two");
+        std::thread::sleep(crate::POLL_INTERVAL + Duration::from_secs(3));
+        drop(listing);
+        lister.join().unwrap();
+
+        assert!(
+            wait_until(Duration::from_secs(20), || {
+                std::fs::read(mnt.join("x/second.txt")).is_ok_and(|bytes| bytes == b"two")
+            }),
+            "{:?}",
+            std::fs::read_dir(mnt.join("x"))
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect::<Vec<_>>()
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_listing_taken_before_a_new_folder_lands_keeps_what_is_in_it() {
         // The root's listing read the queue while a new folder was still
         // queued, and the folder's create landed before the tree had the

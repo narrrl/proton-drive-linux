@@ -3718,7 +3718,7 @@ mod tests {
             "for _ in 1..LISTING_ATTEMPTS",
             "Errno::EAGAIN.code()",
         );
-        assert_eq!(ensure.matches("self.list_children(ino)").count(), 2);
+        assert_eq!(ensure.matches("self.list_children(ino, ").count(), 2);
         assert!(
             !ensure.contains("?"),
             "an attempt's error must not skip the retry"

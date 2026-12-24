@@ -22,6 +22,8 @@ Seven of these fixes (B349, B350 and B352 to B356) are by André J
 
 ### Fixed
 
+- **A change made on another device while a folder is being read is no longer missed.** The file stayed
+  missing here until something else changed in the folder (B359).
 - **A file renamed onto another keeps its name when the other was just renamed itself.** It could end up
   as a conflict copy (B358).
 - **A file just uploaded is no longer downloaded again to open it.** This happened when its folder was

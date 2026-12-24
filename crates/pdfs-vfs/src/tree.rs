@@ -110,6 +110,10 @@ pub struct State {
     /// Cached directory listings: parent inode -> child inodes. Presence of a
     /// key means the directory has been enumerated.
     pub children: HashMap<u64, Vec<u64>>,
+    /// The folders whose listing is on its way from Drive, with how many
+    /// callers asked and how often it was dropped meanwhile
+    /// ([`State::listing_asked`]).
+    listings_asked: HashMap<u64, (usize, u64)>,
     /// The inodes some session has been rooted at ([`State::install_root`]).
     /// A root is its own parent. Kept after its session unmounts: the node is
     /// still one of ours.
@@ -349,6 +353,7 @@ impl State {
             entries: HashMap::new(),
             by_uid: HashMap::new(),
             children: HashMap::new(),
+            listings_asked: HashMap::new(),
             roots: HashSet::new(),
             next_ino: FALLBACK_INO,
             open: OpenFiles::default(),
@@ -1273,11 +1278,44 @@ impl State {
     /// trimmed from the hot cache but still `listed` in the DB is exactly the
     /// case that needs invalidating — returning early there would leave
     /// `ensure_children` free to rebuild the stale listing from disk.
+    ///
+    /// A listing on its way from Drive may be older than what drops it here,
+    /// so that is noted as well ([`State::listing_dropped_since`]).
     pub fn invalidate_listing(&mut self, ino: u64) {
         self.children.remove(&ino);
+        if let Some((_, drops)) = self.listings_asked.get_mut(&ino) {
+            *drops += 1;
+        }
         if let Some(e) = self.entries.get(&ino) {
             let uid = e.uid.clone();
             self.outbox.push(DbWrite::SetListed(uid, false));
+        }
+    }
+
+    /// Note that `ino` is about to be listed from Drive. The answer goes to
+    /// [`State::listing_dropped_since`]; every call is paired with one of
+    /// [`State::listing_answered`].
+    pub fn listing_asked(&mut self, ino: u64) -> u64 {
+        let (askers, drops) = self.listings_asked.entry(ino).or_default();
+        *askers += 1;
+        *drops
+    }
+
+    /// Whether the listing of `ino` was dropped since `asked`. What Drive
+    /// answered may lack the change that dropped it (`docs/BUGS.md` B359).
+    pub fn listing_dropped_since(&self, ino: u64, asked: u64) -> bool {
+        self.listings_asked
+            .get(&ino)
+            .is_some_and(|&(_, drops)| drops != asked)
+    }
+
+    /// One caller of [`State::listing_asked`] is done.
+    pub fn listing_answered(&mut self, ino: u64) {
+        if let Some((askers, _)) = self.listings_asked.get_mut(&ino) {
+            *askers -= 1;
+            if *askers == 0 {
+                self.listings_asked.remove(&ino);
+            }
         }
     }
 
