@@ -2154,6 +2154,65 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_renamed_onto_one_whose_own_rename_is_landing_is_not_a_conflict() {
+        // `old` was renamed to `c.txt` and replaced there at once by another
+        // rename. Its trash took the place of its rename, which was already on
+        // the wire, and held only the name it had before. Once the first rename
+        // landed after all, the second found `c.txt` taken with no trash of
+        // ours to wait for, and landed under a conflict name (B358). Seen in
+        // `one-client-lan` seed 5.
+        let drive = FakeDrive::new();
+        let dir = scratch("replaced-mid-rename");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        daemon.write_new(&mnt.join("a.txt"), b"old").unwrap();
+        daemon.write_new(&mnt.join("b.txt"), b"new").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.pending().is_ok_and(|items| items.is_empty())
+                && drive.lookup("a.txt").is_some()
+                && drive.lookup("b.txt").is_some()
+        }));
+        let old = drive.lookup("a.txt").unwrap();
+        let new = drive.lookup("b.txt").unwrap();
+
+        // Each rename reads its file first.
+        let first = daemon.client.hold_next_read(&old);
+        std::fs::rename(mnt.join("a.txt"), mnt.join("c.txt")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || first.reached()));
+        let trash = daemon.client.hold_next_trash(&old);
+        let second = daemon.client.hold_next_read(&new);
+        std::fs::rename(mnt.join("b.txt"), mnt.join("c.txt")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || second.reached()));
+        drop(first);
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.lookup("c.txt") == Some(old.clone())
+        }));
+        drop(second);
+        // Long enough for the second rename to find the name taken.
+        std::thread::sleep(Duration::from_secs(3));
+        drop(trash);
+
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.tree()
+                        == BTreeMap::from([(
+                            "c.txt".to_string(),
+                            Entry::File(Arc::new(b"new".to_vec())),
+                        )])
+            }),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+        assert_eq!(std::fs::read(mnt.join("c.txt")).unwrap(), b"new");
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_write_while_the_last_upload_is_read_back_is_not_a_conflict() {
         // The drain retires an upload's op before it reads the node back. The
         // next write to the file went out in between: Drive held a revision
@@ -6445,10 +6504,15 @@ mod tests {
             Ok(Response::Pins { pins }) => pins,
             other => panic!("pins: {other:?}"),
         };
-        let listed = pins();
+        // The queue is empty a moment before a landing is over, and a file
+        // downloaded in that moment is kept under the time it had before. The
+        // pin keeper then downloads it again.
         assert!(
-            listed.iter().any(|pin| pin.path == path && pin.cached),
-            "the pin opens by the path it was made through: {listed:?}"
+            wait_until(Duration::from_secs(30), || pins()
+                .iter()
+                .any(|pin| pin.path == path && pin.cached)),
+            "the pin opens by the path it was made through: {:?}",
+            pins()
         );
 
         // With the link gone, only a kept copy can answer the read.

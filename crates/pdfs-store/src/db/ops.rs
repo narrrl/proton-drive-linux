@@ -317,15 +317,15 @@ fn claimable() -> String {
 pub const LOCAL_VOLUME: &str = "local";
 
 /// One place a queued create was sent, with when it first was.
-struct SentTarget {
+pub(super) struct SentTarget {
     parent: String,
-    name: String,
+    pub(super) name: String,
     at_ms: Option<i64>,
 }
 
 /// The `sent_to` column: `[[parent, name, at_ms], …]`, or `[[parent, name], …]`
 /// as written before the time was kept. `None` when it does not parse.
-fn parse_sent_to(json: Option<&str>) -> Option<Vec<SentTarget>> {
+pub(super) fn parse_sent_to(json: Option<&str>) -> Option<Vec<SentTarget>> {
     #[derive(Deserialize)]
     #[serde(untagged)]
     enum Entry {
@@ -536,19 +536,27 @@ impl Db {
     /// later op can run first and find the name still taken; this tells it to
     /// wait for the trash rather than land under a conflict name. Older rows
     /// whose node and parent are unknown are matched by name alone.
+    ///
+    /// A trash that took the place of a rename holds the rename's target as
+    /// well, which that rename may have reached (`docs/BUGS.md` B358).
     pub fn has_pending_trash_named(&self, name: &str, parent_uid: Option<&str>) -> Result<bool> {
         let conn = self.read()?;
         conn.query_row(
             "SELECT EXISTS(
                     SELECT 1 FROM pending_op AS p
-                    WHERE p.kind = ?1 AND p.name = ?2
-                      AND (?3 IS NULL OR ?3 = COALESCE(
+                    WHERE p.kind = ?1
+                      AND ((p.name = ?2
+                        AND (?3 IS NULL OR ?3 = COALESCE(
                           (SELECT uid FROM nodes WHERE lid = p.parent_lid),
                           p.parent_uid,
                           (SELECT COALESCE(parent.uid, n.parent_uid)
                            FROM nodes n LEFT JOIN nodes parent ON parent.lid = n.parent_lid
                            WHERE n.uid = p.uid),
-                          ?3))
+                          ?3)))
+                       OR (json_valid(p.sent_to) AND EXISTS(
+                         SELECT 1 FROM json_each(p.sent_to) AS sent
+                         WHERE json_extract(sent.value, '$[1]') = ?2
+                           AND (?3 IS NULL OR json_extract(sent.value, '$[0]') = ?3))))
                  )",
             params![OP_TRASH, name, parent_uid],
             |row| row.get(0),
@@ -821,23 +829,36 @@ impl Db {
         let lid = node_lid(&tx, uid)?;
         // A stand-in has no place on Drive to keep: a create of it that may
         // have landed is looked for where it was sent ([`drop_doomed_ops`]).
-        let renamed: Option<String> = if uid.starts_with(&format!("{LOCAL_VOLUME}~")) {
-            None
+        type Rename = (Option<String>, Option<String>, Option<String>);
+        let renames: Vec<Rename> = if uid.starts_with(&format!("{LOCAL_VOLUME}~")) {
+            Vec::new()
         } else {
-            tx.query_row(
-                &format!(
-                    "SELECT meta_json FROM pending_op WHERE {} AND kind = ?2
-                     ORDER BY id LIMIT 1",
-                    on_node(3)
-                ),
-                params![uid, OP_RENAME, lid],
-                |r| r.get(0),
-            )
-            .optional()?
-            .flatten()
+            let mut stmt = tx.prepare(&format!(
+                "SELECT meta_json, {PARENT_NOW}, name FROM pending_op
+                 WHERE {} AND kind = ?2 ORDER BY id",
+                on_node(3)
+            ))?;
+            let rows = stmt.query_map(params![uid, OP_RENAME, lid], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?;
+            rows.collect::<std::result::Result<_, _>>()?
         };
-        let on_drive = renamed
-            .and_then(|json| serde_json::from_str::<RenameMeta>(&json).ok())
+        // One on the wire may land before the trash does, and then the node
+        // holds the name it was renamed to: a rename onto that name found it
+        // taken by nothing queued and landed under a conflict name
+        // (`docs/BUGS.md` B358).
+        let targets: Vec<(&str, &str)> = renames
+            .iter()
+            .filter_map(|(_, parent, name)| Some((parent.as_deref()?, name.as_deref()?)))
+            .collect();
+        let sent_to = match targets.is_empty() {
+            true => None,
+            false => Some(serde_json::to_string(&targets)?),
+        };
+        let on_drive = renames
+            .first()
+            .and_then(|(meta, ..)| meta.as_deref())
+            .and_then(|json| serde_json::from_str::<RenameMeta>(json).ok())
             .and_then(|meta| Some((meta.original_name?, meta.original_parent_uid)))
             .filter(|(_, parent)| !parent.starts_with(&format!("{LOCAL_VOLUME}~")));
         let (name, parent) = match &on_drive {
@@ -847,9 +868,10 @@ impl Db {
         let blobs = drop_doomed_ops(&tx, uid)?;
         tx.execute(
             "INSERT INTO pending_op
-               (kind, uid, parent_uid, name, blob_path, meta_json, created_at, next_attempt_at)
-             VALUES (?1, ?2, ?3, ?4, NULL, NULL, ?5, 0)",
-            params![OP_TRASH, uid, parent, name, created_at],
+               (kind, uid, parent_uid, name, blob_path, meta_json, created_at, next_attempt_at,
+                sent_to)
+             VALUES (?1, ?2, ?3, ?4, NULL, NULL, ?5, 0, ?6)",
+            params![OP_TRASH, uid, parent, name, created_at, sent_to],
         )?;
         let id = tx.last_insert_rowid();
         fill_op_lids(&tx, id)?;
