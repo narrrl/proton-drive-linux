@@ -11,6 +11,14 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+## [4.4.4] — 2026-12-24
+
+Fixes for files and folders that could read as empty, or stay on Drive after a delete, when a
+change met an upload or a dropped connection at the wrong moment. It moves to proton-sdk 0.18.
+
+The fixes for folders that read as empty and for deleted files that stay on Drive are by André J
+([@ajnadox](https://github.com/ajnadox)). Thank you.
+
 ### Fixed
 
 - **A file that is open keeps its contents when another file is renamed over it.** Right after the
@@ -25,10 +33,6 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   folder albums asked you to check your connection (proton-gallery-app-rs 0.6).
 - **A connection dropped while several files wait for the same key is retried.** The error lost
   its kind on the way and counted as a permanent one (proton-sdk 0.18).
-
-### Security
-
-- Dependencies with known vulnerabilities are updated.
 
 ## [4.4.3] — 2026-12-21
 
