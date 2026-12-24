@@ -2490,6 +2490,48 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_folder_read_as_an_event_drops_its_listing_is_listed_again() {
+        // An event drops a listing in the tree first and in the database right
+        // after. A folder read in between was still listed in the database, so
+        // the dropped listing was put back and a file made on another device
+        // stayed missing (B366). Seen in
+        // `a_daemon_on_the_fake_drive_syncs_both_ways`.
+        let drive = FakeDrive::new();
+        let dir = scratch("read-while-dropped");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        std::fs::create_dir(mnt.join("x")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+        drive.device().write("x/first.txt", b"one");
+        let has = |name: &str| {
+            std::fs::read_dir(mnt.join("x"))
+                .unwrap()
+                .flatten()
+                .any(|e| e.file_name() == name)
+        };
+        assert!(wait_until(crate::POLL_INTERVAL * 3, || has("first.txt")));
+
+        // Recording that a listing was dropped takes a while, as it does when
+        // the database is busy.
+        rusqlite::Connection::open(dir.join("pdfs.db"))
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE slow AS WITH RECURSIVE n(i) AS
+                   (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000) SELECT i FROM n;
+                 CREATE TRIGGER slow_drop AFTER UPDATE OF listed ON nodes
+                 WHEN OLD.listed = 1 AND NEW.listed = 0
+                 BEGIN SELECT count(*) FROM slow a, slow b WHERE a.i + b.i = 0; END;",
+            )
+            .unwrap();
+        drive.device().write("x/second.txt", b"two");
+        assert!(wait_until(crate::POLL_INTERVAL * 3, || has("second.txt")));
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_listing_taken_before_a_new_folder_lands_keeps_what_is_in_it() {
         // The root's listing read the queue while a new folder was still
         // queued, and the folder's create landed before the tree had the
