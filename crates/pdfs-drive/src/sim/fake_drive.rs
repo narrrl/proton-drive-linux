@@ -1327,6 +1327,82 @@ fn delete_one(server: &mut Server, uid: &NodeUid) -> Result<()> {
     Ok(())
 }
 
+impl FakeClient {
+    /// Make a new revision of `file_uid`. With `expected`, only while that is
+    /// the file's revision: Drive is told which one the new revision replaces
+    /// and refuses it when another was committed since.
+    async fn commit_revision(
+        &self,
+        file_uid: &NodeUid,
+        expected: Option<&str>,
+        reader: &mut (dyn Read + Send),
+        last_modification_time: Option<i64>,
+    ) -> Result<RevisionUpload> {
+        let content = Arc::new(read_all(reader)?);
+        let held = {
+            let mut hold = self.0.hold_revision.lock();
+            if hold.as_ref().is_some_and(|state| state.uid == *file_uid) {
+                hold.take()
+            } else {
+                None
+            }
+        };
+        if let Some(state) = held {
+            wait_until_released(&state).await;
+        }
+        let revision_id = self
+            .request(true, |server| {
+                let Some(mut remote) = server.current(file_uid).cloned() else {
+                    return Err(api(ResponseCode::DoesNotExist, "file not found"));
+                };
+                if remote.file.is_none() {
+                    return Err(api(ResponseCode::InvalidRequirements, "not a file"));
+                }
+                if expected.is_some_and(|expected| {
+                    remote.file.as_ref().map(|file| file.revision.as_str()) != Some(expected)
+                }) {
+                    return Ok(None);
+                }
+                // As the SDK does from the link it reads first (proton-drive-rs
+                // 0.15.7): a document's content is no revision of file bytes.
+                if remote
+                    .file
+                    .as_ref()
+                    .is_some_and(|file| proton_drive_rs::is_proton_document(&file.media_type))
+                {
+                    return Err(ProtonError::invalid_operation(
+                        "this is a Proton Docs document; edit it in the browser",
+                    ));
+                }
+                server.make_room(content.len())?;
+                let revision = server.mint_revision();
+                let blocks = server.blocks_of(content.len() as u64);
+                let file = remote.file.as_mut().expect("checked above");
+                file.revisions.push((revision.clone(), content.clone()));
+                file.revision = revision.clone();
+                file.content = content;
+                file.block_sizes = blocks;
+                remote.modified = last_modification_time.unwrap_or_else(now_secs);
+                server.put(file_uid, Some(remote));
+                Ok(Some(revision))
+            })
+            .await?;
+        let Some(revision_id) = revision_id else {
+            return Ok(RevisionUpload::Moved);
+        };
+        if self.0.lose_revision_reply.swap(false, Ordering::SeqCst) {
+            return Err(no_answer());
+        }
+        if self.0.lose_revision_read_back.swap(false, Ordering::SeqCst) {
+            *self.0.lose_read.lock() = Some(file_uid.clone());
+        }
+        Ok(RevisionUpload::Sealed(SealedUpload {
+            node_uid: file_uid.clone(),
+            revision_id,
+        }))
+    }
+}
+
 #[async_trait]
 impl DriveApi for FakeClient {
     async fn context_share_id(&self, uid: &NodeUid) -> Result<ShareId> {
@@ -1643,60 +1719,13 @@ impl DriveApi for FakeClient {
         _thumbnails: Vec<Thumbnail>,
         last_modification_time: Option<i64>,
     ) -> Result<SealedUpload> {
-        let content = Arc::new(read_all(reader)?);
-        let held = {
-            let mut hold = self.0.hold_revision.lock();
-            if hold.as_ref().is_some_and(|state| state.uid == *file_uid) {
-                hold.take()
-            } else {
-                None
-            }
-        };
-        if let Some(state) = held {
-            wait_until_released(&state).await;
+        match self
+            .commit_revision(file_uid, None, reader, last_modification_time)
+            .await?
+        {
+            RevisionUpload::Sealed(sealed) => Ok(sealed),
+            refused => unreachable!("no revision was expected: {refused:?}"),
         }
-        let revision_id = self
-            .request(true, |server| {
-                let Some(mut remote) = server.current(file_uid).cloned() else {
-                    return Err(api(ResponseCode::DoesNotExist, "file not found"));
-                };
-                if remote.file.is_none() {
-                    return Err(api(ResponseCode::InvalidRequirements, "not a file"));
-                }
-                // As the SDK does from the link it reads first (proton-drive-rs
-                // 0.15.7): a document's content is no revision of file bytes.
-                if remote
-                    .file
-                    .as_ref()
-                    .is_some_and(|file| proton_drive_rs::is_proton_document(&file.media_type))
-                {
-                    return Err(ProtonError::invalid_operation(
-                        "this is a Proton Docs document; edit it in the browser",
-                    ));
-                }
-                server.make_room(content.len())?;
-                let revision = server.mint_revision();
-                let blocks = server.blocks_of(content.len() as u64);
-                let file = remote.file.as_mut().expect("checked above");
-                file.revisions.push((revision.clone(), content.clone()));
-                file.revision = revision.clone();
-                file.content = content;
-                file.block_sizes = blocks;
-                remote.modified = last_modification_time.unwrap_or_else(now_secs);
-                server.put(file_uid, Some(remote));
-                Ok(revision)
-            })
-            .await?;
-        if self.0.lose_revision_reply.swap(false, Ordering::SeqCst) {
-            return Err(no_answer());
-        }
-        if self.0.lose_revision_read_back.swap(false, Ordering::SeqCst) {
-            *self.0.lose_read.lock() = Some(file_uid.clone());
-        }
-        Ok(SealedUpload {
-            node_uid: file_uid.clone(),
-            revision_id,
-        })
     }
 
     async fn upload_new_revision_over_dyn(
@@ -1704,8 +1733,8 @@ impl DriveApi for FakeClient {
         file_uid: &NodeUid,
         expected: &str,
         reader: &mut (dyn Read + Send),
-        intended_size: i64,
-        thumbnails: Vec<Thumbnail>,
+        _intended_size: i64,
+        _thumbnails: Vec<Thumbnail>,
         last_modification_time: Option<i64>,
     ) -> Result<RevisionUpload> {
         // The SDK reads the file's link for its keys and checks the revision
@@ -1728,26 +1757,8 @@ impl DriveApi for FakeClient {
             }
             Some(_) => {}
         }
-        self.upload_new_revision_from_dyn(
-            file_uid,
-            reader,
-            intended_size,
-            thumbnails,
-            last_modification_time,
-        )
-        .await?;
-        let revision_id = self
-            .0
-            .drive
-            .server
-            .lock()
-            .current(file_uid)
-            .and_then(|remote| remote.file.as_ref().map(|file| file.revision.clone()))
-            .unwrap_or_default();
-        Ok(RevisionUpload::Sealed(SealedUpload {
-            node_uid: file_uid.clone(),
-            revision_id,
-        }))
+        self.commit_revision(file_uid, Some(expected), reader, last_modification_time)
+            .await
     }
 
     async fn open_revision(&self, uid: &NodeUid) -> Result<Arc<dyn RevisionRead>> {
