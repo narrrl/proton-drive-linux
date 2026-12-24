@@ -778,8 +778,8 @@ under a conflict name; with it, as `c.txt`.
 ### B357 — A new file that is written slowly is uploaded twice
 
 **Status:** Fixed
-**Found:** 2026-12-24, by the acceptance case "perf: 50 small files" on 4.4.4: 346 and 319 calls to
-Drive against a budget of 240. 4.4.3 does it too.
+**Found:** 2026-12-24, by the acceptance case "perf: 50 small files" on the code for
+4.5.0: 346 and 319 calls to Drive against a budget of 240. 4.4.3 does it too.
 **Where:** `Drain::queue_local_node_authorized` in `crates/pdfs-vfs/src/drain/enqueue.rs`.
 
 **Repro:** `sim::daemon::tests::a_new_file_still_being_written_is_sent_once`.
@@ -7638,8 +7638,8 @@ queue before the count, so it always sees the upload in one of them. The op stil
 op restored after a crash would re-send a revision this daemon has not yet recorded as its own,
 and `revision_conflict` would keep it as a conflict copy.
 
-**Found again** on 2026-12-24, by "regression B119" in one of six account runs of 4.4.4. It then
-passed 12 of 12 times when run without the rest of the suite.
+**Found again** on 2026-12-24, by "regression B119" in one of six account runs of the code
+for 4.5.0. It then passed 12 of 12 times when run without the rest of the suite.
 
 **Cause, third part.** A listing of the folder that is on the wire while a create lands adds the files
 that left the queue meanwhile (B166), as their rows have them. Until the tree has Drive's answer, the

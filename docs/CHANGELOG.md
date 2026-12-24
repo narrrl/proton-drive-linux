@@ -11,6 +11,16 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+## [4.5.0] — Unreleased
+
+A new Places map, one layout for all pages, and fixes for changes that meet an upload, another
+device's edit or a dropped connection at the wrong moment: files and folders could read as empty, a
+deleted file could stay on Drive or come back, and an edit from another device could be replaced. It
+moves to proton-sdk 0.18.1.
+
+Eleven of these fixes (B349, B350, B352 to B356, B360, B364, B366 and B367) are by André J
+([@ajnadox](https://github.com/ajnadox)). Thank you.
+
 Schema: 54.
 
 ### Added
@@ -42,18 +52,6 @@ Schema: 54.
 - **Pictures in a folder get their thumbnails.** They kept a generic icon when the folder was read again
   before the thumbnails had arrived (B372).
 - **The History starts at its first heading.** It opened with "Today" scrolled out of sight (B373).
-
-## [4.4.4] — 2026-12-24
-
-Fixes for changes that meet an upload, another device's edit or a dropped connection at the wrong
-moment: files and folders could read as empty, a deleted file could stay on Drive or come back, and
-an edit from another device could be replaced. It moves to proton-sdk 0.18.1.
-
-Eleven of these fixes (B349, B350, B352 to B356, B360, B364, B366 and B367) are by André J
-([@ajnadox](https://github.com/ajnadox)). Thank you.
-
-### Fixed
-
 - **A new file no longer stays empty when the local database is busy for a moment.** What was written to
   it was refused and kept only in the recovery folder (B368).
 - **A file made just before the connection dropped keeps its size and can still be written.** It
