@@ -253,7 +253,10 @@ impl SearchRoots {
             .iter()
             .filter_map(|(root, local)| {
                 let relative = relative_to(root, path)?;
-                Some((relative.split('/').count(), local.join(relative)))
+                // Name by name, so Windows gets its own separator throughout.
+                let mut target = local.clone();
+                target.extend(relative.split('/').filter(|name| !name.is_empty()));
+                Some((relative.split('/').count(), target))
             })
             .min_by_key(|(depth, _)| *depth)
             .map(|(_, path)| path.to_string_lossy().into_owned())
@@ -286,12 +289,19 @@ mod tests {
         }
     }
 
+    /// The path of `names` below `local`, with this system's separator.
+    fn local(local: &str, names: &[&str]) -> Option<String> {
+        let mut path = PathBuf::from(local);
+        path.extend(names);
+        Some(path.to_string_lossy().into_owned())
+    }
+
     #[test]
     fn a_hit_below_a_root_resolves_through_it() {
         let roots = roots(&[("Videos/Anime", "/home/u/anime")]);
         assert_eq!(
-            roots.resolve("Videos/Anime/s01/e01.mkv").as_deref(),
-            Some("/home/u/anime/s01/e01.mkv")
+            roots.resolve("Videos/Anime/s01/e01.mkv"),
+            local("/home/u/anime", &["s01", "e01.mkv"])
         );
     }
 
@@ -316,8 +326,8 @@ mod tests {
             ("Videos/Anime", "/home/u/anime"),
         ]);
         assert_eq!(
-            roots.resolve("Videos/Anime/e01.mkv").as_deref(),
-            Some("/home/u/anime/e01.mkv"),
+            roots.resolve("Videos/Anime/e01.mkv"),
+            local("/home/u/anime", &["e01.mkv"]),
             "the root leaving the shortest descendant path is the one the user \
              configured for this content"
         );
@@ -327,17 +337,14 @@ mod tests {
     fn a_root_covering_the_whole_drive_resolves_everything() {
         let roots = roots(&[("", "/home/u/drive")]);
         assert_eq!(
-            roots.resolve("Documents/tax.pdf").as_deref(),
-            Some("/home/u/drive/Documents/tax.pdf")
+            roots.resolve("Documents/tax.pdf"),
+            local("/home/u/drive", &["Documents", "tax.pdf"])
         );
     }
 
     #[test]
     fn the_root_folder_itself_resolves_to_its_local_directory() {
         let roots = roots(&[("Videos/Anime", "/home/u/anime")]);
-        assert_eq!(
-            roots.resolve("Videos/Anime").as_deref(),
-            Some("/home/u/anime/")
-        );
+        assert_eq!(roots.resolve("Videos/Anime"), local("/home/u/anime", &[]));
     }
 }
