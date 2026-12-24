@@ -158,6 +158,12 @@ impl Server {
         })
     }
 
+    /// The id of the revision file `uid` was made with.
+    fn first_revision(&self, uid: &NodeUid) -> Option<String> {
+        let file = self.current(uid)?.file.as_ref()?;
+        file.revisions.first().map(|(id, _)| id.clone())
+    }
+
     fn live_child_named(&self, parent: &NodeUid, name: &str) -> Option<NodeUid> {
         self.nodes.iter().find_map(|(uid, versions)| {
             let remote = versions.last()?.1.as_ref()?;
@@ -1620,19 +1626,31 @@ impl DriveApi for FakeClient {
         thumbnails: Vec<Thumbnail>,
         last_modification_time: Option<i64>,
         aead: bool,
-    ) -> Result<NodeUid> {
+    ) -> Result<SealedUpload> {
         // The fake Drive keeps no drafts, so there is never one to replace.
-        self.upload_file_from_dyn(
-            parent_uid,
-            name,
-            media_type,
-            reader,
-            intended_size,
-            thumbnails,
-            last_modification_time,
-            aead,
-        )
-        .await
+        let node_uid = self
+            .upload_file_from_dyn(
+                parent_uid,
+                name,
+                media_type,
+                reader,
+                intended_size,
+                thumbnails,
+                last_modification_time,
+                aead,
+            )
+            .await?;
+        let revision_id = self
+            .0
+            .drive
+            .server
+            .lock()
+            .first_revision(&node_uid)
+            .expect("a new file has a revision");
+        Ok(SealedUpload {
+            node_uid,
+            revision_id,
+        })
     }
 
     async fn upload_new_revision_from_dyn(

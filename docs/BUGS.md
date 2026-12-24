@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B354](#b354--a-mirror-pass-takes-its-own-upload-for-another-computers-edit) | A mirror pass takes its own upload for another computer's edit |
 | [B351](#b351--an-open-file-reads-as-damaged-when-it-is-replaced-just-as-its-create-lands) | An open file reads as damaged when it is replaced just as its create lands |
 | [B350](#b350--a-folder-can-read-as-empty-for-a-moment-and-a-rename-can-replace-it-with-its-files) | A folder can read as empty for a moment, and a rename can replace it with its files |
 | [B349](#b349--a-deleted-file-stays-on-drive-when-the-request-to-trash-it-is-lost) | A deleted file stays on Drive when the request to trash it is lost |
@@ -455,6 +456,35 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B354 — A mirror pass takes its own upload for another computer's edit
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, reading which results of the SDK's uploads the client drops.
+**Where:** `landed_as_sent` in `crates/pdfs-sync/src/mirror/apply.rs`.
+
+**Repro:** `sim::daemon::tests::a_mirror_edit_read_back_one_revision_behind_is_not_kept_as_a_conflict`.
+
+**Cause.** The read after an upload tells whether another computer changed the file right after it
+(B250). It compared digests, and the id of the revision the upload sealed was dropped:
+
+- Drive can answer with the revision before for a moment (B334, B340). That was taken for another
+  computer's edit, and nothing was recorded. A file edited again before the next pass was then in
+  conflict with this computer's own upload.
+- Another computer's revision without a digest was recorded as synced, and would not arrive.
+- Drive does not list a new file at once. Its row then had no revision id, and the next pass read
+  every new file in full to get one, one key unlock each.
+
+**Fix.** The upload of a new file returns the sealed revision too, and the read-back compares ids.
+The revision that was replaced, or no answer, means that Drive is behind: what was sent is recorded,
+with the sealed id. A third revision with other bytes, or without a digest, is another computer's.
+An edit whose row has no revision id is uploaded over the revision its check just read.
+
+**Verified:** without the fix the simulation test fails in 3 of 3 runs, with it 4 of 4 pass. In
+`a_mirror_pass_reports_where_its_time_went` the pass after three new files read three nodes in full,
+and now reads none. The case without a digest, and the row without an id, have no test of their own.
+
+---
 
 ### B351 — An open file reads as damaged when it is replaced just as its create lands
 

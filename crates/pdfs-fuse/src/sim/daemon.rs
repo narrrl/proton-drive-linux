@@ -3030,15 +3030,18 @@ mod tests {
         assert!(mirror.admitted >= 3, "{mirror:?}");
         assert_eq!((mirror.running, mirror.waiting), (0, 0), "{mirror:?}");
 
-        // Drive does not list a node it has just made at once, so the read
-        // back after an upload has no revision id to record. The next pass
-        // reads those files in full, one key unlock each, and records it.
+        // Drive does not list a node it has just made at once. The upload
+        // knows the revision it sealed all the same, so the pass that lists
+        // the folder again has no file to read in full, one key unlock each.
         daemon
             .request(&Request::SyncNow { id: Some(folder) })
             .unwrap();
-        let filled = traced_pass(&daemon, folder, |t| counted(t, "revisions recorded") == 3)
-            .expect("the pass after the uploads is traced");
-        assert_eq!(counted(&filled, "nodes full"), 3, "{filled}");
+        let next = traced_pass(&daemon, folder, |t| {
+            calls(t, "upload") == 0 && counted(t, "remote folders") > 0
+        })
+        .expect("the pass after the uploads is traced");
+        assert_eq!(counted(&next, "nodes full"), 0, "{next}");
+        assert_eq!(counted(&next, "revisions recorded"), 0, "{next}");
 
         // Once nothing changes, a pass lists nothing on Drive: it starts from
         // the last walk, which Drive's event stream keeps up to date.
@@ -3320,6 +3323,52 @@ mod tests {
             drive.tree()
         );
         assert_eq!(std::fs::read(local.join("a.txt")).unwrap(), b"two");
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_mirror_edit_read_back_one_revision_behind_is_not_kept_as_a_conflict() {
+        // Drive answered the read after the upload with the revision before.
+        // The pass took that for another computer's edit and recorded nothing,
+        // and the next edit was then in conflict with this computer's own.
+        let drive = FakeDrive::new();
+        let dir = scratch("mirror-read-back-behind");
+        let (daemon, folder, client) = start_mirror(&drive, &dir, &[("a.txt", b"one")]);
+        let local = dir.join("local");
+        assert!(wait_until(Duration::from_secs(30), || drive
+            .lookup("mirrored/a.txt")
+            .is_some()));
+        assert!(wait_for_pass(&daemon, folder, 0));
+        // The echo of the first upload reads the file too.
+        std::thread::sleep(Duration::from_secs(2));
+
+        let a = drive.lookup("mirrored/a.txt").unwrap();
+        let revision = client.hold_next_revision(&a);
+        std::fs::write(local.join("a.txt"), b"edited once").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || revision.reached()));
+        client.answer_reads_one_revision_behind(&a, 1);
+        let read_back = client.hold_answer_to_next_read(&a);
+        drop(revision);
+        assert!(wait_until(Duration::from_secs(30), || read_back.reached()));
+        std::fs::write(local.join("a.txt"), b"edited a second time").unwrap();
+        drop(read_back);
+
+        assert!(wait_until(Duration::from_secs(60), || {
+            daemon
+                .request(&Request::SyncNow { id: Some(folder) })
+                .unwrap();
+            std::thread::sleep(Duration::from_millis(500));
+            on_drive(&drive, "mirrored/a.txt").is_some_and(|b| b == b"edited a second time")
+        }));
+        assert!(wait_for_pass(&daemon, folder, 0));
+        assert!(conflict_copies(&local, "a").is_empty());
+        assert!(
+            !drive.tree().keys().any(|k| k.contains("sync-conflict")),
+            "{:?}",
+            drive.tree()
+        );
         assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
         let _ = std::fs::remove_dir_all(&dir);
     }

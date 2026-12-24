@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A mirror folder no longer takes its own upload for another computer's edit.** When Drive answered
+  the check after an upload with the version before, the next edit was kept as a conflict copy. New
+  files are also no longer read once more in full on the pass after their upload (B354).
 - **A file that is open keeps its contents when another file is renamed over it.** Right after the
   file was made, a program that still had it open could read it as empty or get an error (B351).
 - **A folder no longer reads as empty for a moment when Drive reports a change in it.** A program
