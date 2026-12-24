@@ -17,11 +17,13 @@ Fixes for changes that meet an upload, another device's edit or a dropped connec
 moment: files and folders could read as empty, a deleted file could stay on Drive or come back, and
 an edit from another device could be replaced. It moves to proton-sdk 0.18.1.
 
-Eight of these fixes (B349, B350, B352 to B356 and B360) are by André J
+Nine of these fixes (B349, B350, B352 to B356, B360 and B364) are by André J
 ([@ajnadox](https://github.com/ajnadox)). Thank you.
 
 ### Fixed
 
+- **A new file renamed just as its upload finishes keeps its new name.** Its old name could come back in
+  the mount while Drive had the new one (B364).
 - **A file can be kept offline before its upload is done.** A new file failed with "file not found",
   and for an edited one the version before the edit was downloaded, which also failed without a
   connection (B360).

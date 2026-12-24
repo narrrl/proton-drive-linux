@@ -100,6 +100,7 @@ a live account since.
 | Entry | Title |
 |---|---|
 | [B365](#b365--a-file-renamed-as-its-create-lands-can-keep-its-old-media-type) | A file renamed as its create lands can keep its old media type |
+| [B364](#b364--a-file-renamed-as-its-create-is-adopted-can-still-get-its-old-name-back) | A file renamed as its create is adopted can still get its old name back |
 | [B360](#b360--a-file-cannot-be-kept-offline-while-its-upload-waits) | A file cannot be kept offline while its upload waits |
 | [B359](#b359--a-change-made-while-a-folder-is-listed-is-missed) | A change made while a folder is listed is missed |
 | [B358](#b358--a-file-renamed-onto-one-that-was-just-renamed-itself-gets-a-conflict-name) | A file renamed onto one that was just renamed itself gets a conflict name |
@@ -482,6 +483,32 @@ did not know the uid yet, so the rename went out without one.
 
 **Verified:** the unit test fails without the fix. That this caused the CI failure follows from the
 code; the failure was not replayed.
+
+---
+
+### B364 — A file renamed as its create is adopted can still get its old name back
+
+**Status:** Fixed
+**Found:** 2026-12-24, by `sim::run::tests::one_client_on_a_good_link`, once with seed 4 and once with
+seed 7: a file just renamed was not found under its new name. Drive had the new name and the file's row
+the old one. In both, the rename had landed before the create was done being adopted.
+**Where:** `Drain::adopt_real_uid` in `crates/pdfs-vfs/src/drain/create.rs`.
+
+**Repro:** `standalone::tests::a_rename_made_as_a_create_is_adopted_keeps_its_name`.
+
+**Cause.** Adoption asks for a queued rename, and then notes where the tree has the node, so that a rename
+made while Drive answers is seen as a changed place (B309). A rename queues its op and moves the node under
+the tree's lock. One made between the two steps was not queued yet for the first, and the second, waiting
+for that lock, noted the new name. If the rename landed before Drive's answer was taken in, no op was left
+and the place had not changed. The answer's old name was put back in the tree and in the file's row, and
+the file was not found under the name Drive had.
+
+**Fix.** The place is noted first and the queue asked after it, as the adoption of an upload already does
+(B172). A rename is then either queued by the time the queue is asked, or changes the place later.
+
+**Verified:** the test makes the rename between the two steps and lets it land while the answer is held.
+It fails without the fix and passes with it, 20 of 20. That this was the cause of the two failures fits
+their logs, but was not replayed.
 
 ---
 

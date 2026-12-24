@@ -620,6 +620,21 @@ impl<H: DrainHost> Drain<'_, H> {
         real: &NodeUid,
         adopt: impl FnOnce(&Node),
     ) -> DrainResult<()> {
+        // Where the tree has the node before the read-back. A rename queued
+        // after the check below and landed before the one under the lock
+        // further down leaves no op for either to see, while the read-back can
+        // still have the old name. The tree moves the entry when the rename is
+        // queued, so a placement that changed meanwhile is the user's
+        // (docs/BUGS.md B309).
+        //
+        // Read before the check: a rename queues its op and moves the entry
+        // under one lock. Read after it, a rename between the two was in
+        // neither, and the placement was already the new one (docs/BUGS.md
+        // B364).
+        let before = {
+            let st = self.tree();
+            placed_in(&st, real).or_else(|| placed_in(&st, local))
+        };
         // A rename made while the create was on the wire is queued against the
         // real uid (`Db::finish_create`). Until it lands, the tree keeps the
         // name and folder the user gave it. Asked before the read-back: a
@@ -627,16 +642,6 @@ impl<H: DrainHost> Drain<'_, H> {
         // answer may still have the old name (`docs/BUGS.md` B161).
         let real_key = real.to_string();
         let renaming = self.db.has_pending_op(&real_key, OP_RENAME)?;
-        // Where the tree has the node before the read-back. A rename queued
-        // after the check above and landed before the one under the lock
-        // below leaves no op for either to see, while the read-back can still
-        // have the old name. The tree moved the entry when the rename was
-        // queued, so a placement that changed meanwhile is the user's
-        // (docs/BUGS.md B309).
-        let before = {
-            let st = self.tree();
-            placed_in(&st, real).or_else(|| placed_in(&st, local))
-        };
         // Drive answers a create before it lists the new node.
         let mut node = self.host.read_back(real)?;
         // Before open handles are rebased onto the node, so one released in
