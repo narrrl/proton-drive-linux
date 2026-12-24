@@ -8,6 +8,7 @@ use std::sync::Arc;
 use crate::open::{DirListing, OpenFiles};
 use pdfs_core::{Access, access_for};
 use pdfs_drive::documents::is_document;
+use pdfs_drive::node_revision_id;
 use pdfs_store::db::Db;
 #[cfg(any(test, feature = "test-support"))]
 use proton_drive_rs::MemberRole;
@@ -881,6 +882,12 @@ impl State {
     /// next partial write could not fill its gaps (docs/BUGS.md B123). The
     /// active revision id says whether the content is still the same, and so
     /// whether the size and digest a listing left out are still the ones known.
+    ///
+    /// A file does not lose its active revision. A node without one, for a file
+    /// the tree has at a revision, was read before the file's create landed:
+    /// from its row, or from Drive before it committed the create. Taken, it
+    /// put back the time the file was made here and hid the bytes cached at the
+    /// landing (docs/BUGS.md B119).
     fn keep_revision_mtime(&self, node: &mut Node) {
         let Some(entry) = self
             .by_uid
@@ -889,6 +896,14 @@ impl State {
         else {
             return;
         };
+        if !node.is_folder()
+            && node_revision_id(node).is_none()
+            && node_revision_id(&entry.node).is_some()
+        {
+            node.kind = entry.node.kind.clone();
+            node.modification_time = entry.node.modification_time;
+            return;
+        }
         if let (
             NodeKind::File {
                 active_revision_id: Some(now),

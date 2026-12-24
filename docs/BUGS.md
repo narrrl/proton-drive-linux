@@ -7124,8 +7124,7 @@ offline catches this race, and B117, if either comes back.
 
 ### B119 — Reading a file just written through the mount needs the network
 
-**Status:** Fixed (unverified since the second fix below; "regression B119" passed on one account
-run of 2026-10-03 and failed on the next).
+**Status:** Fixed (unverified since the third fix below).
 **Found:** 2026-10-02, by the account run on flaky Wi-Fi, which crashed at its very end. The
 run's last step reads back a file it wrote to compare digests. The Wi-Fi had dropped, the read
 waited for `open_revision` for 120 seconds and then failed with `EIO`, and the suite stopped with
@@ -7161,7 +7160,23 @@ queue before the count, so it always sees the upload in one of them. The op stil
 op restored after a crash would re-send a revision this daemon has not yet recorded as its own,
 and `revision_conflict` would keep it as a conflict copy.
 
-**Test:** the drain tests `a_landed_upload_stays_cached_unless_it_would_crowd_the_cache_out` and
+**Found again** on 2026-12-24, by "regression B119" in one of six account runs of 4.4.4. It then
+passed 12 of 12 times when run without the rest of the suite.
+
+**Cause, third part.** A listing of the folder that is on the wire while a create lands adds the files
+that left the queue meanwhile (B166), as their rows have them. Until the tree has Drive's answer, the
+row has the time the file was made here and no revision. The landing then put Drive's time into the
+tree and stamped the cached bytes with it, and the listing put the older row back over it. The bytes
+no longer matched the tree, so the file counted as not cached and was downloaded again. Only a file
+whose two times differ by a second or more shows it.
+
+**Fix, third part.** `State::keep_revision_mtime` keeps what the tree has of a file at a revision when
+a node read without one arrives for it: a file does not lose its active revision, so that node is
+older.
+
+**Test:** the simulation test `a_listing_taken_while_a_create_lands_keeps_the_file_cached` (failed
+before the third fix), the drain tests
+`a_landed_upload_stays_cached_unless_it_would_crowd_the_cache_out` and
 `a_landing_upload_counts_until_its_guard_goes`, `a_landed_upload_stays_pending_until_its_bytes_are_cached`
 in `lib.rs`, and the acceptance case "regression B119", which writes two files, waits for the
 queue and expects `pdfs ls` to list both as cached.
