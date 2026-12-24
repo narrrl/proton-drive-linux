@@ -11,6 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A file can be kept offline before its upload is done.** A new file failed with "file not found",
+  and for an edited one the version before the edit was downloaded, which also failed without a
+  connection (B360).
+
 ## [4.4.4] — 2026-12-24
 
 Fixes for changes that meet an upload, another device's edit or a dropped connection at the wrong
