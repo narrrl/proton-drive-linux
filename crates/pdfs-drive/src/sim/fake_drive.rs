@@ -525,6 +525,14 @@ impl FakeDrive {
         Some(at)
     }
 
+    /// The media type Drive has for the file at `path`.
+    pub fn media_type(&self, path: &str) -> Option<String> {
+        let uid = self.lookup(path)?;
+        let server = self.server.lock();
+        let file = server.current(&uid)?.file.as_ref()?;
+        Some(file.media_type.clone())
+    }
+
     /// Every change Drive has logged, oldest first.
     pub fn event_count(&self) -> usize {
         self.server.lock().events.len()
@@ -1208,6 +1216,7 @@ impl FakeClient {
         uid: &NodeUid,
         new_parent: Option<&NodeUid>,
         new_name: Option<&str>,
+        new_media_type: Option<&str>,
     ) -> Result<()> {
         let original = self.original(server, uid);
         let Some(mut remote) = server.current(uid).cloned() else {
@@ -1253,6 +1262,9 @@ impl FakeClient {
         remote.parent = parent;
         remote.name = name;
         remote.modified = now_secs();
+        if let (Some(file), Some(media_type)) = (&mut remote.file, new_media_type) {
+            file.media_type = media_type.to_owned();
+        }
         server.put(uid, Some(remote));
         Ok(())
     }
@@ -1825,17 +1837,17 @@ impl DriveApi for FakeClient {
         &self,
         uid: &NodeUid,
         new_name: &str,
-        _new_media_type: Option<&str>,
+        new_media_type: Option<&str>,
     ) -> Result<()> {
         self.request(true, |server| {
-            self.rename_or_move(server, uid, None, Some(new_name))
+            self.rename_or_move(server, uid, None, Some(new_name), new_media_type)
         })
         .await
     }
 
     async fn move_node(&self, uid: &NodeUid, new_parent: &NodeUid) -> Result<()> {
         self.request(true, |server| {
-            self.rename_or_move(server, uid, Some(new_parent), None)
+            self.rename_or_move(server, uid, Some(new_parent), None, None)
         })
         .await
     }
@@ -1911,6 +1923,7 @@ impl DriveApi for FakeClient {
                                 &item.uid,
                                 Some(&new_parent),
                                 item.target_name.as_deref(),
+                                item.new_media_type.as_deref(),
                             );
                             (item.uid.clone(), outcome)
                         })

@@ -6911,4 +6911,47 @@ mod tests {
         assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_renamed_file_gets_the_media_type_of_its_new_name() {
+        // A file saved under one name and renamed to another kept the media
+        // type of the first on Drive, where Proton's web and mobile apps go by
+        // it to open the file (B353).
+        let drive = FakeDrive::new();
+        let dir = scratch("rename-media-type");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        let is = |path: &str, media_type: &str| {
+            assert!(
+                wait_until(Duration::from_secs(30), || {
+                    daemon.drained() && drive.lookup(path).is_some()
+                }),
+                "{path}: {:?}",
+                drive.tree()
+            );
+            assert_eq!(
+                drive.media_type(path).as_deref(),
+                Some(media_type),
+                "{path}"
+            );
+        };
+        std::fs::create_dir(mnt.join("docs")).unwrap();
+        daemon.write_new(&mnt.join("report.new"), b"bytes").unwrap();
+        is("report.new", "application/octet-stream");
+
+        std::fs::rename(mnt.join("report.new"), mnt.join("report.pdf")).unwrap();
+        is("report.pdf", "application/pdf");
+        // An extension that says nothing keeps what is known.
+        std::fs::rename(mnt.join("report.pdf"), mnt.join("report.old")).unwrap();
+        is("report.old", "application/pdf");
+        // A move that renames is one request of its own.
+        std::fs::rename(mnt.join("report.old"), mnt.join("docs/clip.mp4")).unwrap();
+        is("docs/clip.mp4", "video/mp4");
+        std::fs::rename(mnt.join("docs/clip.mp4"), mnt.join("clip.mp4")).unwrap();
+        is("clip.mp4", "video/mp4");
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

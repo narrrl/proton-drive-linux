@@ -215,7 +215,7 @@ impl<H: DrainHost> Drain<'_, H> {
             let Some(entry) = st.entries.get_mut(&ino) else {
                 return;
             };
-            entry.node.name = name.to_string();
+            pdfs_drive::rename_node_to(&mut entry.node, name);
             let node = entry.node.clone();
             if let Err(e) = self.db.upsert_node(&node) {
                 warn!(%uid, error = %e, "db upsert_node failed after a conflict rename");

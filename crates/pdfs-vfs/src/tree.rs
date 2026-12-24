@@ -1220,7 +1220,7 @@ impl State {
         let old_parent = entry.parent;
         entry.parent = new_parent;
         entry.access = access;
-        entry.node.name = name.to_string();
+        pdfs_drive::rename_node_to(&mut entry.node, name);
         entry.node.parent_uid = Some(new_parent_uid.clone());
         let node = entry.node.clone();
         if old_parent != new_parent {
