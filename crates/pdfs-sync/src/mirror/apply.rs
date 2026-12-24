@@ -495,7 +495,7 @@ impl Syncer {
             self.transfers
                 .begin(name, "", TransferDirection::Upload, meta.len()),
         ));
-        let uid = self
+        let sealed = self
             .drive
             // Mirror push: the local file is authoritative. If a prior attempt was
             // interrupted mid-upload it left an unsealed draft of this name; recover
@@ -512,8 +512,8 @@ impl Syncer {
                 false,
             )
             .await;
-        let uid = match uid {
-            Ok(uid) => uid,
+        let sealed = match sealed {
+            Ok(sealed) => sealed,
             Err(e) => {
                 self.note_sent(folder_id, rel, "upload", &sent.digest());
                 return Err(format!("upload {rel}: {e}"));
@@ -525,9 +525,9 @@ impl Syncer {
         self.invalidate_children_of(parent);
         warn_if_torn(rel, &path, streamed);
         let remote = self
-            .landed_as_sent(rel, &uid, &sent.digest(), streamed)
+            .landed_as_sent(rel, &sealed, None, &sent.digest(), streamed)
             .await?;
-        self.record_file_baseline(folder_id, rel, Some(streamed), &uid, &remote)?;
+        self.record_file_baseline(folder_id, rel, Some(streamed), &sealed.node_uid, &remote)?;
         Ok(Applied::Uploaded)
     }
 
@@ -541,10 +541,10 @@ impl Syncer {
     /// local edit as a conflict copy (B249). A revision committed after the
     /// upload is caught by the read-back.
     ///
-    /// When the pass knows the revision id, the check rides on the read of the
-    /// file the upload makes for its keys (`upload_new_revision_over`), and the
-    /// revision is created over that id, so Drive refuses one committed in
-    /// between. A baseline without an id still reads the node first.
+    /// The check rides on the read of the file the upload makes for its keys
+    /// (`upload_new_revision_over`), and the revision is created over the id the
+    /// pass knows, so Drive refuses one committed in between. A baseline without
+    /// an id reads the node first, and uploads over the revision it finds.
     pub(super) async fn upload_revision(
         &self,
         folder_id: i64,
@@ -557,14 +557,17 @@ impl Syncer {
         let Some(file) = open_to_upload(&path, rel)? else {
             return Ok(Applied::Vanished);
         };
-        if seen.revision.is_none() {
+        let mut replaced = seen.revision.clone();
+        if replaced.is_none() {
             let current = self
                 .drive
                 .enumerate_nodes(std::slice::from_ref(uid))
                 .await
                 .map_err(|e| format!("check {rel} on Drive: {e}"))?;
             match current.first() {
-                Some(node) if !node.trashed && seen.still_current(node) => {}
+                Some(node) if !node.trashed && seen.still_current(node) => {
+                    replaced = pdfs_drive::node_revision_id(node);
+                }
                 Some(node) if !node.trashed => return Err(moved_on_drive(rel)),
                 _ => return Err(gone_from_drive(rel)),
             }
@@ -585,7 +588,7 @@ impl Syncer {
             ),
         ));
         let size = meta.len() as i64;
-        let uploaded = match seen.revision.as_deref() {
+        let uploaded = match replaced.as_deref() {
             Some(expected) => {
                 self.drive
                     .upload_new_revision_over(uid, expected, reader, size, thumbnails, Some(mtime))
@@ -597,18 +600,18 @@ impl Syncer {
                 .await
                 .map(pdfs_drive::RevisionUpload::Sealed),
         };
-        match uploaded {
-            Ok(pdfs_drive::RevisionUpload::Sealed(_)) => {}
+        let sealed = match uploaded {
+            Ok(pdfs_drive::RevisionUpload::Sealed(sealed)) => sealed,
             Ok(pdfs_drive::RevisionUpload::Moved) => return Err(moved_on_drive(rel)),
             Ok(pdfs_drive::RevisionUpload::Trashed) => return Err(gone_from_drive(rel)),
             Err(e) => {
                 self.note_sent(folder_id, rel, "upload-revision", &sent.digest());
                 return Err(format!("upload revision {rel}: {e}"));
             }
-        }
+        };
         warn_if_torn(rel, &path, streamed);
         let remote = self
-            .landed_as_sent(rel, uid, &sent.digest(), streamed)
+            .landed_as_sent(rel, &sealed, replaced.as_deref(), &sent.digest(), streamed)
             .await?;
         self.record_file_baseline(folder_id, rel, Some(streamed), uid, &remote)?;
         Ok(Applied::Uploaded)
@@ -686,42 +689,54 @@ impl Syncer {
         self.record_file_baseline(folder_id, rel, local_sig(&path), uid, seen)
     }
 
-    /// What Drive holds for `uid` after this daemon uploaded content with SHA-1
-    /// `sent` and identity `streamed` to it, as the baseline should record it.
+    /// The remote signature of the revision `sealed`, which an upload of content
+    /// `sent` and identity `streamed` made, as the baseline should record it.
+    /// `replaced` is the revision the upload went over, if there was one.
     ///
     /// Read back so the stored signature is exactly what a walk reports next
-    /// time. A digest on Drive that is not `sent` means another computer
-    /// committed a revision right after this upload. Recording that revision
-    /// as synced would hide it, and the edit here would be lost to it on the
-    /// next download. So the baseline is left as it was, and the next pass sees
-    /// both sides changed and keeps a conflict copy (B250).
+    /// time, and to see a revision another computer committed right after this
+    /// upload. Recording that one as synced would hide it, and the edit here
+    /// would be lost to it on the next download. So the baseline is left as it
+    /// was, and the next pass sees both sides changed and keeps a conflict copy
+    /// (B250). The revision ids tell the two apart, also without a digest.
+    ///
+    /// Drive can answer for a moment with the file as it was before the upload,
+    /// or not list a new one at all. That says nothing of another computer, and
+    /// what was sent is recorded (B354).
     pub(super) async fn landed_as_sent(
         &self,
         rel: &str,
-        uid: &NodeUid,
+        sealed: &pdfs_drive::SealedUpload,
+        replaced: Option<&str>,
         sent: &str,
         streamed: LocalSig,
     ) -> Result<RemoteSeen, String> {
-        let node = match self.drive.enumerate_nodes(std::slice::from_ref(uid)).await {
+        let uid = std::slice::from_ref(&sealed.node_uid);
+        let node = match self.drive.enumerate_nodes(uid).await {
             Ok(nodes) => nodes.into_iter().next(),
             Err(e) => {
                 warn!(rel, error = %e, "sync: baseline refetch failed; using local mtime");
                 None
             }
         };
-        let Some(node) = node else {
-            // Drive does not list a node it has just made at once. The upload
-            // stamped it with the local modification time, so that and the
-            // size sent are what a walk reports.
-            return Ok(RemoteSeen {
-                mtime: streamed.mtime,
-                size: streamed.size,
-                revision: None,
-            });
+        let current = node.as_ref().and_then(pdfs_drive::node_revision_id);
+        let node = match node {
+            Some(node) if current.is_some() && current.as_deref() != replaced => node,
+            // The upload stamped the revision with the local modification time,
+            // so that and the size sent are what a walk reports.
+            _ => {
+                return Ok(RemoteSeen {
+                    mtime: streamed.mtime,
+                    size: streamed.size,
+                    revision: Some(sealed.revision_id.clone()),
+                });
+            }
         };
-        if let Some(digest) = pdfs_drive::node_content_sha1(&node)
-            && !digest.eq_ignore_ascii_case(sent)
-        {
+        let same_bytes = || {
+            pdfs_drive::node_content_sha1(&node)
+                .is_some_and(|digest| digest.eq_ignore_ascii_case(sent))
+        };
+        if current.as_deref() != Some(sealed.revision_id.as_str()) && !same_bytes() {
             return Err(format!(
                 "{rel} was changed on Drive by another client right after this upload; it is compared again on the next pass"
             ));
@@ -730,7 +745,7 @@ impl Syncer {
         Ok(RemoteSeen {
             mtime,
             size,
-            revision: pdfs_drive::node_revision_id(&node),
+            revision: current,
         })
     }
 
