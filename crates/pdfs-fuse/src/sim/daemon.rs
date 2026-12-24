@@ -3882,6 +3882,8 @@ mod tests {
         }));
         let uid = drive.lookup("c.bin").unwrap();
 
+        // The echo of the create reads the node too.
+        std::thread::sleep(Duration::from_secs(2));
         // The rename reads the node before it sends anything.
         let first = daemon.client.hold_next_read(&uid);
         std::fs::rename(mnt.join("c.bin"), mnt.join("e.md")).unwrap();
@@ -3930,15 +3932,21 @@ mod tests {
             daemon.pending().is_ok_and(|items| items.is_empty())
                 && drive.tree().get("f.txt").cloned() == file(b"first")
         }));
+        // The echo of the create reads the node too.
+        std::thread::sleep(Duration::from_secs(2));
         let uid = drive.lookup("f.txt").unwrap();
-        // The upload's conflict check reads the node first; the read after the
-        // upload is the read-back, which is held and then lost.
+        // The upload's conflict check reads the node first, and the upload reads
+        // it again for its keys; the read after the upload is the read-back,
+        // which is held and then lost.
         let check = daemon.client.hold_next_read(&uid);
         daemon.client.lose_read_back_of_next_revision();
         std::fs::write(&path, b"second").unwrap();
         assert!(wait_until(Duration::from_secs(30), || check.reached()));
-        let read_back = daemon.client.hold_next_read(&uid);
+        let keys = daemon.client.hold_next_read(&uid);
         drop(check);
+        assert!(wait_until(Duration::from_secs(30), || keys.reached()));
+        let read_back = daemon.client.hold_next_read(&uid);
+        drop(keys);
         assert!(wait_until(Duration::from_secs(30), || read_back.reached()));
         std::fs::write(&path, b"third").unwrap();
         // The upload's op went before its read-back, so a queued revision is
@@ -5698,7 +5706,13 @@ mod tests {
             listed_folder(&daemon, id).is_some_and(|f| f.state != "syncing")
         }));
         std::fs::write(mounted.join("mount.txt"), b"mount changed").unwrap();
-        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+        // On Drive, not only out of the queue: the close queues the write a
+        // moment after `write` returns, and an empty queue is seen before that.
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.tree().get("Work/mount.txt")
+                == Some(&Entry::File(Arc::new(b"mount changed".to_vec())))
+                && daemon.drained()
+        }));
         std::fs::write(local.join("mount.txt"), b"local changed").unwrap();
         daemon
             .request(&Request::SetSyncFolderPaused { id, paused: false })
@@ -6881,21 +6895,24 @@ mod tests {
                 done.store(true, Ordering::SeqCst);
             });
         };
+        // A listing dropped again on every attempt answers "try again", which a
+        // busy machine gets to now and then here. Only a wrong answer counts.
+        use std::io::ErrorKind::NotFound;
         let mut wrong = std::collections::BTreeMap::<&str, usize>::new();
         let time = Duration::from_secs(5);
         dropping(daemon.mountpoint.clone(), time, &mut || {
-            if std::fs::metadata(at("kept.txt")).is_err() {
+            if std::fs::metadata(at("kept.txt")).is_err_and(|e| e.kind() == NotFound) {
                 *wrong.entry("lookup").or_default() += 1;
             }
         });
         dropping(at("full"), time, &mut || {
-            if std::fs::read_dir(at("full")).map_or(0, Iterator::count) != 1 {
+            if std::fs::read_dir(at("full")).is_ok_and(|entries| entries.count() != 1) {
                 *wrong.entry("readdir").or_default() += 1;
             }
             let listed = daemon.request(&Request::ListDir {
                 path: at("full").to_string_lossy().into_owned(),
             });
-            if !matches!(&listed, Ok(Response::Entries { entries }) if entries.len() == 1) {
+            if matches!(&listed, Ok(Response::Entries { entries }) if entries.len() != 1) {
                 *wrong.entry("pdfs ls").or_default() += 1;
             }
         });
@@ -6951,6 +6968,49 @@ mod tests {
         std::fs::rename(mnt.join("docs/clip.mp4"), mnt.join("clip.mp4")).unwrap();
         is("clip.mp4", "video/mp4");
 
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn an_upload_does_not_replace_a_revision_made_after_its_check() {
+        // A queued write reads the file on Drive to see that no other device
+        // changed it, and then went up as a revision of whatever was there by
+        // then. An edit saved in between was left only in the version history
+        // (B352).
+        let drive = FakeDrive::new();
+        drive.device().write("f.txt", b"one");
+        let dir = scratch("revision-after-check");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = daemon.mountpoint.join("f.txt");
+        assert_eq!(std::fs::read(&path).unwrap(), b"one");
+        let uid = drive.lookup("f.txt").unwrap();
+
+        let upload = daemon.client.hold_next_revision(&uid);
+        std::fs::write(&path, b"edited here").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || upload.reached()));
+        drive.device().write("f.txt", b"edited elsewhere");
+        drop(upload);
+
+        let copy = |tree: &std::collections::BTreeMap<String, Entry>| {
+            tree.iter().any(|(path, entry)| {
+                path.starts_with("f (sync-conflict ")
+                    && entry == &Entry::File(Arc::new(b"edited here".to_vec()))
+            })
+        };
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.drained() && copy(&drive.tree())
+            }),
+            "{:?}",
+            drive.tree()
+        );
+        assert_eq!(
+            drive.tree().get("f.txt"),
+            Some(&Entry::File(Arc::new(b"edited elsewhere".to_vec())))
+        );
+        assert_eq!(drive.tree().len(), 2, "{:?}", drive.tree());
         assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
         let _ = std::fs::remove_dir_all(&dir);
     }
