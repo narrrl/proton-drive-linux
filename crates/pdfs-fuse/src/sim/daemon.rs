@@ -1143,6 +1143,41 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_request_for_a_new_file_as_its_create_lands_finds_it() {
+        // The create had landed and the tree still had the placeholder. A
+        // request for the file by its path was sent to Drive with the
+        // placeholder's uid, and answered that there is no such file.
+        let drive = FakeDrive::new();
+        let dir = scratch("pin-as-create-lands");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+
+        let landing = daemon.client.hold_next_landing_of_any();
+        std::fs::write(daemon.mountpoint.join("f.txt"), b"0123456789").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || landing.reached()));
+        let pinned = std::thread::scope(|scope| {
+            let pin = scope.spawn(|| {
+                daemon.request(&Request::Pin {
+                    path: "f.txt".into(),
+                })
+            });
+            std::thread::sleep(Duration::from_millis(500));
+            drop(landing);
+            pin.join().unwrap()
+        });
+        assert!(matches!(pinned, Ok(Response::Ok { .. })), "{pinned:?}");
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+        let pins = daemon.request(&Request::ListPins);
+        assert!(
+            matches!(&pins, Ok(Response::Pins { pins }) if pins.len() == 1 && pins[0].cached),
+            "{pins:?}"
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_restart_does_not_bring_back_the_write_of_a_file_deleted_while_open() {
         // The bytes kept for the open handle outlived a restart, which queued
         // them again as a revision; the trash then landed and removed them, and

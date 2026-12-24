@@ -13,6 +13,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A new file can be kept offline, shared or moved as soon as it is uploaded.** For a moment after the
+  upload, such a request could fail with "file not found" (B356).
 - **A file that is open keeps its contents when another file is renamed over it.** Right after the
   file was made, a program that still had it open could read it as empty or get an error (B351).
 - **A folder no longer reads as empty for a moment when Drive reports a change in it.** A program
