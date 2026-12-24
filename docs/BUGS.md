@@ -101,6 +101,7 @@ a live account since.
 |---|---|
 | [B368](#b368--a-new-file-can-stay-empty-when-the-database-is-busy-for-a-moment) | A new file can stay empty when the database is busy for a moment |
 | [B367](#b367--a-new-file-whose-size-was-not-read-back-shows-a-wrong-size-and-cannot-be-opened-offline) | A new file whose size was not read back shows a wrong size and cannot be opened offline |
+| [B366](#b366--a-folder-read-as-an-event-drops-its-listing-keeps-the-old-one) | A folder read as an event drops its listing keeps the old one |
 | [B365](#b365--a-file-renamed-as-its-create-lands-can-keep-its-old-media-type) | A file renamed as its create lands can keep its old media type |
 | [B364](#b364--a-file-renamed-as-its-create-is-adopted-can-still-get-its-old-name-back) | A file renamed as its create is adopted can still get its old name back |
 | [B360](#b360--a-file-cannot-be-kept-offline-while-its-upload-waits) | A file cannot be kept offline while its upload waits |
@@ -524,6 +525,34 @@ revision, from another device, replaces the size as before.
 `EIO`; with it, it passes in 6 of 6, for a file with content and for an empty one.
 `a_created_file_never_read_back_takes_another_devices_revision` covers the other device. That the
 looped run hit this is read from its log and the code.
+
+---
+
+### B366 — A folder read as an event drops its listing keeps the old one
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, by `sim::daemon::tests::a_daemon_on_the_fake_drive_syncs_both_ways`, once in a run
+of the suite and then in 6 of 668 runs on a loaded machine: a file made on another device never showed.
+**Where:** `Core::list_children` in `crates/pdfs-fuse/src/listing.rs`.
+
+**Repro:** `sim::daemon::tests::a_folder_read_as_an_event_drops_its_listing_is_listed_again`.
+
+**Cause.** An event drops a folder's listing from the tree under the lock, and the lock is let go before
+the database is told (`StateGuard`). A lookup or `readdir` in between found no listing in the tree and
+the folder still marked as listed in the database, so it put the old listing back from there. The mark
+was cleared a moment later, but the tree had its listing and did not ask again. The file stayed missing
+until something else changed in the folder. A program that waits for a file by looking for it again and
+again is the one most likely to hit this.
+
+The same listing could be put back when it was dropped between the read of the database and the lock,
+and offline, when the link came back in between (`Core::relist_offline_listings`).
+
+**Fix.** Before the database is read for a listing, the changes the tree owes it are written
+(`StateGuard::settle`). A listing dropped after that is noted as for B359 (`State::listing_asked`), and
+the one read from the database is taken again.
+
+**Verified:** the simulation test slows down the write that clears the mark. Without the fix it fails in
+3 of 3 runs, with it 3 of 3 pass.
 
 ---
 
