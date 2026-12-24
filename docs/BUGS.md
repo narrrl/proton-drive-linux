@@ -101,6 +101,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B352](#b352--an-edit-saved-on-another-device-just-before-an-upload-is-replaced-by-it) | An edit saved on another device just before an upload is replaced by it |
 | [B351](#b351--an-open-file-reads-as-damaged-when-it-is-replaced-just-as-its-create-lands) | An open file reads as damaged when it is replaced just as its create lands |
 | [B350](#b350--a-folder-can-read-as-empty-for-a-moment-and-a-rename-can-replace-it-with-its-files) | A folder can read as empty for a moment, and a rename can replace it with its files |
 | [B349](#b349--a-deleted-file-stays-on-drive-when-the-request-to-trash-it-is-lost) | A deleted file stays on Drive when the request to trash it is lost |
@@ -455,6 +456,35 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B352 — An edit saved on another device just before an upload is replaced by it
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-23, repeating the simulation
+`attached_my_files_views_preserve_concurrent_edits`: in 1 of 145 runs a mirror folder and My files
+sent an edit of the same file within milliseconds. One replaced the other, and no conflict copy was
+made.
+**Where:** `Drain::drain_revision` in `crates/pdfs-vfs/src/drain/revision.rs`.
+
+**Repro:** `sim::daemon::tests::an_upload_does_not_replace_a_revision_made_after_its_check`.
+
+**Cause.** A queued write first reads the file on Drive, to see that nothing changed since the
+revision it is based on. The upload that followed was a revision of whatever Drive had by then.
+Between the two, gaps are filled from Drive and a thumbnail is rendered. An edit another device, or
+a mirror of the same folder, saved in that time was replaced, and stayed only in the version history.
+B249 was the same fault in mirror folders.
+
+**Fix.** The upload goes only over the revision the check saw (`upload_new_revision_over`), which
+costs no request. When the file has changed, nothing is sent. The write is tried again soon, and the
+check then keeps it as a conflict copy. The simulated Drive now refuses a revision over one that is
+no longer the file's, also when it changed after the upload's own read.
+
+**Not covered:** a write with no recorded base is sent as before.
+
+**Verified:** without the fix the simulation test fails in 3 of 3 runs, with the other device's edit
+gone from the file; with it, it passes in 4 of 4.
+
+---
 
 ### B351 — An open file reads as damaged when it is replaced just as its create lands
 
