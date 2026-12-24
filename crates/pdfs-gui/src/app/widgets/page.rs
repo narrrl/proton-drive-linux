@@ -5,7 +5,7 @@ use crate::*;
 
 /// Space in px around a page's content, and around a column of rows.
 const PAGE_MARGIN: i32 = 12;
-const COLUMN_MARGIN: i32 = 18;
+pub(crate) const COLUMN_MARGIN: i32 = 18;
 
 /// Width in px at which a column of rows stops growing. Past it, the controls
 /// at the end of a row are too far from its title to be read as one.
@@ -46,6 +46,46 @@ pub(crate) fn page_frame_with(
     (toolbar, header)
 }
 
+/// The tabs of a page with several views: in the header, or along the bottom
+/// edge with the page's title in the header while the window is narrow.
+#[derive(Clone)]
+pub(crate) struct PageTabs {
+    switcher: adw::ViewSwitcher,
+    title: adw::WindowTitle,
+    bar: adw::ViewSwitcherBar,
+}
+
+impl PageTabs {
+    pub(crate) fn set_narrow(&self, narrow: bool) {
+        self.switcher.set_visible(!narrow);
+        self.title.set_visible(narrow);
+        self.bar.set_reveal(narrow);
+    }
+}
+
+/// [`page_frame`] with the tabs of `views` for its title.
+pub(crate) fn page_frame_tabbed(
+    title: &str,
+    views: &adw::ViewStack,
+    content: &impl IsA<gtk4::Widget>,
+) -> (adw::ToolbarView, adw::HeaderBar, PageTabs) {
+    let tabs = PageTabs {
+        switcher: adw::ViewSwitcher::builder()
+            .stack(views)
+            .policy(adw::ViewSwitcherPolicy::Wide)
+            .build(),
+        title: adw::WindowTitle::new(title, ""),
+        bar: adw::ViewSwitcherBar::builder().stack(views).build(),
+    };
+    let slot = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    slot.append(&tabs.switcher);
+    slot.append(&tabs.title);
+    let (toolbar, header) = page_frame_with(&slot, content);
+    toolbar.add_bottom_bar(&tabs.bar);
+    tabs.set_narrow(false);
+    (toolbar, header, tabs)
+}
+
 /// `child` in a centred column of [`COLUMN_WIDTH`].
 pub(crate) fn column(child: &impl IsA<gtk4::Widget>) -> adw::Clamp {
     adw::Clamp::builder()
@@ -55,10 +95,12 @@ pub(crate) fn column(child: &impl IsA<gtk4::Widget>) -> adw::Clamp {
         .build()
 }
 
-/// [`column`] for a list that scrolls by itself.
+/// [`column`] for a list that scrolls by itself. The list keeps
+/// [`COLUMN_MARGIN`] at its sides by CSS, so that its rows are as wide as a
+/// column's.
 pub(crate) fn scrollable_column(list: &gtk4::ListView) -> gtk4::ScrolledWindow {
     let clamp = adw::ClampScrollable::builder()
-        .maximum_size(COLUMN_WIDTH)
+        .maximum_size(COLUMN_WIDTH + 2 * COLUMN_MARGIN)
         .tightening_threshold(COLUMN_TIGHTENING)
         .child(list)
         .build();

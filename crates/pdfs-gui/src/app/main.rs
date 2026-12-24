@@ -29,6 +29,7 @@ use pages::photos::*;
 use pages::places::*;
 use pages::preferences_apps::*;
 use pages::preferences_sync::*;
+use pages::recent::*;
 use pages::shared::*;
 use pages::shared_by_me::*;
 use pages::status::*;
@@ -689,7 +690,9 @@ fn build_window(app: &adw::Application) {
                 painted: RefCell::new(Vec::new()),
                 inflight: Cell::new(false),
             },
+            recent: locations_widgets.recent,
             views: locations_widgets.views.clone(),
+            tabs: locations_widgets.tabs.clone(),
             banner: locations_widgets.banner.clone(),
             failing: Cell::new(0),
             exclusions: ExclusionsState {
@@ -902,6 +905,11 @@ fn set_narrow(ui: &Ui, narrow: bool) {
     ui.narrow.set(narrow);
     set_photos_narrow(ui, narrow);
     set_files_narrow(ui, narrow);
+    ui.locations.tabs.set_narrow(narrow);
+    ui.shared.tabs.set_narrow(narrow);
+    ui.shared.files.set_narrow(narrow);
+    ui.shared_by_me.files.set_narrow(narrow);
+    set_trash_narrow(ui, narrow);
     if ui.session.borrow().is_some() {
         ui.nav.set_collapsed(narrow);
     }

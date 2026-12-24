@@ -29,6 +29,8 @@ Schema: 54.
   uploader sent it along. The app can now also look in the photos themselves, when you ask it to on the
   Places page, and it takes over what Proton Gallery has read on the same computer (B369).
 - **The map can be used with the keyboard:** arrow keys, `+`, `-` and `0`.
+- **The Sync page's Overview lists what happened last,** with a way to the whole History. It was nearly
+  empty while everything was up to date.
 
 ### Changed
 
@@ -42,6 +44,11 @@ Schema: 54.
 - **The path of the open folder is in the header of My files,** in place of the title and the row below it.
   In a narrow window it has a row of its own. Icons in the grid start out larger.
 - **Pages have the same margins, column width and headers.** The search of the Trash moved to its header.
+- **Narrow windows have room for what matters.** The tabs of Sync and Shared with me move to the bottom
+  instead of being cut short, lists leave out their less important columns, and the photo filters show
+  their whole names.
+- **Albums and Drive galleries have their buttons beside their headings.** Hidden albums is the lock there.
+- **Shared with me shows a path only inside a shared folder.**
 
 ### Fixed
 

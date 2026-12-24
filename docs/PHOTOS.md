@@ -9,12 +9,12 @@ gallery by choosing a folder from **My files**. Opening it or any subfolder
 keeps you in Photos. Back or Escape returns to the parent and its scroll
 position.
 
-**Hidden albums** opens with your Linux sign-in. The app uses the desktop
-polkit prompt, so it needs a running authentication agent and the installed
-polkit policy. Existing hidden albums remain hidden after upgrading. This view
-includes hidden Proton albums and hidden Drive folders, including folders
-inside public galleries. Leaving Hidden albums or switching away from the
-window locks it and closes its previews.
+**Hidden albums**, the lock beside **Proton albums**, opens with your Linux
+sign-in. The app uses the desktop polkit prompt, so it needs a running
+authentication agent and the installed polkit policy. Existing hidden albums
+remain hidden after upgrading. This view includes hidden Proton albums and
+hidden Drive folders, including folders inside public galleries. Leaving Hidden
+albums or switching away from the window locks it and closes its previews.
 
 In the Axion build, on an [Axion](https://github.com/narrrl/axion/blob/main/docs/AXION.md)
 server that hides albums itself, a hidden Proton album is hidden on the server

@@ -836,8 +836,8 @@ pub(crate) fn build_gallery_page() -> (gtk4::Widget, GalleryWidgets) {
     let albums = gtk4::FlowBox::builder()
         .selection_mode(gtk4::SelectionMode::None)
         .homogeneous(true)
-        .row_spacing(TILE_GAP as u32 * 2)
-        .column_spacing(TILE_GAP as u32 * 2)
+        .row_spacing(18)
+        .column_spacing(12)
         .min_children_per_line(2)
         .max_children_per_line(8)
         .valign(gtk4::Align::Start)
@@ -859,14 +859,12 @@ pub(crate) fn build_gallery_page() -> (gtk4::Widget, GalleryWidgets) {
                 .icon_name("list-add-symbolic")
                 .build(),
         )
-        .halign(gtk4::Align::Start)
         .action_name("win.new-album")
         .build();
-    new_album.add_css_class("pill");
     let drive_galleries = gtk4::FlowBox::builder()
         .selection_mode(gtk4::SelectionMode::None)
         .homogeneous(true)
-        .row_spacing(12)
+        .row_spacing(18)
         .column_spacing(12)
         .min_children_per_line(1)
         .max_children_per_line(8)
@@ -875,29 +873,34 @@ pub(crate) fn build_gallery_page() -> (gtk4::Widget, GalleryWidgets) {
     drive_galleries.add_css_class("photo-album-grid");
     let drive_status = gtk4::Label::builder().xalign(0.0).wrap(true).build();
     drive_status.add_css_class("dim-label");
-    let add_gallery = gtk4::Button::with_label(&gettext("Add gallery"));
-    add_gallery.add_css_class("pill");
-    let hidden_albums = gtk4::Button::builder()
+    let add_gallery = gtk4::Button::builder()
         .child(
             &adw::ButtonContent::builder()
-                .icon_name("changes-prevent-symbolic")
-                .label(gettext("Hidden albums"))
+                .label(gettext("Add gallery"))
+                .icon_name("list-add-symbolic")
                 .build(),
         )
-        .halign(gtk4::Align::Start)
         .build();
-    hidden_albums.add_css_class("flat");
-    let album_sections = gtk4::Box::new(gtk4::Orientation::Vertical, 16);
-    album_sections.append(&hidden_albums);
-    album_sections.append(&album_section_header(&gettext("Proton albums"), &new_album));
-    album_sections.append(&albums_stack);
-    album_sections.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
-    album_sections.append(&album_section_header(
-        &gettext("Drive galleries"),
-        &add_gallery,
+    let hidden_albums = gtk4::Button::builder()
+        .icon_name("changes-prevent-symbolic")
+        .tooltip_text(gettext("Hidden albums"))
+        .build();
+    let proton_section = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+    proton_section.append(&album_section_header(
+        &gettext("Proton albums"),
+        &[&hidden_albums, &new_album],
     ));
-    album_sections.append(&drive_status);
-    album_sections.append(&drive_galleries);
+    proton_section.append(&albums_stack);
+    let drive_section = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+    drive_section.append(&album_section_header(
+        &gettext("Drive galleries"),
+        &[&add_gallery],
+    ));
+    drive_section.append(&drive_status);
+    drive_section.append(&drive_galleries);
+    let album_sections = gtk4::Box::new(gtk4::Orientation::Vertical, 24);
+    album_sections.append(&proton_section);
+    album_sections.append(&drive_section);
     albums_stack.set_vexpand(false);
     let albums_page = gtk4::ScrolledWindow::builder()
         .vexpand(true)
@@ -1002,16 +1005,19 @@ pub(crate) fn build_gallery_page() -> (gtk4::Widget, GalleryWidgets) {
     )
 }
 
-fn album_section_header(title: &str, action: &gtk4::Button) -> gtk4::Box {
-    let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+fn album_section_header(title: &str, actions: &[&gtk4::Button]) -> gtk4::Box {
+    let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     let heading = gtk4::Label::builder()
         .label(title)
         .xalign(0.0)
         .hexpand(true)
         .build();
-    heading.add_css_class("title-3");
+    heading.add_css_class("title-4");
     header.append(&heading);
-    header.append(action);
+    for action in actions {
+        action.add_css_class("flat");
+        header.append(*action);
+    }
     header
 }
 
@@ -1104,6 +1110,9 @@ pub(crate) fn set_photos_narrow(ui: &Ui, narrow: bool) {
     } else {
         pgettext("verb", "Upload")
     });
+    if let Some(counts) = ui.gallery.counts.get() {
+        update_gallery_tabs(ui, counts);
+    }
 }
 
 /// The [`PhotoKind`] filter a gallery tab index selects: index 0 is All (no
@@ -1219,18 +1228,21 @@ pub(crate) fn refresh_photo_months(ui: &Rc<Ui>) {
 /// Label the filter toggles with the whole-timeline `(photos, videos, raw)`
 /// counts, so a glance shows how much sits behind each tab. A tab with nothing
 /// behind it is disabled — you can't filter to an empty set — but the currently
-/// selected one stays clickable so you can always switch back off it.
-pub(crate) fn update_gallery_tabs(ui: &Rc<Ui>, counts: (usize, usize, usize)) {
+/// selected one stays clickable so you can always switch back off it. A narrow
+/// window has room for the names only.
+pub(crate) fn update_gallery_tabs(ui: &Ui, counts: (usize, usize, usize)) {
     ui.gallery.counts.set(Some(counts));
     let (photos, videos, raw) = counts;
     let totals = [photos + videos + raw, photos, videos, raw];
     let active = ui.gallery.tabs.active() as usize;
     for (index, n) in totals.into_iter().enumerate() {
         let tabs = &ui.gallery.tabs;
-        tabs.set_label(
-            index as u32,
-            &format!("{}  {}", tab_label(index), thousands(n)),
-        );
+        let label = if ui.narrow.get() {
+            tab_label(index)
+        } else {
+            format!("{}  {}", tab_label(index), thousands(n))
+        };
+        tabs.set_label(index as u32, &label);
         tabs.set_enabled(index as u32, n > 0 || index == active);
     }
 }

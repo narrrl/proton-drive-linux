@@ -69,6 +69,21 @@ const LOCATION_UID: &str = "trash-location:";
 /// The location key of the folder that is not known.
 const UNKNOWN_LOCATION: &str = "\u{0}";
 
+/// Fit the page to a narrow window: Empty Trash shows as an icon, and the list
+/// without its last column.
+pub(crate) fn set_trash_narrow(ui: &Ui, narrow: bool) {
+    label_empty_button(&ui.trash.empty, narrow);
+    ui.trash.files.set_narrow(narrow);
+}
+
+fn label_empty_button(button: &gtk4::Button, narrow: bool) {
+    if narrow {
+        button.set_icon_name("user-trash-symbolic");
+    } else {
+        button.set_label(&gettext("Empty Trash…"));
+    }
+}
+
 /// The Trash page: everything Drive is holding in the trash, as a list with
 /// the folder each item came from and when it was deleted, or as a grid, where
 /// photos are easier to recognise. Restore and Delete Permanently sit in the
@@ -81,10 +96,10 @@ const UNKNOWN_LOCATION: &str = "\u{0}";
 /// [`wire_trash`].
 pub(crate) fn build_trash_page() -> (gtk4::Widget, TrashWidgets) {
     let empty = gtk4::Button::builder()
-        .label(gettext("Empty Trash…"))
         .tooltip_text(gettext("Permanently delete everything in the Trash"))
         .visible(false)
         .build();
+    label_empty_button(&empty, false);
 
     let retry = retry_button();
     let status = adw::StatusPage::builder()
@@ -204,18 +219,16 @@ pub(crate) fn wire_trash(ui: &Rc<Ui>, widgets: &TrashWidgets) {
                 "—".to_string()
             }
         }));
-    files
-        .column_view
-        .append_column(&text_column(&pgettext("column", "Size"), |e| {
-            if location_key(&e.uid).is_some() {
-                // A location row carries how many items it holds as its size.
-                ngettext_f("{n} item", "{n} items", e.size, &[])
-            } else if e.is_dir {
-                "—".to_string()
-            } else {
-                human_bytes(e.size)
-            }
-        }));
+    files.append_wide_column(&text_column(&pgettext("column", "Size"), |e| {
+        if location_key(&e.uid).is_some() {
+            // A location row carries how many items it holds as its size.
+            ngettext_f("{n} item", "{n} items", e.size, &[])
+        } else if e.is_dir {
+            "—".to_string()
+        } else {
+            human_bytes(e.size)
+        }
+    }));
 
     let ui_empty = ui.clone();
     widgets
