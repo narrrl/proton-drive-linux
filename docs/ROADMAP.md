@@ -45,7 +45,7 @@ them along.
 | Protect queued changes at shutdown | Done, live check owed | The daemon holds a logind shutdown inhibitor while the queue holds changes it can send, signing out warns with the count, and `pdfs sync flush` waits for the queue (B66) |
 | Restore pins from the machine profile | Not started | `profile.json` records pins; `pdfs sync restore` does not apply them yet |
 | Profile backup health | Not started | A failed profile upload is a `WARN` in the log and nothing in the app (B68) |
-| Rotated credentials survive a keyring failure | Open | Report and retry keyring write failures, so a rotated single-use refresh token is not lost (B61) |
+| Rotated credentials survive a keyring failure | Done, live check owed | A renewed login the keyring refuses is retried until it is saved, and waits in the kernel keyring until then (B61) |
 | Restore never picks a new device silently | Open | Ask when the machine's device is ambiguous after a loss of local state (B67) |
 | Encrypt local state at rest | Not started | SQLCipher for `cache.db` and an AEAD for the content cache, keyed from the keyring. `sdk_cache.db` is already encrypted. See [ARCHITECTURE.md §10](ARCHITECTURE.md#10-threat-model-what-this-client-writes-to-disk-in-plaintext) |
 
@@ -80,9 +80,6 @@ them along.
 Fixes marked *unverified* in [BUGS.md](BUGS.md) have unit or simulation coverage but have not
 been driven against a live account. The larger runs still owed:
 
-- **A clean account run on 3.0.0.** The last account run before the release (2026-10-04, on Wi-Fi)
-  failed only its cleanup, on a script bug fixed since. No full run with `--journal-check` has
-  passed on the released code yet.
 - **Disaster-recovery drill.** Register a device, sync a folder, delete all local state, restore
   with `pdfs sync restore`, and compare the tree byte for byte. See [RECOVERY.md](RECOVERY.md).
 - **Second-account sharing.** Shared folders on a foreign volume, accepting invitations, changing
@@ -102,5 +99,5 @@ been driven against a live account. The larger runs still owed:
 |---|---|
 | Tag, workspace and PKGBUILD version agree | Enforced by the release workflow |
 | Clean-install test of the `.deb` and `.rpm` in a VM | Pending (B62) |
-| Protocol version identity between front ends and daemon | Open (B63) |
+| The version sent to Proton, the tag and the packages agree | Enforced by a test and the release workflow (B63) |
 | SBOM, provenance and checksums for release artifacts | Open (B65). The RPM is GPG-signed |

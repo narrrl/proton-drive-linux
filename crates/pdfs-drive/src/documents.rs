@@ -27,7 +27,7 @@ use proton_drive_rs::proton_sdk::error::{ProtonError, Result};
 use proton_drive_rs::proton_sdk::ids::{DriveEventId, NodeUid, ShareId};
 use proton_drive_rs::{
     AvailableNameTarget, Device, DeviceType, DriveEvent, DriveEventScopeId, Node, NodeKind,
-    NodeMoveItem, Thumbnail, ThumbnailType, TrashedNode,
+    NodeMoveItem, Revision, Thumbnail, ThumbnailType, TrashedNode,
 };
 use sha1::{Digest, Sha1};
 
@@ -438,6 +438,18 @@ impl DriveApi for Documents {
             return Ok(());
         }
         self.write_link(file_uid, writer).await
+    }
+
+    async fn enumerate_revisions(&self, file_uid: &NodeUid) -> Result<Vec<Revision>> {
+        self.inner.enumerate_revisions(file_uid).await
+    }
+
+    async fn restore_revision(&self, file_uid: &NodeUid, revision_id: &str) -> Result<()> {
+        self.inner.restore_revision(file_uid, revision_id).await
+    }
+
+    async fn delete_revision(&self, file_uid: &NodeUid, revision_id: &str) -> Result<()> {
+        self.inner.delete_revision(file_uid, revision_id).await
     }
 
     async fn rename_node(

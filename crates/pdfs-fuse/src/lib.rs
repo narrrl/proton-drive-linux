@@ -57,18 +57,16 @@ use futures::StreamExt as _;
 use pdfs_core::batch;
 use pdfs_core::config::{AppDirs, SweepMode};
 use pdfs_core::control::{
-    ActivityEntry, ActivityKind, DirEntry, ErrorKind, LocalHit, PhotoKind, PublicLinkInfo,
-    SearchFilters, SearchHit, SearchSource, SyncFolderInfo, SyncIssue, SyncProgress, Topic,
-    TransferDirection,
+    ActivityEntry, ActivityKind, DirEntry, ErrorKind, PhotoKind, SyncFolderInfo, SyncIssue,
+    SyncProgress, Topic, TransferDirection,
 };
 use pdfs_core::localindex;
-use pdfs_core::search::relevance_score;
 use pdfs_core::syncignore::is_transient_name;
 use pdfs_core::{Access, CoreError, CoreResult, access_for, perm_bits};
 use pdfs_store::cache::{BLOCK_SIZE, ContentCache, StagedWrite};
 use pdfs_store::db::{
     Db, OP_CREATE, OP_MKDIR, OP_RENAME, OP_REVISION, OP_TRASH, PendingOp, PublishedSharedRoot,
-    StoredNode, StoredSyncFolder, StoredTrash,
+    StoredNode, StoredSyncFolder,
 };
 use proton_drive_rs::proton_sdk::api::ResponseCode;
 use proton_drive_rs::proton_sdk::error::ProtonError;
@@ -76,8 +74,8 @@ use proton_drive_rs::proton_sdk::error::ProtonError;
 use proton_drive_rs::proton_sdk::ids::LinkId;
 use proton_drive_rs::proton_sdk::ids::{DriveEventId, NodeUid, ShareId, VolumeId};
 use proton_drive_rs::{
-    AvailableNameTarget, DriveEvent, DriveEventScopeId, MemberRole, Node, NodeKind, NodeMoveItem,
-    ProtonDriveClient, ProtonPhotosClient, SharedWithMeItem, ThumbnailType, TrashedNode,
+    AvailableNameTarget, DriveEvent, DriveEventScopeId, Node, NodeKind, NodeMoveItem,
+    ProtonDriveClient, ProtonPhotosClient, SharedWithMeItem, ThumbnailType,
 };
 
 mod activity;
@@ -129,7 +127,6 @@ mod revisions;
 mod search;
 mod services;
 mod shared;
-mod sharing;
 mod sizes;
 mod sleep;
 mod trash;
@@ -258,38 +255,9 @@ const TIMELINE_ENRICH_CHUNK: usize = 150;
 const TIMELINE_ENRICH_MIN_CHUNK: usize = 10;
 /// The longest pause between failed background timeline refreshes.
 const TIMELINE_RETRY_MAX: Duration = Duration::from_secs(30 * 60);
-/// The same, for the persisted trash listing. Shorter, because the trash is the
-/// one listing a user changes and then immediately looks at — though our own
-/// mutations also invalidate it outright, so this only covers other clients.
-const TRASH_TTL: Duration = Duration::from_secs(60);
 /// Shared roots and foreign-volume folders have no event manager. Revalidate
 /// them on access while online; stale persisted listings remain usable offline.
 const SHARED_LISTING_TTL: Duration = Duration::from_secs(60);
-/// How many trashed nodes are materialized per
-/// [`ProtonDriveClient::enumerate_nodes`] call, and persisted as a batch. The
-/// trash of an account that has been through a conflict storm runs to thousands
-/// of nodes, each costing an S2K unlock, so a single all-or-nothing call can
-/// take minutes and lose everything it decrypted if it fails. Same value as the
-/// SDK's own `MAX_BATCH_COUNT`: one chunk is exactly one request.
-const TRASH_MATERIALIZE_CHUNK: usize = 150;
-/// How long a `ListTrash` request waits for a first-ever refresh before
-/// answering with whatever has materialized so far.
-///
-/// The refresh keeps running in the background either way — this bounds the
-/// *reply*, not the work. It has to stay well under the front-ends' 120 s
-/// control-socket read timeout (`pdfs_core::control`), because a request that
-/// outlives that timeout is a hang from the user's side: the client gives up,
-/// the user asks again, and the daemon accumulates another refresh.
-const TRASH_FIRST_WAIT: Duration = Duration::from_secs(20);
-/// How long one server call of a trash refresh may take before the refresh
-/// gives up.
-///
-/// Refreshes are single-flight, so a call that never returns wedges the trash
-/// listing for the life of the daemon: every later request joins the stuck
-/// refresh, times out, and answers with the listing from before it. That hid
-/// a just-trashed folder from a permanent delete for as long as the daemon ran
-/// (`docs/BUGS.md` B103). One call is one request, so this is generous.
-const TRASH_CALL_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// `sync_state` keys for the freshness stamps of the two persisted listings, and
 /// for whether the account has a photos volume at all (so an account without one
@@ -301,13 +269,6 @@ const PHOTOS_AVAILABLE: &str = "photos_available";
 /// their own endpoints, and an album is only fetched when it is opened.
 const ALBUMS_SYNCED_MS: &str = "albums_synced_ms";
 const ALBUM_SYNCED_PREFIX: &str = "album_synced_ms:";
-use pdfs_vfs::drain::TRASH_SYNCED_MS;
-/// Set when a trash refresh finishes and cleared when one starts, so it is only
-/// present while the stored listing is the whole trash as of some moment. A node
-/// that a refresh finds and that listing lacks went to the trash since then; one
-/// found after an interrupted refresh may have been there all along. Unlike
-/// [`TRASH_SYNCED_MS`], our own mutations leave it alone.
-const TRASH_COMPLETE_MS: &str = "trash_complete_ms";
 const SHARED_WITH_ME_NAME: &str = "shared_with_me_name";
 const SHARED_WITH_ME_SYNCED_MS: &str = "shared_with_me_synced_ms";
 const SHARED_FOLDER_SYNCED_PREFIX: &str = "shared_folder_synced_ms:";
@@ -650,32 +611,6 @@ struct VirtualRootPlan {
     visible: bool,
 }
 
-/// The sync folders a search hit can be opened through, as
-/// (Drive-relative root path, local directory) pairs.
-///
-/// Built once per search by [`Core::search_roots`]; resolving a hit against it
-/// is string arithmetic over the paths the index already carries, with no
-/// further queries.
-struct SearchRoots {
-    roots: Vec<(String, PathBuf)>,
-}
-
-impl SearchRoots {
-    /// The absolute local path for a hit at Drive-relative `path`, through the
-    /// most specific root covering it. A node can sit below several configured
-    /// roots, so the one leaving the shortest descendant path wins.
-    fn resolve(&self, path: &str) -> Option<String> {
-        self.roots
-            .iter()
-            .filter_map(|(root, local)| {
-                let relative = relative_to(root, path)?;
-                Some((relative.split('/').count(), local.join(relative)))
-            })
-            .min_by_key(|(depth, _)| *depth)
-            .map(|(_, path)| path.to_string_lossy().into_owned())
-    }
-}
-
 /// Negative thumbnail knowledge has two different authorities. A remote miss
 /// only says Proton has no thumbnail to download; it must never suppress local
 /// generation. A local miss says this exact file revision was successfully
@@ -713,19 +648,6 @@ impl ThumbnailMissCaches {
         }
         map.insert(key, tag);
     }
-}
-
-/// `path` expressed relative to `root`, or `None` if it is not below it. The
-/// root itself resolves to the empty path; an empty root is the mount itself
-/// and covers everything.
-fn relative_to<'a>(root: &str, path: &'a str) -> Option<&'a str> {
-    if root.is_empty() {
-        return Some(path);
-    }
-    if path == root {
-        return Some("");
-    }
-    path.strip_prefix(root)?.strip_prefix('/')
 }
 
 #[derive(Clone)]
@@ -795,7 +717,7 @@ struct Core {
     services: pdfs_core::lifecycle::ServiceBoard,
     /// Whether a trash refresh is running, and the wake-up for requests waiting
     /// on its progress.
-    trash_jobs: trash::TrashState,
+    trash_jobs: pdfs_vfs::trash::TrashState,
     /// What the conflict sweep may do, and the copies it already checked this
     /// run.
     sweep: sweep::SweepState,
@@ -806,8 +728,8 @@ struct Core {
     /// of it is running.
     quota: quota::QuotaCache,
     /// Sharing, public links, invitations and bookmarks. See
-    /// [`sharing::Sharing`].
-    sharing: sharing::Sharing,
+    /// [`pdfs_vfs::sharing::Sharing`].
+    sharing: pdfs_vfs::sharing::Sharing,
     /// Database maintenance that has been moved off the request thread.
     ///
     /// `VACUUM` and a deep `integrity_check` both hold the single connection for
@@ -1705,45 +1627,12 @@ fn resolve_anywhere_with(
     )))
 }
 
-/// Map a [`MemberRole`] to its wire string.
-fn role_to_str(role: MemberRole) -> &'static str {
-    match role {
-        MemberRole::Viewer => "viewer",
-        MemberRole::Editor => "editor",
-        MemberRole::Admin => "admin",
-        MemberRole::Inherited => "inherited",
-    }
-}
-
-/// Parse a wire role string into a [`MemberRole`]. "inherited" is read-only and
-/// rejected here, since it cannot be sent when inviting or updating.
-fn role_from_str(role: &str) -> CoreResult<MemberRole> {
-    match role.to_lowercase().as_str() {
-        "viewer" => Ok(MemberRole::Viewer),
-        "editor" => Ok(MemberRole::Editor),
-        "admin" => Ok(MemberRole::Admin),
-        other => Err(CoreError::invalid(format!("invalid role: {other}"))),
-    }
-}
-
 /// Map a device type to a display string.
 fn device_type_str(t: proton_drive_rs::DeviceType) -> &'static str {
     match t {
         proton_drive_rs::DeviceType::Windows => "Windows",
         proton_drive_rs::DeviceType::MacOs => "MacOs",
         proton_drive_rs::DeviceType::Linux => "Linux",
-    }
-}
-
-/// Convert an SDK [`PublicLink`](proton_drive_rs::PublicLink) into the wire form.
-fn public_link_info(link: proton_drive_rs::PublicLink) -> PublicLinkInfo {
-    PublicLinkInfo {
-        id: link.public_link_id,
-        url: link.url,
-        role: role_to_str(link.role).to_string(),
-        expires: link.expiration_time,
-        has_password: link.has_custom_password,
-        created: link.creation_time,
     }
 }
 
@@ -1878,19 +1767,6 @@ fn sync_folder_info(
     }
 }
 
-/// `call`, failed with a remote error once it has run for
-/// [`TRASH_CALL_TIMEOUT`].
-async fn within_trash_call<T>(what: &str, call: impl Future<Output = T>) -> CoreResult<T> {
-    tokio::time::timeout(TRASH_CALL_TIMEOUT, call)
-        .await
-        .map_err(|_| {
-            CoreError::new(
-                ErrorKind::Remote,
-                format!("{what}: no answer within {}s", TRASH_CALL_TIMEOUT.as_secs()),
-            )
-        })
-}
-
 /// `"1 file"` / `"3 files"` — a count with a correctly pluralised noun, for
 /// human-readable activity-log lines.
 fn count_noun(n: usize, one: &str, many: &str) -> String {
@@ -2013,7 +1889,6 @@ mod local_uid_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::trash::{expand_restore, first_seen_in_trash};
     use super::{
         Access, AccessFlags, Errno, HashMap, PendingRevision, RootListingSnapshot, ShareId,
         SharedWithMeItem, StateRegistry, VirtualRootPlan, accepted_share_provenance,
@@ -2073,112 +1948,6 @@ mod tests {
         // SAFETY: both pointers are valid for the call and nothing keeps them.
         let rc = unsafe { libc::utimes(c_path.as_ptr(), times.as_ptr()) };
         assert_eq!(rc, 0, "utimes: {}", std::io::Error::last_os_error());
-    }
-
-    /// `(uid, parent)` pairs in the shape [`Db::trash_parents`] returns.
-    fn relations(pairs: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>)> {
-        pairs
-            .iter()
-            .map(|(uid, parent)| (uid.to_string(), parent.map(str::to_string)))
-            .collect()
-    }
-
-    fn uids(values: &[&str]) -> Vec<String> {
-        values.iter().map(|v| v.to_string()).collect()
-    }
-
-    /// Restoring a folder brings back what was trashed inside it, and the folder
-    /// goes first: the server has nowhere to put a child whose parent is trashed.
-    #[test]
-    fn restoring_a_folder_restores_its_trashed_contents_parents_first() {
-        let trash = relations(&[
-            ("dir", Some("live")),
-            ("file", Some("dir")),
-            ("deep", Some("sub")),
-            ("sub", Some("dir")),
-        ]);
-        assert_eq!(
-            expand_restore(&uids(&["dir"]), &trash),
-            vec![
-                vec!["dir".to_string()],
-                vec!["file".to_string(), "sub".to_string()],
-                vec!["deep".to_string()],
-            ]
-        );
-    }
-
-    /// Restoring a file inside a trashed folder restores the folder too —
-    /// otherwise the file comes back somewhere the user cannot reach.
-    #[test]
-    fn restoring_content_restores_the_trashed_parents_above_it() {
-        let trash = relations(&[
-            ("dir", Some("live")),
-            ("sub", Some("dir")),
-            ("file", Some("sub")),
-            ("other", Some("dir")),
-        ]);
-        // `other` is a sibling of `sub`, not an ancestor of `file`: it stays put.
-        assert_eq!(
-            expand_restore(&uids(&["file"]), &trash),
-            vec![
-                vec!["dir".to_string()],
-                vec!["sub".to_string()],
-                vec!["file".to_string()],
-            ]
-        );
-    }
-
-    /// A node whose parent is not in the trash is already at the top: one wave,
-    /// no ancestors invented.
-    #[test]
-    fn a_node_under_a_live_parent_restores_on_its_own() {
-        let trash = relations(&[("file", Some("live")), ("elsewhere", None)]);
-        assert_eq!(
-            expand_restore(&uids(&["file"]), &trash),
-            vec![vec!["file".to_string()]]
-        );
-    }
-
-    /// The listing is materialised in chunks and can be stale, so a uid it does
-    /// not know about must still be restored rather than dropped.
-    #[test]
-    fn an_unlisted_uid_is_still_restored() {
-        let trash = relations(&[("dir", None)]);
-        assert_eq!(
-            expand_restore(&uids(&["missing"]), &trash),
-            vec![vec!["missing".to_string()]]
-        );
-    }
-
-    /// Asking for both a folder and something inside it restores each node once.
-    #[test]
-    fn overlapping_requests_do_not_duplicate_nodes() {
-        let trash = relations(&[("dir", None), ("file", Some("dir"))]);
-        assert_eq!(
-            expand_restore(&uids(&["dir", "file"]), &trash),
-            vec![vec!["dir".to_string()], vec!["file".to_string()]]
-        );
-    }
-
-    /// A node keeps the time it was first seen in the trash; a new one is dated
-    /// now only when the previous refresh saw the whole trash.
-    #[test]
-    fn trash_dates_are_kept_and_only_guessed_after_a_complete_refresh() {
-        let seen = HashMap::from([("old".to_string(), Some(5)), ("unknown".to_string(), None)]);
-        assert_eq!(first_seen_in_trash(&seen, "old", true, 9), Some(5));
-        assert_eq!(first_seen_in_trash(&seen, "old", false, 9), Some(5));
-        assert_eq!(first_seen_in_trash(&seen, "unknown", true, 9), None);
-        assert_eq!(first_seen_in_trash(&seen, "new", true, 9), Some(9));
-        assert_eq!(first_seen_in_trash(&seen, "new", false, 9), None);
-    }
-
-    /// A parent chain that loops back on itself must terminate.
-    #[test]
-    fn a_cyclic_listing_terminates() {
-        let trash = relations(&[("a", Some("b")), ("b", Some("a"))]);
-        let waves = expand_restore(&uids(&["a"]), &trash);
-        let total: usize = waves.iter().map(Vec::len).sum();
-        assert_eq!(total, 2);
     }
 
     /// The collapse [`Core::require_uid_writable`] performs, without a `Core`:
@@ -4276,74 +4045,5 @@ mod thumbnail_miss_tests {
             misses.remember_local((uid, ThumbnailType::Thumbnail.as_i32()), 42);
         }
         assert_eq!(misses.local.len(), 1);
-    }
-}
-
-#[cfg(test)]
-mod search_root_tests {
-    use super::*;
-
-    fn roots(pairs: &[(&str, &str)]) -> SearchRoots {
-        SearchRoots {
-            roots: pairs
-                .iter()
-                .map(|(root, local)| ((*root).to_string(), PathBuf::from(local)))
-                .collect(),
-        }
-    }
-
-    #[test]
-    fn a_hit_below_a_root_resolves_through_it() {
-        let roots = roots(&[("Videos/Anime", "/home/u/anime")]);
-        assert_eq!(
-            roots.resolve("Videos/Anime/s01/e01.mkv").as_deref(),
-            Some("/home/u/anime/s01/e01.mkv")
-        );
-    }
-
-    #[test]
-    fn a_hit_outside_every_root_resolves_nowhere() {
-        let roots = roots(&[("Videos/Anime", "/home/u/anime")]);
-        assert_eq!(roots.resolve("Documents/tax.pdf"), None);
-    }
-
-    #[test]
-    fn a_sibling_sharing_a_name_prefix_is_not_below_the_root() {
-        // `Videos/Anime2` starts with `Videos/Anime` as a string and is a
-        // different folder; only a `/` boundary makes it a descendant.
-        let roots = roots(&[("Videos/Anime", "/home/u/anime")]);
-        assert_eq!(roots.resolve("Videos/Anime2/e01.mkv"), None);
-    }
-
-    #[test]
-    fn the_most_specific_root_wins() {
-        let roots = roots(&[
-            ("Videos", "/home/u/videos"),
-            ("Videos/Anime", "/home/u/anime"),
-        ]);
-        assert_eq!(
-            roots.resolve("Videos/Anime/e01.mkv").as_deref(),
-            Some("/home/u/anime/e01.mkv"),
-            "the root leaving the shortest descendant path is the one the user \
-             configured for this content"
-        );
-    }
-
-    #[test]
-    fn a_root_covering_the_whole_drive_resolves_everything() {
-        let roots = roots(&[("", "/home/u/drive")]);
-        assert_eq!(
-            roots.resolve("Documents/tax.pdf").as_deref(),
-            Some("/home/u/drive/Documents/tax.pdf")
-        );
-    }
-
-    #[test]
-    fn the_root_folder_itself_resolves_to_its_local_directory() {
-        let roots = roots(&[("Videos/Anime", "/home/u/anime")]);
-        assert_eq!(
-            roots.resolve("Videos/Anime").as_deref(),
-            Some("/home/u/anime/")
-        );
     }
 }

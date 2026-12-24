@@ -52,7 +52,7 @@ graph TD
 | [`pdfs-drive`](../crates/pdfs-drive) | The `DriveApi` seam over the SDK, the call counter (`counted`), and `FakeDrive` for the simulations |
 | [`pdfs-sync`](../crates/pdfs-sync) | The mirror engine: its passes (`mirror`), split into the walks (`mirror::walk`), applying a plan (`mirror::apply`) and the push pass (`mirror::push`), its engine thread (`mirror::engine`), its reads and writes of the local disk in one module (`mirror::local`), and the parts with no I/O: planner, what each walk proves about a path (`evidence`), pass model and pass trace. It owns its state (`SyncParts`), reads and writes its tables only through `SyncStore`, and reaches the daemon only through `SyncHost` |
 | [`pdfs-sched`](../crates/pdfs-sched) | The admission port: a service describes each step of background work it is about to run (`Step`: its class and its root) and waits for a `Permit` from an `Admission`. `Bounded` admits a fixed number at once. The mirror engine admits every upload, download and folder creation of a pass through it |
-| [`pdfs-vfs`](../crates/pdfs-vfs) | The mounted-files service, with no kernel adapter: the tree (`tree`: nodes, stable inodes, per-mount roots), the reserved inodes (`ids`), the open files (`open`: write handles and their authored ranges, released writes waiting for upload, directory handles, `fallocate` rules), the open-file service (`files`: open, write, resize, fsync and close, behind the `FilesHost` port), the namespace service (`namespace`: create, mkdir, unlink, rmdir and rename behind the `NamespaceHost` port, and the settling of a cut-off replacing rename), a headless adapter that serves both by path (`headless`) and the scenarios every adapter has to pass (`conformance`), and what the mount accepted but has not sent yet (`writes`: queued revisions, nodes removed here, echoes of our own changes). Errors are typed; the FUSE adapter maps them to errno |
+| [`pdfs-vfs`](../crates/pdfs-vfs) | The mounted-files service, with no kernel adapter: the tree (`tree`: nodes, stable inodes, per-mount roots), the reserved inodes (`ids`), the open files (`open`: write handles and their authored ranges, released writes waiting for upload, directory handles, `fallocate` rules), the open-file service (`files`: open, write, resize, fsync and close, behind the `FilesHost` port), the namespace service (`namespace`: create, mkdir, unlink, rmdir and rename behind the `NamespaceHost` port, and the settling of a cut-off replacing rename), the Drive trash (`trash`), a file's versions (`revisions`), sharing (`sharing`) and search (`search`), a headless adapter that serves both by path (`headless`) and the scenarios every adapter has to pass (`conformance`), and what the mount accepted but has not sent yet (`writes`: queued revisions, nodes removed here, echoes of our own changes). Errors are typed; the FUSE adapter maps them to errno |
 | [`pdfs-fuse`](../crates/pdfs-fuse) | The daemon: FUSE handlers (`filesystem`), finding nodes (`resolve`), folder listings and file sizes (`listing`, `sizes`), reads (`reads`), queueing and the drain (`enqueue`, `queue`, `drain`, `upload`), calls sent straight to Drive (`remote`), requests by path (`requests`), startup recovery (`recovery`), pins, search, trash, the shared tree (`shared`), the link state (`link`), remote events (`background`), the daemon's side of the sync engine (`sync`, which implements `SyncHost`), moves between locations (`relocate`), control handlers (`control`), push events (`events`), photos, sharing, devices, the supervisor, and the simulation tests (`sim/`) |
 | [`pdfs-daemon`](../crates/pdfs-daemon) | The daemon's composition root: waits for a session, opens the database and the content cache, resumes the session and mounts, then remounts or retries with a backoff and records each failure |
 | [`pdfs-cli`](../crates/pdfs-cli) | The `pdfs` binary. `pdfs daemon` runs `pdfs_daemon::run` in-process; every other command is a control-socket client |
@@ -718,7 +718,7 @@ local state per node as each batch lands.
 
 The daemon grew one feature at a time inside `pdfs-fuse`, which now holds the FUSE handlers, the
 drain, the sync engine, photos, thumbnails, takeout, devices, the control server, the supervisor
-and diagnostics. Everything shares one `Core` struct (`lib.rs`) with over seventy fields, so any
+and diagnostics. Everything shares one `Core` struct (`lib.rs`), with over seventy fields then and about 35 now, so any
 code can take any lock in any order, and a new feature can deadlock an old one (`docs/BUGS.md`
 B110, the cold size upgrade, the diagnostics threads stuck behind the database writer). Over
 forty threads are spawned ad hoc, each with its own stop and join rules. The only real seam is
@@ -789,7 +789,8 @@ State that several owners share sits behind a narrow interface of its own:
   code that changes it: it flips the flag, logs the outage and wakes whoever waits. Code reads it
   through `Core::is_online`.
 
-Some areas are services of their own rather than methods on `Core`. `sharing::Sharing` holds
+Some areas are services of their own rather than methods on `Core`. `sharing::Sharing`, in
+`pdfs-vfs`, holds
 only the handles it calls (the client, Drive, the content cache, the transfer list and a read of
 the tree), and every one of its methods takes a node already resolved to its uid. Like the sync
 engine's `Syncer`, it can be built and tested without the rest of the daemon.
@@ -802,13 +803,14 @@ to the activity log. `Core::photos` builds one on demand with the daemon as its
 host, as `Core::syncer` does for the sync engine. Trashing photos stays on `Core`, because it
 checks write authority against the tree and drops open readers.
 
-`trash::Trash` lists the Drive trash, refreshes that listing, and restores or deletes from it. Its
-`TrashHost` port has two methods, both of which reach every mount: re-enumerate the folders a
-restored node comes back into, and forget nodes the server no longer has. `Core::trash` builds it
-on demand.
+`trash::Trash` lists the Drive trash, refreshes that listing, and restores or deletes from it. It
+lives in `pdfs-vfs`, so a daemon without FUSE can offer it too. Its `TrashHost` port has three
+methods: re-enumerate the folders a restored node comes back into, forget nodes the server no
+longer has, and tell whoever shows the listing that it changed. `Core::trash` builds it on demand,
+and `standalone::DriveHost::trash` does the same without a daemon.
 
-`revisions::Revisions` lists, restores, deletes and saves a file's earlier revisions. Like
-`Sharing`, it only takes a node already resolved to its uid. Its `RevisionsHost` port checks that
+`revisions::Revisions`, also in `pdfs-vfs`, lists, restores, deletes and saves a file's earlier
+revisions. Like `Sharing`, it only takes a node already resolved to its uid. Its `RevisionsHost` port checks that
 the node may be written, drops what describes the old content (cached blocks and open readers)
 and fetches it again if it is kept offline, and adds an activity entry.
 
@@ -824,8 +826,9 @@ has no host. Turning the offered folders into synced folders stays on `Core`.
 `maintenance::Maintenance` runs `VACUUM` and the deep integrity check as jobs, one at a time, and
 keeps the last check's findings.
 
-`search::Search` answers searches over the node and home indexes. It holds the database, the
-content cache, the on-demand mounts and the home indexer's busy flag.
+`search::Search`, also in `pdfs-vfs`, answers searches over the node and home indexes. It holds
+the database, the content cache, a way to ask which on-demand folders are mounted and the home
+indexer's busy flag.
 
 `recovery::Recovery` rebuilds the queue after a restart: the pending map, the staging area and
 writes fsynced before the stop. Its `RecoveryHost` port queues a recovered write. Rebuilding the

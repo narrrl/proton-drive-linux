@@ -30,7 +30,8 @@ use proton_drive_rs::proton_sdk::error::{ProtonError, Result};
 use proton_drive_rs::proton_sdk::ids::{DriveEventId, LinkId, NodeUid, ShareId, VolumeId};
 use proton_drive_rs::{
     AvailableNameTarget, Device, DeviceType, DriveEvent, DriveEventScopeId, Node, NodeKind,
-    NodeMoveItem, ProtonDriveClient, RevisionReader, Thumbnail, ThumbnailType, TrashedNode,
+    NodeMoveItem, ProtonDriveClient, Revision, RevisionReader, Thumbnail, ThumbnailType,
+    TrashedNode,
 };
 
 pub use proton_drive_rs::{RevisionUpload, SealedUpload};
@@ -161,6 +162,16 @@ pub trait DriveApi: Send + Sync {
         revision_id: &str,
         writer: &mut (dyn Write + Send),
     ) -> Result<()>;
+
+    /// See [`ProtonDriveClient::enumerate_revisions`].
+    async fn enumerate_revisions(&self, file_uid: &NodeUid) -> Result<Vec<Revision>>;
+
+    /// See [`ProtonDriveClient::restore_revision`]: Drive applies it in the
+    /// background, after it has answered.
+    async fn restore_revision(&self, file_uid: &NodeUid, revision_id: &str) -> Result<()>;
+
+    /// See [`ProtonDriveClient::delete_revision`].
+    async fn delete_revision(&self, file_uid: &NodeUid, revision_id: &str) -> Result<()>;
 
     async fn rename_node(
         &self,
@@ -562,6 +573,18 @@ impl DriveApi for ProtonDriveClient {
     ) -> Result<()> {
         ProtonDriveClient::download_revision_to(self, file_uid, revision_id, &mut &mut *writer)
             .await
+    }
+
+    async fn enumerate_revisions(&self, file_uid: &NodeUid) -> Result<Vec<Revision>> {
+        ProtonDriveClient::enumerate_revisions(self, file_uid).await
+    }
+
+    async fn restore_revision(&self, file_uid: &NodeUid, revision_id: &str) -> Result<()> {
+        ProtonDriveClient::restore_revision(self, file_uid, revision_id).await
+    }
+
+    async fn delete_revision(&self, file_uid: &NodeUid, revision_id: &str) -> Result<()> {
+        ProtonDriveClient::delete_revision(self, file_uid, revision_id).await
     }
 
     async fn rename_node(

@@ -268,7 +268,7 @@ impl Core {
     }
 
     /// Full-text search node names against the local SQLite index, mapping each
-    /// DB hit to the wire [`SearchHit`] (resolving live pin state from the cache,
+    /// DB hit to the wire `SearchHit` (resolving live pin state from the cache,
     /// which the DB doesn't track). Pure local lookup — never hits the network.
     /// Every pin, with `cached` saying whether a pinned file's content is on
     /// disk, so a front-end listing pins can badge them without a round-trip

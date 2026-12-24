@@ -729,17 +729,6 @@ impl Core {
         Ok(())
     }
 
-    /// Parse wire uids (`volume~link`) into [`NodeUid`]s, rejecting the whole
-    /// batch if any is malformed — a partial trash mutation is worse than none.
-    pub(super) fn parse_uids(uids: &[String]) -> CoreResult<Vec<NodeUid>> {
-        if uids.is_empty() {
-            return Err(CoreError::invalid("no nodes given"));
-        }
-        uids.iter()
-            .map(|u| parse_uid(u).ok_or_else(|| CoreError::invalid(format!("invalid uid: {u}"))))
-            .collect()
-    }
-
     /// Forget every trace of nodes that no longer exist anywhere: their inode and
     /// DB row, and their cached content.
     pub(super) fn drop_local(&self, uids: &[NodeUid]) {
