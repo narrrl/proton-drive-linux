@@ -380,7 +380,7 @@ impl Core {
             let Some(mut node) = node else {
                 return Ok(());
             };
-            node.name = name.to_string();
+            pdfs_drive::rename_node_to(&mut node, name);
             node.parent_uid = Some(new_parent.clone());
             self.db.upsert_node(&node)
         });

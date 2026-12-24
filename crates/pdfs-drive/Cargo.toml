@@ -20,6 +20,7 @@ tracing.workspace = true
 pdfs-store = { workspace = true, optional = true }
 async-trait.workspace = true
 futures.workspace = true
+mime_guess.workspace = true
 parking_lot = { workspace = true, optional = true }
 sha1.workspace = true
 tokio = { workspace = true, optional = true }

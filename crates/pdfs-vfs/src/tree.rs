@@ -489,6 +489,18 @@ impl State {
         }
     }
 
+    /// The media type `uid` has once it is called `name`; `None` for a folder,
+    /// or for a node the tree does not have (`docs/BUGS.md` B353).
+    pub fn media_type_renamed(&self, uid: &NodeUid, name: &str) -> Option<String> {
+        let entry = self.by_uid.get(uid).and_then(|ino| self.entries.get(ino))?;
+        match &entry.node.kind {
+            NodeKind::File { media_type, .. } => {
+                Some(pdfs_drive::media_type_renamed(media_type, name))
+            }
+            NodeKind::Folder => None,
+        }
+    }
+
     pub fn access_by_uid(&self, uid: &NodeUid) -> Option<Access> {
         self.by_uid
             .get(uid)
@@ -1220,7 +1232,7 @@ impl State {
         let old_parent = entry.parent;
         entry.parent = new_parent;
         entry.access = access;
-        entry.node.name = name.to_string();
+        pdfs_drive::rename_node_to(&mut entry.node, name);
         entry.node.parent_uid = Some(new_parent_uid.clone());
         let node = entry.node.clone();
         if old_parent != new_parent {
