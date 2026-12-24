@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A new file deleted at once stays deleted.** Deleted in the moment after its upload, it could come
+  back in the folder, and the next delete or rename of a new file with its name then took the old one
+  (B355).
 - **A mirror folder no longer takes its own upload for another computer's edit.** When Drive answered
   the check after an upload with the version before, the next edit was kept as a conflict copy. New
   files are also no longer read once more in full on the pass after their upload (B354).
