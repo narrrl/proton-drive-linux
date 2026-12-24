@@ -352,7 +352,9 @@ impl DrainHost for DriveHost {
     fn idle_recovery(&self, _online: bool) {}
 
     fn rename_remote(&self, uid: &NodeUid, name: &str) -> Result<(), ProtonError> {
-        let renamed = self.block_on_bounded(self.0.drive.rename_node(uid, name, None));
+        let media_type = self.0.tree.lock().media_type_renamed(uid, name);
+        let rename = self.0.drive.rename_node(uid, name, media_type.as_deref());
+        let renamed = self.block_on_bounded(rename);
         self.forget_sdk_node(uid);
         renamed
     }
@@ -870,6 +872,31 @@ mod tests {
         assert_eq!(tree.get("d/g.txt").cloned(), file(b"one"));
         assert!(!tree.contains_key("d/f.txt"));
         assert!(!tree.contains_key("gone.txt"));
+    }
+
+    /// A rename sends the media type of the new name, in its folder or into
+    /// another.
+    #[test]
+    fn a_renamed_file_gets_the_media_type_of_its_new_name() {
+        let f = fixture("media-type", FakeDrive::new());
+        let folder = f.namespace.mkdir(f.root, "d").unwrap().ino;
+        f.write_new(f.root, "a.new", b"one");
+        let _workers = f.host.start_drain(2);
+        assert!(f.host.wait_drained(LANDS));
+        let is = |path: &str| f.drive.media_type(path);
+        assert_eq!(is("a.new").as_deref(), Some("application/octet-stream"));
+
+        let none = RenameFlags::default();
+        f.namespace
+            .rename(f.root, "a.new", f.root, "a.pdf", none)
+            .unwrap();
+        assert!(f.host.wait_drained(LANDS));
+        assert_eq!(is("a.pdf").as_deref(), Some("application/pdf"));
+        f.namespace
+            .rename(f.root, "a.pdf", folder, "b.mp4", none)
+            .unwrap();
+        assert!(f.host.wait_drained(LANDS));
+        assert_eq!(is("d/b.mp4").as_deref(), Some("video/mp4"));
     }
 
     /// A write into part of a file Drive already has uploads the whole file:

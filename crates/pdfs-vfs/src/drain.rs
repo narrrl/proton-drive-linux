@@ -502,6 +502,26 @@ impl std::fmt::Display for ReadBackPending {
 
 impl std::error::Error for ReadBackPending {}
 
+/// The error for a write whose file changed on Drive between its check and
+/// its upload ([`ChangedSinceCheck`]).
+pub fn changed_since_check() -> Box<dyn std::error::Error> {
+    Box::new(ChangedSinceCheck)
+}
+
+/// A write whose file got another revision, or was trashed, after the check
+/// that nothing changed: Drive made nothing of it, and the check is made again
+/// soon, as for a held name (`docs/BUGS.md` B352).
+#[derive(Debug)]
+pub struct ChangedSinceCheck;
+
+impl std::fmt::Display for ChangedSinceCheck {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the file changed on Drive just before the upload")
+    }
+}
+
+impl std::error::Error for ChangedSinceCheck {}
+
 /// The error for a write to a file an unlink is trashing on Drive
 /// ([`TrashPending`]).
 pub fn trash_pending() -> Box<dyn std::error::Error> {

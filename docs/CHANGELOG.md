@@ -17,6 +17,18 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   read again while the upload finished, and without a connection the file did not open (B119).
 - **A new file that is written slowly is uploaded once.** It was sent empty first and again with its
   contents, which took nearly twice the requests (B357).
+- **A new file can be kept offline, shared or moved as soon as it is uploaded.** For a moment after the
+  upload, such a request could fail with "file not found" (B356).
+- **A new file deleted at once stays deleted.** Deleted in the moment after its upload, it could come
+  back in the folder, and the next delete or rename of a new file with its name then took the old one
+  (B355).
+- **A mirror folder no longer takes its own upload for another computer's edit.** When Drive answered
+  the check after an upload with the version before, the next edit was kept as a conflict copy. New
+  files are also no longer read once more in full on the pass after their upload (B354).
+- **Files get the right type on Drive.** A renamed file kept the type of its old name, and only a few
+  extensions had one at all, so videos and office documents were uploaded as unknown data (B353).
+- **An edit saved on another device just before an upload is no longer replaced by it.** The edit made
+  here is kept as a conflict copy instead (B352).
 - **A file that is open keeps its contents when another file is renamed over it.** Right after the
   file was made, a program that still had it open could read it as empty or get an error (B351).
 - **A folder no longer reads as empty for a moment when Drive reports a change in it.** A program

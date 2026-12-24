@@ -1177,6 +1177,73 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_request_for_a_new_file_as_its_create_lands_finds_it() {
+        // The create had landed and the tree still had the placeholder. A
+        // request for the file by its path was sent to Drive with the
+        // placeholder's uid, and answered that there is no such file.
+        let drive = FakeDrive::new();
+        let dir = scratch("pin-as-create-lands");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+
+        let landing = daemon.client.hold_next_landing_of_any();
+        std::fs::write(daemon.mountpoint.join("f.txt"), b"0123456789").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || landing.reached()));
+        let pinned = std::thread::scope(|scope| {
+            let pin = scope.spawn(|| {
+                daemon.request(&Request::Pin {
+                    path: "f.txt".into(),
+                })
+            });
+            std::thread::sleep(Duration::from_millis(500));
+            drop(landing);
+            pin.join().unwrap()
+        });
+        assert!(matches!(pinned, Ok(Response::Ok { .. })), "{pinned:?}");
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+        let pins = daemon.request(&Request::ListPins);
+        assert!(
+            matches!(&pins, Ok(Response::Pins { pins }) if pins.len() == 1 && pins[0].cached),
+            "{pins:?}"
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_new_file_deleted_while_it_is_read_back_stays_deleted() {
+        // The create landed, and the file was deleted while the drain read the
+        // node back. The answer put the row of the deleted file back, and the
+        // folder's next listing showed it, next to a new file of its name.
+        let drive = FakeDrive::new();
+        let dir = scratch("delete-as-create-is-read-back");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = daemon.mountpoint.join("f.txt");
+
+        let landing = daemon.client.hold_next_landing_of_any();
+        std::fs::write(&path, b"0123456789").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || landing.reached()));
+        let uid = drive.lookup("f.txt").unwrap();
+        let read_back = daemon.client.hold_answer_to_next_read(&uid);
+        drop(landing);
+        assert!(wait_until(Duration::from_secs(30), || read_back.reached()));
+        std::fs::remove_file(&path).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || drive
+            .tree()
+            .is_empty()));
+        drop(read_back);
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+
+        assert!(!path.exists());
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let row = reopen(&dir).node_by_uid(&uid.to_string()).unwrap();
+        assert!(row.as_ref().is_none_or(|node| node.trashed), "{row:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_restart_does_not_bring_back_the_write_of_a_file_deleted_while_open() {
         // The bytes kept for the open handle outlived a restart, which queued
         // them again as a revision; the trash then landed and removed them, and
@@ -3120,15 +3187,18 @@ mod tests {
         assert!(mirror.admitted >= 3, "{mirror:?}");
         assert_eq!((mirror.running, mirror.waiting), (0, 0), "{mirror:?}");
 
-        // Drive does not list a node it has just made at once, so the read
-        // back after an upload has no revision id to record. The next pass
-        // reads those files in full, one key unlock each, and records it.
+        // Drive does not list a node it has just made at once. The upload
+        // knows the revision it sealed all the same, so the pass that lists
+        // the folder again has no file to read in full, one key unlock each.
         daemon
             .request(&Request::SyncNow { id: Some(folder) })
             .unwrap();
-        let filled = traced_pass(&daemon, folder, |t| counted(t, "revisions recorded") == 3)
-            .expect("the pass after the uploads is traced");
-        assert_eq!(counted(&filled, "nodes full"), 3, "{filled}");
+        let next = traced_pass(&daemon, folder, |t| {
+            calls(t, "upload") == 0 && counted(t, "remote folders") > 0
+        })
+        .expect("the pass after the uploads is traced");
+        assert_eq!(counted(&next, "nodes full"), 0, "{next}");
+        assert_eq!(counted(&next, "revisions recorded"), 0, "{next}");
 
         // Once nothing changes, a pass lists nothing on Drive: it starts from
         // the last walk, which Drive's event stream keeps up to date.
@@ -3410,6 +3480,52 @@ mod tests {
             drive.tree()
         );
         assert_eq!(std::fs::read(local.join("a.txt")).unwrap(), b"two");
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_mirror_edit_read_back_one_revision_behind_is_not_kept_as_a_conflict() {
+        // Drive answered the read after the upload with the revision before.
+        // The pass took that for another computer's edit and recorded nothing,
+        // and the next edit was then in conflict with this computer's own.
+        let drive = FakeDrive::new();
+        let dir = scratch("mirror-read-back-behind");
+        let (daemon, folder, client) = start_mirror(&drive, &dir, &[("a.txt", b"one")]);
+        let local = dir.join("local");
+        assert!(wait_until(Duration::from_secs(30), || drive
+            .lookup("mirrored/a.txt")
+            .is_some()));
+        assert!(wait_for_pass(&daemon, folder, 0));
+        // The echo of the first upload reads the file too.
+        std::thread::sleep(Duration::from_secs(2));
+
+        let a = drive.lookup("mirrored/a.txt").unwrap();
+        let revision = client.hold_next_revision(&a);
+        std::fs::write(local.join("a.txt"), b"edited once").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || revision.reached()));
+        client.answer_reads_one_revision_behind(&a, 1);
+        let read_back = client.hold_answer_to_next_read(&a);
+        drop(revision);
+        assert!(wait_until(Duration::from_secs(30), || read_back.reached()));
+        std::fs::write(local.join("a.txt"), b"edited a second time").unwrap();
+        drop(read_back);
+
+        assert!(wait_until(Duration::from_secs(60), || {
+            daemon
+                .request(&Request::SyncNow { id: Some(folder) })
+                .unwrap();
+            std::thread::sleep(Duration::from_millis(500));
+            on_drive(&drive, "mirrored/a.txt").is_some_and(|b| b == b"edited a second time")
+        }));
+        assert!(wait_for_pass(&daemon, folder, 0));
+        assert!(conflict_copies(&local, "a").is_empty());
+        assert!(
+            !drive.tree().keys().any(|k| k.contains("sync-conflict")),
+            "{:?}",
+            drive.tree()
+        );
         assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -3972,6 +4088,8 @@ mod tests {
         }));
         let uid = drive.lookup("c.bin").unwrap();
 
+        // The echo of the create reads the node too.
+        std::thread::sleep(Duration::from_secs(2));
         // The rename reads the node before it sends anything.
         let first = daemon.client.hold_next_read(&uid);
         std::fs::rename(mnt.join("c.bin"), mnt.join("e.md")).unwrap();
@@ -4020,15 +4138,21 @@ mod tests {
             daemon.pending().is_ok_and(|items| items.is_empty())
                 && drive.tree().get("f.txt").cloned() == file(b"first")
         }));
+        // The echo of the create reads the node too.
+        std::thread::sleep(Duration::from_secs(2));
         let uid = drive.lookup("f.txt").unwrap();
-        // The upload's conflict check reads the node first; the read after the
-        // upload is the read-back, which is held and then lost.
+        // The upload's conflict check reads the node first, and the upload reads
+        // it again for its keys; the read after the upload is the read-back,
+        // which is held and then lost.
         let check = daemon.client.hold_next_read(&uid);
         daemon.client.lose_read_back_of_next_revision();
         std::fs::write(&path, b"second").unwrap();
         assert!(wait_until(Duration::from_secs(30), || check.reached()));
-        let read_back = daemon.client.hold_next_read(&uid);
+        let keys = daemon.client.hold_next_read(&uid);
         drop(check);
+        assert!(wait_until(Duration::from_secs(30), || keys.reached()));
+        let read_back = daemon.client.hold_next_read(&uid);
+        drop(keys);
         assert!(wait_until(Duration::from_secs(30), || read_back.reached()));
         std::fs::write(&path, b"third").unwrap();
         // The upload's op went before its read-back, so a queued revision is
@@ -5788,7 +5912,13 @@ mod tests {
             listed_folder(&daemon, id).is_some_and(|f| f.state != "syncing")
         }));
         std::fs::write(mounted.join("mount.txt"), b"mount changed").unwrap();
-        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+        // On Drive, not only out of the queue: the close queues the write a
+        // moment after `write` returns, and an empty queue is seen before that.
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.tree().get("Work/mount.txt")
+                == Some(&Entry::File(Arc::new(b"mount changed".to_vec())))
+                && daemon.drained()
+        }));
         std::fs::write(local.join("mount.txt"), b"local changed").unwrap();
         daemon
             .request(&Request::SetSyncFolderPaused { id, paused: false })
@@ -6971,21 +7101,24 @@ mod tests {
                 done.store(true, Ordering::SeqCst);
             });
         };
+        // A listing dropped again on every attempt answers "try again", which a
+        // busy machine gets to now and then here. Only a wrong answer counts.
+        use std::io::ErrorKind::NotFound;
         let mut wrong = std::collections::BTreeMap::<&str, usize>::new();
         let time = Duration::from_secs(5);
         dropping(daemon.mountpoint.clone(), time, &mut || {
-            if std::fs::metadata(at("kept.txt")).is_err() {
+            if std::fs::metadata(at("kept.txt")).is_err_and(|e| e.kind() == NotFound) {
                 *wrong.entry("lookup").or_default() += 1;
             }
         });
         dropping(at("full"), time, &mut || {
-            if std::fs::read_dir(at("full")).map_or(0, Iterator::count) != 1 {
+            if std::fs::read_dir(at("full")).is_ok_and(|entries| entries.count() != 1) {
                 *wrong.entry("readdir").or_default() += 1;
             }
             let listed = daemon.request(&Request::ListDir {
                 path: at("full").to_string_lossy().into_owned(),
             });
-            if !matches!(&listed, Ok(Response::Entries { entries }) if entries.len() == 1) {
+            if matches!(&listed, Ok(Response::Entries { entries }) if entries.len() != 1) {
                 *wrong.entry("pdfs ls").or_default() += 1;
             }
         });
@@ -6998,6 +7131,92 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:?}");
         assert!(drive.tree().contains_key("full/inside.txt"));
 
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_renamed_file_gets_the_media_type_of_its_new_name() {
+        // A file saved under one name and renamed to another kept the media
+        // type of the first on Drive, where Proton's web and mobile apps go by
+        // it to open the file (B353).
+        let drive = FakeDrive::new();
+        let dir = scratch("rename-media-type");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        let is = |path: &str, media_type: &str| {
+            assert!(
+                wait_until(Duration::from_secs(30), || {
+                    daemon.drained() && drive.lookup(path).is_some()
+                }),
+                "{path}: {:?}",
+                drive.tree()
+            );
+            assert_eq!(
+                drive.media_type(path).as_deref(),
+                Some(media_type),
+                "{path}"
+            );
+        };
+        std::fs::create_dir(mnt.join("docs")).unwrap();
+        daemon.write_new(&mnt.join("report.new"), b"bytes").unwrap();
+        is("report.new", "application/octet-stream");
+
+        std::fs::rename(mnt.join("report.new"), mnt.join("report.pdf")).unwrap();
+        is("report.pdf", "application/pdf");
+        // An extension that says nothing keeps what is known.
+        std::fs::rename(mnt.join("report.pdf"), mnt.join("report.old")).unwrap();
+        is("report.old", "application/pdf");
+        // A move that renames is one request of its own.
+        std::fs::rename(mnt.join("report.old"), mnt.join("docs/clip.mp4")).unwrap();
+        is("docs/clip.mp4", "video/mp4");
+        std::fs::rename(mnt.join("docs/clip.mp4"), mnt.join("clip.mp4")).unwrap();
+        is("clip.mp4", "video/mp4");
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn an_upload_does_not_replace_a_revision_made_after_its_check() {
+        // A queued write reads the file on Drive to see that no other device
+        // changed it, and then went up as a revision of whatever was there by
+        // then. An edit saved in between was left only in the version history
+        // (B352).
+        let drive = FakeDrive::new();
+        drive.device().write("f.txt", b"one");
+        let dir = scratch("revision-after-check");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = daemon.mountpoint.join("f.txt");
+        assert_eq!(std::fs::read(&path).unwrap(), b"one");
+        let uid = drive.lookup("f.txt").unwrap();
+
+        let upload = daemon.client.hold_next_revision(&uid);
+        std::fs::write(&path, b"edited here").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || upload.reached()));
+        drive.device().write("f.txt", b"edited elsewhere");
+        drop(upload);
+
+        let copy = |tree: &std::collections::BTreeMap<String, Entry>| {
+            tree.iter().any(|(path, entry)| {
+                path.starts_with("f (sync-conflict ")
+                    && entry == &Entry::File(Arc::new(b"edited here".to_vec()))
+            })
+        };
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.drained() && copy(&drive.tree())
+            }),
+            "{:?}",
+            drive.tree()
+        );
+        assert_eq!(
+            drive.tree().get("f.txt"),
+            Some(&Entry::File(Arc::new(b"edited elsewhere".to_vec())))
+        );
+        assert_eq!(drive.tree().len(), 2, "{:?}", drive.tree());
         assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
         let _ = std::fs::remove_dir_all(&dir);
     }
