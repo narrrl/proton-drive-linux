@@ -3932,6 +3932,8 @@ mod tests {
             daemon.pending().is_ok_and(|items| items.is_empty())
                 && drive.tree().get("f.txt").cloned() == file(b"first")
         }));
+        // The echo of the create reads the node too.
+        std::thread::sleep(Duration::from_secs(2));
         let uid = drive.lookup("f.txt").unwrap();
         // The upload's conflict check reads the node first; the read after the
         // upload is the read-back, which is held and then lost.
