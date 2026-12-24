@@ -6253,6 +6253,9 @@ mod tests {
         assert!(folder.pending_mode.is_none());
         // Restore must not reclassify a My files root as a device backup,
         // which would make the device-only destructive operations available.
+        // Registered first: a computer without a backup is refused before its
+        // folders are compared.
+        daemon.request(&Request::RegisterDevice).unwrap();
         let restore_path = dir.join("forged-device-restore");
         daemon
             .request(&Request::RestoreSyncFolders {
