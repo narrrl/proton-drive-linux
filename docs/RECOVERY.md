@@ -79,7 +79,9 @@ computer whose name equals this machine's hostname.
 
 > [!NOTE]
 > Without adoption, the client only finds the old computer if this machine has the same
-> hostname. Otherwise it registers a new computer, and nothing points at the old backup.
+> hostname, and no other computer in the account has it. When it cannot tell, **Restore Folders…**
+> and `pdfs sync restore` ask which computer this is. `pdfs devices adopt --new` answers that it is
+> none of them. Adding a synced folder registers a new computer when none has this hostname.
 
 ### Step 3: Restore the folders
 
@@ -164,10 +166,12 @@ The old computer stays in your account, without those folders. Unlike
 
 This section is for the curious and for anyone debugging a restore.
 
-- **Which computer the machine is.** At start, the service uses `device_uid` from `config.json`
-  when it is set. When it is not, it looks for a Linux computer in the account whose name equals
-  the hostname, and registers a new one when there is none. An adopted UID that no longer exists
-  in the account is reported in the log instead of being replaced silently.
+- **Which computer the machine is.** The service uses `device_uid` from `config.json` when it is
+  set, then the computer it used last. Without either, it looks for a Linux computer in the account
+  whose name equals the hostname. Several with that name are not guessed between: the request fails
+  and lists them. When there is none, only adding a synced folder or moving another computer's backup
+  here registers a new one. An adopted UID that no longer exists in the account is reported as an
+  error instead of being replaced silently.
 - **What can be restored.** `pdfs sync restore` lists the folders directly under the computer's
   backup, except `.proton-drive-linux`. Folders already synced on this machine are skipped.
 - **Proposed paths.** Several computers may sync into one backup, each with its own profile. The

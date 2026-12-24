@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use parking_lot::Mutex;
 use pdfs_core::batch;
 use pdfs_core::control::{
-    ActivityKind, DeviceInfo, JobItem, MountKind, MountSpec, SyncFolderInfo, SyncPhase,
+    ActivityKind, DeviceInfo, ErrorKind, JobItem, MountKind, MountSpec, SyncFolderInfo, SyncPhase,
     SyncProgress,
 };
 use pdfs_core::mounts::MountMode;
@@ -22,7 +22,7 @@ use pdfs_core::{CoreError, CoreResult};
 use pdfs_store::db::{StoredDevice, StoredSyncFolder};
 use proton_drive_rs::proton_sdk::error::ProtonError;
 use proton_drive_rs::proton_sdk::ids::{DeviceUid, NodeUid};
-use proton_drive_rs::{DeviceType, Node};
+use proton_drive_rs::{Device, DeviceType, Node};
 use tracing::{info, warn};
 
 use super::sync::{self, base_name};
@@ -112,6 +112,47 @@ pub(crate) fn adopted_device_uid() -> Option<String> {
         .device_uid?;
     let uid = uid.trim().to_string();
     (!uid.is_empty()).then_some(uid)
+}
+
+/// What [`Devices::identify`] found.
+enum Identity {
+    /// This machine is that computer.
+    Registered(StoredDevice),
+    /// No computer has this hostname. `others` are the account's Linux
+    /// computers, one of which this machine may have been.
+    New { others: Vec<Device> },
+}
+
+fn stored(d: &Device, name: String) -> StoredDevice {
+    StoredDevice {
+        uid: d.uid.to_string(),
+        share_id: d.share_id.to_string(),
+        root_uid: d.root_folder_uid.to_string(),
+        name,
+        created: d.creation_time,
+    }
+}
+
+/// `why`, the computers this machine may be, and how to say which one it is.
+fn choose_device(why: &str, candidates: &[Device]) -> CoreError {
+    let mut message = format!("{why}. Which one is it?");
+    for d in candidates {
+        let name = d.name.as_deref().unwrap_or("(unnamed device)");
+        let synced = match d.last_sync_time {
+            Some(at) => match (now_secs() - at) / 86_400 {
+                ..=0 => "last sync today".to_string(),
+                1 => "last sync 1 day ago".to_string(),
+                days => format!("last sync {days} days ago"),
+            },
+            None => "never synced".to_string(),
+        };
+        message.push_str(&format!("\n  {name}  ({synced})  [{}]", d.uid));
+    }
+    message.push_str(
+        "\nRun `pdfs devices adopt UID` to continue that computer's backup, or \
+         `pdfs devices adopt --new` when it is none of them. Then try again.",
+    );
+    CoreError::new(ErrorKind::ChooseDevice, message)
 }
 
 /// The paths no sync root may overlap, with the mountpoint as the config says
@@ -311,9 +352,23 @@ impl Devices {
     /// restoring its folders here must not make this machine back up as it.
     /// Its folders are then attached with that device's share id, so they sync
     /// against the other computer's tree.
-    pub(crate) fn restore_source(&self, device: Option<&str>) -> CoreResult<StoredDevice> {
+    ///
+    /// Nothing is registered here. A machine that is no computer of the account
+    /// yet has nothing to restore of its own: that is the `None`, or the
+    /// question which computer it is when the account has others.
+    pub(crate) fn restore_source(&self, device: Option<&str>) -> CoreResult<Option<StoredDevice>> {
         let Some(uid) = device else {
-            return self.ensure_device();
+            return match self.identify()? {
+                Identity::Registered(device) => Ok(Some(device)),
+                Identity::New { others } if others.is_empty() => Ok(None),
+                Identity::New { others } => Err(choose_device(
+                    &format!(
+                        "this computer, {}, is not one of this account's computers",
+                        this_hostname()
+                    ),
+                    &others,
+                )),
+            };
         };
         let remote = self
             .rt
@@ -323,7 +378,7 @@ impl Devices {
             .into_iter()
             .find(|d| d.uid.to_string() == uid)
             .ok_or_else(|| CoreError::not_found(format!("no device {uid} in this account")))?;
-        Ok(StoredDevice {
+        Ok(Some(StoredDevice {
             uid: d.uid.to_string(),
             share_id: d.share_id.to_string(),
             root_uid: d.root_folder_uid.to_string(),
@@ -334,7 +389,7 @@ impl Devices {
                 .unwrap_or("(unnamed device)")
                 .to_string(),
             created: d.creation_time,
-        })
+        }))
     }
 
     /// Move every folder another device backs up into this machine's own
@@ -352,7 +407,9 @@ impl Devices {
     /// already synced here from the other device are touched: their uid
     /// survives the move but their share does not.
     pub(crate) fn migrate_device(&self, uid: &str) -> CoreResult<String> {
-        let source = self.restore_source(Some(uid))?;
+        let source = self
+            .restore_source(Some(uid))?
+            .ok_or_else(|| CoreError::not_found(format!("no device {uid} in this account")))?;
         let target = self.ensure_device()?;
         if source.uid == target.uid {
             return Err(CoreError::invalid(format!(
@@ -441,16 +498,64 @@ impl Devices {
         Ok(message)
     }
 
-    /// Auto-register (or recover) this machine as a Proton Drive Device, caching
-    /// it so restarts reuse the same device. Recovery matches an existing remote
-    /// Linux device by name before creating a new one, so a lost local record
-    /// doesn't orphan the device's root folder.
+    /// This machine's device, registered now when the account does not have it
+    /// yet. Only for what needs a device to write to: a question must not leave
+    /// an empty computer behind ([`identify`](Self::identify)).
+    pub(crate) fn ensure_device(&self) -> CoreResult<StoredDevice> {
+        match self.identify()? {
+            Identity::Registered(device) => Ok(device),
+            Identity::New { .. } => self.create_device(),
+        }
+    }
+
+    /// Fail when [`ensure_device`](Self::ensure_device) would not know which
+    /// computer this is, before work starts whose failure only the activity
+    /// log shows. Anything else that is wrong is left to that work, and Drive
+    /// is asked only by a machine that has no computer yet.
+    pub(crate) fn ask_which_computer(&self) -> CoreResult<()> {
+        if adopted_device_uid().is_some() || self.db.device_get().ok().flatten().is_some() {
+            return Ok(());
+        }
+        match self.identify() {
+            Err(e) if e.kind == ErrorKind::ChooseDevice => Err(e),
+            _ => Ok(()),
+        }
+    }
+
+    /// Register this machine as a new computer, whatever others the account
+    /// has: the user said that none of them is this one.
+    pub(crate) fn register_device(&self) -> CoreResult<String> {
+        // A pin would outrank the new device.
+        if adopted_device_uid().is_some() {
+            set_adopted_device_uid(None)?;
+        }
+        let device = self.create_device()?;
+        info!(uid = %device.uid, name = %device.name, "registered as a new device");
+        Ok(format!("registered this computer as {}", device.name))
+    }
+
+    fn create_device(&self) -> CoreResult<StoredDevice> {
+        let name = this_hostname();
+        let d = self
+            .rt
+            .block_on(self.drive.create_device(&name, DeviceType::Linux))
+            .map_err(|e| CoreError::from_api(&e, "create device"))?;
+        let device = stored(&d, name);
+        self.db
+            .device_set(&device)
+            .map_err(|e| CoreError::internal(format!("db: {e:?}")))?;
+        Ok(device)
+    }
+
+    /// Which of the account's computers this machine is, caching the answer so
+    /// restarts reuse the same device. Registers nothing.
     ///
     /// Resolution order: the *adopted* uid pinned in `config.json`, then the
-    /// cached DB row (validated remotely), then a hostname match, then create.
-    /// The pin exists because the hostname heuristic silently registers a second
-    /// device after a rename or reinstall, orphaning the first one's folders.
-    pub(crate) fn ensure_device(&self) -> CoreResult<StoredDevice> {
+    /// cached DB row (validated remotely), then a hostname match, so a lost
+    /// local record doesn't orphan the device's root folder. Several computers
+    /// with this hostname are no match: the first one may be the wrong one, and
+    /// two computers would then back up into one folder.
+    fn identify(&self) -> CoreResult<Identity> {
         let name = this_hostname();
         // Enumerate the remote devices once: used to validate the pin, validate
         // any cached record, and recover an existing device by name.
@@ -472,17 +577,11 @@ impl Devices {
                          run `pdfs devices adopt --clear` to return to hostname matching"
                     ))
                 })?;
-            let dev = StoredDevice {
-                uid: d.uid.to_string(),
-                share_id: d.share_id.to_string(),
-                root_uid: d.root_folder_uid.to_string(),
-                name: d.name.as_deref().ok().unwrap_or(&name).to_string(),
-                created: d.creation_time,
-            };
+            let dev = stored(d, d.name.as_deref().ok().unwrap_or(&name).to_string());
             self.db
                 .device_set(&dev)
                 .map_err(|e| CoreError::internal(format!("db: {e:?}")))?;
-            return Ok(dev);
+            return Ok(Identity::Registered(dev));
         }
 
         // A cached device is only trustworthy if it still exists remotely. A
@@ -495,41 +594,31 @@ impl Devices {
             .map_err(|e| CoreError::internal(format!("db: {e:?}")))?
         {
             if remote.iter().any(|d| d.uid.to_string() == dev.uid) {
-                return Ok(dev);
+                return Ok(Identity::Registered(dev));
             }
-            warn!(uid = %dev.uid, "cached device is gone remotely; re-registering");
+            warn!(uid = %dev.uid, "cached device is gone remotely");
         }
 
-        // Recover: an existing remote Linux device with the same name is ours.
-        let existing = remote.into_iter().find(|d| {
-            d.device_type == DeviceType::Linux && d.name.as_deref().ok() == Some(name.as_str())
-        });
-        let dev = match existing {
-            Some(d) => StoredDevice {
-                uid: d.uid.to_string(),
-                share_id: d.share_id.to_string(),
-                root_uid: d.root_folder_uid.to_string(),
-                name,
-                created: d.creation_time,
-            },
-            None => {
-                let d = self
-                    .rt
-                    .block_on(self.drive.create_device(&name, DeviceType::Linux))
-                    .map_err(|e| CoreError::from_api(&e, "create device"))?;
-                StoredDevice {
-                    uid: d.uid.to_string(),
-                    share_id: d.share_id.to_string(),
-                    root_uid: d.root_folder_uid.to_string(),
-                    name,
-                    created: d.creation_time,
-                }
-            }
+        // Recover: the one remote Linux device with this name is ours.
+        let mut linux = remote;
+        linux.retain(|d| d.device_type == DeviceType::Linux);
+        let (mut same_name, others): (Vec<_>, Vec<_>) = linux
+            .into_iter()
+            .partition(|d| d.name.as_deref().ok() == Some(name.as_str()));
+        if same_name.len() > 1 {
+            return Err(choose_device(
+                &format!("this account has several computers named {name}"),
+                &same_name,
+            ));
+        }
+        let Some(d) = same_name.pop() else {
+            return Ok(Identity::New { others });
         };
+        let dev = stored(&d, name);
         self.db
             .device_set(&dev)
             .map_err(|e| CoreError::internal(format!("db: {e:?}")))?;
-        Ok(dev)
+        Ok(Identity::Registered(dev))
     }
 
     /// An untrashed folder named `name` directly under the device root, if one

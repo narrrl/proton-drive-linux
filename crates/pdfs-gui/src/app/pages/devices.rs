@@ -1173,6 +1173,112 @@ pub(crate) fn prompt_adopt_device(ui: &Rc<Ui>, uid: &str, name: &str) {
     dialog.present(win.as_ref());
 }
 
+/// Ask which of the account's computers this one is, when the daemon will not
+/// guess ([`ErrorKind::ChooseDevice`]).
+pub(crate) fn prompt_choose_computer(ui: &Rc<Ui>) {
+    ui.busy_begin();
+    let rx = spawn_request(ui.dirs.control_socket(), Request::ListDevices);
+    let ui = ui.clone();
+    glib::spawn_future_local(async move {
+        let result = rx.recv().await;
+        ui.busy_end();
+        let failed = gettext("Couldn't list your computers");
+        match result {
+            Ok(Ok(Response::Devices { items })) => show_computer_choice(&ui, items),
+            Ok(Ok(Response::Error { message, .. })) => toast_error(&ui, &failed, &message),
+            _ => toast_error(
+                &ui,
+                &failed,
+                &gettext("The Proton Drive service didn't respond."),
+            ),
+        }
+    });
+}
+
+/// The computers this one could be, the likeliest first: those with its
+/// hostname, then the ones that backed up last.
+fn computers_to_choose(mut devices: Vec<DeviceInfo>, hostname: &str) -> Vec<DeviceInfo> {
+    devices.retain(|d| !d.this_device && d.device_type == "Linux");
+    devices.sort_by_key(|d| (d.name != hostname, std::cmp::Reverse(d.last_sync)));
+    devices
+}
+
+fn show_computer_choice(ui: &Rc<Ui>, devices: Vec<DeviceInfo>) {
+    let devices = computers_to_choose(devices, &glib::host_name());
+    let win = ui_window(ui);
+    let dialog = adw::AlertDialog::builder()
+        .heading(gettext("Which Computer Is This?"))
+        .body(gettext(
+            "Your account has backups of computers that this one could be. Continue one of them if you reinstalled or renamed this computer. A computer that is still in use elsewhere is not this one.",
+        ))
+        .build();
+    let group = adw::PreferencesGroup::new();
+    // Nothing is preselected: a wrong answer mixes up two backups, or leaves
+    // another empty computer in the account.
+    let leader = gtk4::CheckButton::new();
+    let row = |title: &str, subtitle: &str| {
+        let check = gtk4::CheckButton::builder()
+            .valign(gtk4::Align::Center)
+            .group(&leader)
+            .build();
+        let row = adw::ActionRow::builder()
+            .use_markup(false)
+            .title(title)
+            .subtitle(subtitle)
+            .activatable_widget(&check)
+            .build();
+        row.add_prefix(&check);
+        group.add(&row);
+        let dialog = dialog.downgrade();
+        check.connect_toggled(move |_| {
+            if let Some(dialog) = dialog.upgrade() {
+                dialog.set_response_enabled("choose", true);
+            }
+        });
+        check
+    };
+    let checks: Vec<(gtk4::CheckButton, DeviceInfo)> = devices
+        .into_iter()
+        .map(|dev| (row(&dev.name, &device_subtitle(&dev)), dev))
+        .collect();
+    row(
+        &gettext("None of These"),
+        &gettext("Set up as a new computer"),
+    );
+    dialog.set_extra_child(Some(&group));
+    dialog.add_response("cancel", &gettext("Cancel"));
+    dialog.add_response("choose", &gettext("Continue"));
+    dialog.set_response_appearance("choose", adw::ResponseAppearance::Suggested);
+    dialog.set_response_enabled("choose", false);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
+    let ui = ui.clone();
+    dialog.connect_response(None, move |_, resp| {
+        if resp != "choose" {
+            return;
+        }
+        let failed = gettext("Couldn't set up this computer");
+        match checks.iter().find(|(check, _)| check.is_active()) {
+            Some((_, dev)) => run_devices_mutation(
+                &ui,
+                Request::AdoptDevice {
+                    uid: Some(dev.uid.clone()),
+                },
+                // Translators: {name} is the name of the computer whose backup this one took over.
+                &gettext_f("Now backing up as “{name}”", &[("name", &dev.name)]),
+                &failed,
+            ),
+            None => run_devices_mutation(
+                &ui,
+                Request::RegisterDevice,
+                &gettext("This computer is set up. Try that again now."),
+                &failed,
+            ),
+        }
+    });
+    dialog.present(win.as_ref());
+}
+
 /// Ask before syncing into another computer's device alongside it, then offer
 /// its folders for syncing here.
 ///
@@ -1452,6 +1558,27 @@ mod tests {
         assert!(restore_picker_body(Some("laptop")).contains("“laptop”"));
         assert!(restore_picker_body(None).contains("this computer"));
         assert!(nothing_to_restore(Some("laptop")).contains("“laptop”"));
+    }
+
+    #[test]
+    fn a_computer_with_this_hostname_is_the_likeliest_choice() {
+        let named = |name: &str, last_sync, this_device| DeviceInfo {
+            name: name.into(),
+            this_device,
+            ..device("Linux", last_sync)
+        };
+        let devices = vec![
+            named("old", Some(5), false),
+            named("recent", Some(9), false),
+            named("here", None, false),
+            named("this one", Some(9), true),
+            device("Windows", Some(9)),
+        ];
+        let names: Vec<_> = computers_to_choose(devices, "here")
+            .into_iter()
+            .map(|d| d.name)
+            .collect();
+        assert_eq!(names, ["here", "recent", "old"]);
     }
 
     fn device(device_type: &str, last_sync: Option<i64>) -> DeviceInfo {
