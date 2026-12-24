@@ -3231,7 +3231,7 @@ mod tests {
         }
         let rename = function_source(namespace, "pub fn rename(");
         assert_before(rename, "self.authorize_replace(", "remove_replaced");
-        assert_before(rename, "remove_replaced", "self.host.queue_rename(");
+        assert_before(rename, "remove_replaced", ".queue_rename(");
         let authorize = function_source(namespace, "fn authorize_replace(");
         assert_before(authorize, "check_replaceable", "require_rename_access");
         assert_before(authorize, "require_rename_access", "ReplaceJournal::begin");
@@ -3292,10 +3292,15 @@ mod tests {
             "let open = self.is_open_anywhere(uid)",
             "self.discard_queued_ops(uid)",
         );
-        assert_before(replaced, "if open_now", "self.cache.evict(uid)");
+        assert!(replaced.contains("self.queue_trash(uid, name, open)"));
+        let queued = function_source(VFS_ENQUEUE_SOURCE, "pub fn queue_trash_authorized(");
+        assert_before(queued, "if !open_now", "self.cache.evict(uid)");
         // ...but its queued ops go at once, open or not: a revision drained
         // after the trash landed on the trashed node and kept its name taken.
-        assert_eq!(replaced.matches("self.withdraw_queued_ops(uid)").count(), 2);
+        // A queued create is withdrawn here, anything else as its trash is
+        // queued.
+        assert_eq!(replaced.matches("self.withdraw_queued_ops(uid)").count(), 1);
+        assert_before(queued, "replace_ops_with_trash", "if open_now");
     }
 
     #[test]
@@ -3612,12 +3617,13 @@ mod tests {
 
         let namespace = include_str!("../../pdfs-vfs/src/namespace.rs");
         let trash = function_source(namespace, "fn trash_child(");
-        assert_eq!(
-            trash
-                .matches("self.host.drop_queued(&uid, open_now)")
-                .count(),
-            2
+        assert_before(
+            trash,
+            "self.host.drop_queued(&uid, open_now)",
+            "self.host.queue_trash(&uid, name, open_now)",
         );
+        let queued = function_source(VFS_ENQUEUE_SOURCE, "pub fn queue_trash_authorized(");
+        assert_before(queued, "self.pending_blob(uid)", "release_dropped_below");
         let drop_queued = function_source(CORE_SOURCE, "fn drop_queued(");
         assert_before(
             drop_queued,
