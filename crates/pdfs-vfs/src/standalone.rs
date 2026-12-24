@@ -10,20 +10,20 @@
 //! they write lands on the fake Drive (`docs/WINDOWS.md`, gap 6).
 //!
 //! What a daemon adds is left out: the link is a flag the caller sets, there
-//! are no thumbnails, no activity log, no recovery after an unclean stop, and
-//! the access a node has is what the tree and the store record. The Windows
+//! are no thumbnails, no recovery after an unclean stop, and the access a node has is what the tree and the store record. The Windows
 //! daemon (step 8) brings its own host for those.
 
 use std::fs::File;
 use std::future::Future;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use pdfs_core::control::ActivityKind;
+use pdfs_core::control::{ActivityEntry, ActivityKind};
 use pdfs_core::lifecycle::ServiceBoard;
 use pdfs_core::lockrank::Ranked;
+use pdfs_core::timestamp::now_secs;
 use pdfs_core::transfers::TransferRegistry;
 use pdfs_core::{CoreError, CoreResult};
 use pdfs_drive::{DriveApi, is_network_error};
@@ -64,13 +64,17 @@ const CACHED_FILL_BUDGET: u64 = 64 * 1024 * 1024;
 /// does not list yet.
 const READ_BACK_DELAYS: [Duration; 2] = [Duration::from_millis(250), Duration::from_secs(1)];
 
-/// Whether Drive can be reached, as the caller says.
+/// Whether Drive can be reached, as the caller says, and the limits its reads
+/// count toward.
 #[derive(Clone)]
-struct Link(Arc<AtomicBool>);
+struct Link {
+    online: Arc<AtomicBool>,
+    transfers: Arc<TransferRegistry>,
+}
 
 impl ReadsHost for Link {
     fn is_online(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.online.load(Ordering::Acquire)
     }
 
     fn wait_online(&self, _budget: Duration) -> bool {
@@ -96,6 +100,21 @@ impl ReadsHost for Link {
     fn landed_uid(&self, _uid: &NodeUid) -> Option<NodeUid> {
         None
     }
+
+    fn transfers(&self) -> Option<&TransferRegistry> {
+        Some(&self.transfers)
+    }
+}
+
+/// How long an upload of `len` bytes may take while `sharing` uploads share a
+/// cap of `cap` bytes per second (0 for none). Under a low cap, a fixed rate
+/// would end every attempt at a large file before its last byte.
+fn upload_time(len: u64, cap: u64, sharing: u64) -> Duration {
+    let slowest = match cap {
+        0 => SLOWEST_UPLOAD,
+        cap => SLOWEST_UPLOAD.min((cap / sharing.max(1)).max(1)),
+    };
+    CALL_TIMEOUT + Duration::from_secs(len / slowest)
 }
 
 fn lost_link(error: &ProtonError, what: &str) -> bool {
@@ -136,6 +155,8 @@ struct Inner {
     reads: Reads<Link>,
     drain: DrainState,
     transfers: Arc<TransferRegistry>,
+    /// How many drain workers were started.
+    workers: AtomicUsize,
     link: Link,
     trash: TrashState,
     jobs: ServiceBoard,
@@ -165,7 +186,11 @@ impl DriveHost {
         writes: WriteState,
         root: NodeUid,
     ) -> Self {
-        let link = Link(Arc::new(AtomicBool::new(true)));
+        let transfers = TransferRegistry::new();
+        let link = Link {
+            online: Arc::new(AtomicBool::new(true)),
+            transfers: transfers.clone(),
+        };
         let read_state = ReadState::default();
         let reads = Reads::new(
             read_state.clone(),
@@ -185,7 +210,8 @@ impl DriveHost {
             read_state,
             reads,
             drain: DrainState::default(),
-            transfers: TransferRegistry::new(),
+            transfers,
+            workers: AtomicUsize::new(1),
             link,
             trash: TrashState::default(),
             jobs: ServiceBoard::default(),
@@ -207,6 +233,12 @@ impl DriveHost {
             state: &self.0.drain,
             transfers: &self.0.transfers,
         }
+    }
+
+    /// What is being uploaded and downloaded, and the bandwidth limits. Give it
+    /// to whatever else moves bytes, so the limits hold for all of it.
+    pub fn transfers(&self) -> &Arc<TransferRegistry> {
+        &self.0.transfers
     }
 
     /// Drive's trash, over this host.
@@ -234,7 +266,7 @@ impl DriveHost {
     /// Say whether Drive can be reached. Offline, the drain claims nothing and
     /// every change waits in the queue; back online, it goes on at once.
     pub fn set_online(&self, online: bool) {
-        self.0.link.0.store(online, Ordering::Release);
+        self.0.link.online.store(online, Ordering::Release);
         if online {
             self.drain().wake();
         }
@@ -244,7 +276,9 @@ impl DriveHost {
     /// returned handle is dropped, which lets each finish the op it has.
     pub fn start_drain(&self, workers: usize) -> DrainWorkers {
         self.0.stopping.store(false, Ordering::Release);
-        let threads = (0..workers.max(1))
+        let workers = workers.max(1);
+        self.0.workers.store(workers, Ordering::Relaxed);
+        let threads = (0..workers)
             .map(|n| {
                 let host = self.clone();
                 std::thread::Builder::new()
@@ -424,6 +458,16 @@ impl DrainHost for DriveHost {
     ) {
         let target = target.into();
         debug!(?kind, target, %detail, ok, "activity");
+        let entry = ActivityEntry {
+            time: now_secs(),
+            kind,
+            target,
+            detail: detail.to_string(),
+            ok,
+        };
+        if let Err(error) = self.0.db.activity_add(&entry) {
+            warn!(%error, "could not record activity");
+        }
     }
 
     fn access_changed(&self, _inos: &[u64]) {}
@@ -488,7 +532,8 @@ impl DrainHost for DriveHost {
     }
 
     fn upload_limit(&self, len: u64) -> Duration {
-        CALL_TIMEOUT + Duration::from_secs(len / SLOWEST_UPLOAD)
+        let workers = self.0.workers.load(Ordering::Relaxed) as u64;
+        upload_time(len, self.0.transfers.upload_cap(), workers)
     }
 
     fn fill_gaps(
@@ -882,6 +927,33 @@ mod tests {
 
     fn file(content: &[u8]) -> Option<Entry> {
         Some(Entry::File(Arc::new(content.to_vec())))
+    }
+
+    #[test]
+    fn an_upload_under_a_low_cap_gets_the_time_it_needs() {
+        let gib = 1 << 30;
+        assert_eq!(upload_time(0, 0, 4), CALL_TIMEOUT);
+        // A cap above the slowest rate changes nothing.
+        assert_eq!(upload_time(gib, 100 << 20, 4), upload_time(gib, 0, 4));
+        // Four uploads share 64 KiB/s: each may get as little as 16.
+        let shared = upload_time(gib, 64 << 10, 4);
+        assert_eq!(shared, CALL_TIMEOUT + Duration::from_secs(gib / (16 << 10)));
+        assert!(upload_time(gib, 1, 4) > shared);
+    }
+
+    #[test]
+    fn what_reaches_drive_is_in_the_activity_log() {
+        let f = fixture("activity", FakeDrive::new());
+        f.write_new(f.root, "a.txt", b"bytes");
+        let _drain = f.host.start_drain(1);
+        assert!(f.host.wait_drained(LANDS));
+        let items = f.db.activity_list(10).unwrap();
+        assert!(
+            items
+                .iter()
+                .any(|item| item.ok && item.kind == ActivityKind::Upload && item.target == "a.txt"),
+            "{items:?}"
+        );
     }
 
     /// A file made and written through the services is queued, and the drain

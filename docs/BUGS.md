@@ -99,6 +99,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B375](#b375--reading-files-from-the-mount-ignores-the-download-limit) | Reading files from the mount ignores the download limit |
 | [B374](#b374--an-album-still-shows-a-photo-just-taken-out-of-it) | An album still shows a photo just taken out of it |
 | [B368](#b368--a-new-file-can-stay-empty-when-the-database-is-busy-for-a-moment) | A new file can stay empty when the database is busy for a moment |
 | [B367](#b367--a-new-file-whose-size-was-not-read-back-shows-a-wrong-size-and-cannot-be-opened-offline) | A new file whose size was not read back shows a wrong size and cannot be opened offline |
@@ -468,6 +469,27 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B375 — Reading files from the mount ignores the download limit
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, reading the code while the limits were added to the Windows client.
+**Where:** `Reads::read_block` in `crates/pdfs-vfs/src/reads.rs`.
+
+**Repro:** `reads::service_tests::reads_of_an_open_file_keep_to_the_download_limit`.
+
+**Cause.** The limit is charged by registered transfers: whole-file downloads for files kept offline,
+synced folders, photos and shared files. A file opened in the mount is read block by block, and no block
+was ever counted. The user guide and the changelog of the limit both say such reads are included.
+
+**Fix.** Each downloaded block counts, and the next read that needs Drive waits until there is room again.
+It waits before its network timeout starts, so a low limit does not look like a lost connection. Nothing is
+read ahead while the limit is used up. One read waits at most 30 seconds, so reads of open files can go
+over a limit below about 140 KB/s.
+
+**Verified:** the test fails without the count, and without the wait. Without a limit nothing waits.
+
+---
 
 ### B374 — An album still shows a photo just taken out of it
 

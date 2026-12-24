@@ -13,6 +13,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **Reading files from the mount keeps to the download limit.** Only whole-file downloads did, so opening
+  or copying a file used the full speed of the connection (B375).
 - **An album no longer shows a photo that was just taken out of it.** The daemon's own change, reported
   back by the event feed, could stop the album from being read again. A new album could be missing from
   the list the same way (B374).
