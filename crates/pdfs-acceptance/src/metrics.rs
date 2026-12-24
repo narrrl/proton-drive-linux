@@ -213,8 +213,11 @@ pub fn compare_with_baseline(
     ratio: f64,
 ) -> Vec<String> {
     let mut lines = Vec::new();
-    for run in current {
-        let Some(old) = baseline.runs.iter().find(|r| r.key == run.key) else {
+    for (at, run) in current.iter().enumerate() {
+        // Several runs can share a key, one for each pair of locations things
+        // are moved between. They come in the same order every time.
+        let nth = current[..at].iter().filter(|r| r.key == run.key).count();
+        let Some(old) = baseline.runs.iter().filter(|r| r.key == run.key).nth(nth) else {
             continue;
         };
         for result in run.results.iter().filter(|r| r.status == Status::Pass) {
@@ -319,6 +322,18 @@ mod tests {
             metrics: BTreeMap::from([("cpu_ms".into(), json!(cpu))]),
         });
         run
+    }
+
+    #[test]
+    fn runs_that_share_a_key_are_compared_in_order() {
+        let runs = || vec![report_with(2.0, 0), report_with(20.0, 0)];
+        let baseline = Report {
+            suite: BTreeMap::new(),
+            runs: runs(),
+        };
+        assert!(compare_with_baseline(&baseline, &runs(), 1.5).is_empty());
+        let slower = [report_with(2.0, 0), report_with(40.0, 0)];
+        assert_eq!(compare_with_baseline(&baseline, &slower, 1.5).len(), 1);
     }
 
     #[test]

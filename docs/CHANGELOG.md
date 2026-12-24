@@ -58,6 +58,9 @@ Schema: 54.
 - **Photos on the map show their picture.** Markers of single photos often stayed empty (B371).
 - **Pictures in a folder get their thumbnails.** They kept a generic icon when the folder was read again
   before the thumbnails had arrived (B372).
+- **An album no longer shows a photo that was just taken out of it.** The daemon's own change, reported
+  back by the event feed, could stop the album from being read again. A new album could be missing from
+  the list the same way (B374).
 - **The History starts at its first heading.** It opened with "Today" scrolled out of sight (B373).
 - **A new file no longer stays empty when the local database is busy for a moment.** What was written to
   it was refused and kept only in the recovery folder (B368).
