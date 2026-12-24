@@ -521,6 +521,9 @@ mod tests {
         assert!(wait_until(Duration::from_secs(30), || drive
             .tree()
             .contains_key("a.txt")));
+        // Drive has the file before its answer arrives, and the call is counted
+        // with the answer.
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
 
         let Ok(Response::Diagnostics { diagnostics }) = daemon.request(&Request::Diagnostics)
         else {
@@ -5714,6 +5717,13 @@ mod tests {
         };
         daemon.request(&paused(true)).unwrap();
         std::fs::write(daemon.mountpoint.join("Docs/a.txt"), b"alpha").unwrap();
+        // The file gets its time when its bytes are queued, which can be well
+        // after the write returned.
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon
+                .pending()
+                .is_ok_and(|items| items.iter().any(|item| item.exportable))
+        }));
         std::thread::sleep(Duration::from_millis(1100));
         let landing = daemon.client.hold_next_landing_of_any();
         daemon.request(&paused(false)).unwrap();
