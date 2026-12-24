@@ -4148,6 +4148,99 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A daemon whose `f.txt`, holding `bytes`, landed on Drive with the link
+    /// going down before it was read back.
+    fn landed_unread(drive: &Arc<FakeDrive>, dir: &Path, bytes: &[u8]) -> Daemon {
+        let daemon = Daemon::start(dir, drive.client(1, Faults::lan())).unwrap();
+        daemon.client.set_online(false);
+        std::fs::write(daemon.mountpoint.join("f.txt"), bytes).unwrap();
+        std::thread::sleep(Duration::from_millis(1100));
+        daemon.client.drop_link_after_next_create();
+        daemon.client.set_online(true);
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.lookup("f.txt").is_some() && !daemon.client.is_online() && daemon.drained()
+        }));
+        daemon
+    }
+
+    /// List the mountpoint's folder again, once the daemon knows it is online.
+    fn list_again(daemon: &Daemon) {
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.online().is_ok_and(|online| online)
+        }));
+        let path = daemon.mountpoint.to_string_lossy().into_owned();
+        let scope = RefreshScope::Dir { path };
+        daemon.request(&Request::Refresh { scope }).unwrap();
+        let mut names = std::fs::read_dir(&daemon.mountpoint).unwrap().flatten();
+        assert!(names.any(|entry| entry.file_name() == "f.txt"));
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_created_file_listed_before_it_is_read_back_opens_for_writing_offline() {
+        // The create landed and the link went down before it was read back, so
+        // the file had no revision here. The next listing gave it one, without
+        // a size, and nothing said that it was the one just uploaded: the size
+        // was dropped. With the link down again the file showed its ciphertext
+        // size and could not be opened for writing (B367). Seen in
+        // `one-client-wifi` seed 7.
+        for (name, sent) in [("written", &b"first"[..]), ("touched", b"")] {
+            let drive = FakeDrive::new();
+            let dir = scratch(&format!("unread-listed-{name}"));
+            let daemon = landed_unread(&drive, &dir, sent);
+            let path = daemon.mountpoint.join("f.txt");
+
+            // The link goes down again before the file's size is read.
+            let size_read = daemon
+                .client
+                .hold_next_read(&drive.lookup("f.txt").unwrap());
+            daemon.client.set_online(true);
+            list_again(&daemon);
+            assert!(wait_until(Duration::from_secs(30), || size_read.reached()));
+            daemon.client.set_online(false);
+            drop(size_read);
+
+            let len = sent.len() as u64;
+            let size = std::fs::metadata(&path).unwrap().len();
+            let written = write_at(&path, len, b" and second").map_err(|e| e.to_string());
+            assert_eq!((size, written), (len, Ok(())), "{name}");
+            daemon.client.set_online(true);
+            let whole = Entry::File(Arc::new([sent, b" and second"].concat()));
+            assert!(
+                wait_until(Duration::from_secs(30), || {
+                    daemon.drained() && drive.tree().get("f.txt") == Some(&whole)
+                }),
+                "{name}: {:?}",
+                drive.tree()
+            );
+            assert_eq!(drive.tree().len(), 1, "{name}: {:?}", drive.tree());
+
+            assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_created_file_never_read_back_takes_another_devices_revision() {
+        // The size and bytes sent with a create are the file's only while Drive
+        // still has the revision the create sealed (B367).
+        let drive = FakeDrive::new();
+        let dir = scratch("unread-rewritten");
+        let daemon = landed_unread(&drive, &dir, b"first");
+        let path = daemon.mountpoint.join("f.txt");
+
+        drive.device().write("f.txt", b"written on another device");
+        daemon.client.set_online(true);
+        list_again(&daemon);
+        assert!(wait_until(Duration::from_secs(30), || {
+            std::fs::read(&path).is_ok_and(|read| read == b"written on another device")
+        }));
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_name_a_rename_on_the_wire_lands_under_waits_for_the_rename_behind_it() {

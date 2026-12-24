@@ -89,6 +89,8 @@ pub trait DriveApi: Send + Sync {
         contents: &[u8],
     ) -> Result<NodeUid>;
 
+    /// A new file, and the id Drive gave its revision: a read right after an
+    /// upload can miss the file.
     #[allow(clippy::too_many_arguments)]
     async fn upload_file_from_dyn(
         &self,
@@ -100,7 +102,7 @@ pub trait DriveApi: Send + Sync {
         thumbnails: Vec<Thumbnail>,
         last_modification_time: Option<i64>,
         aead: bool,
-    ) -> Result<NodeUid>;
+    ) -> Result<SealedUpload>;
 
     /// A new file `name`, in place of a draft of it an earlier attempt left,
     /// and the id of its first revision.
@@ -265,7 +267,7 @@ impl dyn DriveApi {
         thumbnails: Vec<Thumbnail>,
         last_modification_time: Option<i64>,
         aead: bool,
-    ) -> Result<NodeUid> {
+    ) -> Result<SealedUpload> {
         self.upload_file_from_dyn(
             parent_uid,
             name,
@@ -464,8 +466,8 @@ impl DriveApi for ProtonDriveClient {
         thumbnails: Vec<Thumbnail>,
         last_modification_time: Option<i64>,
         aead: bool,
-    ) -> Result<NodeUid> {
-        ProtonDriveClient::upload_file_from(
+    ) -> Result<SealedUpload> {
+        ProtonDriveClient::upload_file_sealed(
             self,
             parent_uid,
             name,

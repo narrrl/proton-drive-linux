@@ -87,7 +87,7 @@ async fn run_uploads(
                 )
                 .await
             {
-                Ok(uid) => Ok((t.parent_ino, uid, t.size)),
+                Ok(sealed) => Ok((t.parent_ino, sealed.node_uid, t.size)),
                 Err(e) => Err((t.name, format!("upload: {e}"))),
             }
         });
