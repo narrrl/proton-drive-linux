@@ -45,6 +45,8 @@ pub(crate) struct FileList {
     /// these visible, recycled surfaces instead of invalidating the whole model.
     tiles: Rc<RefCell<Vec<GridTile>>>,
     behavior: Rc<Cell<Option<FileListBehavior>>>,
+    /// Columns a narrow window has no room for beside the names.
+    wide_columns: Rc<RefCell<Vec<gtk4::ColumnViewColumn>>>,
 }
 
 impl FileList {
@@ -92,6 +94,19 @@ impl FileList {
             thumbnail_size: Rc::new(Cell::new(GRID_THUMB_DEFAULT)),
             tiles: Rc::new(RefCell::new(Vec::new())),
             behavior: Rc::new(Cell::new(None)),
+            wide_columns: Rc::default(),
+        }
+    }
+
+    /// Append a column that only shows while the window is wide.
+    pub(crate) fn append_wide_column(&self, column: &gtk4::ColumnViewColumn) {
+        self.column_view.append_column(column);
+        self.wide_columns.borrow_mut().push(column.clone());
+    }
+
+    pub(crate) fn set_narrow(&self, narrow: bool) {
+        for column in self.wide_columns.borrow().iter() {
+            column.set_visible(!narrow);
         }
     }
 

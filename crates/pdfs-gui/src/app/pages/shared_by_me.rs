@@ -140,11 +140,9 @@ pub(crate) fn wire_shared_by_me(ui: &Rc<Ui>, widgets: &SharedByMeWidgets) {
         },
     );
     let items = &ui.shared_by_me.items;
-    files
-        .column_view
-        .append_column(&text_column(&gettext("Location"), |e| {
-            location_label(&e.path)
-        }));
+    files.append_wide_column(&text_column(&gettext("Location"), |e| {
+        location_label(&e.path)
+    }));
     let people = items.clone();
     files
         .column_view

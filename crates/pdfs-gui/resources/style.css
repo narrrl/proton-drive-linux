@@ -122,6 +122,7 @@ scale.browser-status-meter trough { min-width: 140px; min-height: 6px; }
 .memory-cover { border-radius: 12px; background: alpha(currentColor, 0.06); }
 .memory-label { font-weight: 700; color: white; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); padding: 22px 10px 6px 10px; background: linear-gradient(to top, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0)); }
 /* The button handles hover and clicks. The FlowBox cell can be wider than it. */
+flowbox.photo-album-grid > flowboxchild { padding: 0; }
 flowbox.photo-album-grid > flowboxchild:hover,
 flowbox.photo-album-grid > flowboxchild:active { background: transparent; }
 .album-card { padding: 0; border-radius: 16px; transition: background 180ms ease; }
@@ -138,9 +139,9 @@ listview.drive-gallery-rows > row { padding: 0; }
 
 /* Activity: the feed sits on the window background as one card per row, under
  * day headings, like a boxed list with its rows set apart. */
-listview.activity-feed { background: none; color: inherit; padding: 0 12px 18px 12px; }
+listview.activity-feed { background: none; color: inherit; padding: 0 18px 18px 18px; }
 listview.activity-feed > row { padding: 0; margin-bottom: 6px; background: none; }
-listview.activity-feed > header { padding: 18px 6px 6px 6px; background: none; }
+listview.activity-feed > header { padding: 18px 0 6px 0; background: none; }
 listview.activity-feed list.boxed-list { border-radius: 12px; }
 
 /* Photos: how many timeline filters are on, as a small badge on the Filters button. */

@@ -16,8 +16,9 @@ Options:
   --out DIR        where the PNGs go (default: images/)
   --only LIST      capture only these, comma-separated (default: all of
                    login,files,photos,photos_map,computers,sync,conflicts,
-                   prompt_gtk,prompt_fzf). preferences_sync and
-                   preferences_apps and trash exist too, for pull requests only
+                   prompt_gtk,prompt_fzf). For pull requests there are also
+                   albums,shared,shared_by_me,sync_status,import,trash and
+                   preferences_general,_sync,_apps and _storage
   --website DIR    afterwards, copy them into the website checkout at DIR
                    with its scripts/sync-screenshots.sh
   --settle SECS    how long a page gets to load before its capture (default 3)
@@ -39,7 +40,8 @@ EOF
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 all=login,files,photos,photos_map,computers,sync,conflicts,prompt_gtk,prompt_fzf
 # Not in the README, so not taken by default.
-extra=preferences_sync,preferences_apps,trash
+extra=albums,shared,shared_by_me,sync_status,import,trash
+extra+=,preferences_general,preferences_sync,preferences_apps,preferences_storage
 
 # The capture itself, run by cage inside the throwaway session (see below).
 if [[ "${1:-}" == --capture ]]; then
@@ -83,8 +85,11 @@ if [[ "${1:-}" == --capture ]]; then
     app=$!
     sleep "$SETTLE"
     for shot in files:browser photos:gallery photos_map:places-map computers:devices \
-        sync:sync-folders conflicts:activity \
-        preferences_sync:preferences-sync preferences_apps:preferences-apps trash:trash; do
+        sync_status:locations sync:sync-folders conflicts:activity \
+        albums:albums shared:shared shared_by_me:sharedbyme \
+        import:takeout trash:trash preferences_general:preferences-general \
+        preferences_sync:preferences-sync preferences_apps:preferences-apps \
+        preferences_storage:preferences-storage; do
         name=${shot%%:*}
         wants "$name" || continue
         "$BIN/pdfs-app" --page "${shot#*:}"

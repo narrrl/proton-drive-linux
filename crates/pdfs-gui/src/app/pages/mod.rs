@@ -13,6 +13,7 @@ pub(crate) mod photos;
 pub(crate) mod places;
 pub(crate) mod preferences_apps;
 pub(crate) mod preferences_sync;
+pub(crate) mod recent;
 pub(crate) mod shared;
 pub(crate) mod shared_by_me;
 pub(crate) mod status;

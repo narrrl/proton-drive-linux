@@ -13,10 +13,10 @@ pub(crate) struct ActivityState {
     /// changed, so the page polling every couple of seconds keeps the user's
     /// scroll position.
     pub(crate) model: gio::ListStore,
-    /// The list, or the "No matching activity" status when the filter leaves
-    /// nothing.
     /// How far the feed is scrolled.
     pub(crate) scroll: gtk4::Adjustment,
+    /// The list, or the "No matching activity" status when the filter leaves
+    /// nothing.
     pub(crate) feed: gtk4::Stack,
     pub(crate) inflight: Cell<bool>,
     /// Shows the loading state if a full load is slow; the rows stay up
@@ -131,9 +131,9 @@ pub(crate) fn build_activity_page() -> (gtk4::Widget, ActivityWidgets) {
     top.append(&options);
     top.set_margin_top(12);
     top.set_margin_bottom(6);
-    top.set_margin_start(12);
-    top.set_margin_end(12);
     let bar_clamp = column(&top);
+    bar_clamp.set_margin_start(COLUMN_MARGIN);
+    bar_clamp.set_margin_end(COLUMN_MARGIN);
 
     // Rows are sectioned by the key each item carries: the conflicts first,
     // then one section per day. The items already arrive in that order, and
@@ -882,7 +882,7 @@ pub(crate) fn paint_activity(ui: &Rc<Ui>) {
 }
 
 /// A time label for the end of a row, with the whole moment in its tooltip.
-fn time_label(when: &str, time: i64) -> gtk4::Label {
+pub(super) fn time_label(when: &str, time: i64) -> gtk4::Label {
     let label = gtk4::Label::new(Some(when));
     label.add_css_class("dim-label");
     label.add_css_class("numeric");
@@ -903,7 +903,7 @@ fn boxed(row: &impl IsA<gtk4::Widget>) -> gtk4::ListBox {
 }
 
 /// One logged row of the feed, with the fields of [`FeedItem::Logged`].
-fn feed_row(
+pub(super) fn feed_row(
     ui: &Rc<Ui>,
     a: &ActivityEntry,
     count: usize,
@@ -966,8 +966,8 @@ fn feed_row(
     widget
 }
 
-/// A burst row: one line for the whole run, expanding to one row per item.
-fn burst_row(kind: ActivityKind, entries: &[ActivityEntry], when: &str) -> adw::ExpanderRow {
+/// What a burst did, and the names of the items it did it to.
+pub(super) fn burst_title(kind: ActivityKind, entries: &[ActivityEntry]) -> (String, String) {
     let n = entries.len() as u64;
     let title = match kind {
         ActivityKind::Upload => ngettext_f("Uploaded {n} item", "Uploaded {n} items", n, &[]),
@@ -993,9 +993,15 @@ fn burst_row(kind: ActivityKind, entries: &[ActivityEntry], when: &str) -> adw::
         _ => ngettext_f("{n} change", "{n} changes", n, &[]),
     };
     let names: Vec<&str> = entries.iter().map(|e| file_name(&e.target)).collect();
+    (title, names.join(", "))
+}
+
+/// A burst row: one line for the whole run, expanding to one row per item.
+fn burst_row(kind: ActivityKind, entries: &[ActivityEntry], when: &str) -> adw::ExpanderRow {
+    let (title, names) = burst_title(kind, entries);
     let row = adw::ExpanderRow::builder()
         .title(title)
-        .subtitle(names.join(", "))
+        .subtitle(names)
         .use_markup(false)
         .title_lines(1)
         .subtitle_lines(1)
