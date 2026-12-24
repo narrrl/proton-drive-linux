@@ -502,6 +502,26 @@ impl std::fmt::Display for ReadBackPending {
 
 impl std::error::Error for ReadBackPending {}
 
+/// The error for a write whose file changed on Drive between its check and
+/// its upload ([`ChangedSinceCheck`]).
+pub fn changed_since_check() -> Box<dyn std::error::Error> {
+    Box::new(ChangedSinceCheck)
+}
+
+/// A write whose file got another revision, or was trashed, after the check
+/// that nothing changed: Drive made nothing of it, and the check is made again
+/// soon, as for a held name (`docs/BUGS.md` B352).
+#[derive(Debug)]
+pub struct ChangedSinceCheck;
+
+impl std::fmt::Display for ChangedSinceCheck {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the file changed on Drive just before the upload")
+    }
+}
+
+impl std::error::Error for ChangedSinceCheck {}
+
 /// The error for a write to a file an unlink is trashing on Drive
 /// ([`TrashPending`]).
 pub fn trash_pending() -> Box<dyn std::error::Error> {
@@ -678,6 +698,15 @@ pub fn sent_sha1(sent: &mut File) -> Result<String, Box<dyn std::error::Error>> 
     sent.seek(SeekFrom::Start(0))?;
     Ok(pdfs_drive::digest::sha1_of(sent)?)
 }
+
+/// How long the create of a new file waits for the file to be closed.
+///
+/// The bytes ride on the create, and closing the file makes it due at once. A
+/// worker that was busy used to take it as soon as it was queued, so a file
+/// written slowly was sent empty first and again with its bytes: two uploads
+/// for one (`docs/BUGS.md` B357). A file open for longer is still made on
+/// Drive before it is closed.
+pub const CREATE_OPEN_GRACE: Duration = Duration::from_secs(5);
 
 /// Retry backoff for a queued op, doubling per attempt between these. The
 /// floor is short because the common failure is a brief network blip; the

@@ -380,7 +380,7 @@ impl Core {
             let Some(mut node) = node else {
                 return Ok(());
             };
-            node.name = name.to_string();
+            pdfs_drive::rename_node_to(&mut node, name);
             node.parent_uid = Some(new_parent.clone());
             self.db.upsert_node(&node)
         });
@@ -692,10 +692,11 @@ impl Core {
         // space that had it, not only the mount the rename came through.
         // Open under the stand-in counts too, as for `queue_trash`.
         let open_now = open || self.is_open_anywhere(uid);
+        // Marked first: whoever finds the entry gone looks for the mark.
+        self.writes.hide(uid);
         self.for_each_state(|st| {
             st.forget_or_unlink(uid);
         });
-        self.writes.hide(uid);
         if open_now {
             if let Err(error) = self.withdraw_queued_ops(uid) {
                 error!(%uid, "remote replacement landed but queued-op cleanup failed");

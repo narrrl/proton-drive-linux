@@ -101,6 +101,11 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B356](#b356--a-request-for-a-new-file-fails-as-its-create-lands) | A request for a new file fails as its create lands |
+| [B355](#b355--a-new-file-deleted-as-its-create-lands-comes-back) | A new file deleted as its create lands comes back |
+| [B354](#b354--a-mirror-pass-takes-its-own-upload-for-another-computers-edit) | A mirror pass takes its own upload for another computer's edit |
+| [B353](#b353--a-renamed-file-keeps-the-media-type-of-its-old-name-on-drive) | A renamed file keeps the media type of its old name on Drive |
+| [B352](#b352--an-edit-saved-on-another-device-just-before-an-upload-is-replaced-by-it) | An edit saved on another device just before an upload is replaced by it |
 | [B351](#b351--an-open-file-reads-as-damaged-when-it-is-replaced-just-as-its-create-lands) | An open file reads as damaged when it is replaced just as its create lands |
 | [B350](#b350--a-folder-can-read-as-empty-for-a-moment-and-a-rename-can-replace-it-with-its-files) | A folder can read as empty for a moment, and a rename can replace it with its files |
 | [B349](#b349--a-deleted-file-stays-on-drive-when-the-request-to-trash-it-is-lost) | A deleted file stays on Drive when the request to trash it is lost |
@@ -296,7 +301,6 @@ a live account since.
 | [B122](#b122--a-rename-across-folders-fails-with-eio-when-the-source-folder-holds-the-new-name) | A rename across folders fails with `EIO` when the source folder holds the new name |
 | [B121](#b121--a-move-right-after-a-rename-fails-with-eio-and-a-rename-across-folders-takes-seconds) | A move right after a rename fails with `EIO`, and a rename across folders takes seconds |
 | [B120](#b120--a-file-queued-in-a-folder-that-has-just-landed-is-put-off-by-five-seconds) | A file queued in a folder that has just landed is put off by five seconds |
-| [B119](#b119--reading-a-file-just-written-through-the-mount-needs-the-network) | Reading a file just written through the mount needs the network |
 | [B118](#b118--creating-a-file-or-folder-through-the-mount-can-fail-with-enoent-although-it-was-made) | Creating a file or folder through the mount can fail with `ENOENT` although it was made |
 | [B112](#b112--folders-shared-by-the-same-person-disappear-from-shared-with-me) | Folders shared by the same person disappear from Shared with me |
 | [B111](#b111--renaming-a-file-back-right-after-renaming-it-fails-with-eio) | Renaming a file back right after renaming it fails with EIO |
@@ -360,6 +364,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B357](#b357--a-new-file-that-is-written-slowly-is-uploaded-twice) | A new file that is written slowly is uploaded twice |
 | [B328](#b328--a-file-in-a-freshly-listed-large-folder-read-back-with-zeros-after-its-end) | A file in a freshly listed large folder read back with zeros after its end |
 | [B327](#b327--listing-a-shared-folder-after-its-owner-renamed-something-in-it-panicked) | Listing a shared folder after its owner renamed something in it panicked |
 | [B309](#b309--a-file-renamed-while-its-create-was-read-back-went-back-to-its-old-name) | A file renamed while its create was read back went back to its old name |
@@ -393,6 +398,7 @@ a live account since.
 | [B127](#b127--a-file-created-offline-lands-twice-when-the-answer-to-its-upload-is-lost) | A file created offline lands twice when the answer to its upload is lost |
 | [B126](#b126--a-file-created-offline-under-a-name-an-offline-rename-freed-lands-as-a-conflict-copy) | A file created offline under a name an offline rename freed lands as a conflict copy |
 | [B125](#b125--a-folder-made-offline-fails-with-eio-once-its-listing-is-invalidated) | A folder made offline fails with `EIO` once its listing is invalidated |
+| [B119](#b119--reading-a-file-just-written-through-the-mount-needs-the-network) | Reading a file just written through the mount needs the network |
 | [B117](#b117--an-upload-queued-for-a-file-pdfs-move-moved-is-listed-by-its-raw-id-and-put-off-once) | An upload queued for a file `pdfs move` moved is listed by its raw id and put off once |
 | [B116](#b116--trashing-a-folder-keeps-the-queued-creates-in-its-subfolders) | Trashing a folder keeps the queued creates in its subfolders |
 | [B115](#b115--pdfs-ls-shows-a-files-encrypted-size) | `pdfs ls` shows a file's encrypted size |
@@ -455,6 +461,161 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B357 — A new file that is written slowly is uploaded twice
+
+**Status:** Fixed
+**Found:** 2026-12-24, by the acceptance case "perf: 50 small files" on 4.4.4: 346 and 319 calls to
+Drive against a budget of 240. 4.4.3 does it too.
+**Where:** `Drain::queue_local_node_authorized` in `crates/pdfs-vfs/src/drain/enqueue.rs`.
+
+**Repro:** `sim::daemon::tests::a_new_file_still_being_written_is_sent_once`.
+
+**Cause.** The bytes of a new file ride on its create, which is why queueing the create does not wake
+the drain. It was due at once all the same. A worker that was busy with other files took it as soon as
+it was free, while the program still wrote the file. Drive got the file empty, and then its bytes as a
+second revision. Nothing was lost, but each such file took nearly twice the requests, and Drive kept
+an empty first version of it. With slow local writes this happened to 46 of 50 files.
+
+**Fix.** The create of a new file is due five seconds after it is queued (`CREATE_OPEN_GRACE`). Closing
+the file makes it due at once, with bytes (`Db::attach_blob_to_create`) or without
+(`Db::create_due_now`). A file that stays open for longer is still made on Drive before it is closed.
+
+**Verified:** the simulation test keeps a file open while a worker is busy. Without the grace Drive has
+the empty file; with it, the file is made once, with its bytes. On 2026-12-24 the acceptance case passed
+in all five places it ran in, in a full run on two accounts.
+---
+
+### B356 — A request for a new file fails as its create lands
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, `pinning_a_file_in_an_on_demand_folder_keeps_that_folders_copy` failed once in
+a run of the simulation suite.
+**Where:** `Core::resolve` in `crates/pdfs-fuse/src/resolve.rs`.
+
+**Repro:** `sim::daemon::tests::a_request_for_a_new_file_as_its_create_lands_finds_it`.
+
+**Cause.** When a create lands, the database has the uid Drive gave the file a moment before the tree
+does, and the create is out of the queue by then. A request by path took the stand-in uid from the
+tree and sent it to Drive, which knows no such file. Pinning the file failed with "file not found".
+Every request by path goes through `Core::resolve`: rename, move, share and revisions too.
+
+**Fix.** A path that resolves to a stand-in whose row already has the real uid waits for the tree to
+have it, as a trash does (`LandingCreates::wait_for`), and is resolved again.
+
+**Verified:** without the fix the simulation test fails in 3 of 3 runs, with it 5 of 5 pass. It pins
+the file; the other requests have no test of their own.
+---
+
+### B355 — A new file deleted as its create lands comes back
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, simulation `one_client_on_a_slow_link` (profile `one-client-wifi`, seed 3).
+**Where:** `Drain::adopt_real_uid` in `crates/pdfs-vfs/src/drain/create.rs`.
+
+**Repro:** `sim::daemon::tests::a_new_file_deleted_while_it_is_read_back_stays_deleted`.
+
+**Cause.** After a create lands, the drain reads the node back and writes its row. A file deleted
+while Drive answered was no longer in the tree, and its row was written all the same, under the name
+the create was sent with. The next listing of the folder from the database showed the deleted file.
+
+In the simulation a new `y/c.bin` got the same name as such a file. The delete of `y/c.bin` and the
+rename of the next one both took the old node. The deleted file stayed on Drive, and the rename was
+refused for good: "is in Proton Drive Trash. Restore it before retrying this move."
+
+**Fix.** The row is not written for a node this mount has deleted (`WriteState::hidden`). A rename
+that replaces a file now marks it before it takes it out of the tree, as a delete does.
+
+**Verified:** without the fix the simulation test fails in 3 of 3 runs, with it 5 of 5 pass. That
+the seed 3 run hit this is read from its log and its database: the row of the trashed node had the
+name of its create. The run fails too rarely to show it gone.
+---
+
+### B354 — A mirror pass takes its own upload for another computer's edit
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, reading which results of the SDK's uploads the client drops.
+**Where:** `landed_as_sent` in `crates/pdfs-sync/src/mirror/apply.rs`.
+
+**Repro:** `sim::daemon::tests::a_mirror_edit_read_back_one_revision_behind_is_not_kept_as_a_conflict`.
+
+**Cause.** The read after an upload tells whether another computer changed the file right after it
+(B250). It compared digests, and the id of the revision the upload sealed was dropped:
+
+- Drive can answer with the revision before for a moment (B334, B340). That was taken for another
+  computer's edit, and nothing was recorded. A file edited again before the next pass was then in
+  conflict with this computer's own upload.
+- Another computer's revision without a digest was recorded as synced, and would not arrive.
+- Drive does not list a new file at once. Its row then had no revision id, and the next pass read
+  every new file in full to get one, one key unlock each.
+
+**Fix.** The upload of a new file returns the sealed revision too, and the read-back compares ids.
+The revision that was replaced, or no answer, means that Drive is behind: what was sent is recorded,
+with the sealed id. A third revision with other bytes, or without a digest, is another computer's.
+An edit whose row has no revision id is uploaded over the revision its check just read.
+
+**Verified:** without the fix the simulation test fails in 3 of 3 runs, with it 4 of 4 pass. In
+`a_mirror_pass_reports_where_its_time_went` the pass after three new files read three nodes in full,
+and now reads none. The case without a digest, and the row without an id, have no test of their own.
+---
+
+### B353 — A renamed file keeps the media type of its old name on Drive
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, reading which options of the SDK's rename the client uses.
+**Where:** `Core::rename_remote` and `Core::move_rename_remote` in `crates/pdfs-fuse/src/remote.rs`,
+`DriveHost::rename_remote` in `crates/pdfs-vfs/src/standalone.rs`, `media_type_for` in
+`crates/pdfs-drive/src/lib.rs`.
+
+**Repro:** `sim::daemon::tests::a_renamed_file_gets_the_media_type_of_its_new_name`.
+
+**Cause.** Drive keeps a media type beside the name, and the client never sent one with a rename. A
+file saved as `report.new` and renamed to `report.pdf` stayed `application/octet-stream`. The SDK
+also asks for the current type with every rename of a file, and sends `null` without one.
+
+`media_type_for` knew twelve extensions. Videos, office documents, archives and most images were
+uploaded as `application/octet-stream` too.
+
+**Fix.** A rename, and a move that renames, sends the type of the new extension. An extension that
+says nothing keeps the type the file has, and a Proton Docs document keeps its own. The tree changes
+the type with the name, so the next rename starts from the right one. Types come from `mime_guess`,
+which reqwest already brings in. `.ts` stays without a type: the table has it as video, and it is
+mostly TypeScript.
+
+**Not covered:** files already on Drive keep their type until they are renamed.
+
+**Verified:** without the fix the simulation test fails in 2 of 2 runs, on the first rename. How
+Drive itself takes the `null` was not checked.
+---
+
+### B352 — An edit saved on another device just before an upload is replaced by it
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-23, repeating the simulation
+`attached_my_files_views_preserve_concurrent_edits`: in 1 of 145 runs a mirror folder and My files
+sent an edit of the same file within milliseconds. One replaced the other, and no conflict copy was
+made.
+**Where:** `Drain::drain_revision` in `crates/pdfs-vfs/src/drain/revision.rs`.
+
+**Repro:** `sim::daemon::tests::an_upload_does_not_replace_a_revision_made_after_its_check`.
+
+**Cause.** A queued write first reads the file on Drive, to see that nothing changed since the
+revision it is based on. The upload that followed was a revision of whatever Drive had by then.
+Between the two, gaps are filled from Drive and a thumbnail is rendered. An edit another device, or
+a mirror of the same folder, saved in that time was replaced, and stayed only in the version history.
+B249 was the same fault in mirror folders.
+
+**Fix.** The upload goes only over the revision the check saw (`upload_new_revision_over`), which
+costs no request. When the file has changed, nothing is sent. The write is tried again soon, and the
+check then keeps it as a conflict copy. The simulated Drive now refuses a revision over one that is
+no longer the file's, also when it changed after the upload's own read.
+
+**Not covered:** a write with no recorded base is sent as before.
+
+**Verified:** without the fix the simulation test fails in 3 of 3 runs, with the other device's edit
+gone from the file; with it, it passes in 4 of 4.
+
+---
 
 ### B351 — An open file reads as damaged when it is replaced just as its create lands
 
@@ -7124,8 +7285,7 @@ offline catches this race, and B117, if either comes back.
 
 ### B119 — Reading a file just written through the mount needs the network
 
-**Status:** Fixed (unverified since the second fix below; "regression B119" passed on one account
-run of 2026-10-03 and failed on the next).
+**Status:** Fixed.
 **Found:** 2026-10-02, by the account run on flaky Wi-Fi, which crashed at its very end. The
 run's last step reads back a file it wrote to compare digests. The Wi-Fi had dropped, the read
 waited for `open_revision` for 120 seconds and then failed with `EIO`, and the suite stopped with
@@ -7161,10 +7321,29 @@ queue before the count, so it always sees the upload in one of them. The op stil
 op restored after a crash would re-send a revision this daemon has not yet recorded as its own,
 and `revision_conflict` would keep it as a conflict copy.
 
-**Test:** the drain tests `a_landed_upload_stays_cached_unless_it_would_crowd_the_cache_out` and
+**Found again** on 2026-12-24, by "regression B119" in one of six account runs of 4.4.4. It then
+passed 12 of 12 times when run without the rest of the suite.
+
+**Cause, third part.** A listing of the folder that is on the wire while a create lands adds the files
+that left the queue meanwhile (B166), as their rows have them. Until the tree has Drive's answer, the
+row has the time the file was made here and no revision. The landing then put Drive's time into the
+tree and stamped the cached bytes with it, and the listing put the older row back over it. The bytes
+no longer matched the tree, so the file counted as not cached and was downloaded again. Only a file
+whose two times differ by a second or more shows it.
+
+**Fix, third part.** `State::keep_revision_mtime` keeps what the tree has of a file at a revision when
+a node read without one arrives for it: a file does not lose its active revision, so that node is
+older.
+
+**Test:** the simulation test `a_listing_taken_while_a_create_lands_keeps_the_file_cached` (failed
+before the third fix), the drain tests
+`a_landed_upload_stays_cached_unless_it_would_crowd_the_cache_out` and
 `a_landing_upload_counts_until_its_guard_goes`, `a_landed_upload_stays_pending_until_its_bytes_are_cached`
 in `lib.rs`, and the acceptance case "regression B119", which writes two files, waits for the
 queue and expects `pdfs ls` to list both as cached.
+
+**Verified:** on 2026-12-24 "regression B119" passed in all five places it ran in, in a full acceptance run
+on two accounts with the third fix.
 
 ---
 

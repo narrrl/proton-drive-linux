@@ -1264,6 +1264,23 @@ impl Db {
         Ok(n > 0)
     }
 
+    /// Make the queued create of `uid` due now: the file was closed, and no
+    /// bytes are to come for the create to wait for. One that failed keeps its
+    /// backoff, and a parked one its park. Returns whether a row was touched.
+    pub fn create_due_now(&self, uid: &str) -> Result<bool> {
+        let conn = self.conn.lock();
+        let lid = node_lid(&conn, uid)?;
+        let n = conn.execute(
+            &format!(
+                "UPDATE pending_op SET next_attempt_at = 0
+                 WHERE {} AND kind = ?2 AND attempts = 0 AND next_attempt_at < ?4",
+                on_node(3)
+            ),
+            params![uid, OP_CREATE, lid, PARK_UNTIL],
+        )?;
+        Ok(n > 0)
+    }
+
     /// Park or un-park a queued create/mkdir for `uid`, returning whether a row
     /// was touched.
     ///

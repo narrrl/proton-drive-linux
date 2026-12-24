@@ -355,7 +355,7 @@ impl DriveApi for Counted {
         thumbnails: Vec<Thumbnail>,
         last_modification_time: Option<i64>,
         aead: bool,
-    ) -> Result<NodeUid> {
+    ) -> Result<SealedUpload> {
         self.timed(
             DriveCall::UploadFileReplacingDraft,
             self.inner.upload_file_replacing_draft_from_dyn(

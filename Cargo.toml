@@ -51,6 +51,8 @@ ignore = "0.4"
 # Command lines typed into Preferences, split and shown the way a shell would.
 shell-words = "1"
 sha2 = "0.11"
+# Media types by file extension. reqwest already brings it.
+mime_guess = "2"
 # Google Takeout exports are zip sets; the importer reads their central
 # directories and streams entries out without extracting to disk first.
 zip = { version = "9", default-features = false, features = ["deflate"] }
