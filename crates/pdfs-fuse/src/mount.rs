@@ -26,9 +26,13 @@ pub enum MountOutcome {
 /// ordinary existence checks (`is_dir`, `exists`) report as plain `false`: the
 /// path looks *absent* rather than broken. Callers that would otherwise treat
 /// that as "nothing to mount here" use this to tell the two apart.
+///
+/// Asked past the kernel's cache, which answers a plain `stat` of the mount's
+/// root for a while after the daemon died. An on-demand folder looked alive
+/// then, was not cleared, and stayed dead (`docs/BUGS.md` B395).
 pub(crate) fn is_stale_mount(path: &Path) -> bool {
     matches!(
-        std::fs::metadata(path).map_err(|e| e.raw_os_error()),
+        ask_for_attributes(path).map_err(|e| e.raw_os_error()),
         Err(Some(libc::ENOTCONN))
     )
 }
@@ -248,7 +252,7 @@ pub(super) fn end_hung_mount(mountpoint: &Path) {
     let asked = std::thread::Builder::new()
         .name("pdfs-mount-probe".into())
         .spawn(move || {
-            ask_for_attributes(&root);
+            let _ = ask_for_attributes(&root);
             let _ = answered.send(());
         });
     if asked.is_ok()
@@ -262,14 +266,12 @@ pub(super) fn end_hung_mount(mountpoint: &Path) {
 }
 
 /// Have whoever serves `path` say what it is, not the kernel's cache.
-fn ask_for_attributes(path: &Path) {
+fn ask_for_attributes(path: &Path) -> std::io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
-    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
-        return;
-    };
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
     // SAFETY: `path` is a C string, and `found` is the buffer statx fills. A
     // zeroed one is valid.
-    unsafe {
+    let answer = unsafe {
         let mut found: libc::statx = std::mem::zeroed();
         libc::statx(
             libc::AT_FDCWD,
@@ -277,7 +279,11 @@ fn ask_for_attributes(path: &Path) {
             libc::AT_STATX_FORCE_SYNC,
             libc::STATX_BASIC_STATS,
             &mut found,
-        );
+        )
+    };
+    match answer {
+        0 => Ok(()),
+        _ => Err(std::io::Error::last_os_error()),
     }
 }
 

@@ -101,6 +101,7 @@ a live account since.
 | [B392](#b392--a-file-moved-away-at-the-same-moment-makes-a-new-one-a-conflict-copy) | A file moved away at the same moment makes a new one a conflict copy |
 | [B393](#b393--a-killed-daemon-can-leave-a-program-hanging-for-good) | A killed daemon can leave a program hanging for good |
 | [B394](#b394--a-crash-right-after-a-new-file-landed-makes-the-next-save-a-conflict-copy) | A crash right after a new file landed makes the next save a conflict copy |
+| [B395](#b395--an-on-demand-folder-stays-dead-after-the-daemon-was-killed) | An on-demand folder stays dead after the daemon was killed |
 | [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
 | [B380](#b380--a-file-renamed-as-its-upload-finishes-stays-under-its-old-name-too) | A file renamed as its upload finishes stays under its old name too |
 | [B381](#b381--a-settings-change-can-give-up-while-another-process-saves-several) | A settings change can give up while another process saves several |
@@ -495,6 +496,27 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B395 — An on-demand folder stays dead after the daemon was killed
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-25, acceptance suite on a real account, "a daemon killed at any moment loses nothing that was
+synced" in an on-demand folder
+**Where:** `is_stale_mount` in `crates/pdfs-fuse/src/mount.rs`
+
+**Repro:** Use an on-demand folder, and kill the daemon. The next one starts, but the folder answers "Transport
+endpoint is not connected" until the daemon is started once more.
+
+**Cause.** The daemon clears a dead mount before it mounts the folder again. It asked for the attributes of the
+mount's root to find out. The kernel keeps those for a while and answers for the dead daemon. The mount passed
+for a live one, reading the folder failed, and it was skipped. My files was not affected, since its mountpoint is
+always cleared.
+
+**Fix.** The question goes past the kernel's cache.
+
+**Test:** `sim::kill::tests::a_dead_mount_the_kernel_still_answers_for_is_stale`, and the acceptance case.
+
+---
 
 ### B394 — A crash right after a new file landed makes the next save a conflict copy
 

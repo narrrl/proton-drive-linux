@@ -30,6 +30,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   to stay different without a word (B391).
 - **A program no longer hangs for good after the daemon was killed** while it deleted, renamed or made a file.
   The next start ends what still waits on the old mount (B393).
+- **On-demand folders come back after the daemon was killed.** One could stay unreachable until the next
+  restart (B395).
 
 ### Changed
 

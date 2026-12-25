@@ -594,7 +594,9 @@ mod tests {
             _: Option<fuser::FileHandle>,
             reply: fuser::ReplyAttr,
         ) {
-            reply.attr(&Duration::ZERO, &Self::attributes(ino));
+            // Kept by the kernel past this process, but asked anew by a call
+            // that says so.
+            reply.attr(&Duration::from_secs(600), &Self::attributes(ino));
         }
 
         fn unlink(
@@ -633,12 +635,51 @@ mod tests {
             .and_then(|session| session.spawn())
             .unwrap();
         std::fs::write(dir.join("ready"), b"").unwrap();
-        let _unanswered = unlink.recv().unwrap();
+        let Ok(_unanswered) = unlink.recv() else {
+            return;
+        };
         std::fs::write(dir.join("telling"), b"").unwrap();
         // Waits for the folder's lock, which the unlink holds.
         let _ = session
             .notifier()
             .inval_entry(fuser::INodeNo::ROOT, std::ffi::OsStr::new("f"));
+    }
+
+    fn start_one_that_dies(dir: &Path) -> Child {
+        std::fs::create_dir_all(dir.join("mnt")).unwrap();
+        let daemon = Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact"])
+            .arg("sim::kill::tests::the_daemon_that_dies_in_the_kernel")
+            .env(DIR, dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        assert!(wait_until(Duration::from_secs(20), || {
+            dir.join("ready").exists()
+        }));
+        daemon
+    }
+
+    /// The kernel answers for the root of a dead mount from its cache, and the
+    /// mount passed for a live one (B395).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse --lib sim::kill -- --ignored`"]
+    fn a_dead_mount_the_kernel_still_answers_for_is_stale() {
+        let _turn = Turn::take();
+        let dir = scratch("kill-cached");
+        let mountpoint = dir.join("mnt");
+        let mut daemon = start_one_that_dies(&dir);
+        std::fs::metadata(&mountpoint).unwrap();
+        assert!(!crate::mount::is_stale_mount(&mountpoint));
+        daemon.kill().unwrap();
+        daemon.wait().unwrap();
+        assert!(std::fs::metadata(&mountpoint).is_ok(), "nothing to test");
+
+        assert!(crate::mount::is_stale_mount(&mountpoint));
+        crate::mount::prepare_mountpoint(&mountpoint).unwrap();
+        assert_eq!(pdfs_core::mountpoint::own_connection(&mountpoint), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -647,20 +688,11 @@ mod tests {
         let _turn = Turn::take();
         let dir = scratch("kill-in-kernel");
         let mountpoint = dir.join("mnt");
-        std::fs::create_dir_all(&mountpoint).unwrap();
-        let mut daemon = Command::new(std::env::current_exe().unwrap())
-            .args(["--ignored", "--exact"])
-            .arg("sim::kill::tests::the_daemon_that_dies_in_the_kernel")
-            .env(DIR, &dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .spawn()
-            .unwrap();
+        let mut daemon = start_one_that_dies(&dir);
         let up = |file: &str| {
             let file = dir.join(file);
             wait_until(Duration::from_secs(20), || file.exists())
         };
-        assert!(up("ready"));
         let (returned, call) = std::sync::mpsc::channel();
         let doomed = mountpoint.join("f");
         std::thread::spawn(move || returned.send(std::fs::remove_file(doomed)));
