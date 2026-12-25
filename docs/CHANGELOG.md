@@ -11,6 +11,11 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its
+  ignore patterns too, and a change of the patterns alone is backed up (B382).
+
 ## [4.5.0] — 2026-12-25
 
 A new Places map, one layout for all pages, and fixes for changes that meet an upload, another

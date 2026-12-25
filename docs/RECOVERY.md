@@ -112,6 +112,8 @@ progress on **Sync → Overview** or with `pdfs sync list`.
 
 - **Available offline files.** The profile records them, but the restore does not apply them yet.
   Mark them again in the app, or with `pdfs pin PATH`.
+- **Ignore patterns.** They come back with the folders, unless this machine already syncs a folder or
+  has patterns of its own. Then add them in **Preferences** or with `pdfs sync ignore add`.
 - **Preferences.** Set the cache limit, bandwidth limits, mountpoint and appearance again.
 
 ### Step 5: Clean up
