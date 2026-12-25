@@ -888,7 +888,10 @@ impl ContentCache {
         mtime: i64,
         size: u64,
     ) -> Option<Arc<BlockGeometry>> {
-        if let Some(known) = self.geometries.lock().get(uid)
+        // Held until the table is remembered: one stored in between would be
+        // replaced in memory by the one read before it.
+        let mut geometries = self.geometries.lock();
+        if let Some(known) = geometries.get(uid)
             && (known.mtime, known.size) == (mtime, size)
         {
             return Some(known.geometry.clone());
@@ -903,21 +906,21 @@ impl ContentCache {
         // file than the one being read; planning on it would place every block
         // after the discrepancy wrongly. Refusing it costs a fallback to the
         // uniform assumption, which is where B84's repair path takes over.
-        (geometry.size() == size).then(|| self.remember_geometry(uid, mtime, size, geometry))
+        (geometry.size() == size)
+            .then(|| Self::remember_geometry(&mut geometries, uid, mtime, size, geometry))
     }
 
     /// Keep `geometry` in memory. A read plans on it, and the kernel reads a
     /// 4 MiB block in some 32 pieces: parsing the sidecar for each cost a file
     /// read and a JSON list as long as the file has blocks.
     fn remember_geometry(
-        &self,
+        known: &mut HashMap<NodeUid, KnownGeometry>,
         uid: &NodeUid,
         mtime: i64,
         size: u64,
         geometry: BlockGeometry,
     ) -> Arc<BlockGeometry> {
         let geometry = Arc::new(geometry);
-        let mut known = self.geometries.lock();
         if known.len() >= MAX_KNOWN_GEOMETRIES && !known.contains_key(uid) {
             // Only files being read matter, and one that is costs a small file
             // read to learn again.
@@ -954,12 +957,12 @@ impl ContentCache {
             size,
             sizes: sizes.to_vec(),
         };
+        // The next read takes the new table from the file and checks its size.
+        let mut geometries = self.geometries.lock();
+        geometries.remove(uid);
         if let Ok(bytes) = serde_json::to_vec(&meta) {
             let _ = std::fs::write(self.geometry_meta(uid), bytes);
         }
-        // After the write, so a read in between cannot bring the old table back.
-        // The next read takes the new one from the file and checks its size.
-        self.geometries.lock().remove(uid);
     }
 
     /// Whether `span` of `uid` is cached and fresh for `(mtime, size)`, without
@@ -1776,8 +1779,11 @@ impl ContentCache {
         // here because eviction targets one uid's files by name prefix, not by
         // LRU order; the index rows are removed in one shot by
         // `cache_remove_all` below.
-        self.geometries.lock().remove(uid);
-        let _ = std::fs::remove_file(self.geometry_meta(uid));
+        {
+            let mut geometries = self.geometries.lock();
+            geometries.remove(uid);
+            let _ = std::fs::remove_file(self.geometry_meta(uid));
+        }
         let prefix = format!("{}.b", Self::key(uid));
         if let Ok(rd) = std::fs::read_dir(&self.block_dir) {
             for entry in rd.flatten() {
