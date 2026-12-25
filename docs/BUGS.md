@@ -98,8 +98,6 @@ a live account since.
 
 | Entry | Title |
 |---|---|
-| [B376](#b376--read-ahead-never-grows-past-two-blocks) | Read-ahead never grows past two blocks |
-| [B375](#b375--reading-files-from-the-mount-ignores-the-download-limit) | Reading files from the mount ignores the download limit |
 | [B374](#b374--an-album-still-shows-a-photo-just-taken-out-of-it) | An album still shows a photo just taken out of it |
 | [B373](#b373--history-opens-with-its-first-heading-out-of-sight) | History opens with its first heading out of sight |
 | [B372](#b372--file-thumbnails-stay-away-after-a-folder-is-read-again) | File thumbnails stay away after a folder is read again |
@@ -378,6 +376,8 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B376](#b376--read-ahead-never-grows-past-two-blocks) | Read-ahead never grows past two blocks |
+| [B375](#b375--reading-files-from-the-mount-ignores-the-download-limit) | Reading files from the mount ignores the download limit |
 | [B357](#b357--a-new-file-that-is-written-slowly-is-uploaded-twice) | A new file that is written slowly is uploaded twice |
 | [B328](#b328--a-file-in-a-freshly-listed-large-folder-read-back-with-zeros-after-its-end) | A file in a freshly listed large folder read back with zeros after its end |
 | [B327](#b327--listing-a-shared-folder-after-its-owner-renamed-something-in-it-panicked) | Listing a shared folder after its owner renamed something in it panicked |
@@ -478,7 +478,7 @@ Newest first.
 
 ### B376 — Read-ahead never grows past two blocks
 
-**Status:** Fixed (unverified)
+**Status:** Fixed (2026-12-25)
 **Found:** 2026-12-24, by reading the code for a performance review of the suite.
 **Where:** `Prefetch::window` in `crates/pdfs-vfs/src/reads.rs`.
 
@@ -497,13 +497,15 @@ A window of 8 is as large as the budget for all read-ahead. Blocks already on th
 permit whenever the window moved on, which left none for the block at its far end. They no longer do.
 
 **Verified:** the test reads five blocks 4 KiB, 128 KiB, 1 MiB and 4 MiB at a time and expects the same
-window for each. How much faster a file reads on a real connection has not been measured.
+window for each. On a live account, a 96 MiB file read through the mount took 6.6, 7.2 and 7.4 seconds,
+against 9.1, 10.1 and 10.0 with the client before it. Six files of 32 MiB read at once took about 12
+seconds with either. Both received the same amount of data, and the bytes were right.
 
 ---
 
 ### B375 — Reading files from the mount ignores the download limit
 
-**Status:** Fixed (unverified)
+**Status:** Fixed (2026-12-25)
 **Found:** 2026-12-24, reading the code while the limits were added to the Windows client.
 **Where:** `Reads::read_block` in `crates/pdfs-vfs/src/reads.rs`.
 
@@ -519,6 +521,7 @@ read ahead while the limit is used up. One read waits at most 30 seconds, so rea
 over a limit below about 140 KB/s.
 
 **Verified:** the test fails without the count, and without the wait. Without a limit nothing waits.
+On a live account, 24 MiB took 4.3 seconds without a limit and 20.4 seconds at 1 MiB/s.
 
 ---
 
