@@ -75,6 +75,8 @@ Schema: 54.
 - **A conflict copy is no longer called identical to a file you just edited.** An edit that kept the file's
   size still counted as the old content until it was uploaded. With `conflict_sweep` set to `enforce`, the
   only copy of the old content could be moved to the trash (B71).
+- **Saving a setting no longer fails when several are saved in a row** by the app and the service at the
+  same time on a busy disk (B381).
 - **Reading a large file in the mount from start to end now loads further ahead.** It was meant to load
   up to 8 blocks ahead, and stayed at 2 for every program that reads less than 4 MiB at a time, which is
   nearly all of them (B376).
