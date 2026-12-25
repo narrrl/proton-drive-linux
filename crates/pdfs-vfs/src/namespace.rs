@@ -385,7 +385,7 @@ impl<H: NamespaceHost> Namespace<H> {
         // listed and empty, which it is, so reads stay offline across a
         // restart too.
         if local {
-            st.children.insert(ino, Vec::new());
+            st.children.insert(ino, Vec::new().into());
             st.record_listed(uid);
         }
         let made = made(&st, ino, 0);
@@ -880,9 +880,9 @@ mod service_tests {
             {
                 let mut st = self.state.lock();
                 match listing.take() {
-                    None => *listing = st.children.remove(&ino),
+                    None => *listing = st.children.remove(&ino).map(|kids| kids.to_vec()),
                     Some(kids) => {
-                        st.children.insert(ino, kids);
+                        st.children.insert(ino, kids.into());
                         *dropped = None;
                     }
                 }
@@ -897,12 +897,7 @@ mod service_tests {
         ) -> Result<Option<(u64, NodeUid)>, &'static str> {
             let st = self.state.lock();
             Ok(st
-                .children
-                .get(&parent)
-                .into_iter()
-                .flatten()
-                .filter_map(|ino| st.entries.get(ino).map(|entry| (*ino, entry)))
-                .find(|(_, entry)| entry.node.name == name)
+                .child(parent, name)
                 .map(|(ino, entry)| (ino, entry.uid.clone())))
         }
 
@@ -1028,7 +1023,7 @@ mod service_tests {
                 let node = local_node(uid("dir"), uid("root"), "dir".to_owned(), true);
                 let ino = st.intern(0, node);
                 st.entries.get_mut(&ino).unwrap().access = Access::Owner;
-                st.children.insert(ino, Vec::new());
+                st.children.insert(ino, Vec::new().into());
                 ino
             };
             let namespace = Namespace::new(state.clone(), db.clone(), cache, host);
@@ -1062,7 +1057,7 @@ mod service_tests {
             let ino = st.intern(parent, node);
             st.children.get_mut(&parent).unwrap().push(ino);
             if folder {
-                st.children.insert(ino, Vec::new());
+                st.children.insert(ino, Vec::new().into());
             }
             ino
         }
@@ -1098,7 +1093,7 @@ mod service_tests {
         let made = fx.namespace.mkdir(fx.dir, "sub").unwrap();
         assert_eq!(fx.calls(), ["queue create sub parked=false"]);
         assert_eq!(made.fh, 0);
-        assert_eq!(fx.state().children.get(&made.ino), Some(&Vec::new()));
+        assert!(fx.state().children[&made.ino].is_empty());
         // Written through when the guard drops: a restart lists it from the
         // database without asking Drive.
         let listed = fx.db.children_if_listed(&made.node.uid).unwrap();

@@ -378,6 +378,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B379](#b379--a-lookup-compares-the-name-with-every-file-of-the-folder) | A lookup compares the name with every file of the folder |
 | [B376](#b376--read-ahead-never-grows-past-two-blocks) | Read-ahead never grows past two blocks |
 | [B375](#b375--reading-files-from-the-mount-ignores-the-download-limit) | Reading files from the mount ignores the download limit |
 | [B357](#b357--a-new-file-that-is-written-slowly-is-uploaded-twice) | A new file that is written slowly is uploaded twice |
@@ -477,6 +478,28 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B379 — A lookup compares the name with every file of the folder
+
+**Status:** Fixed (2026-12-25)
+**Found:** 2026-12-24, by reading the code for a performance review of the suite.
+**Where:** `lookup` in `crates/pdfs-fuse/src/filesystem.rs`, and the four other places that found a child by
+name: `resolve.rs`, and `headless.rs`, `standalone.rs` and `namespace.rs` in `crates/pdfs-vfs`.
+
+**Repro:** `tree::kids::tests::*`.
+
+**Cause.** A listed folder is a list of inodes, and the names are in the entries. A lookup went through the
+list and compared names until one matched. The kernel looks up every name after a listing, so `ls -l` or a
+file manager in a folder of n files compared about n²/2 names, all under the lock of the tree.
+
+**Fix.** Lookups go through `State::child`. The first one in a folder with 64 children or more builds an
+index from the hash of each name to its inodes. The tree notes every entry it hands out to be changed, and
+the index reads those notes before it answers, so it cannot miss a rename.
+
+**Verified:** debug builds index every folder and compare each answer with the old search, so all tests of
+the tree, the daemon and the simulated mounts check the index too.
+
+---
 
 ### B378 — A volume that was closed to us is polled forever
 

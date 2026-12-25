@@ -7,13 +7,8 @@ impl Core {
     /// Resolve a child `name` within `parent` to its `(inode, uid)`, ensuring
     /// the parent's listing is cached first.
     pub(super) fn lookup_child(&self, parent: u64, name: &str) -> Result<(u64, NodeUid), Errno> {
-        self.listed(parent, |st, kids| {
-            kids.iter().copied().find_map(|ino| {
-                st.entries
-                    .get(&ino)
-                    .filter(|e| e.node.name == name)
-                    .map(|e| (ino, e.uid.clone()))
-            })
+        self.listed(parent, |st, _| {
+            st.child(parent, name).map(|(ino, e)| (ino, e.uid.clone()))
         })?
         .ok_or(Errno::ENOENT)
     }
