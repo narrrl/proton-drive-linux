@@ -1089,6 +1089,16 @@ mod tests {
         assert_eq!(health.note_unwatched(failed()), [docs]);
     }
 
+    /// A folder on a disk that is not plugged in cannot be watched either, and
+    /// was told to raise the inotify limits (`docs/BUGS.md` B262).
+    #[test]
+    fn a_folder_that_is_gone_is_not_reported_as_unwatched() {
+        let there = std::env::temp_dir();
+        let gone = there.join("pdfs-sync-no-such-folder");
+        let folders = [there.clone(), gone].into_iter().collect();
+        assert!(engine::only_present(folders).into_iter().eq([there]));
+    }
+
     /// The channel outlives the panic: what was asked for meanwhile, a stop
     /// included, reaches the run after it.
     #[test]

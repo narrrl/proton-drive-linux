@@ -4006,12 +4006,15 @@ line, the folder is never watched, and later changes are found only by the two-m
 - The watcher no longer follows symlinks.
 - Errors the watcher reports are logged.
 - A folder that cannot be watched gets an entry in the activity feed, once until its watch works
-  again, and a warning in `pdfs diagnose` (`EngineHealth::note_unwatched`).
+  again, and a warning in `pdfs diagnose` (`EngineHealth::note_unwatched`). So does every folder when
+  the watcher itself cannot start, as at `fs.inotify.max_user_instances`. A folder that is gone, such as
+  one on a disk that is not plugged in, is left out: its pass says that it is missing.
 - The watch still runs before the folder's first pass. Watching first is what keeps a change made
   during the pass from being missed, so the order stays; the cost is one walk of a new folder's tree.
 
-**Test:** `a_folder_that_cannot_be_watched_is_reported_once` in `pdfs-sync` for the report. None for the
-watch failure itself; it needs the inotify limit reached.
+**Test:** `a_folder_that_cannot_be_watched_is_reported_once` and
+`a_folder_that_is_gone_is_not_reported_as_unwatched` in `pdfs-sync` for the report. None for the watch
+failure itself; it needs an inotify limit reached.
 
 ---
 

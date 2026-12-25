@@ -423,6 +423,7 @@ fn serve(core: &Syncer, rx: &Receiver<SyncMsg>) {
 
 /// Fallback loop when no filesystem watcher could be created: poll + SyncNow only.
 fn poll_only_loop(core: &Syncer, rx: &Receiver<SyncMsg>) {
+    report_all_unwatched(core);
     run_burst(core, &HashSet::new(), true);
     while let Ok(msg) = rx.recv() {
         let mut ids: HashSet<i64> = HashSet::new();
@@ -433,6 +434,10 @@ fn poll_only_loop(core: &Syncer, rx: &Receiver<SyncMsg>) {
         {
             info!("sync engine stopping");
             return;
+        }
+        // Folders were added, removed or came back; none of them is watched.
+        if do_rewatch {
+            report_all_unwatched(core);
         }
         run_burst(core, &ids, all);
     }
@@ -639,16 +644,8 @@ fn rewatch(
     watcher: &mut notify::RecommendedWatcher,
     watched: &Mutex<Vec<(PathBuf, i64)>>,
 ) -> (bool, Vec<i64>) {
-    let want: Vec<(PathBuf, i64)> = match core.store.sync_folder_list() {
-        Ok(f) => f
-            .into_iter()
-            .filter(|f| f.mode == "mirror")
-            .map(|f| (PathBuf::from(f.local_path), f.id))
-            .collect(),
-        Err(e) => {
-            warn!(error = ?e, "sync: cannot list folders to watch");
-            return (false, Vec::new());
-        }
+    let Some(want) = folders_to_watch(core) else {
+        return (false, Vec::new());
     };
     let mut have = watched.lock().clone();
     let before = have.clone();
@@ -705,16 +702,55 @@ fn rewatch(
     }
     *watched.lock() = have;
     let any_failed = !failed.is_empty();
-    for path in core.engine.note_unwatched(failed) {
+    report_unwatched(core, failed);
+    (any_failed, newly)
+}
+
+/// The folders a watch belongs on, by local path and id. `None` when the
+/// database cannot say.
+fn folders_to_watch(core: &Syncer) -> Option<Vec<(PathBuf, i64)>> {
+    match core.store.sync_folder_list() {
+        Ok(folders) => Some(
+            folders
+                .into_iter()
+                .filter(|f| f.mode == "mirror")
+                .map(|f| (PathBuf::from(f.local_path), f.id))
+                .collect(),
+        ),
+        Err(e) => {
+            warn!(error = ?e, "sync: cannot list folders to watch");
+            None
+        }
+    }
+}
+
+/// Without a watcher no folder is watched: report every one.
+fn report_all_unwatched(core: &Syncer) {
+    if let Some(folders) = folders_to_watch(core) {
+        report_unwatched(core, folders.into_iter().map(|(path, _)| path).collect());
+    }
+}
+
+/// Keep `failed`, the folders without a watch, for the diagnostics, and tell
+/// the user about those that had one until now.
+fn report_unwatched(core: &Syncer, failed: BTreeSet<PathBuf>) {
+    for path in core.engine.note_unwatched(only_present(failed)) {
         core.log_activity(
             ActivityKind::Sync,
             format!("cannot watch {}", base_name(&path.to_string_lossy())),
             "changes to files in it are found every two minutes, not at once; raising \
-             fs.inotify.max_user_watches usually helps",
+             fs.inotify.max_user_watches or max_user_instances usually helps",
             false,
         );
     }
-    (any_failed, newly)
+}
+
+/// Leave out the folders that are gone, such as one on a disk that is not
+/// plugged in. They cannot be watched either, but no limit is to blame, and
+/// their pass says that they are missing.
+pub(super) fn only_present(mut folders: BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    folders.retain(|path| root_id(path).is_some());
+    folders
 }
 
 /// Keep the watches in `have` that `want` still asks for, and return the paths
