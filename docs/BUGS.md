@@ -102,6 +102,7 @@ a live account since.
 | [B393](#b393--a-killed-daemon-can-leave-a-program-hanging-for-good) | A killed daemon can leave a program hanging for good |
 | [B394](#b394--a-crash-right-after-a-new-file-landed-makes-the-next-save-a-conflict-copy) | A crash right after a new file landed makes the next save a conflict copy |
 | [B395](#b395--an-on-demand-folder-stays-dead-after-the-daemon-was-killed) | An on-demand folder stays dead after the daemon was killed |
+| [B396](#b396--windows-a-move-under-a-new-name-is-refused-for-the-old-one) | Windows: a move under a new name is refused for the old one |
 | [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
 | [B380](#b380--a-file-renamed-as-its-upload-finishes-stays-under-its-old-name-too) | A file renamed as its upload finishes stays under its old name too |
 | [B381](#b381--a-settings-change-can-give-up-while-another-process-saves-several) | A settings change can give up while another process saves several |
@@ -496,6 +497,25 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B396 — Windows: a move under a new name is refused for the old one
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, a kill run of the Windows client (`proton-drive-windows`)
+**Where:** `DriveHost::move_rename_remote` in `crates/pdfs-vfs/src/standalone.rs`
+
+**Repro:** On Windows, move `docs\a.txt` to the folder above as `b.txt`, where another `a.txt` is.
+
+**Cause.** The host of the Windows client sent a move and then a rename. The move came first, under the old
+name, which the other file had. Drive refused it, the conflict name did not help because the move came first there
+too, and the move was tried again for ever. What waited for the name in the folder it came from waited as well.
+The daemon on Linux sends one request (B122).
+
+**Fix.** The Windows host sends the same one request.
+
+**Test:** `standalone::tests::a_move_under_a_new_name_meets_neither_name_on_the_way`.
+
+---
 
 ### B395 — An on-demand folder stays dead after the daemon was killed
 

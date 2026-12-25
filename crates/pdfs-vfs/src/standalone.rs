@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use futures::StreamExt as _;
 use pdfs_core::control::{ActivityEntry, ActivityKind};
 use pdfs_core::lifecycle::ServiceBoard;
 use pdfs_core::lockrank::Ranked;
@@ -32,7 +33,7 @@ use pdfs_store::db::{Db, OP_TRASH};
 use proton_drive_rs::proton_sdk::api::ResponseCode;
 use proton_drive_rs::proton_sdk::error::{ProtonApiError, ProtonError};
 use proton_drive_rs::proton_sdk::ids::{DriveEventId, NodeUid};
-use proton_drive_rs::{DriveEvent, Node, Thumbnail};
+use proton_drive_rs::{DriveEvent, Node, NodeMoveItem, Thumbnail};
 use tokio::runtime::Handle;
 use tracing::{debug, warn};
 
@@ -494,15 +495,27 @@ impl DrainHost for DriveHost {
         parent: &NodeUid,
         target_name: Option<&str>,
     ) -> Result<(), ProtonError> {
-        // Two requests where the daemon sends one: enough for a host whose
-        // Drive is the fake one or a test account.
-        let moved = self.block_on_bounded(self.0.drive.move_node(uid, parent));
+        let item = NodeMoveItem {
+            uid: uid.clone(),
+            target_name: target_name.map(str::to_string),
+            new_media_type: target_name
+                .and_then(|name| self.0.tree.lock().media_type_renamed(uid, name)),
+        };
+        let moved = self.block_on_bounded(async {
+            let moves = self
+                .0
+                .drive
+                .move_nodes_streaming(vec![item], parent.clone());
+            match std::pin::pin!(moves).next().await {
+                Some(Ok((_, outcome))) => outcome,
+                Some(Err(error)) => Err(error),
+                None => Err(ProtonError::invalid_operation(format!(
+                    "move of {uid} reported no outcome"
+                ))),
+            }
+        });
         self.forget_sdk_node(uid);
-        moved?;
-        match target_name {
-            Some(name) => DrainHost::rename_remote(self, uid, name),
-            None => Ok(()),
-        }
+        moved
     }
 
     fn conflict_name(&self, name: &str, stamp: i64) -> String {
@@ -1015,6 +1028,31 @@ mod tests {
             .unwrap();
         assert!(f.host.wait_drained(LANDS));
         assert_eq!(is("d/b.mp4").as_deref(), Some("video/mp4"));
+    }
+
+    /// A move under a new name is one request: the old name is taken where the
+    /// file goes, and the new one where it was (B396).
+    #[test]
+    fn a_move_under_a_new_name_meets_neither_name_on_the_way() {
+        let f = fixture("move-rename", FakeDrive::new());
+        let folder = f.namespace.mkdir(f.root, "d").unwrap().ino;
+        f.write_new(f.root, "a.txt", b"moved");
+        f.write_new(f.root, "b.txt", b"beside it");
+        f.write_new(folder, "a.txt", b"in the way");
+        let _workers = f.host.start_drain(2);
+        assert!(f.host.wait_drained(LANDS));
+
+        let none = RenameFlags::default();
+        f.namespace
+            .rename(f.root, "a.txt", folder, "b.txt", none)
+            .unwrap();
+        assert!(f.host.wait_drained(LANDS));
+        let tree = f.drive.tree();
+        assert_eq!(
+            tree.keys().collect::<Vec<_>>(),
+            ["b.txt", "d", "d/a.txt", "d/b.txt"]
+        );
+        assert_eq!(tree.get("d/b.txt").cloned(), file(b"moved"));
     }
 
     /// A write into part of a file Drive already has uploads the whole file:
