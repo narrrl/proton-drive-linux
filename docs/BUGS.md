@@ -10300,8 +10300,11 @@ when one is waiting and why. A change made just as a save ended could also be le
 The first save of a new computer could fail on its own: it listed the folder it had just made, which Drive
 may not list yet. It knows that folder to be empty and does not ask any more.
 
-**Test:** `sim::daemon::tests::a_settings_backup_that_failed_offline_is_made_once_online` and
-`a_failed_settings_backup_is_a_warning`.
+Without a computer on Drive there is nothing to save, and `pdfs diagnose` gives no time then. A save that
+fails notes the change again if the save before it took that note.
+
+**Test:** `sim::daemon::tests::a_settings_backup_that_failed_offline_is_made_once_online`,
+`profile::tests::the_outcome_of_a_save_is_noted` and `a_failed_settings_backup_is_a_warning`.
 
 ---
 

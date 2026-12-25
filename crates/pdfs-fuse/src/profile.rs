@@ -205,6 +205,39 @@ impl Core {
     }
 }
 
+/// Note how a save went. `due` is when the change it took was made, and
+/// `changed` whether another came while it ran. That one is still to be saved.
+fn note_outcome(
+    db: &Db,
+    due: Option<i64>,
+    changed: bool,
+    outcome: &CoreResult<bool>,
+) -> pdfs_core::Result<()> {
+    match outcome {
+        Ok(saved) => {
+            match saved {
+                true => db.set_state_i64(SAVED_KEY, now_secs())?,
+                // No computer to save for: a time would claim a backup that
+                // is not there.
+                false => db.clear_state(SAVED_KEY)?,
+            }
+            db.clear_state(ERROR_KEY)?;
+            if !changed && db.state_i64(DUE_KEY)? == due {
+                db.clear_state(DUE_KEY)?;
+            }
+        }
+        Err(e) => {
+            db.set_state_str(ERROR_KEY, &e.message)?;
+            // A change made just as the save before this one ended lost its
+            // note to it. Without one, no later start makes this save.
+            if db.state_i64(DUE_KEY)?.is_none() {
+                db.set_state_i64(DUE_KEY, due.unwrap_or_else(now_secs))?;
+            }
+        }
+    }
+    Ok(())
+}
+
 impl ProfileBackup {
     /// Note that the arrangement this machine's profile describes has changed,
     /// and upload a fresh profile in the background.
@@ -293,29 +326,16 @@ impl ProfileBackup {
     /// One save, with its outcome noted in the database. Whether it worked.
     fn save_noted(&self) -> bool {
         let due = self.db.state_i64(DUE_KEY).ok().flatten();
-        let noted = match self.save_profile() {
-            Ok(()) => {
-                // Changed again meanwhile: that change is still due.
-                let settled = self.db.state_i64(DUE_KEY).ok().flatten() == due
-                    && !save_state().1.load(Ordering::SeqCst);
-                self.db
-                    .set_state_i64(SAVED_KEY, now_secs())
-                    .and_then(|()| self.db.clear_state(ERROR_KEY))
-                    .and_then(|()| match settled {
-                        true => self.db.clear_state(DUE_KEY),
-                        false => Ok(()),
-                    })
-                    .map(|()| true)
-            }
-            Err(e) => {
-                warn!(error = %e.message, "profile backup failed; it is tried again");
-                self.db.set_state_str(ERROR_KEY, &e.message).map(|()| false)
-            }
-        };
-        noted.unwrap_or_else(|error| {
+        let outcome = self.save_profile();
+        if let Err(e) = &outcome {
+            warn!(error = %e.message, "profile backup failed; it is tried again");
+        }
+        let changed = save_state().1.load(Ordering::SeqCst);
+        if let Err(error) = note_outcome(&self.db, due, changed, &outcome) {
             warn!(%error, "noting the profile backup's outcome failed");
-            false
-        })
+            return false;
+        }
+        outcome.is_ok()
     }
 
     /// Serialize this machine's arrangement and upload it to its own
@@ -330,13 +350,14 @@ impl ProfileBackup {
     /// Does nothing when no device is registered: a machine that has never
     /// synced a folder has nothing to describe, and registering a device just to
     /// hold an empty profile would put a stray computer in the user's Drive.
-    pub(crate) fn save_profile(&self) -> CoreResult<()> {
+    /// Returns whether there was one, and so whether anything was saved.
+    pub(crate) fn save_profile(&self) -> CoreResult<bool> {
         let Some(device) = self
             .db
             .device_get()
             .map_err(|e| CoreError::internal(format!("db: {e:?}")))?
         else {
-            return Ok(());
+            return Ok(false);
         };
         let root_uid = parse_uid(&device.root_uid).ok_or_else(|| {
             CoreError::internal(format!("bad device root uid: {}", device.root_uid))
@@ -393,7 +414,7 @@ impl ProfileBackup {
             }
         }
         info!(folders = profile.folders.len(), "profile backed up");
-        Ok(())
+        Ok(true)
     }
 
     /// Snapshot the local arrangement into a [`Profile`].
@@ -726,6 +747,38 @@ fn default_local_path(name: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What `pdfs diagnose` says of the backup, and whether the next start
+    /// makes it, both come from these notes (B68).
+    #[test]
+    fn the_outcome_of_a_save_is_noted() {
+        let db = Db::open_in_memory().unwrap();
+        let at = |key| db.state_i64(key).unwrap();
+        let failed: CoreResult<bool> = Err(CoreError::internal("no route to host"));
+
+        db.set_state_i64(DUE_KEY, 5).unwrap();
+        note_outcome(&db, Some(5), false, &Ok(true)).unwrap();
+        assert!(at(SAVED_KEY).is_some() && at(DUE_KEY).is_none());
+
+        // Another change came while the save ran.
+        db.set_state_i64(DUE_KEY, 5).unwrap();
+        note_outcome(&db, Some(5), true, &Ok(true)).unwrap();
+        assert_eq!(at(DUE_KEY), Some(5));
+        note_outcome(&db, Some(4), false, &Ok(true)).unwrap();
+        assert_eq!(at(DUE_KEY), Some(5));
+
+        // The save before took the note of the change this one failed to save.
+        db.clear_state(DUE_KEY).unwrap();
+        note_outcome(&db, None, false, &failed).unwrap();
+        assert!(at(DUE_KEY).is_some());
+        assert!(db.state_str(ERROR_KEY).unwrap().is_some());
+
+        // Without a computer on Drive there is no backup to give a time for.
+        let due = at(DUE_KEY);
+        note_outcome(&db, due, false, &Ok(false)).unwrap();
+        assert!(at(SAVED_KEY).is_none() && at(DUE_KEY).is_none());
+        assert!(db.state_str(ERROR_KEY).unwrap().is_none());
+    }
 
     #[test]
     fn attached_my_files_folders_are_not_in_the_device_profile() {

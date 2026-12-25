@@ -1639,8 +1639,6 @@ mod tests {
         (st, dir, src, dst)
     }
 
-    /// A create's row takes its real uid before the tree does. A rename sent in
-    /// between went out without a type, and Drive kept the old one (B365).
     /// A folder listed from Drive before its mkdir was answered is in the tree
     /// twice. Landing leaves one, with what either held (`docs/BUGS.md` B380).
     #[test]
@@ -1674,6 +1672,8 @@ mod tests {
         assert_eq!(st.land(&uid("stand-in"), &uid("made")), None);
     }
 
+    /// A create's row takes its real uid before the tree does. A rename sent in
+    /// between went out without a type, and Drive kept the old one (B365).
     #[test]
     fn a_file_the_tree_does_not_have_yet_gets_its_media_type_from_its_row() {
         let (st, _dir) = state();
