@@ -11,7 +11,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
-## [4.5.0] — Unreleased
+## [4.5.0] — 2026-12-25
 
 A new Places map, one layout for all pages, and fixes for changes that meet an upload, another
 device's edit or a dropped connection at the wrong moment: files and folders could read as empty, a
