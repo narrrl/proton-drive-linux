@@ -78,7 +78,6 @@ original wording.
 | Entry | Title | What is left |
 |---|---|---|
 | [B270](#b270--one-file-left-in-a-mirror-folder-clears-the-wipe-guard-for-all-the-others) | One file left in a mirror folder clears the wipe guard for all the others | A loss under nine in ten still goes through; no choice offered in the app |
-| [B269](#b269--a-restore-that-skipped-every-folder-reports-success) | A restore that skipped every folder reports success | The app shows the result only in the activity feed; no offer to replace or reset the folder in the way |
 | [B263](#b263--a-mount-that-can-never-succeed-retries-every-5-s-and-tells-only-the-journal) | A mount that can never succeed retries every 5 s and tells only the journal | Errors no retry fixes back off like network errors |
 | [B262](#b262--watching-a-large-synced-folder-holds-up-the-sync-engine-and-a-failed-watch-is-never-retried) | Watching a large synced folder holds up the sync engine, and a failed watch is never retried | The first pass still waits for the watch; a failed watch is not shown in the app |
 | [B259](#b259--the-sync-engine-can-die-or-hang-and-nothing-shows-it-until-a-restart) | The sync engine can die or hang, and nothing shows it until a restart | No pass deadline; an ended engine is reported, not restarted; the trigger in #53 is not known |
@@ -141,6 +140,7 @@ a live account since.
 | [B333](#b333--a-create-retried-before-drive-lists-its-node-lands-twice-or-as-a-conflict-copy) | A create retried before Drive lists its node lands twice, or as a conflict copy |
 | [B332](#b332--a-new-file-under-a-name-a-lost-create-was-sent-as-lands-as-a-conflict-copy) | A new file under a name a lost create was sent as lands as a conflict copy |
 | [B331](#b331--a-deleted-files-trash-took-a-new-files-node-on-its-way-to-drive-for-its-own) | A deleted file's trash took a new file's node on its way to Drive for its own |
+| [B269](#b269--a-restore-that-skipped-every-folder-reports-success) | A restore that skipped every folder reports success |
 | [B134](#b134--a-file-deleted-online-while-the-drain-checks-its-write-is-kept-as-a-conflict-copy) | A file deleted online while the drain checks its write is kept as a conflict copy |
 | [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy |
 | [B330](#b330--a-new-folder-whose-create-lands-while-its-parent-is-listed-loses-what-is-made-in-it) | A new folder whose create lands while its parent is listed loses what is made in it |
@@ -3772,7 +3772,7 @@ from scratch.
 
 ### B269 — A restore that skipped every folder reports success
 
-**Status:** Partly fixed
+**Status:** Fixed (unverified)
 **Found:** 2026-10-31, code audit after issue #46: the journal showed `restore complete
 restored=0 skipped=1` several times, and the user saw nothing.
 **Where:** the `RestoreSyncFolders` and `RestoreDeviceFolders` handler in
@@ -3793,8 +3793,14 @@ reasons as its detail, and warns in the journal. A database error partway now se
 `Rewatch` for the folders already restored before it returns. `pdfs devices join` points to
 `pdfs activity` for the result.
 
-Left: the app shows the result only in the activity feed, and nothing offers to replace or reset
-the folder in the way.
+The restore now answers when the folders are attached, which takes a few calls to Drive; the downloads
+come after, from the sync engine. A folder left out makes the answer an error that names it and says why
+(`RestoreOutcome::into_reply`), so the app and `pdfs devices join` show it at once.
+
+Not done: an offer to replace the folder in the way. The answer names it, and it can be removed from sync.
+
+**Test:** `sim::daemon::tests::a_restore_that_left_a_folder_out_says_so`. Before, the same request was
+answered with "restoring folders".
 
 ---
 
