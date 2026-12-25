@@ -95,6 +95,11 @@ Schema: 54.
   input/output error (B367).
 - **A file made on another device is no longer missed when its folder is read at the wrong moment.** It
   stayed missing here until something else changed in the folder (B366).
+- **A change from another device is no longer missed when the service stops at the wrong moment.** Stopped
+  while it was taking in several changes, it could count one as done before the folder was read again,
+  and a new file there stayed out of sight until the folder changed again (B361).
+- **A change made from another device during the first start is no longer missed.** A folder opened before
+  the client had begun to follow changes kept showing what it held then (B362).
 - **A folder renamed over another while the folder they are in is being read keeps its new name.** The old
   name came back, and the folder it replaced came back with it (B363).
 - **A new file renamed just as its upload finishes keeps its new name.** Its old name could come back in
