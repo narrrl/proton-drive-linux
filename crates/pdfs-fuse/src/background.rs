@@ -201,18 +201,21 @@ fn apply_event(core: &Core, event: &DriveEvent, dirty: &mut DirtyParents) -> pdf
             // Changes went by unseen, kept files among them (B282).
             core.recheck_all_pins();
             apply_result = apply_result.and(core.db.clear_state(SHARED_WITH_ME_SYNCED_MS));
-            core.for_each_mount(|st, notify| {
-                let dirs: Vec<u64> = st.children.keys().copied().collect();
-                for &ino in &dirs {
-                    st.invalidate_listing(ino);
-                    notify.inval_inode(ino);
-                }
-            });
+            drop_all_listings(core);
         }
         // Moves only the cursor, which the caller stores.
         None => {}
     }
     apply_result
+}
+
+/// Drop every folder's listing in every mount, so each is read again: changes
+/// went by that no event will name.
+fn drop_all_listings(core: &Core) {
+    core.for_each_mount(|st, notify| {
+        let dirs = st.invalidate_all_listings();
+        notify.extend_inodes(&dirs);
+    });
 }
 
 /// Apply a node that changed on Drive, or went to its trash, to the caches and
@@ -440,6 +443,8 @@ pub(super) async fn run_event_sync(
                     let Some(head) = head else {
                         break;
                     };
+                    // Nor can a folder listed before it (B362).
+                    drop_all_listings(&core);
                     if let Err(e) = changes.adopt(head) {
                         warn!(error = %e, ?delay, "persist seed cursor failed; retrying");
                         tokio::time::sleep(delay).await;
@@ -510,9 +515,8 @@ pub(super) async fn run_event_sync(
                 whole = false;
                 break;
             }
-            // Advance only after this exact event is durably acknowledged. If a
-            // later event fails, polling resumes from here and replays nothing
-            // that was not already made visible locally.
+            // Advance only once this exact event is applied. If a later event
+            // fails, polling resumes from here.
             if let Err(e) = changes.acknowledge(event, apply_event(&core, event, &mut dirty)) {
                 warn!(error = %e, "event application or acknowledgment failed; retaining prior cursor for retry");
                 whole = false;
@@ -525,6 +529,11 @@ pub(super) async fn run_event_sync(
         }
         for &id in &dirty.synced {
             let _ = core.sync.tx.send(crate::sync::SyncMsg::Reconcile(id));
+        }
+        // Only now that the listings above are dropped in the database too: a
+        // stop before that has to be offered these events again (B361).
+        if let Err(e) = changes.save() {
+            warn!(error = %e, "storing the event cursor failed; retrying after the next batch");
         }
         if whole {
             core.sync
@@ -1036,7 +1045,7 @@ mod tests {
 
     #[test]
     fn foreign_delete_tombstones_subtree_and_advances_cursor_after_success() {
-        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        let db = Arc::new(Db::open(std::path::Path::new(":memory:")).unwrap());
         let root = folder("own", "root", None, "My Files");
         let deleted = folder(
             "foreign",
@@ -1075,10 +1084,9 @@ mod tests {
         let denied = Cell::new(false);
 
         let applied = apply_foreign_delete(&db, &deleted.uid, |_| denied.set(true));
-        let acknowledged = pdfs_vfs::changes::acknowledge(&db, &event, applied).unwrap();
+        acknowledge(&db, &event, applied).unwrap();
 
         assert!(denied.get());
-        assert_eq!(acknowledged.as_str(), "foreign-delete-success");
         assert_eq!(
             db.get_event_cursor().unwrap().as_deref(),
             Some("foreign-delete-success")
@@ -1091,9 +1099,24 @@ mod tests {
         assert_eq!(db.share_access(&deleted.uid).unwrap(), Some(Access::Viewer));
     }
 
+    /// Acknowledge and store `event` the way `run_event_sync` does.
+    fn acknowledge(
+        db: &Arc<Db>,
+        event: &DriveEvent,
+        applied: pdfs_core::Result<()>,
+    ) -> pdfs_core::Result<()> {
+        use pdfs_drive::sim::fake_drive::{FakeDrive, Faults, VOLUME};
+        let client = Arc::new(FakeDrive::new().client(1, Faults::none()));
+        let scope = DriveEventScopeId::new(VolumeId::from(VOLUME));
+        let mut changes = Changes::open(client, db.clone(), scope)?;
+        let acknowledged = changes.acknowledge(event, applied);
+        changes.save()?;
+        acknowledged
+    }
+
     #[test]
     fn foreign_delete_db_failure_denies_memory_and_retains_prior_cursor() {
-        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        let db = Arc::new(Db::open(std::path::Path::new(":memory:")).unwrap());
         let root = folder("own", "root", None, "My Files");
         let deleted = folder(
             "foreign",
@@ -1135,7 +1158,7 @@ mod tests {
             denied.get(),
             "resident state must fail closed on DB failure"
         );
-        assert!(pdfs_vfs::changes::acknowledge(&db, &event, applied).is_err());
+        assert!(acknowledge(&db, &event, applied).is_err());
         assert_eq!(
             db.get_event_cursor().unwrap().as_deref(),
             Some("prior-event")
@@ -1156,7 +1179,7 @@ mod tests {
 
     #[test]
     fn deleted_share_downgrade_failure_denies_memory_and_retains_cursor() {
-        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        let db = Arc::new(Db::open(std::path::Path::new(":memory:")).unwrap());
         let root = uid("shared");
         db.set_share_access(&root, Access::Editor).unwrap();
         db.with_conn(|conn| {
@@ -1180,7 +1203,7 @@ mod tests {
         });
         assert!(applied.is_err());
         assert!(denied.get(), "resident state must fail closed immediately");
-        assert!(pdfs_vfs::changes::acknowledge(&db, &event, applied).is_err());
+        assert!(acknowledge(&db, &event, applied).is_err());
         assert!(
             db.get_event_cursor().unwrap().is_none(),
             "failed downgrade must leave the event unacknowledged"
@@ -1189,7 +1212,7 @@ mod tests {
 
     #[test]
     fn deleted_resident_root_without_share_row_is_denied_and_tombstoned() {
-        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        let db = Arc::new(Db::open(std::path::Path::new(":memory:")).unwrap());
         let root = uid("resident-without-row");
         assert!(db.share_access(&root).unwrap().is_none());
         let resident = std::cell::RefCell::new(std::collections::HashMap::from([(
@@ -1210,8 +1233,7 @@ mod tests {
         assert_eq!(resident.borrow().get(&root), Some(&Access::Viewer));
         assert_eq!(db.share_access(&root).unwrap(), Some(Access::Viewer));
 
-        let acknowledged = pdfs_vfs::changes::acknowledge(&db, &event, applied).unwrap();
-        assert_eq!(acknowledged.as_str(), "event-missing-row");
+        acknowledge(&db, &event, applied).unwrap();
         assert_eq!(
             db.get_event_cursor().unwrap().as_deref(),
             Some("event-missing-row")
@@ -1220,7 +1242,7 @@ mod tests {
 
     #[test]
     fn continuity_downgrade_failure_denies_memory_and_retains_cursor() {
-        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        let db = Arc::new(Db::open(std::path::Path::new(":memory:")).unwrap());
         let root = uid("shared");
         db.set_share_access(&root, Access::Editor).unwrap();
         db.with_conn(|conn| {
@@ -1245,7 +1267,7 @@ mod tests {
             denied_all.get(),
             "all resident shared roots must fail closed immediately"
         );
-        assert!(pdfs_vfs::changes::acknowledge(&db, &event, applied).is_err());
+        assert!(acknowledge(&db, &event, applied).is_err());
         assert!(db.get_event_cursor().unwrap().is_none());
     }
 

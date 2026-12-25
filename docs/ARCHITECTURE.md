@@ -957,8 +957,9 @@ size upgrade.
 The change feed, `changes::Changes`, follows Drive's event stream from the cursor in the DB. Each
 event reports one `changes::Fact`: a node bound under a folder (created, edited, renamed or moved
 in), a node unbound from its folder (trashed or deleted), or a rebuild, when changes went by
-unseen. The adapter applies an event and then acknowledges it, which stores the cursor, and
-`Changes::is_repeat` skips a node update applied lately (B123). The FUSE adapter turns facts into
+unseen. The adapter applies an event and then acknowledges it, and stores the cursor with
+`Changes::save` once a whole batch's listings are dropped (B361). `Changes::is_repeat` skips a node
+update applied lately (B123). The FUSE adapter turns facts into
 kernel invalidations in `apply_event`; Cloud Files will turn them into placeholder updates.
 
 The namespace service, `namespace::Namespace`, serves create, mkdir, unlink, rmdir and rename: whether a

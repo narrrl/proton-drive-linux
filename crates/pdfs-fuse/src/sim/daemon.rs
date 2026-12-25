@@ -661,6 +661,7 @@ mod tests {
                 .write(&format!("cold/{name}"), name.as_bytes());
         }
         let dir = scratch("cold-listing-flight");
+        take_logged();
         let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
         let listed = |daemon: &Daemon| match daemon.request(&Request::ListDir {
             path: "cold".into(),
@@ -672,6 +673,13 @@ mod tests {
             }
             other => panic!("listing cold: {other:?}"),
         };
+        // Following the feed drops every listing once, and one on its way is
+        // then taken again (B359, B362).
+        assert!(wait_until(Duration::from_secs(30), || {
+            take_logged()
+                .iter()
+                .any(|line| line.starts_with("event sync started"))
+        }));
         // The mount root is listed first, so the only listing held is cold's.
         let _ = std::fs::read_dir(&daemon.mountpoint).unwrap().count();
 
@@ -5935,6 +5943,90 @@ mod tests {
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn an_edited_file_pinned_before_its_upload_keeps_the_edit() {
         pin_with_an_upload_queued("edited.txt", Some(b"old bytes"), b"new bytes");
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_change_made_before_the_feed_was_first_read_is_seen() {
+        // The first cursor is where the feed stands when it is asked. A folder
+        // listed before that kept its listing, and no event named what changed
+        // in between (B362).
+        let drive = FakeDrive::new();
+        let dir = scratch("feed-first-read");
+        drive.device().mkdir("docs");
+        let client = drive.client(1, Faults::lan());
+        let seed = client.hold_next_event_poll();
+        let daemon = Daemon::start(&dir, client).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || seed.reached()));
+        let docs = daemon.mountpoint.join("docs");
+        assert_eq!(std::fs::read_dir(&docs).unwrap().count(), 0);
+        drive.device().write("docs/new.txt", b"new");
+        std::thread::sleep(Duration::from_millis(500));
+        drop(seed);
+        assert!(
+            wait_until(Duration::from_secs(20), || {
+                std::fs::read_dir(&docs).unwrap().count() == 1
+            }),
+            "the folder still lists as it did before the feed was read"
+        );
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_change_from_another_device_survives_a_stop_while_a_later_one_is_applied() {
+        // Each event was stored as applied at once, but the listings a batch
+        // changes are dropped at its end. A stop in between left the first
+        // folder listed as before, and no later event named it (B361).
+        let drive = FakeDrive::new();
+        let dir = scratch("event-batch-cut");
+        drive.device().mkdir("first");
+        drive.device().mkdir("second");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let names = |daemon: &Daemon, folder: &str| -> Vec<String> {
+            std::fs::read_dir(daemon.mountpoint.join(folder))
+                .map(|items| {
+                    items
+                        .map(|item| item.unwrap().file_name().into_string().unwrap())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        // The feed is followed and both folders are listed before the change.
+        for folder in ["first", "second"] {
+            assert!(names(&daemon, folder).is_empty());
+            drive
+                .device()
+                .write(&format!("{folder}/before.txt"), b"before");
+        }
+        for folder in ["first", "second"] {
+            assert!(wait_until(Duration::from_secs(30), || {
+                names(&daemon, folder) == ["before.txt"]
+            }));
+        }
+        std::thread::sleep(Duration::from_secs(2));
+
+        daemon.client.set_online(false);
+        drive.device().write("first/new.txt", b"first");
+        let second = drive.device().write("second/new.txt", b"second");
+        let held = daemon.client.hold_next_event_of(&second);
+        daemon.client.set_online(true);
+        assert!(wait_until(Duration::from_secs(60), || held.reached()));
+        let daemon = daemon.restart().unwrap();
+        drop(held);
+
+        for folder in ["second", "first"] {
+            assert!(
+                wait_until(Duration::from_secs(20), || {
+                    names(&daemon, folder).iter().any(|name| name == "new.txt")
+                }),
+                "{folder} shows the file made on another device: {:?}",
+                names(&daemon, folder)
+            );
+        }
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
