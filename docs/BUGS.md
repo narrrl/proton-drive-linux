@@ -111,6 +111,7 @@ a live account since.
 | [B366](#b366--a-folder-read-as-an-event-drops-its-listing-keeps-the-old-one) | A folder read as an event drops its listing keeps the old one |
 | [B365](#b365--a-file-renamed-as-its-create-lands-can-keep-its-old-media-type) | A file renamed as its create lands can keep its old media type |
 | [B364](#b364--a-file-renamed-as-its-create-is-adopted-can-still-get-its-old-name-back) | A file renamed as its create is adopted can still get its old name back |
+| [B363](#b363--a-rename-made-while-its-folder-is-listed-comes-undone) | A rename made while its folder is listed comes undone |
 | [B362](#b362--a-change-made-before-the-event-feed-was-first-read-is-never-seen) | A change made before the event feed was first read is never seen |
 | [B361](#b361--a-stop-while-remote-changes-are-applied-can-lose-one-of-them) | A stop while remote changes are applied can lose one of them |
 | [B360](#b360--a-file-cannot-be-kept-offline-while-its-upload-waits) | A file cannot be kept offline while its upload waits |
@@ -480,6 +481,32 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B363 — A rename made while its folder is listed comes undone
+
+**Status:** Fixed
+**Found:** 2026-12-24, by reading the listing after `sim::run::tests::one_client_on_a_good_link` failed
+once with seed 4: a file renamed from `e.md` to `a.txt` was not found as `a.txt`. Drive had the new name
+and the file's row the old one. That this is what happened there is not shown.
+**Where:** `Core::list_children` in `crates/pdfs-fuse/src/listing.rs`; `State::rename_in_place` in
+`crates/pdfs-vfs/src/tree.rs`.
+
+**Repro:** `sim::daemon::tests::a_rename_made_while_its_folder_is_listed_keeps_its_name`.
+
+**Cause.** A rename looks its folder up first, so it usually waits for a listing under way. A rename over
+a folder then lists that folder, to see that it is empty. Meanwhile an event can drop the listing, and
+another program have the folder listed again. That listing read Drive and the queue before the rename was
+in either, and was put in the tree after it: the old name was back, and so was the folder the rename had
+replaced. The queue read on both sides of Drive's answer (B166, B339) does not help, as the rename is
+queued after both reads.
+
+**Fix.** A rename counts as a change to the listing of both its folders, as an event that drops it does
+(B359). A listing on its way is then taken again.
+
+**Verified:** without the fix the old name and the replaced folder are listed again (3 of 3 runs, with the
+fix of B359 in place); with it, only the new name is (6 of 6 runs).
+
+---
 
 ### B362 — A change made before the event feed was first read is never seen
 

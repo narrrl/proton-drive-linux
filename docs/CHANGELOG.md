@@ -100,6 +100,8 @@ Schema: 54.
   and a new file there stayed out of sight until the folder changed again (B361).
 - **A change made from another device during the first start is no longer missed.** A folder opened before
   the client had begun to follow changes kept showing what it held then (B362).
+- **A folder renamed over another while the folder they are in is being read keeps its new name.** The old
+  name came back, and the folder it replaced came back with it (B363).
 - **A new file renamed just as its upload finishes keeps its new name.** Its old name could come back in
   the mount while Drive had the new one (B364).
 - **A file can be kept offline before its upload is done.** A new file failed with "file not found",
