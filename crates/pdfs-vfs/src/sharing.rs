@@ -192,8 +192,7 @@ impl Sharing {
         Ok((entries, link))
     }
 
-    /// Change the role of a member or pending Proton invitation on the node at
-    /// `uid`. External invitations have no role-update endpoint.
+    /// Change the role of a member or a pending invitation on the node at `uid`.
     pub fn update_share_role(
         &self,
         uid: &NodeUid,
@@ -227,9 +226,18 @@ impl Sharing {
                     .block_on(self.client.update_invitation_role(&inv, role))
                     .map_err(|e| CoreError::from_api(&e, "update role"))
             }
-            ShareEntryKind::ExternalInvite => Err(CoreError::invalid(
-                "an external invitation's role cannot be changed",
-            )),
+            ShareEntryKind::ExternalInvite => {
+                let ext = self
+                    .rt
+                    .block_on(self.client.list_external_invitations(uid))
+                    .map_err(|e| CoreError::from_api(&e, "list external invitations"))?
+                    .into_iter()
+                    .find(|i| i.invitation_id == id)
+                    .ok_or_else(|| CoreError::not_found("external invitation not found"))?;
+                self.rt
+                    .block_on(self.client.update_external_invitation_role(&ext, role))
+                    .map_err(|e| CoreError::from_api(&e, "update role"))
+            }
         }
     }
 
@@ -277,6 +285,44 @@ impl Sharing {
                 self.rt
                     .block_on(self.client.delete_external_invitation(&ext))
                     .map_err(|e| CoreError::from_api(&e, "revoke external invitation"))
+            }
+        }
+    }
+
+    /// Send the email of the pending invitation `id` on the node at `uid` again.
+    pub fn resend_share_invite(
+        &self,
+        uid: &NodeUid,
+        id: &str,
+        kind: ShareEntryKind,
+    ) -> CoreResult<()> {
+        match kind {
+            ShareEntryKind::Member => Err(CoreError::invalid(
+                "a member has accepted already; there is no invitation to send",
+            )),
+            ShareEntryKind::ProtonInvite => {
+                let inv = self
+                    .rt
+                    .block_on(self.client.list_share_invitations(uid))
+                    .map_err(|e| CoreError::from_api(&e, "list invitations"))?
+                    .into_iter()
+                    .find(|i| i.invitation_id == id)
+                    .ok_or_else(|| CoreError::not_found("invitation not found"))?;
+                self.rt
+                    .block_on(self.client.resend_invitation_email(&inv))
+                    .map_err(|e| CoreError::from_api(&e, "resend invitation"))
+            }
+            ShareEntryKind::ExternalInvite => {
+                let ext = self
+                    .rt
+                    .block_on(self.client.list_external_invitations(uid))
+                    .map_err(|e| CoreError::from_api(&e, "list external invitations"))?
+                    .into_iter()
+                    .find(|i| i.invitation_id == id)
+                    .ok_or_else(|| CoreError::not_found("external invitation not found"))?;
+                self.rt
+                    .block_on(self.client.resend_external_invitation_email(&ext))
+                    .map_err(|e| CoreError::from_api(&e, "resend external invitation"))
             }
         }
     }

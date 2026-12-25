@@ -829,6 +829,14 @@ pub(crate) fn mount_with(
         "pdfs-photo-events",
         run_photos_event_sync(core.clone()),
     );
+    // Not in a simulation: `client` there reaches no API.
+    if matches!(host, Host::Daemon) {
+        workers.spawn_task(
+            &rt,
+            "pdfs-account-events",
+            account::run_account_sync(core.clone()),
+        );
+    }
     // Not in a simulation: `client` there reaches no API, and the thread, still
     // waiting on it after the stop, held the database a test opens next.
     if online && matches!(host, Host::Daemon) {

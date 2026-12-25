@@ -1606,7 +1606,9 @@ impl DriveApi for FakeClient {
                 cache.remove(node_uid);
             }
             DriveEvent::ContinuityLost { .. } | DriveEvent::ScopeAccessLost { .. } => cache.clear(),
-            DriveEvent::CursorAdvanced { .. } | DriveEvent::SharedWithMeUpdated { .. } => {}
+            DriveEvent::CursorAdvanced { .. }
+            | DriveEvent::SharedWithMeUpdated { .. }
+            | DriveEvent::ExternalInvitationsConvertible { .. } => {}
         }
         Ok(())
     }

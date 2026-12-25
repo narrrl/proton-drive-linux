@@ -30,6 +30,8 @@ macro_rules! request {
             | ::pdfs_core::control::Request::UpdateShareRoleByUid { .. }
             | ::pdfs_core::control::Request::RemoveShareEntry { .. }
             | ::pdfs_core::control::Request::RemoveShareEntryByUid { .. }
+            | ::pdfs_core::control::Request::ResendShareInvite { .. }
+            | ::pdfs_core::control::Request::ResendShareInviteByUid { .. }
             | ::pdfs_core::control::Request::CreatePublicLink { .. }
             | ::pdfs_core::control::Request::CreatePublicLinkByUid { .. }
             | ::pdfs_core::control::Request::UpdatePublicLink { .. }
@@ -162,6 +164,16 @@ fn answer_or_refuse(
         }
         CtlRequest::RemoveShareEntryByUid { uid, id, kind } => {
             remove_share_entry(core, Target::uid(core, uid), &id, kind)?
+        }
+        CtlRequest::ResendShareInvite { path, id, kind } => {
+            let uid = Target::path(core, mountpoint, path)?.node?;
+            sharing.resend_share_invite(&uid, &id, kind)?;
+            ok("invitation email sent again")
+        }
+        CtlRequest::ResendShareInviteByUid { uid, id, kind } => {
+            let uid = Target::uid(core, uid).node?;
+            sharing.resend_share_invite(&uid, &id, kind)?;
+            ok("invitation email sent again")
         }
         CtlRequest::CreatePublicLink {
             path,

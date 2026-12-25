@@ -1,29 +1,31 @@
 # Sync engine redesign (draft)
 
-Status: proposal. Two parts are built: a resumable walk of Drive, and the remote dirty set (a
-pass lists only the folders that changed on Drive). The rest is for review.
+Status: in progress. Built so far: a resumable walk of Drive, the remote dirty set (a pass lists only
+the folders that changed on Drive) and the local dirty set (a pass reads only what the watcher saw
+change). The rest is for review. What a pass does now is in
+[ARCHITECTURE.md](ARCHITECTURE.md#7-synced-folders).
 
 ## Why
 
-Today a pass over a mirror folder:
+Before this work, a pass over a mirror folder:
 
 1. reads the whole baseline;
 2. walks the whole local tree;
 3. walks the whole remote tree;
 4. applies changes depth by depth.
 
-Nothing is applied before step 3 ends, and nothing from steps 2 and 3 is kept. The poll starts a
-pass over every folder every 120 s. So the cost of a pass grows with the size of the folder, not
-with the size of the change. On a folder of 500k files that means hours of listing to find a few
-edits. A stop in those hours throws the work away, and the folder never syncs (B294, #53).
+Nothing was applied before step 3 ended, and nothing from steps 2 and 3 was kept. The poll started a
+pass over every folder every 120 s. So the cost of a pass grew with the size of the folder, not
+with the size of the change. On a folder of 500k files that meant hours of listing to find a few
+edits. A stop in those hours threw the work away, and the folder never synced (B294, #53).
 
-The daemon already knows what changed:
+The daemon knew what changed all along:
 
-- **Local:** the inotify watcher sees every path that changes, but `event_target` reduces those
+- **Local:** the inotify watcher sees every path that changes, but `event_target` reduced those
   paths to a folder id (`SyncMsg::Reconcile(id)`).
 - **Remote:** `background.rs` reads Drive's event stream from a cursor saved in the DB.
   `NodeUpdated { node_uid, parent_node_uid }` and `NodeDeleted { node_uid }` name the exact nodes.
-  Today only the FUSE cache uses these events.
+  Only the FUSE cache used these events.
 
 The pass trace (`crates/pdfs-sync/src/trace.rs`) is how we measure this design against the current one. Get
 traces from #53 and from a local 100k-file test folder before Phase 2, so the work goes where the

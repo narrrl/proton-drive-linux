@@ -468,6 +468,8 @@ fn touched_topics(request: &CtlRequest) -> &'static [Topic] {
         | R::UpdateShareRoleByUid { .. }
         | R::RemoveShareEntry { .. }
         | R::RemoveShareEntryByUid { .. }
+        | R::ResendShareInvite { .. }
+        | R::ResendShareInviteByUid { .. }
         | R::CreatePublicLink { .. }
         | R::CreatePublicLinkByUid { .. }
         | R::RemovePublicLink { .. }

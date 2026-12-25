@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: proton-drive-linux 2.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/narrrl/proton-drive-linux/issues\n"
-"POT-Creation-Date: 2026-12-24 20:17+0100\n"
+"POT-Creation-Date: 2026-12-25 02:25+0100\n"
 "PO-Revision-Date: 2026-09-23 12:00+0200\n"
 "Last-Translator: Proton Drive for Linux contributors\n"
 "Language-Team: Spanish\n"
@@ -278,9 +278,9 @@ msgstr ""
 #: crates/pdfs-gui/src/app/pages/photos.rs:1030
 #: crates/pdfs-gui/src/app/pages/photos.rs:3040
 #: crates/pdfs-gui/src/app/pages/preferences_apps.rs:588
-#: crates/pdfs-gui/src/app/pages/shared.rs:927
-#: crates/pdfs-gui/src/app/pages/shared.rs:1136
-#: crates/pdfs-gui/src/app/pages/shared.rs:1177
+#: crates/pdfs-gui/src/app/pages/shared.rs:919
+#: crates/pdfs-gui/src/app/pages/shared.rs:1128
+#: crates/pdfs-gui/src/app/pages/shared.rs:1169
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:548
 #: crates/pdfs-gui/src/app/pages/status.rs:743
 #: crates/pdfs-gui/src/app/pages/sync_exclusions.rs:249
@@ -451,7 +451,7 @@ msgstr "Copiar imagen"
 
 #: crates/pdfs-gui/src/app/main.rs:1651
 #: crates/pdfs-gui/src/app/pages/login.rs:883
-#: crates/pdfs-gui/src/app/pages/shared.rs:1110
+#: crates/pdfs-gui/src/app/pages/shared.rs:1102
 #: crates/pdfs-gui/src/app/pages/status.rs:994
 msgid "Close"
 msgstr "Cerrar"
@@ -1418,18 +1418,18 @@ msgstr "No se pudieron cargar los álbumes"
 #: crates/pdfs-gui/src/app/pages/photos.rs:4445
 #: crates/pdfs-gui/src/app/pages/photos.rs:4747
 #: crates/pdfs-gui/src/app/pages/places.rs:505
-#: crates/pdfs-gui/src/app/pages/shared.rs:685
-#: crates/pdfs-gui/src/app/pages/shared.rs:1061
-#: crates/pdfs-gui/src/app/pages/shared.rs:1231
+#: crates/pdfs-gui/src/app/pages/shared.rs:677
+#: crates/pdfs-gui/src/app/pages/shared.rs:1053
+#: crates/pdfs-gui/src/app/pages/shared.rs:1223
 #: crates/pdfs-gui/src/app/pages/status.rs:941
 #: crates/pdfs-gui/src/app/pages/status.rs:1900
 #: crates/pdfs-gui/src/app/pages/takeout.rs:508
 #: crates/pdfs-gui/src/app/pages/takeout.rs:530
 #: crates/pdfs-gui/src/app/pages/takeout.rs:754
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:523
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1144
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1179
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1217
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:538
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1171
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1206
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1244
 #: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:170
 #: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:381
 msgid "The Proton Drive service didn't respond."
@@ -1743,7 +1743,7 @@ msgstr "No se pudo mover a la papelera"
 #: crates/pdfs-gui/src/app/pages/browser.rs:2505
 #: crates/pdfs-gui/src/app/pages/browser.rs:2561
 #: crates/pdfs-gui/src/app/pages/browser.rs:2919
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:348
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:363
 #: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:91
 msgid "Proton Drive isn't connected."
 msgstr "Proton Drive no está conectado."
@@ -1862,7 +1862,7 @@ msgid "Share…"
 msgstr "Compartir…"
 
 #: crates/pdfs-gui/src/app/pages/browser.rs:975
-#: crates/pdfs-gui/src/app/pages/shared.rs:870
+#: crates/pdfs-gui/src/app/pages/shared.rs:862
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:489
 #: crates/pdfs-gui/src/app/widgets/details.rs:130
 msgid "Copy Link"
@@ -1908,8 +1908,8 @@ msgstr "Seleccionar todo"
 #: crates/pdfs-gui/src/app/pages/browser.rs:1094
 #: crates/pdfs-gui/src/app/pages/browser.rs:1213
 #: crates/pdfs-gui/src/app/pages/browser.rs:1217
-#: crates/pdfs-gui/src/app/pages/shared.rs:680
-#: crates/pdfs-gui/src/app/pages/shared.rs:684
+#: crates/pdfs-gui/src/app/pages/shared.rs:672
+#: crates/pdfs-gui/src/app/pages/shared.rs:676
 msgid "Couldn't open file"
 msgstr "No se pudo abrir el archivo"
 
@@ -1919,10 +1919,10 @@ msgstr ""
 "«Abrir con» necesita que el servicio de Proton Drive esté en ejecución."
 
 #: crates/pdfs-gui/src/app/pages/browser.rs:1125
-#: crates/pdfs-gui/src/app/pages/shared.rs:872
+#: crates/pdfs-gui/src/app/pages/shared.rs:864
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:204
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:491
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:747
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:774
 msgid "Link copied"
 msgstr "Enlace copiado"
 
@@ -2380,7 +2380,7 @@ msgid "Continue This Backup Here…"
 msgstr "Continuar esta copia de seguridad aquí…"
 
 #: crates/pdfs-gui/src/app/pages/devices.rs:457
-#: crates/pdfs-gui/src/app/pages/shared.rs:876
+#: crates/pdfs-gui/src/app/pages/shared.rs:868
 msgid "Remove…"
 msgstr "Quitar…"
 
@@ -2684,8 +2684,8 @@ msgstr ""
 #: crates/pdfs-gui/src/app/pages/devices.rs:1109
 #: crates/pdfs-gui/src/app/pages/preferences_apps.rs:473
 #: crates/pdfs-gui/src/app/pages/preferences_sync.rs:302
-#: crates/pdfs-gui/src/app/pages/shared.rs:1137
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:641
+#: crates/pdfs-gui/src/app/pages/shared.rs:1129
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:668
 msgid "Remove"
 msgstr "Quitar"
 
@@ -3813,7 +3813,7 @@ msgid "Email or username"
 msgstr "Correo electrónico o nombre de usuario"
 
 #: crates/pdfs-gui/src/app/pages/login.rs:53
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1021
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1048
 msgid "Password"
 msgstr "Contraseña"
 
@@ -4100,7 +4100,7 @@ msgstr ""
 "próximo arranque. Desbloquea tu llavero e inténtalo de nuevo."
 
 #: crates/pdfs-gui/src/app/pages/login.rs:884
-#: crates/pdfs-gui/src/app/pages/shared.rs:1111
+#: crates/pdfs-gui/src/app/pages/shared.rs:1103
 msgid "Try Again"
 msgstr "Intentar de nuevo"
 
@@ -5124,7 +5124,7 @@ msgid "Or pick kinds of files:"
 msgstr "O elige tipos de archivo:"
 
 #: crates/pdfs-gui/src/app/pages/preferences_apps.rs:589
-#: crates/pdfs-gui/src/app/pages/shared.rs:1178
+#: crates/pdfs-gui/src/app/pages/shared.rs:1170
 #: crates/pdfs-gui/src/app/widgets/ignore_dialog.rs:76
 msgid "Save"
 msgstr "Guardar"
@@ -5349,125 +5349,105 @@ msgstr ""
 "La firma de la invitación no coincide con las claves del remitente. Puede "
 "que no sea realmente suya."
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:630
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:6
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:93
-msgctxt "role"
-msgid "Viewer"
-msgstr "Lector"
-
-#: crates/pdfs-gui/src/app/pages/shared.rs:631
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:7
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:93
-msgctxt "role"
-msgid "Editor"
-msgstr "Editor"
-
-#: crates/pdfs-gui/src/app/pages/shared.rs:632
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:8
-msgctxt "role"
-msgid "Admin"
-msgstr "Administrador"
-
-#: crates/pdfs-gui/src/app/pages/shared.rs:641
+#: crates/pdfs-gui/src/app/pages/shared.rs:633
 msgid "Can view"
 msgstr "Puede ver"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:642
+#: crates/pdfs-gui/src/app/pages/shared.rs:634
 msgid "Can edit"
 msgstr "Puede editar"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:643
+#: crates/pdfs-gui/src/app/pages/shared.rs:635
 msgid "Can manage"
 msgstr "Puede gestionar"
 
 #. Translators: {name} is a file name.
-#: crates/pdfs-gui/src/app/pages/shared.rs:661
+#: crates/pdfs-gui/src/app/pages/shared.rs:653
 #, rust-format
 msgid "Downloading “{name}”…"
 msgstr "Descargando “{name}”…"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:726
+#: crates/pdfs-gui/src/app/pages/shared.rs:718
 #, rust-format
 msgid "{n} invitation waiting"
 msgid_plural "{n} invitations waiting"
 msgstr[0] "{n} invitación pendiente"
 msgstr[1] "{n} invitaciones pendientes"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:744
+#: crates/pdfs-gui/src/app/pages/shared.rs:736
 msgid "Accept to add the item to your shared files."
 msgstr "Acepte para añadir el elemento a sus archivos compartidos."
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:747
+#: crates/pdfs-gui/src/app/pages/shared.rs:739
 msgid "Invitations"
 msgstr "Invitaciones"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:771
+#: crates/pdfs-gui/src/app/pages/shared.rs:763
 msgid "this item"
 msgstr "este elemento"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:776
+#: crates/pdfs-gui/src/app/pages/shared.rs:768
 msgid "Decline Invitation?"
 msgstr "¿Rechazar la invitación?"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:779
+#: crates/pdfs-gui/src/app/pages/shared.rs:771
 #, rust-format
 msgid "You won't have access to {name} unless it is shared again."
 msgstr "No tendrá acceso a {name} a menos que se vuelva a compartir."
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:782
-#: crates/pdfs-gui/src/app/pages/shared.rs:820
+#: crates/pdfs-gui/src/app/pages/shared.rs:774
+#: crates/pdfs-gui/src/app/pages/shared.rs:812
 msgid "Decline"
 msgstr "Rechazar"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:802
+#: crates/pdfs-gui/src/app/pages/shared.rs:794
 msgid "a shared item"
 msgstr "un elemento compartido"
 
 #. Translators: {email} is the address of the person who sent the invitation.
-#: crates/pdfs-gui/src/app/pages/shared.rs:806
+#: crates/pdfs-gui/src/app/pages/shared.rs:798
 #, rust-format
 msgid "From {email}"
 msgstr "De {email}"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:825
+#: crates/pdfs-gui/src/app/pages/shared.rs:817
 msgid "Accept"
 msgstr "Aceptar"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:848
+#: crates/pdfs-gui/src/app/pages/shared.rs:840
 msgid "Shared link"
 msgstr "Enlace compartido"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:855
+#: crates/pdfs-gui/src/app/pages/shared.rs:847
 msgid "Open in browser"
 msgstr "Abrir en el navegador"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:868
+#: crates/pdfs-gui/src/app/pages/shared.rs:860
 msgid "Open in Browser"
 msgstr "Abrir en el navegador"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:896
+#: crates/pdfs-gui/src/app/pages/shared.rs:888
 msgid "Invitation accepted"
 msgstr "Invitación aceptada"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:897
+#: crates/pdfs-gui/src/app/pages/shared.rs:889
 msgid "Couldn't accept the invitation"
 msgstr "No se pudo aceptar la invitación"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:901
+#: crates/pdfs-gui/src/app/pages/shared.rs:893
 msgid "Invitation rejected"
 msgstr "Invitación rechazada"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:902
+#: crates/pdfs-gui/src/app/pages/shared.rs:894
 msgid "Couldn't reject the invitation"
 msgstr "No se pudo rechazar la invitación"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:913
+#: crates/pdfs-gui/src/app/pages/shared.rs:905
 #, rust-format
 msgid "Leave “{name}”? You'll lose access until you're invited again."
 msgstr "¿Abandonar “{name}”? Perderá el acceso hasta que le vuelvan a invitar."
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:917
+#: crates/pdfs-gui/src/app/pages/shared.rs:909
 #, rust-format
 msgid "Leave {n} shared item? You'll lose access until you're invited again."
 msgid_plural ""
@@ -5479,27 +5459,27 @@ msgstr[1] ""
 "¿Abandonar {n} elementos compartidos? Perderá el acceso hasta que vuelvan a "
 "invitarle."
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:924
+#: crates/pdfs-gui/src/app/pages/shared.rs:916
 msgid "Leave Shared Item?"
 msgstr "¿Abandonar el elemento compartido?"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:928
+#: crates/pdfs-gui/src/app/pages/shared.rs:920
 msgctxt "verb"
 msgid "Leave"
 msgstr "Abandonar"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:948
+#: crates/pdfs-gui/src/app/pages/shared.rs:940
 msgid "Couldn't leave the shared item"
 msgstr "No se pudo abandonar el elemento compartido"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:951
+#: crates/pdfs-gui/src/app/pages/shared.rs:943
 #, rust-format
 msgid "Left {went} of {n} Shared Item"
 msgid_plural "Left {went} of {n} Shared Items"
 msgstr[0] "Has salido de {went} de {n} elemento compartido"
 msgstr[1] "Has salido de {went} de {n} elementos compartidos"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:967
+#: crates/pdfs-gui/src/app/pages/shared.rs:959
 #, rust-format
 msgid "Left {n} shared item"
 msgid_plural "Left {n} shared items"
@@ -5507,28 +5487,28 @@ msgstr[0] "Se abandonó {n} elemento compartido"
 msgstr[1] "Se abandonaron {n} elementos compartidos"
 
 #. Translators: {error} is the reason the service gave.
-#: crates/pdfs-gui/src/app/pages/shared.rs:1090
+#: crates/pdfs-gui/src/app/pages/shared.rs:1082
 #, rust-format
 msgid "Refused: {error}"
 msgstr "Rechazado: {error}"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:1092
+#: crates/pdfs-gui/src/app/pages/shared.rs:1084
 msgid "The service didn't answer. The page shows whether it went through."
 msgstr "El servicio no respondió. La página muestra si se completó."
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:1094
+#: crates/pdfs-gui/src/app/pages/shared.rs:1086
 msgid "Not tried yet"
 msgstr "Aún no se ha intentado"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:1107
+#: crates/pdfs-gui/src/app/pages/shared.rs:1099
 msgid "These items did not go through:"
 msgstr "Estos elementos no se completaron:"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:1129
+#: crates/pdfs-gui/src/app/pages/shared.rs:1121
 msgid "Remove Saved Link?"
 msgstr "¿Quitar el enlace guardado?"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:1132
+#: crates/pdfs-gui/src/app/pages/shared.rs:1124
 #, rust-format
 msgid ""
 "Remove “{name}” from your saved links? The shared item itself is not "
@@ -5537,41 +5517,41 @@ msgstr ""
 "¿Quitar “{name}” de sus enlaces guardados? El elemento compartido no se ve "
 "afectado."
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:1150
+#: crates/pdfs-gui/src/app/pages/shared.rs:1142
 msgid "Link removed"
 msgstr "Enlace quitado"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:1151
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:776
+#: crates/pdfs-gui/src/app/pages/shared.rs:1143
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:803
 msgid "Couldn't remove the link"
 msgstr "No se pudo quitar el enlace"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:1162
+#: crates/pdfs-gui/src/app/pages/shared.rs:1154
 msgid "Save Link"
 msgstr "Guardar enlace"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:1163
+#: crates/pdfs-gui/src/app/pages/shared.rs:1155
 msgid "Paste a Proton Drive public link to save it here."
 msgstr "Pegue un enlace público de Proton Drive para guardarlo aquí."
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:1167
+#: crates/pdfs-gui/src/app/pages/shared.rs:1159
 msgid "Public link URL"
 msgstr "URL del enlace público"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:1171
+#: crates/pdfs-gui/src/app/pages/shared.rs:1163
 msgid "Password (if the link has one)"
 msgstr "Contraseña (si el enlace tiene una)"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:1191
-#: crates/pdfs-gui/src/app/pages/shared.rs:1204
+#: crates/pdfs-gui/src/app/pages/shared.rs:1183
+#: crates/pdfs-gui/src/app/pages/shared.rs:1196
 msgid "Couldn't save the link"
 msgstr "No se pudo guardar el enlace"
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:1192
+#: crates/pdfs-gui/src/app/pages/shared.rs:1184
 msgid "A URL is required."
 msgstr "Se necesita un URL."
 
-#: crates/pdfs-gui/src/app/pages/shared.rs:1203
+#: crates/pdfs-gui/src/app/pages/shared.rs:1195
 msgid "Link saved"
 msgstr "Enlace guardado"
 
@@ -5601,7 +5581,7 @@ msgid "People"
 msgstr "Personas"
 
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:187
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:738
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:765
 msgid "Copy link"
 msgstr "Copiar enlace"
 
@@ -7089,9 +7069,9 @@ msgid "Open folder"
 msgstr "Abrir carpeta"
 
 #: crates/pdfs-gui/src/app/widgets/details.rs:459
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:516
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:522
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:539
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:531
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:537
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:554
 msgid "Couldn't load sharing"
 msgstr "No se pudo cargar la compartición"
 
@@ -7236,6 +7216,23 @@ msgstr "Pantalla completa (F)"
 msgid "Couldn't play this file"
 msgstr "No se pudo reproducir el archivo"
 
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:6
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:93
+msgctxt "role"
+msgid "Viewer"
+msgstr "Lector"
+
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:7
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:93
+msgctxt "role"
+msgid "Editor"
+msgstr "Editor"
+
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:8
+msgctxt "role"
+msgid "Admin"
+msgstr "Administrador"
+
 #. Translators: a public link that never expires.
 #: crates/pdfs-gui/src/app/widgets/share_dialog.rs:40
 msgid "Never"
@@ -7253,126 +7250,138 @@ msgstr "7 días"
 msgid "30 days"
 msgstr "30 días"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:347
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:362
 msgid "Can't share"
 msgstr "No se puede compartir"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:363
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:417
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:378
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:432
 msgctxt "verb"
 msgid "Share"
 msgstr "Compartir"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:370
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:385
 msgid "Invite people"
 msgstr "Invitar a personas"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:372
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:387
 msgid "Proton and non-Proton email addresses, separated by spaces or commas."
 msgstr ""
 "Direcciones de correo electrónico de Proton y de otros proveedores, "
 "separadas por espacios o comas."
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:376
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:391
 msgid "Email addresses"
 msgstr "Direcciones de correo electrónico"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:385
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:400
 msgid "Role"
 msgstr "Rol"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:388
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:403
 msgid "Message (optional)"
 msgstr "Mensaje (opcional)"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:390
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:405
 msgid "Send Invitations"
 msgstr "Enviar invitaciones"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:397
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:412
 msgid "People with access"
 msgstr "Personas con acceso"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:400
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:415
 msgid "Public link"
 msgstr "Enlace público"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:443
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:458
 #, rust-format
 msgid "“{text}” isn't an email address"
 msgstr "“{text}” no es una dirección de correo electrónico"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:482
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:497
 msgid "Invitations sent"
 msgstr "Invitaciones enviadas"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:483
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:498
 msgid "Couldn't send invitations"
 msgstr "No se pudieron enviar las invitaciones"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:551
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:566
 msgid "No one else has access yet."
 msgstr "Nadie más tiene acceso todavía."
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:562
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:577
 msgid "Invitation pending"
 msgstr "Invitación pendiente"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:563
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:578
 msgid "Invitation pending, no Proton account yet"
 msgstr "Invitación pendiente, aún sin cuenta de Proton"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:601
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:610
 msgid "Role updated"
 msgstr "Rol actualizado"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:602
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:611
 msgid "Couldn't update the role"
 msgstr "No se pudo actualizar el rol"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:619
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:621
+msgid "Send the invitation again"
+msgstr "Enviar la invitación de nuevo"
+
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:635
+msgid "Invitation sent again"
+msgstr "Invitación enviada de nuevo"
+
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:636
+msgid "Couldn't send the invitation"
+msgstr "No se pudo enviar la invitación"
+
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:646
 msgid "Remove access"
 msgstr "Quitar el acceso"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:635
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:662
 msgid "Remove Access?"
 msgstr "¿Quitar el acceso?"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:638
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:665
 #, rust-format
 msgid "{email} will no longer be able to open this item."
 msgstr "{email} ya no podrá abrir este elemento."
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:646
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:673
 msgid "Access removed"
 msgstr "Acceso quitado"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:647
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:674
 msgid "Couldn't remove access"
 msgstr "No se pudo quitar el acceso"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:704
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:731
 msgid "Edit Expiry"
 msgstr "Editar caducidad"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:716
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:731
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:743
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:758
 msgid "Show link address"
 msgstr "Mostrar la dirección del enlace"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:729
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:756
 msgid "Hide link address"
 msgstr "Ocultar la dirección del enlace"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:754
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:781
 msgid "Remove link"
 msgstr "Quitar el enlace"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:768
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:795
 msgid "Remove Public Link?"
 msgstr "¿Quitar el enlace público?"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:769
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:796
 msgid ""
 "The link stops working for everyone who has it. A new link will have a "
 "different address."
@@ -7380,73 +7389,73 @@ msgstr ""
 "El enlace deja de funcionar para todas las personas que lo tienen. Un enlace "
 "nuevo tendrá una dirección distinta."
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:770
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:797
 msgid "Remove Link"
 msgstr "Quitar enlace"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:775
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:802
 msgid "Public link removed"
 msgstr "Enlace público quitado"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:793
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1001
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:820
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1028
 msgid "Link role"
 msgstr "Rol del enlace"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:795
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:822
 msgid "Password (optional)"
 msgstr "Contraseña (opcional)"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:799
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1007
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:826
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1034
 msgid "Expires"
 msgstr "Caduca"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:803
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:830
 msgid "The new link"
 msgstr "El enlace nuevo"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:808
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:835
 msgid "Create Public Link"
 msgstr "Crear enlace público"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:941
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:968
 msgid "Expired public link"
 msgstr "Enlace público caducado"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:942
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:969
 msgid "Public editor link"
 msgstr "Enlace público de edición"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:943
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:970
 msgid "Public viewer link"
 msgstr "Enlace público de lectura"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:950
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:977
 msgid "Anyone with the link can edit"
 msgstr "Cualquiera con el enlace puede editar"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:952
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:979
 msgid "Anyone with the link can view"
 msgstr "Cualquiera con el enlace puede ver"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:955
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:982
 msgid "password-protected"
 msgstr "protegido con contraseña"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:957
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:984
 msgid "no password"
 msgstr "sin contraseña"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:961
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:988
 msgid "never expires"
 msgstr "no caduca nunca"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:993
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1020
 msgid "Link settings"
 msgstr "Ajustes del enlace"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:995
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1022
 msgid ""
 "Change who can edit, the password or the expiry, then save. The link stays "
 "the same."
@@ -7454,61 +7463,61 @@ msgstr ""
 "Cambie quién puede editar, la contraseña o la caducidad y después guarde. El "
 "enlace no cambia."
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1013
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1040
 msgid "Require a password"
 msgstr "Pedir una contraseña"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1019
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1046
 msgid "New password (optional)"
 msgstr "Contraseña nueva (opcional)"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1029
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1050
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1056
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1077
 msgid "No changes"
 msgstr "Sin cambios"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1034
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1061
 msgid "Save Link Settings"
 msgstr "Guardar ajustes del enlace"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1055
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1082
 msgid "After saving"
 msgstr "Después de guardar"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1060
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1087
 msgid "Enter a password to save"
 msgstr "Escriba una contraseña para guardar"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1137
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1164
 msgid "Link updated"
 msgstr "Enlace actualizado"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1139
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1143
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1166
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1170
 msgid "Couldn't change the link"
 msgstr "No se pudo cambiar el enlace"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1170
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1197
 msgid "Public link created"
 msgstr "Enlace público creado"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1174
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1178
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1201
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1205
 msgid "Couldn't create the link"
 msgstr "No se pudo crear el enlace"
 
 #. Translators: a public link past its expiry date.
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1230
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1257
 msgid "expired"
 msgstr "caducado"
 
 #. Translators: strftime format for a link's expiry date; "%x" is the locale's date, such as "09/23/26".
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1233
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1260
 msgid "%x"
 msgstr "%x"
 
 #. Translators: {date} is the date a public link stops working.
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1240
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1267
 #, rust-format
 msgid "expires {date}"
 msgstr "caduca el {date}"

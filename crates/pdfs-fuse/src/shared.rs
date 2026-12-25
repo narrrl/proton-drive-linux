@@ -15,6 +15,9 @@ pub(crate) struct SharedState {
     /// Successful refreshes suppress retries even if persisting their timestamp
     /// fails. Shared across primary/fork clones and cleared by access events.
     pub(crate) shared_refresh_deadlines: Arc<Mutex<SharedRefreshDeadlines>>,
+    /// When the account feed was last read, so its silence means that the list
+    /// of shared roots did not change. `None` while nothing reads it.
+    pub(crate) account_feed_read: Arc<Mutex<Option<Instant>>>,
 }
 
 impl SharedState {
@@ -23,6 +26,7 @@ impl SharedState {
             shared_publication: Arc::new(Ranked::new(Rank::SharedPublication, ())),
             shared_generation: Arc::new(AtomicU64::new(0)),
             shared_refresh_deadlines: Arc::new(Mutex::new(SharedRefreshDeadlines::default())),
+            account_feed_read: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -103,14 +107,20 @@ impl Core {
         {
             return false;
         }
-        self.listing_stale(key, SHARED_LISTING_TTL)
+        self.listing_stale(key, self.shared_listing_ttl(key))
+    }
+
+    fn shared_listing_ttl(&self, key: &str) -> Duration {
+        let read = *self.shared.account_feed_read.lock();
+        account::shared_listing_ttl(key, read.map(|at| at.elapsed()))
     }
 
     pub(super) fn mark_shared_refresh_success(&self, key: &str) {
-        self.shared
-            .shared_refresh_deadlines
-            .lock()
-            .mark(key, Instant::now(), SHARED_LISTING_TTL);
+        self.shared.shared_refresh_deadlines.lock().mark(
+            key,
+            Instant::now(),
+            self.shared_listing_ttl(key),
+        );
         if let Err(error) = self.db.set_state_i64(key, now_millis()) {
             warn!(key, %error, "persisting shared-list freshness failed");
         }

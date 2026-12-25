@@ -599,6 +599,27 @@ fn scale_thumbnail_with_exiftool(
     encode_thumb(&image)
 }
 
+/// The size and orientation of a picture on disk, from its header, for other
+/// clients to lay it out before they have the picture. `None` for a video and
+/// for a format this build cannot read.
+pub(crate) fn media_of_file(path: &Path) -> Option<proton_drive_rs::PhotoMedia> {
+    use image::ImageDecoder as _;
+    let mut decoder = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .into_decoder()
+        .ok()?;
+    let (width, height) = decoder.dimensions();
+    let orientation = decoder.orientation().ok().map(|o| o.to_exif());
+    proton_drive_rs::PhotoMedia::from_claimed(
+        Some(f64::from(width)),
+        Some(f64::from(height)),
+        None,
+        orientation.map(f64::from),
+    )
+}
+
 /// Decode `bytes` and turn the picture the way its EXIF orientation says.
 ///
 /// `ImageReader::decode` does not: a phone stores a portrait photo as landscape

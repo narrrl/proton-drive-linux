@@ -621,21 +621,13 @@ const UNVERIFIED_INVITER_TOOLTIP: &str = gettext_noop(
     "The invitation's signature doesn't match the sender's keys. It may not really be from them.",
 );
 
-/// The display name for a wire role, or `None` when there is nothing to show:
-/// owned content carries no role, and a role the API did not report is not
-/// guessed at (the SDK's `from_permissions_exact` returns `None` for an
-/// unrecognised mask rather than degrading it to viewer).
-pub(crate) fn role_label(role: &str) -> Option<String> {
-    match role {
-        "viewer" => Some(pgettext("role", "Viewer")),
-        "editor" => Some(pgettext("role", "Editor")),
-        "admin" => Some(pgettext("role", "Admin")),
-        _ => None,
-    }
-}
-
 /// What a role lets me do, as a short phrase. A bare "Editor" read like a
 /// job title rather than a permission.
+///
+/// `None` when there is nothing to show: owned content carries no role, and a
+/// role the API did not report is not guessed at (the SDK's
+/// `from_permissions_exact` returns `None` for an unrecognised mask rather than
+/// degrading it to viewer).
 pub(crate) fn role_access(role: &str) -> Option<String> {
     match role {
         "viewer" => Some(gettext("Can view")),
@@ -1244,17 +1236,7 @@ mod tests {
         assert_eq!(role_access("editor").as_deref(), Some("Can edit"));
         assert_eq!(role_access("admin").as_deref(), Some("Can manage"));
         assert_eq!(role_access(""), None);
-    }
-
-    #[test]
-    fn only_a_known_role_becomes_a_badge() {
-        // "" is owned content (no role applies) and an unrecognised mask is
-        // deliberately not guessed at — `from_permissions_exact` returns None
-        // rather than degrading to viewer, and this must not undo that.
-        for role in ["viewer", "editor", "admin"] {
-            assert!(role_label(role).is_some(), "{role} should have a label");
-        }
-        assert!(role_label("").is_none());
-        assert!(role_label("inherited").is_none());
+        // An unknown role is not guessed at.
+        assert_eq!(role_access("inherited"), None);
     }
 }

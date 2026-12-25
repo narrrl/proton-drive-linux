@@ -56,6 +56,14 @@ pub(super) fn cmd_share_role(
     })?)
 }
 
+pub(super) fn cmd_share_resend(path: PathBuf, id: String, kind: ShareKindArg) -> Result<()> {
+    ok_or_bail(control_request(CtlRequest::ResendShareInvite {
+        path: path_arg(&path)?,
+        id,
+        kind: kind.to_kind(),
+    })?)
+}
+
 pub(super) fn cmd_unshare(
     path: PathBuf,
     id: Option<String>,

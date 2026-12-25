@@ -41,7 +41,7 @@ use pdfs_core::control::{
 use pdfs_core::takeout::{Bucket, TakeoutPhoto, TakeoutScan, scan_archives_until};
 use pdfs_core::{CoreError, CoreResult};
 use proton_drive_rs::proton_sdk::ids::NodeUid;
-use proton_drive_rs::{PhotoLocation, PhotoTag, PhotoTagsUpdate, PhotoUploadMetadata};
+use proton_drive_rs::{PhotoLocation, PhotoMedia, PhotoTag, PhotoTagsUpdate, PhotoUploadMetadata};
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
@@ -961,7 +961,7 @@ impl Photos {
             TransferDirection::Upload,
             photo.size,
         );
-        let metadata = |capture_time: Option<i64>| PhotoUploadMetadata {
+        let metadata = |capture_time: Option<i64>, media: Option<PhotoMedia>| PhotoUploadMetadata {
             capture_time,
             last_modification_time: capture_time.and_then(pdfs_core::timestamp::modification_time),
             main_photo_uid: main_uid.clone(),
@@ -973,6 +973,7 @@ impl Photos {
             // left by a run that was cut short — possibly under an earlier
             // login, whose session id no longer matches.
             replace_existing_draft: true,
+            media,
         };
 
         match source {
@@ -996,7 +997,7 @@ impl Photos {
                                 counting,
                                 photo.size as i64,
                                 thumbnails,
-                                metadata(capture_time),
+                                metadata(capture_time, super::media_of_file(path)),
                                 false,
                             ))
                             .map_err(|e| CoreError::from_api(&e, "upload"))
@@ -1011,7 +1012,7 @@ impl Photos {
                         counting,
                         photo.size as i64,
                         Vec::new(),
-                        metadata(photo.capture_time.or(photo.creation_time)),
+                        metadata(photo.capture_time.or(photo.creation_time), None),
                         false,
                     ))
                     .map_err(|e| CoreError::from_api(&e, "upload"))

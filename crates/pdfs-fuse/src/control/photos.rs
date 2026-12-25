@@ -416,6 +416,7 @@ pub(super) fn answer(ask: &Ask<'_>, request: CtlRequest) -> CtlResponse {
                         capture_time,
                         last_modification_time: capture_time
                             .and_then(pdfs_core::timestamp::modification_time),
+                        media: crate::photos::media_of_file(Path::new(&source_path)),
                         ..Default::default()
                     };
                     let thumbnails = core

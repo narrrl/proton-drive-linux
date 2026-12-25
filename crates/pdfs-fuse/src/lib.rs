@@ -78,6 +78,7 @@ use proton_drive_rs::{
     ProtonDriveClient, ProtonPhotosClient, SharedWithMeItem, ThumbnailType,
 };
 
+mod account;
 mod activity;
 mod attach;
 mod background;
@@ -255,8 +256,9 @@ const TIMELINE_ENRICH_CHUNK: usize = 150;
 const TIMELINE_ENRICH_MIN_CHUNK: usize = 10;
 /// The longest pause between failed background timeline refreshes.
 const TIMELINE_RETRY_MAX: Duration = Duration::from_secs(30 * 60);
-/// Shared roots and foreign-volume folders have no event manager. Revalidate
-/// them on access while online; stale persisted listings remain usable offline.
+/// Foreign-volume folders have no event feed. Revalidate them on access while
+/// online; stale persisted listings remain usable offline. The list of shared
+/// roots too, unless the account feed reports its changes ([`account`]).
 const SHARED_LISTING_TTL: Duration = Duration::from_secs(60);
 
 /// `sync_state` keys for the freshness stamps of the two persisted listings, and
