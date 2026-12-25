@@ -567,6 +567,12 @@ pub struct ContentCache {
     /// disk calls [`forget_open_copy`](Self::forget_open_copy) afterwards, which
     /// also gives its disk space back.
     open_copies: Mutex<OpenCopies>,
+    /// Held while a stored file and its meta tag are put in place, so that two
+    /// stores of one node cannot leave the content of one under the tag of the
+    /// other. See [`publish`](Self::publish).
+    publishing: Mutex<()>,
+    /// Numbers the temp files of stores, which can run at once for one node.
+    temp_seq: AtomicU64,
 }
 
 impl ContentCache {
@@ -650,6 +656,8 @@ impl ContentCache {
             touches: Mutex::new(HashMap::new()),
             geometries: Mutex::new(HashMap::new()),
             open_copies: Mutex::new(OpenCopies::default()),
+            publishing: Mutex::new(()),
+            temp_seq: AtomicU64::new(0),
             // The rescue above has already run, so start by looking once.
             recovery_pending: AtomicBool::new(true),
         };
@@ -914,25 +922,41 @@ impl ContentCache {
         written.is_some()
     }
 
+    /// A temp file for the next store of the cache file `blob`. Each store has
+    /// its own: under one name, two at once for the same node took each other's
+    /// file away, or put it in place half written (`docs/BUGS.md` B383).
+    fn temp_for(&self, blob: &Path) -> TempFile {
+        let mut name = blob.file_name().unwrap_or_default().to_os_string();
+        let seq = self.temp_seq.fetch_add(1, Ordering::Relaxed);
+        name.push(format!(".{seq}.tmp"));
+        TempFile(blob.with_file_name(name))
+    }
+
+    /// Put the finished `tmp` in place as `blob`, tagged by `tag` in
+    /// `tag_path`. The tag is written last, so a crash in between fails
+    /// validation rather than serving content of another revision.
+    fn publish(&self, tmp: TempFile, blob: &Path, tag_path: &Path, tag: &[u8]) -> Result<()> {
+        let _turn = self.publishing.lock();
+        std::fs::rename(&tmp.0, blob)?;
+        std::fs::write(tag_path, tag)?;
+        Ok(())
+    }
+
     /// Store `bytes` as the cached content for `uid`, tagged with `(mtime,
     /// size)`. The blob is written to a temp file then renamed so a concurrent
     /// reader never sees a partial blob; the meta tag is written last so a
     /// crash mid-store fails validation rather than serving truncated data.
     pub fn store(&self, uid: &NodeUid, mtime: i64, size: u64, bytes: &[u8]) -> Result<()> {
         let blob = self.blob_path(uid);
-        // `with_extension` is safe *here* only because a blob path is a bare
-        // 64-char hex key with no `.`, so this appends rather than replaces.
-        // `store_thumbnail` cannot use the same idiom — see the note there.
-        let tmp = blob.with_extension("tmp");
+        let tmp = self.temp_for(&blob);
         {
-            let mut f = std::fs::File::create(&tmp)?;
+            let mut f = std::fs::File::create(&tmp.0)?;
             use std::io::Write;
             f.write_all(bytes)?;
             f.sync_all()?;
         }
-        std::fs::rename(&tmp, &blob)?;
         let meta = serde_json::to_vec(&Meta { mtime, size })?;
-        std::fs::write(self.meta_path(uid), meta)?;
+        self.publish(tmp, &blob, &self.meta_path(uid), &meta)?;
         self.forget_open_copy(&Self::key(uid));
         // Register the blob in the LRU index before enforcing the budget so the
         // newest entry is weighed (and ordered most-recent) like any other.
@@ -957,20 +981,16 @@ impl ContentCache {
     /// case, which is what this exists for) is fine and leaves the blob intact.
     pub fn store_file(&self, uid: &NodeUid, mtime: i64, size: u64, src: &Path) -> Result<()> {
         let blob = self.blob_path(uid);
-        let tmp = blob.with_extension("tmp");
+        let tmp = self.temp_for(&blob);
         // A stale tmp from an interrupted run would fail the link with EEXIST.
-        let _ = std::fs::remove_file(&tmp);
-        if std::fs::hard_link(src, &tmp).is_err() {
-            std::fs::copy(src, &tmp)?;
+        let _ = std::fs::remove_file(&tmp.0);
+        if std::fs::hard_link(src, &tmp.0).is_err() {
+            std::fs::copy(src, &tmp.0)?;
         }
-        let _ = sync_file(&tmp);
-        let bytes = std::fs::metadata(&tmp)?.len();
-        std::fs::rename(&tmp, &blob)?;
-        // Linked from the blob already cached, the temp name was a second name
-        // of it, and the rename did nothing (`docs/BUGS.md` B187).
-        let _ = std::fs::remove_file(&tmp);
+        let _ = sync_file(&tmp.0);
+        let bytes = std::fs::metadata(&tmp.0)?.len();
         let meta = serde_json::to_vec(&Meta { mtime, size })?;
-        std::fs::write(self.meta_path(uid), meta)?;
+        self.publish(tmp, &blob, &self.meta_path(uid), &meta)?;
         self.forget_open_copy(&Self::key(uid));
         self.db
             .cache_touch(&Self::key(uid), KIND_BLOB, bytes, now_millis())?;
@@ -1174,11 +1194,9 @@ impl ContentCache {
     ) -> Result<()> {
         let idx = span.idx;
         let blob = self.block_blob(uid, idx);
-        let tmp = self
-            .block_dir
-            .join(format!("{}.b{idx}.tmp", Self::key(uid)));
+        let tmp = self.temp_for(&blob);
         {
-            let mut f = std::fs::File::create(&tmp)?;
+            let mut f = std::fs::File::create(&tmp.0)?;
             use std::io::Write;
             f.write_all(bytes)?;
             // Deliberately not fsynced. This runs inline on the thread a kernel
@@ -1186,15 +1204,12 @@ impl ContentCache {
             // crash can do is leave a short blob, which `cached_block` rejects
             // on length and refetches.
         }
-        std::fs::rename(&tmp, &blob)?;
-        std::fs::write(
-            self.block_meta(uid, idx),
-            serde_json::to_vec(&BlockMeta {
-                mtime,
-                size,
-                start: Some(span.start),
-            })?,
-        )?;
+        let meta = serde_json::to_vec(&BlockMeta {
+            mtime,
+            size,
+            start: Some(span.start),
+        })?;
+        self.publish(tmp, &blob, &self.block_meta(uid, idx), &meta)?;
         self.db.cache_touch(
             &self.block_key(uid, idx),
             KIND_BLOCK,
@@ -2007,13 +2022,10 @@ impl ContentCache {
     /// Blob written to a temp file then renamed; the meta tag is written last so
     /// a crash mid-store fails validation rather than serving a torn thumbnail.
     ///
-    /// The temp name carries `ttype`, and must. `Path::with_extension` would
-    /// *replace* the `.t{ttype}` suffix rather than append to it, giving every
-    /// thumbnail type of one node the same staging file — so a type-1 and a
-    /// type-2 store racing (the gallery caches type 1 from a control-socket
-    /// thread while `getxattr` caches type 2 on the FUSE dispatch loop) would
-    /// publish one type's bytes under the other's name. See
-    /// `concurrent_thumbnail_types_do_not_share_a_temp_file`.
+    /// Two stores racing (the gallery caches type 1 from a control-socket
+    /// thread while `getxattr` caches type 2 on the FUSE dispatch loop) must
+    /// not share a temp file, or one type's bytes end up under the other's
+    /// name. See `concurrent_thumbnail_types_do_not_share_a_temp_file`.
     pub fn store_thumbnail(
         &self,
         uid: &NodeUid,
@@ -2022,12 +2034,10 @@ impl ContentCache {
         bytes: &[u8],
     ) -> Result<()> {
         let blob = self.thumb_blob(uid, ttype);
-        let tmp = self
-            .thumb_dir
-            .join(format!("{}.t{ttype}.tmp", Self::key(uid)));
-        std::fs::write(&tmp, bytes)?;
-        std::fs::rename(&tmp, &blob)?;
-        std::fs::write(self.thumb_meta(uid, ttype), serde_json::to_vec(&mtime)?)?;
+        let tmp = self.temp_for(&blob);
+        std::fs::write(&tmp.0, bytes)?;
+        let meta = serde_json::to_vec(&mtime)?;
+        self.publish(tmp, &blob, &self.thumb_meta(uid, ttype), &meta)?;
         self.db.cache_touch(
             &self.thumb_key(uid, ttype),
             KIND_THUMB,
@@ -2251,6 +2261,17 @@ impl ContentCache {
         }
         self.reseed_totals();
         freed
+    }
+}
+
+/// The temp file of one store, removed when the store is over. After a failure
+/// that is the partial file. After a store from the blob already cached it is a
+/// second name of that blob, which the rename left alone (`docs/BUGS.md` B187).
+struct TempFile(PathBuf);
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
     }
 }
 
@@ -2487,6 +2508,90 @@ mod tests {
         assert_eq!(c.read_range(&u, 200, 5, 0, 5).unwrap(), b"newer");
     }
 
+    fn has_temp_file(c: &ContentCache) -> bool {
+        std::fs::read_dir(&c.content_dir)
+            .unwrap()
+            .any(|e| e.unwrap().path().extension().is_some_and(|x| x == "tmp"))
+    }
+
+    /// An upload that lands and a pin of the same file each store its content
+    /// at once. Under one temp name one of them failed, and the content of one
+    /// revision could stay under the tag of the other (`docs/BUGS.md` B383).
+    #[test]
+    fn stores_of_one_file_at_once_keep_content_and_tag_together() {
+        let (c, d) = cache();
+        let u = uid("a");
+        let start = std::sync::Barrier::new(2);
+        let revisions = [(100, [b'a'; 4096]), (200, [b'b'; 4096])];
+        for round in 0..200 {
+            std::thread::scope(|threads| {
+                let stores = revisions.each_ref().map(|(mtime, content)| {
+                    let src = d.path().join(format!("src-{mtime}"));
+                    std::fs::write(&src, content).unwrap();
+                    let (c, u, start) = (&c, &u, &start);
+                    threads.spawn(move || {
+                        start.wait();
+                        c.store_file(u, *mtime, 4096, &src)
+                    })
+                });
+                for store in stores {
+                    store.join().unwrap().unwrap();
+                }
+            });
+            let kept: Vec<_> = revisions
+                .iter()
+                .filter_map(|(mtime, content)| {
+                    let read = c.read_range(&u, *mtime, 4096, 0, 4096)?;
+                    Some(read == content)
+                })
+                .collect();
+            assert_eq!(kept, [true], "round {round}: one revision, its own content");
+        }
+        assert!(!has_temp_file(&c));
+    }
+
+    /// The same for a block, whose store does not wait for the disk. That makes
+    /// the moment between the content and its tag easy to hit.
+    #[test]
+    fn stores_of_one_block_at_once_keep_content_and_tag_together() {
+        let (c, _d) = cache();
+        let u = uid("a");
+        let span = BlockGeometry::uniform(4096).spans(0, 4096)[0];
+        let revisions = [(100, [b'a'; 4096]), (200, [b'b'; 4096])];
+        let start = std::sync::Barrier::new(3);
+        let done = std::sync::Barrier::new(3);
+        const ROUNDS: usize = 5000;
+        let mixed = std::thread::scope(|threads| {
+            for (mtime, content) in &revisions {
+                let (c, u, start, done) = (&c, &u, &start, &done);
+                threads.spawn(move || {
+                    for _ in 0..ROUNDS {
+                        start.wait();
+                        let _ = c.store_block(u, *mtime, 4096, span, content);
+                        done.wait();
+                    }
+                });
+            }
+            let mut mixed = 0;
+            for _ in 0..ROUNDS {
+                start.wait();
+                done.wait();
+                mixed += revisions
+                    .iter()
+                    .filter_map(|(mtime, content)| {
+                        Some(c.cached_block(&u, *mtime, 4096, span)? != content)
+                    })
+                    .filter(|&wrong| wrong)
+                    .count();
+            }
+            mixed
+        });
+        assert_eq!(
+            mixed, 0,
+            "blocks served under the tag of the other revision"
+        );
+    }
+
     /// A landed create and the revision after it can adopt the same staged
     /// blob. The link to the temp name is then a second name of the cached
     /// blob, and a rename between two names of one file does nothing: the
@@ -2501,7 +2606,7 @@ mod tests {
         c.store_file(&u, 100, 6, &src).unwrap();
         c.store_file(&u, 100, 6, &src).unwrap();
 
-        assert!(!c.blob_path(&u).with_extension("tmp").exists());
+        assert!(!has_temp_file(&c));
         assert_eq!(c.read_range(&u, 100, 6, 0, 6).unwrap(), b"staged");
     }
 

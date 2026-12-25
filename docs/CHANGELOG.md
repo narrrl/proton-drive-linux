@@ -11,6 +11,11 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Making a file available offline while its upload finishes** no longer fails now and then, and cannot leave the
+  content of an older revision in the cache (B383).
+
 ## [4.5.0] — 2026-12-25
 
 A new Places map, one layout for all pages, and fixes for changes that meet an upload, another
