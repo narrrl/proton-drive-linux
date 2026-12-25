@@ -752,7 +752,8 @@ mod tests {
     /// makes it, both come from these notes (B68).
     #[test]
     fn the_outcome_of_a_save_is_noted() {
-        let db = Db::open_in_memory().unwrap();
+        let dir = crate::sim::daemon::scratch("profile-save-outcome");
+        let db = Db::open(&dir.join("cache.db")).unwrap();
         let at = |key| db.state_i64(key).unwrap();
         let failed: CoreResult<bool> = Err(CoreError::internal("no route to host"));
 
@@ -778,6 +779,8 @@ mod tests {
         note_outcome(&db, due, false, &Ok(false)).unwrap();
         assert!(at(SAVED_KEY).is_none() && at(DUE_KEY).is_none());
         assert!(db.state_str(ERROR_KEY).unwrap().is_none());
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
