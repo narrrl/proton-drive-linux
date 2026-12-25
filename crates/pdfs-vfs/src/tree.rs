@@ -1413,12 +1413,11 @@ impl State {
     }
 
     /// Update a file entry's recorded plaintext size so `getattr` reflects an
-    /// in-progress write before the new revision is sealed.
+    /// in-progress write before the new revision is sealed. The digest goes:
+    /// it is that of the content before the write.
     pub fn set_size(&mut self, ino: u64, size: u64) {
-        if let Some(e) = self.entries.get_mut(&ino)
-            && let NodeKind::File { claimed_size, .. } = &mut e.node.kind
-        {
-            *claimed_size = Some(size as i64);
+        if let Some(e) = self.entries.get_mut(&ino) {
+            crate::nodes::set_unsealed_size(&mut e.node, size);
         }
     }
 

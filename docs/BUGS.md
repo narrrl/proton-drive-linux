@@ -82,7 +82,6 @@ original wording.
 | [B262](#b262--watching-a-large-synced-folder-holds-up-the-sync-engine-and-a-failed-watch-is-never-retried) | Watching a large synced folder holds up the sync engine, and a failed watch is never retried | The first pass still waits for the watch; a failed watch is not shown in the app |
 | [B259](#b259--the-sync-engine-can-die-or-hang-and-nothing-shows-it-until-a-restart) | The sync engine can die or hang, and nothing shows it until a restart | No pass deadline; an ended engine is reported, not restarted; the trigger in #53 is not known |
 | [B72](#b72--pdfs-trash-never-returns) | `pdfs trash` never returns | The slowness of the first refresh is unmeasured |
-| [B71](#b71--conflict-sweep-is-not-production-ready-auto-trash-loop-crit-13) | Conflict sweep is not production-ready (auto-trash loop, CRIT-13) | Items 5 to 10 of the entry |
 | [B68](#b68--profile-backup-cannot-be-written-to-the-device-root) | Profile backup cannot be written to the device root | Backup health is not shown in the app; the restore was not re-run |
 | [B64](#b64--stable-publishing-lacks-data-safety-and-recovery-gates-crit-12) | Stable publishing lacks data-safety and recovery gates (CRIT-12) | Recovery approval before a release |
 | [B57](#b57--event-cursor-can-advance-past-unapplied-state-high-14) | Event cursor can advance past unapplied state (HIGH-14) | Database and apply fault tests |
@@ -181,6 +180,7 @@ a live account since.
 | [B297](#b297--the-simulations-fail-and-hang-when-run-in-parallel-and-nothing-stops-that) | The simulations fail and hang when run in parallel, and nothing stops that |
 | [B296](#b296--a-busy-database-stalls-reads-and-piles-up-diagnostics-threads) | A busy database stalls reads, and piles up diagnostics threads |
 | [B294](#b294--a-mirror-folder-too-large-to-finish-in-one-run-never-syncs-and-holds-back-the-others) | A mirror folder too large to finish in one run never syncs, and holds back the others |
+| [B71](#b71--conflict-sweep-is-not-production-ready-auto-trash-loop-crit-13) | Conflict sweep is not production-ready (auto-trash loop, CRIT-13) |
 | [B67](#b67--fresh-state-restore-can-silently-select-a-new-device-high-22) | Fresh-state restore can silently select a new device (HIGH-22) |
 | [B66](#b66--local-only-pending-data-is-not-protected-at-shutdown-high-21) | Local-only pending data is not protected at shutdown (HIGH-21) |
 | [B291](#b291--on-fedora-45s-oo7-every-saved-sign-in-is-lost-at-the-next-reboot) | On Fedora 45's oo7, every saved sign-in is lost at the next reboot |
@@ -9951,9 +9951,8 @@ to trash anything.
 
 ### B71 — Conflict sweep is not production-ready (auto-trash loop, CRIT-13)
 
-**Status:** Blockers 1–4 fixed in-tree 2026-07-26; items 5–10 and the remaining
-cleanup still open. The sweep is safe to leave running (it is report-only by
-default and cannot trash anything until explicitly switched to `enforce`).
+**Status:** Fixed (unverified). Items 1 to 4 were fixed on 2026-07-26, the rest on 2026-12-25. The sweep
+stays report-only by default; `enforce` has not been run on a live account.
 **Where:** `crates/pdfs-fuse/src/sweep.rs`, spawn site `crates/pdfs-fuse/src/mount.rs`,
 config surface `crates/pdfs-core/src/config.rs`.
 
@@ -10064,6 +10063,25 @@ grouped because they gate the same feature.
 - **Docs.** `docs/ARCHITECTURE.md` thread map does not list `pdfs-conflict-sweep`;
   `docs/RECOVERY.md` needs a "the sweep trashed a file, recover it from Proton
   trash" path.
+
+**Fix for the rest (2026-12-25):**
+
+- **5** was fixed earlier: the pass asks for names with the marker (`Db::live_files_named_with`).
+- **6:** still one call per copy, on purpose. What is read again just before the call is only worth
+  something right before it, and a batch puts the other copies in between. The sweep runs on its own
+  thread, and nothing waits for it.
+- **7:** the link is asked for before each copy, and an error that means Drive cannot be reached marks the
+  mount offline, which ends the trashing for that pass.
+- **8:** with several files of the original's name, the copy is a duplicate only if all of them have its
+  content.
+- **9:** a file under a folder in the trash is not a live file for the query.
+- **10:** the digest was wrong in one way: a write that is still queued changed the node's size and kept
+  its digest. An original edited to other content of the same size counted as identical to the copy of its
+  old content, and `enforce` would have trashed the copy. The digest now goes with the old size
+  (`nodes::set_unsealed_size`). The original is also read again just before the copy is trashed, and an
+  original that is open, has a queued write or is gone keeps the copy.
+- `conflict_notified` keeps only copies that are still there.
+- **Tests** for each interlock, against the fake Drive and a temporary database (`sweep::tests`).
 
 **Mitigating context from the 2026-07-26 pre-run snapshot:** the account had only
 2 conflict copies left, both divergent in size *and* `content_sha1`, so the

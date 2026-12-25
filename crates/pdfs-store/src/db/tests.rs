@@ -9293,7 +9293,8 @@ fn removing_a_local_tree_takes_only_that_tree() {
 }
 
 /// The conflict sweep's two queries: names holding the marker, then the
-/// original beside each. Trashed files and folders are neither.
+/// original beside each. Trashed files, files under a trashed folder and
+/// folders are neither.
 #[test]
 fn conflict_copies_and_their_originals_are_found_by_name() {
     let db = Db::open_in_memory().unwrap();
@@ -9308,6 +9309,13 @@ fn conflict_copies_and_their_originals_are_found_by_name() {
         file("elsewhere", "other", "a.txt", 1),
         trashed,
         folder("dir", Some("root"), "d (sync-conflict pc 20261214)"),
+        {
+            let mut bin = folder("bin", Some("root"), "Thrown away");
+            bin.trashed = true;
+            bin
+        },
+        folder("inner", Some("bin"), "Inner"),
+        file("under", "inner", "c (sync-conflict pc 20261214).txt", 1),
     ])
     .unwrap();
 
