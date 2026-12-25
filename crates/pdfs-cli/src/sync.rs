@@ -798,6 +798,16 @@ pub(super) fn engine_health(
             ),
         ));
     }
+    for path in &sync.unwatched {
+        findings.push((
+            DiagnoseLevel::Warn,
+            "  sync watch",
+            format!(
+                "{path} cannot be watched; its changes are found every two minutes. Raising \
+                 fs.inotify.max_user_watches usually helps"
+            ),
+        ));
+    }
     findings
 }
 

@@ -1045,6 +1045,68 @@ mod tests {
         assert!(!health.report().running);
     }
 
+    /// A panic outside a pass ended the engine for good, and nothing synced
+    /// until the daemon was restarted (`docs/BUGS.md` B259). It runs again
+    /// after a wait that grows, and a stop during the wait is heeded.
+    #[test]
+    fn an_engine_that_panics_outside_a_pass_runs_again() {
+        let (mut runs, mut waits) = (0, Vec::new());
+        engine::keep_running(
+            || {
+                runs += 1;
+                assert!(runs > 2, "the engine panics twice");
+            },
+            |wait| {
+                waits.push(wait.as_secs());
+                true
+            },
+        );
+        assert_eq!((runs, waits), (3, vec![5, 10]));
+
+        let mut runs = 0;
+        engine::keep_running(
+            || {
+                runs += 1;
+                panic!("the engine panics");
+            },
+            |_| false,
+        );
+        assert_eq!(runs, 1);
+    }
+
+    /// A folder whose watch fails is reported, and told to the user once until
+    /// its watch works again (`docs/BUGS.md` B262).
+    #[test]
+    fn a_folder_that_cannot_be_watched_is_reported_once() {
+        let health = EngineHealth::default();
+        let docs = PathBuf::from("/home/u/docs");
+        let failed = || [docs.clone()].into_iter().collect();
+        assert_eq!(health.note_unwatched(failed()), std::slice::from_ref(&docs));
+        assert_eq!(health.report().unwatched, ["/home/u/docs"]);
+        assert!(health.note_unwatched(failed()).is_empty());
+        assert!(health.note_unwatched(Default::default()).is_empty());
+        assert!(health.report().unwatched.is_empty());
+        assert_eq!(health.note_unwatched(failed()), [docs]);
+    }
+
+    /// The channel outlives the panic: what was asked for meanwhile, a stop
+    /// included, reaches the run after it.
+    #[test]
+    fn a_message_sent_as_the_engine_panics_reaches_the_next_run() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(SyncMsg::Rewatch).unwrap();
+        let mut seen = Vec::new();
+        engine::keep_running(
+            || match rx.recv().unwrap() {
+                SyncMsg::Rewatch => panic!("the engine panics"),
+                SyncMsg::Reconcile(id) => seen.push(id),
+                _ => unreachable!(),
+            },
+            |_| tx.send(SyncMsg::Reconcile(7)).is_ok(),
+        );
+        assert_eq!(seen, [7]);
+    }
+
     /// A removal of something already gone has produced the state the sync
     /// engine wanted, so its baseline is dropped rather than retried forever.
     /// Anything else stays an error and keeps the baseline (`docs/BUGS.md` B42).

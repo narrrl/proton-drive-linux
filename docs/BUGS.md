@@ -80,8 +80,7 @@ original wording.
 | [B270](#b270--one-file-left-in-a-mirror-folder-clears-the-wipe-guard-for-all-the-others) | One file left in a mirror folder clears the wipe guard for all the others | A loss under nine in ten still goes through; no choice offered in the app |
 | [B269](#b269--a-restore-that-skipped-every-folder-reports-success) | A restore that skipped every folder reports success | The app shows the result only in the activity feed; no offer to replace or reset the folder in the way |
 | [B263](#b263--a-mount-that-can-never-succeed-retries-every-5-s-and-tells-only-the-journal) | A mount that can never succeed retries every 5 s and tells only the journal | Errors no retry fixes back off like network errors |
-| [B262](#b262--watching-a-large-synced-folder-holds-up-the-sync-engine-and-a-failed-watch-is-never-retried) | Watching a large synced folder holds up the sync engine, and a failed watch is never retried | The first pass still waits for the watch; a failed watch is not shown in the app |
-| [B259](#b259--the-sync-engine-can-die-or-hang-and-nothing-shows-it-until-a-restart) | The sync engine can die or hang, and nothing shows it until a restart | No pass deadline; an ended engine is reported, not restarted; the trigger in #53 is not known |
+| [B259](#b259--the-sync-engine-can-die-or-hang-and-nothing-shows-it-until-a-restart) | The sync engine can die or hang, and nothing shows it until a restart | No pass deadline; the trigger in #53 is not known |
 | [B72](#b72--pdfs-trash-never-returns) | `pdfs trash` never returns | The slowness of the first refresh is unmeasured |
 | [B71](#b71--conflict-sweep-is-not-production-ready-auto-trash-loop-crit-13) | Conflict sweep is not production-ready (auto-trash loop, CRIT-13) | Items 5 to 10 of the entry |
 | [B68](#b68--profile-backup-cannot-be-written-to-the-device-root) | Profile backup cannot be written to the device root | Backup health is not shown in the app; the restore was not re-run |
@@ -141,6 +140,7 @@ a live account since.
 | [B333](#b333--a-create-retried-before-drive-lists-its-node-lands-twice-or-as-a-conflict-copy) | A create retried before Drive lists its node lands twice, or as a conflict copy |
 | [B332](#b332--a-new-file-under-a-name-a-lost-create-was-sent-as-lands-as-a-conflict-copy) | A new file under a name a lost create was sent as lands as a conflict copy |
 | [B331](#b331--a-deleted-files-trash-took-a-new-files-node-on-its-way-to-drive-for-its-own) | A deleted file's trash took a new file's node on its way to Drive for its own |
+| [B262](#b262--watching-a-large-synced-folder-holds-up-the-sync-engine-and-a-failed-watch-is-never-retried) | Watching a large synced folder holds up the sync engine, and a failed watch is never retried |
 | [B134](#b134--a-file-deleted-online-while-the-drain-checks-its-write-is-kept-as-a-conflict-copy) | A file deleted online while the drain checks its write is kept as a conflict copy |
 | [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy |
 | [B330](#b330--a-new-folder-whose-create-lands-while-its-parent-is-listed-loses-what-is-made-in-it) | A new folder whose create lands while its parent is listed loses what is made in it |
@@ -3982,8 +3982,7 @@ and 15 s) and recorded `attempts: 3` with the lock error.
 
 ### B262 — Watching a large synced folder holds up the sync engine, and a failed watch is never retried
 
-**Status:** Partly fixed. A watch is still set up before the first pass, and a failed watch
-is not shown in the folder's state.
+**Status:** Fixed (unverified). A watch is still set up before the first pass, on purpose.
 **Found:** 2026-10-31, code audit after issue #53.
 **Where:** `rewatch` and `engine_loop` in `crates/pdfs-fuse/src/sync/engine.rs`
 
@@ -4006,11 +4005,13 @@ line, the folder is never watched, and later changes are found only by the two-m
   is tried again every 10 minutes. The warning names `fs.inotify.max_user_watches`.
 - The watcher no longer follows symlinks.
 - Errors the watcher reports are logged.
-- Not done: the watch still runs before the folder's first pass. Watching first is what keeps
-  a change made during the pass from being missed, so the order stays; the cost is one walk
-  of a new folder's tree. A failed watch is not shown in the folder's state yet.
+- A folder that cannot be watched gets an entry in the activity feed, once until its watch works
+  again, and a warning in `pdfs diagnose` (`EngineHealth::note_unwatched`).
+- The watch still runs before the folder's first pass. Watching first is what keeps a change made
+  during the pass from being missed, so the order stays; the cost is one walk of a new folder's tree.
 
-**Test:** none for the watch failure itself; it needs the inotify limit reached.
+**Test:** `a_folder_that_cannot_be_watched_is_reported_once` in `pdfs-sync` for the report. None for the
+watch failure itself; it needs the inotify limit reached.
 
 ---
 
@@ -4068,8 +4069,7 @@ before its pass. A pause that lands between passes now stops the rest of the bur
 
 ### B259 — The sync engine can die or hang, and nothing shows it until a restart
 
-**Status:** Partly fixed. A hung pass is reported but not ended, and a panic outside a pass
-still stops the engine; it is reported, not restarted.
+**Status:** Partly fixed. A hung pass is reported but not ended.
 **Found:** 2026-10-31, issue #53: a newly added folder did not sync until the reporter restarted
 the app. All FUSE workers were idle, nothing was queued, and the warning-level journal was
 empty (B258).
@@ -4104,12 +4104,15 @@ is why it helps.
   progress for 15 minutes.
 - A first pass logs its start and end at info, as does any pass that changed something or
   took 30 s or more. A request for a folder the database cannot read is logged.
-- Not done: a deadline for a pass, and restarting an engine thread that has ended. The
-  channel's receiver ends with the thread, so a restart needs a new channel in every `Core`
-  clone.
+- A panic outside a pass starts the engine again on the same channel (`keep_running`), after 5 s
+  and then twice as long each time, up to 10 minutes. Nothing sent to it meanwhile is lost, and the
+  folders are watched and walked in full again.
+- Not done: a deadline for a pass. Each request in a pass is bounded, and a pass over a large folder
+  can rightly take hours.
 
-**Test:** `a_panicking_pass_is_contained_and_counted`, `the_running_pass_is_reported` and
-`the_engine_reads_as_stopped_once_its_thread_ends` in `pdfs-fuse`;
+**Test:** `a_panicking_pass_is_contained_and_counted`, `the_running_pass_is_reported`,
+`the_engine_reads_as_stopped_once_its_thread_ends`, `an_engine_that_panics_outside_a_pass_runs_again` and
+`a_message_sent_as_the_engine_panics_reaches_the_next_run` in `pdfs-sync`;
 `a_stopped_sync_engine_is_a_stall` and `only_a_quiet_sync_pass_is_a_stall` in the supervisor.
 
 ---
