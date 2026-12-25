@@ -1472,6 +1472,52 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_renamed_and_listed_as_its_create_lands_is_there_once() {
+        // Drive had made the file and its answer was on its way when the file
+        // was renamed here and its folder listed again. The listing had the
+        // file twice, by the old name from Drive and by the new one from the
+        // queue. The landing joined the two and left the first in the folder,
+        // where no delete reached it (B380).
+        let drive = FakeDrive::new();
+        let dir = scratch("listed-as-create-lands");
+        drive.device().mkdir("docs");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        std::thread::sleep(Duration::from_secs(2));
+        let docs = daemon.mountpoint.join("docs");
+        let names = || {
+            let mut names: Vec<String> = std::fs::read_dir(&docs)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        assert!(names().is_empty());
+
+        let create = daemon.client.hold_reply_to_next_create();
+        daemon.write_new(&docs.join("old.txt"), b"abc").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || create.reached()));
+        std::fs::rename(docs.join("old.txt"), docs.join("new.txt")).unwrap();
+        drive.device().write("docs/other.txt", b"elsewhere");
+        assert!(wait_until(Duration::from_secs(30), || {
+            names().contains(&"other.txt".to_owned())
+        }));
+        drop(create);
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+        assert_eq!(names(), ["new.txt", "other.txt"]);
+
+        std::fs::remove_file(docs.join("new.txt")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+        assert_eq!(names(), ["other.txt"]);
+        assert!(drive.lookup("docs/new.txt").is_none());
+        assert!(drive.lookup("docs/old.txt").is_none());
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_file_replaced_as_its_create_lands_is_trashed_on_drive() {
         // The same race as B173, through a rename onto the file: the replace
         // found no op left to drop and took the file for one Drive had never

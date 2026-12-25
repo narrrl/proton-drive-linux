@@ -570,36 +570,18 @@ impl<H: DrainHost> Drain<'_, H> {
         {
             self.cache_created(op, local, real, blob);
         }
-        self.with_tree(|st| {
-            if let Some(ino) = st.by_uid.remove(local) {
-                st.by_uid.insert(real.clone(), ino);
-                // The node too: the next write of it upserts the row by the
-                // node's uid, and would bring the placeholder row back.
-                if let Some(e) = st.entries.get_mut(&ino) {
-                    e.uid = real.clone();
-                    e.node.uid = real.clone();
-                }
-                // Its children still name the placeholder as their parent, and
-                // the next write of one would put it back on the row.
-                for kid in st
-                    .children
-                    .get(&ino)
-                    .map(|kids| kids.to_vec())
-                    .unwrap_or_default()
-                {
-                    if let Some(e) = st.entries.get_mut(&kid)
-                        && e.node.parent_uid.as_ref() == Some(local)
-                    {
-                        e.node.parent_uid = Some(real.clone());
-                    }
-                }
-            }
+        let listed = self.with_tree(|st| {
+            let listed = st.land(local, real);
             for aw in st.open.writers_mut() {
                 if aw.uid == *local {
                     aw.uid = real.clone();
                 }
             }
+            listed
         });
+        if let Some((parent, name)) = listed {
+            self.host.entry_gone(parent, &name);
+        }
         Ok(retired)
     }
 
@@ -794,9 +776,7 @@ impl<H: DrainHost> Drain<'_, H> {
         // moved its row to the real uid, and ops find it by local id.
 
         self.with_tree(|st| {
-            if let Some(ino) = st.by_uid.remove(local) {
-                st.by_uid.insert(real.clone(), ino);
-            }
+            st.land(local, real);
             // Deleted while Drive answered. A delete marks the node before it
             // takes the entry out under this lock, so the mark is seen here.
             // Written now, the row brought the deleted file back into the
