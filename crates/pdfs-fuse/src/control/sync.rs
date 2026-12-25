@@ -12,6 +12,7 @@ macro_rules! request {
             | ::pdfs_core::control::Request::RenameDevice { .. }
             | ::pdfs_core::control::Request::DeleteDevice { .. }
             | ::pdfs_core::control::Request::AdoptDevice { .. }
+            | ::pdfs_core::control::Request::RegisterDevice
             | ::pdfs_core::control::Request::MigrateDevice { .. }
             | ::pdfs_core::control::Request::AddSyncFolder { .. }
             | ::pdfs_core::control::Request::AttachSyncFolder { .. }
@@ -66,6 +67,10 @@ pub(super) fn answer(ask: &Ask<'_>, request: CtlRequest) -> CtlResponse {
             Ok(message) => CtlResponse::Ok { message },
             Err(e) => CtlResponse::error(e),
         },
+        CtlRequest::RegisterDevice => match core.devices().register_device() {
+            Ok(message) => CtlResponse::Ok { message },
+            Err(e) => CtlResponse::error(e),
+        },
         CtlRequest::MigrateDevice { uid } => match core.devices().migrate_device(&uid) {
             Ok(message) => CtlResponse::Ok { message },
             Err(e) => CtlResponse::error(e),
@@ -74,7 +79,11 @@ pub(super) fn answer(ask: &Ask<'_>, request: CtlRequest) -> CtlResponse {
             // Registering the device and uploading a folder tree far outlasts the
             // socket read timeout, so ack immediately and work on a background
             // thread. The folder appears in ListSyncFolders once the row lands;
-            // completion (and any failures) go to the activity log.
+            // completion (and any failures) go to the activity log. Only the
+            // question which computer this is has to be asked before that.
+            if let Err(e) = core.devices().ask_which_computer() {
+                return CtlResponse::error(e);
+            }
             let core = core.clone();
             let path = PathBuf::from(&local_path);
             if let Err(error) = core

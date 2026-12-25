@@ -91,7 +91,10 @@ impl Core {
         if items.is_empty() {
             return Err(CoreError::invalid("nothing to restore"));
         }
-        let device = self.devices().restore_source(device)?;
+        let device = self
+            .devices()
+            .restore_source(device)?
+            .ok_or_else(|| CoreError::not_found("this computer has no backup to restore from"))?;
         let existing = self
             .db
             .sync_folder_list()
@@ -451,7 +454,9 @@ impl ProfileBackup {
         &self,
         device: Option<&str>,
     ) -> CoreResult<Vec<RestorableFolder>> {
-        let device = self.devices.restore_source(device)?;
+        let Some(device) = self.devices.restore_source(device)? else {
+            return Ok(Vec::new());
+        };
         let root_uid = parse_uid(&device.root_uid).ok_or_else(|| {
             CoreError::internal(format!("bad device root uid: {}", device.root_uid))
         })?;
@@ -697,7 +702,7 @@ mod tests {
     #[test]
     fn restoring_from_another_device_keeps_this_machines_identity() {
         let source = function_source(include_str!("devices.rs"), "fn restore_source(");
-        assert!(source.contains("ensure_device()"), "None is this machine");
+        assert!(source.contains("identify()"), "None is this machine");
         assert!(
             !source.contains("device_set"),
             "the cached row is untouched"

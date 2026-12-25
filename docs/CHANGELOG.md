@@ -11,7 +11,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
-## [4.5.0] — Unreleased
+## [4.5.0] — 2026-12-25
 
 A new Places map, one layout for all pages, and fixes for changes that meet an upload, another
 device's edit or a dropped connection at the wrong moment: files and folders could read as empty, a
@@ -63,6 +63,10 @@ Schema: 54.
 - **Photos on the map show their picture.** Markers of single photos often stayed empty (B371).
 - **Pictures in a folder get their thumbnails.** They kept a generic icon when the folder was read again
   before the thumbnails had arrived (B372).
+- **A reinstalled computer asks which backup is its own instead of guessing.** Looking for folders to
+  restore registered a second, empty computer when the hostname had changed, and said there was nothing
+  to restore. With two computers of the same name it took the first. `pdfs devices adopt --new` sets the
+  machine up as a new computer (B67). Reported by André J.
 - **An album no longer shows a photo that was just taken out of it.** The daemon's own change, reported
   back by the event feed, could stop the album from being read again. A new album could be missing from
   the list the same way (B374).

@@ -34,9 +34,12 @@ pub(super) fn cmd_devices(action: DeviceCmd) -> Result<()> {
             ok_or_bail(control_request(CtlRequest::RenameDevice { uid, name })?)?
         }
         DeviceCmd::Rm { uid } => ok_or_bail(control_request(CtlRequest::DeleteDevice { uid })?)?,
-        DeviceCmd::Adopt { uid, clear } => {
+        DeviceCmd::Adopt { new: true, .. } => {
+            ok_or_bail(control_request(CtlRequest::RegisterDevice)?)?
+        }
+        DeviceCmd::Adopt { uid, clear, .. } => {
             if uid.is_none() && !clear {
-                bail!("give a device uid (see `pdfs devices list`), or --clear");
+                bail!("give a device uid (see `pdfs devices list`), --clear or --new");
             }
             let uid = if clear { None } else { uid };
             ok_or_bail(control_request(CtlRequest::AdoptDevice { uid })?)?

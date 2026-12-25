@@ -591,6 +591,10 @@ pub enum Request {
     AdoptDevice {
         uid: Option<String>,
     },
+    /// Register this machine as a new computer, also when the account has one
+    /// with its hostname. The answer to [`ErrorKind::ChooseDevice`] when none
+    /// of the account's computers is this one. Replies with [`Response::Ok`].
+    RegisterDevice,
     /// Move every folder another device backs up into this machine's own
     /// device, as server-side moves on the main volume. The other device stays
     /// registered, without those folders. Sync folders here that already track
@@ -3125,6 +3129,11 @@ pub enum ErrorKind {
     /// because the user *can* fix it, and distinct from [`Remote`](Self::Remote)
     /// because retrying an upload that did not fit will not make it fit.
     Quota,
+    /// The account has computers this machine could be, and guessing would mix
+    /// up two backups or hide one. The caller asks the user, then answers with
+    /// [`Request::AdoptDevice`] or [`Request::RegisterDevice`] and repeats the
+    /// request.
+    ChooseDevice,
     /// Something on this machine failed: the database, the content cache, the
     /// filesystem. Not the user's doing and not theirs to fix.
     #[default]
@@ -3940,6 +3949,7 @@ mod tests {
                 uid: Some("dev-1".into()),
             },
             Request::AdoptDevice { uid: None },
+            Request::RegisterDevice,
             Request::MigrateDevice {
                 uid: "dev-2".into(),
             },

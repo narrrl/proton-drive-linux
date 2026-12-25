@@ -1329,7 +1329,11 @@ fn error_headline(kind: ErrorKind, fallback: &str) -> &str {
         ErrorKind::Denied => static_gettext(gettext_noop("You don't have access to that")),
         ErrorKind::Conflict => static_gettext(gettext_noop("Something changed this first")),
         ErrorKind::Quota => static_gettext(gettext_noop("Your Proton Drive is full")),
-        ErrorKind::Invalid | ErrorKind::Remote | ErrorKind::Internal => fallback,
+        ErrorKind::Invalid
+        | ErrorKind::Remote
+        // Asked in a dialog, not told in a toast ([`toast_failure`]).
+        | ErrorKind::ChooseDevice
+        | ErrorKind::Internal => fallback,
     }
 }
 
@@ -1361,6 +1365,8 @@ fn toast_failure(ui: &Rc<Ui>, what: &str, message: &str, kind: ErrorKind) {
     match kind {
         // The detail here is always some inner layer's EIO. Nothing in it helps.
         ErrorKind::Offline => toast_error(ui, error_headline(kind, what), ""),
+        // The daemon waits for an answer, so the question comes instead.
+        ErrorKind::ChooseDevice => prompt_choose_computer(ui),
         _ => toast_error(ui, error_headline(kind, what), message),
     }
 }
