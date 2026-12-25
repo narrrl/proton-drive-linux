@@ -97,6 +97,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B380](#b380--a-file-renamed-as-its-upload-finishes-stays-under-its-old-name-too) | A file renamed as its upload finishes stays under its old name too |
 | [B378](#b378--a-volume-that-was-closed-to-us-is-polled-forever) | A volume that was closed to us is polled forever |
 | [B377](#b377--an-invitee-who-joins-proton-stays-invited-as-external) | An invitee who joins Proton stays invited as external |
 | [B374](#b374--an-album-still-shows-a-photo-just-taken-out-of-it) | An album still shows a photo just taken out of it |
@@ -481,6 +482,35 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B380 — A file renamed as its upload finishes stays under its old name too
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, simulation `one_client_on_a_slow_link` (profile `one-client-wifi`, seed 3), once in
+several hundred runs.
+**Where:** `Drain::retire_create` in `crates/pdfs-vfs/src/drain/create.rs`; `State` in
+`crates/pdfs-vfs/src/tree.rs`.
+
+**Repro:** `sim::daemon::tests::a_file_renamed_and_listed_as_its_create_lands_is_there_once`.
+
+**Cause.** Drive lists a new file before it has answered the create. With the file renamed here meanwhile,
+a listing of its folder has it twice: from Drive by the old name, and from the queue by the new one. The two
+had an inode each. When the answer came, the uid Drive gave was pointed at the inode of the second, and
+nothing led to the first any more. It stayed in the folder under the old name, and since a delete goes by
+the uid, no delete could take it out. A file made under that name later was mistaken for it: deletes and
+renames went to the old file, which was in the trash by then, and the rename was refused for good.
+
+**Fix.** The landing takes the entry the listing made out of the tree, and moves what it held to the one
+that stays (`State::land`).
+
+**What is left.** Between the listing and the answer the file still shows under both names. The names it
+was sent with are known (`pending_op.sent_to`), but another device's file may have the same name, and
+nothing tells the two apart until Drive answers.
+
+**Verified:** without the fix the simulation test fails in 3 of 3 runs, with it 3 of 3 pass. That the seed 3
+run hit this is read from its log: the same node was trashed four times and was found by its name after each.
+
+---
 
 ### B363 — A rename made while its folder is listed comes undone
 

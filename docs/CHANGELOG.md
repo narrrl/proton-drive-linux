@@ -64,6 +64,8 @@ Schema: 54.
 
 - **Restoring folders tells you at once when one was left out, and why.** It said "Restoring folders…" even
   when none could be, and the reason was only under Activity (B269).
+- **A new file renamed just as its upload finishes no longer stays under its old name as well.** The old
+  name could not be deleted, and a later file of that name could be mistaken for it (B380).
 - **Reading a large file in the mount from start to end now loads further ahead.** It was meant to load
   up to 8 blocks ahead, and stayed at 2 for every program that reads less than 4 MiB at a time, which is
   nearly all of them (B376).
