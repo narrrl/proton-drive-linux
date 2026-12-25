@@ -18,8 +18,8 @@ device's edit or a dropped connection at the wrong moment: files and folders cou
 deleted file could stay on Drive or come back, and an edit from another device could be replaced. It
 moves to proton-sdk 0.19.
 
-Eleven of these fixes (B349, B350, B352 to B356, B360, B364, B366 and B367) are by André J
-([@ajnadox](https://github.com/ajnadox)). Thank you.
+Twenty-two of these fixes (B57, B68, B71, B259, B262, B269, B349, B350, B352 to B356, B360 to B364, B366,
+B367, B380 and B381) are by André J ([@ajnadox](https://github.com/ajnadox)). Thank you.
 
 Schema: 54.
 
