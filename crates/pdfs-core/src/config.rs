@@ -616,6 +616,12 @@ fn refuse_to_replace_unreadable(path: &Path) -> Result<()> {
     }
 }
 
+/// [`AppDirs::readable_config`] for the file at `path`.
+fn readable_config_at(path: &Path) -> Result<AppConfig> {
+    refuse_to_replace_unreadable(path)?;
+    Ok(load_config_at(path))
+}
+
 /// [`AppDirs::load_config`] for the file at `path`.
 fn load_config_at(path: &Path) -> AppConfig {
     if path.exists() {
@@ -732,6 +738,13 @@ impl AppDirs {
     /// Load config from disk, creating default if missing.
     pub fn load_config(&self) -> AppConfig {
         load_config_at(&self.config_path())
+    }
+
+    /// [`load_config`](Self::load_config), but an error for a file that is
+    /// there and cannot be read. For a caller that passes the settings on as
+    /// what the user chose: the defaults standing in for a damaged file are not.
+    pub fn readable_config(&self) -> Result<AppConfig> {
+        readable_config_at(&self.config_path())
     }
 
     /// Persist `config` to [`config_path`](Self::config_path), creating the
@@ -1111,6 +1124,8 @@ mod tests {
         assert!(refuse_to_replace_unreadable(&path).is_ok());
         std::fs::write(&path, br#"{"mountpoint": "/home/me/Pro"#).unwrap();
         assert!(refuse_to_replace_unreadable(&path).is_err(), "truncated");
+        assert!(readable_config_at(&path).is_err());
+        assert!(load_config_at(&path).mountpoint.is_none(), "defaults");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

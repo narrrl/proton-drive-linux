@@ -278,12 +278,12 @@ pub(super) fn answer(ask: &Ask<'_>, request: CtlRequest) -> CtlResponse {
                         core.profile().touch_profile();
                     }
                     if !outcome.complete() {
-                        warn!(skipped = ?outcome.skipped, "restore skipped folders");
+                        warn!(problems = outcome.problems(), "restore was not complete");
                     }
                     core.log_activity(
                         ActivityKind::Download,
                         outcome.summary(),
-                        outcome.skipped.join("; "),
+                        outcome.problems(),
                         outcome.complete(),
                     );
                     outcome.into_reply()

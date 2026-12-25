@@ -79,7 +79,6 @@ original wording.
 | [B270](#b270--one-file-left-in-a-mirror-folder-clears-the-wipe-guard-for-all-the-others) | One file left in a mirror folder clears the wipe guard for all the others | A loss under nine in ten still goes through; no choice offered in the app |
 | [B263](#b263--a-mount-that-can-never-succeed-retries-every-5-s-and-tells-only-the-journal) | A mount that can never succeed retries every 5 s and tells only the journal | Errors no retry fixes back off like network errors |
 | [B259](#b259--the-sync-engine-can-die-or-hang-and-nothing-shows-it-until-a-restart) | The sync engine can die or hang, and nothing shows it until a restart | No pass deadline; the trigger in #53 is not known |
-| [B71](#b71--conflict-sweep-is-not-production-ready-auto-trash-loop-crit-13) | Conflict sweep is not production-ready (auto-trash loop, CRIT-13) | Items 5 to 10 of the entry |
 | [B64](#b64--stable-publishing-lacks-data-safety-and-recovery-gates-crit-12) | Stable publishing lacks data-safety and recovery gates (CRIT-12) | Recovery approval before a release |
 | [B56](#b56--database-schema-version-parsing-fails-open-high-13) | Database schema version parsing fails open (HIGH-13) | Checking the tables against the version |
 | [B8](#b8--no-way-to-complete-a-captcha-so-a-gated-sign-in-is-unrecoverable) | No way to complete a CAPTCHA, so a gated sign-in is unrecoverable | Not tested against a real verification request |
@@ -504,7 +503,9 @@ backup only when a folder or a pin changed later.
 the first folder is attached. It does so only where no folder is synced yet and the patterns are
 untouched, so it never changes what a computer in use syncs. The daemon remembers which settings the last
 backup held and compares them at its start, when the link is back and on "sync all", which the app and
-`pdfs` ask for after a change.
+`pdfs` ask for after a change. A `config.json` that is there and cannot be read reads as the defaults
+(B223), so nothing is saved until it is readable again: the defaults would replace the patterns in the
+backup. A restore that could not take over the patterns says so in its answer and under Activity.
 
 **Test:** `sim::daemon::tests::a_new_computer_leaves_out_what_the_old_one_left_out`, which fails in 3 of 3
 runs without either half, and `a_new_computer_takes_the_patterns_of_the_one_it_continues`.

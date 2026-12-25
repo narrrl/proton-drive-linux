@@ -130,9 +130,10 @@ impl Core {
         // Before a folder is attached, so its first pass goes by them. Not
         // where folders are synced already: a pattern from elsewhere would
         // change what those sync.
-        if own_backup && existing.is_empty() {
-            self.profile().restore_ignore_patterns(&device_root);
-        }
+        let patterns_problem = match own_backup && existing.is_empty() {
+            true => self.profile().restore_ignore_patterns(&device_root).err(),
+            false => None,
+        };
         let reserved = crate::devices::sync_root_reserved();
         let mut roots: Vec<PathBuf> = existing
             .iter()
@@ -211,7 +212,11 @@ impl Core {
             info!(reason, "restore skipped a folder");
         }
         info!(restored, skipped = skipped.len(), "restore complete");
-        Ok(RestoreOutcome { restored, skipped })
+        Ok(RestoreOutcome {
+            restored,
+            skipped,
+            patterns_problem: patterns_problem.map(|e| e.message),
+        })
     }
 }
 
@@ -286,7 +291,11 @@ impl ProfileBackup {
         let Ok(dirs) = pdfs_core::config::AppDirs::new() else {
             return false;
         };
-        let cfg = dirs.load_config();
+        // The defaults that stand in for a damaged file are no change by the
+        // user, and must not replace what the backup holds.
+        let Ok(cfg) = dirs.readable_config() else {
+            return false;
+        };
         let now = saved_settings(&cfg.ignore_patterns, cfg.cache_budget, &cfg.mountpoint);
         match self.db.state_str(SETTINGS_KEY) {
             Ok(saved) => saved.as_deref() != Some(now.as_str()),
@@ -301,34 +310,30 @@ impl ProfileBackup {
     /// it has patterns of its own. Without them the files left out there were
     /// synced here (`docs/BUGS.md` B382).
     ///
-    /// A profile that cannot be read does not stop the restore of the folders.
-    fn restore_ignore_patterns(&self, root_uid: &NodeUid) {
-        let dirs = match pdfs_core::config::AppDirs::new() {
-            Ok(dirs) => dirs,
-            Err(error) => {
-                warn!(%error, "no settings folder; ignore patterns not restored");
-                return;
-            }
-        };
-        if dirs.load_config().ignore_patterns.is_some() {
-            return;
+    /// A failure does not stop the restore of the folders, but the user has to
+    /// hear of it: files the other computer left out are synced here then.
+    fn restore_ignore_patterns(&self, root_uid: &NodeUid) -> CoreResult<()> {
+        let settings = |e: pdfs_core::Error| CoreError::internal(e.to_string());
+        let dirs = pdfs_core::config::AppDirs::new().map_err(settings)?;
+        if dirs
+            .readable_config()
+            .map_err(settings)?
+            .ignore_patterns
+            .is_some()
+        {
+            return Ok(());
         }
-        let profiles = match self.load_profiles(root_uid) {
-            Ok(profiles) => profiles,
-            Err(e) => {
-                warn!(error = %e.message, "could not read profiles; ignore patterns not restored");
-                return;
-            }
-        };
+        let (profiles, unread) = self.load_profiles(root_uid)?;
         let machine_id = dirs.machine_id().ok();
         let hostname = this_hostname();
-        let Some(saved) = saved_ignore_patterns(&profiles, machine_id.as_deref(), &hostname) else {
-            return;
-        };
-        match dirs.change_ignore_patterns(|list| *list = saved.to_vec()) {
-            Ok(_) => info!(patterns = saved.len(), "ignore patterns restored"),
-            Err(error) => warn!(%error, "saving the restored ignore patterns failed"),
+        if let Some(saved) = saved_ignore_patterns(&profiles, machine_id.as_deref(), &hostname) {
+            dirs.change_ignore_patterns(|list| *list = saved.to_vec())
+                .map_err(settings)?;
+            info!(patterns = saved.len(), "ignore patterns restored");
         }
+        // The one that could not be read may be that of the computer this one
+        // continues.
+        unread.map_or(Ok(()), Err)
     }
 
     /// The state of the backup, for `pdfs diagnose`.
@@ -510,9 +515,11 @@ impl ProfileBackup {
                 recursive: row.recursive,
             })
             .collect();
+        // Not the defaults for a damaged file: they would replace the settings
+        // the backup holds.
         let cfg = pdfs_core::config::AppDirs::new()
-            .map(|d| d.load_config())
-            .unwrap_or_default();
+            .and_then(|dirs| dirs.readable_config())
+            .map_err(|e| CoreError::internal(e.to_string()))?;
         Ok(Profile {
             version: PROFILE_VERSION,
             device_uid: device_uid.to_string(),
@@ -612,7 +619,10 @@ impl ProfileBackup {
     /// is left alone rather than trashed, so an older client on another
     /// machine keeps working. A profile that cannot be read is left out and
     /// logged; the others still count.
-    pub(crate) fn load_profiles(&self, root_uid: &NodeUid) -> CoreResult<Vec<Profile>> {
+    pub(crate) fn load_profiles(
+        &self,
+        root_uid: &NodeUid,
+    ) -> CoreResult<(Vec<Profile>, Option<CoreError>)> {
         let mut uids = match self
             .devices
             .find_device_child_folder(root_uid, PROFILE_DIR_NAME)?
@@ -627,6 +637,7 @@ impl ProfileBackup {
             }
         }
         let mut profiles = Vec::new();
+        let mut unread = None;
         for uid in uids {
             let mut buf: Vec<u8> = Vec::new();
             let parsed = self
@@ -637,11 +648,12 @@ impl ProfileBackup {
             match parsed {
                 Ok(profile) => profiles.push(profile),
                 Err(e) => {
-                    warn!(%uid, error = %e.message, "could not read a profile; leaving it out")
+                    warn!(%uid, error = %e.message, "could not read a profile; leaving it out");
+                    unread = Some(e);
                 }
             }
         }
-        Ok(profiles)
+        Ok((profiles, unread))
     }
 
     // ---- restore ----------------------------------------
@@ -666,7 +678,7 @@ impl ProfileBackup {
         })?;
 
         let profiles = match self.load_profiles(&root_uid) {
-            Ok(p) => p,
+            Ok((profiles, _)) => profiles,
             // A missing or unreadable profile is not fatal: the remote tree
             // alone is enough to offer a restore, just with plainer defaults.
             Err(e) => {
@@ -762,6 +774,8 @@ fn profile_folders(folders: Vec<pdfs_store::db::StoredSyncFolder>) -> Vec<Profil
 pub(crate) struct RestoreOutcome {
     pub(crate) restored: usize,
     pub(crate) skipped: Vec<String>,
+    /// Why the ignore patterns of the backup could not be taken over, if so.
+    pub(crate) patterns_problem: Option<String>,
 }
 
 impl RestoreOutcome {
@@ -779,7 +793,16 @@ impl RestoreOutcome {
     /// to be logged as a success, so nothing anywhere said that nothing would
     /// download (`docs/BUGS.md` B269).
     pub(crate) fn complete(&self) -> bool {
-        self.skipped.is_empty()
+        self.skipped.is_empty() && self.patterns_problem.is_none()
+    }
+
+    /// What went wrong, in one line. Empty after a complete restore.
+    pub(crate) fn problems(&self) -> String {
+        let patterns = self.patterns_problem.iter().map(|why| {
+            format!("the ignore patterns could not be restored, check them in Preferences: {why}")
+        });
+        let all: Vec<String> = self.skipped.iter().cloned().chain(patterns).collect();
+        all.join("; ")
     }
 
     /// The answer to the request: an error that says which folders were left
@@ -793,7 +816,7 @@ impl RestoreOutcome {
         Response::error(CoreError::invalid(format!(
             "{}: {}",
             self.summary(),
-            self.skipped.join("; ")
+            self.problems()
         )))
     }
 }
@@ -889,6 +912,25 @@ mod tests {
             "/home/definitely-not-a-user-here/Documents"
         )));
         assert!(!path_is_usable_here(Path::new("relative/path")));
+    }
+
+    /// The folders are back, but without the patterns they sync more than they
+    /// did on the old computer (B382).
+    #[test]
+    fn a_restore_without_the_ignore_patterns_says_so() {
+        let mut outcome = RestoreOutcome {
+            restored: 2,
+            skipped: Vec::new(),
+            patterns_problem: None,
+        };
+        assert!(outcome.complete() && outcome.problems().is_empty());
+        outcome.patterns_problem = Some("no route to host".into());
+        assert!(!outcome.complete());
+        let Response::Error { message, .. } = outcome.into_reply() else {
+            panic!("reported as complete");
+        };
+        assert!(message.starts_with("restored 2 folder(s): the ignore patterns"));
+        assert!(message.ends_with("no route to host"));
     }
 
     #[test]

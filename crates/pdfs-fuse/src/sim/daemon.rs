@@ -817,6 +817,13 @@ mod tests {
             .unwrap();
         old.request(&Request::SyncNow { id: None }).unwrap();
         std::thread::sleep(Duration::from_secs(3));
+        // A damaged file reads as the defaults, which must not get to the
+        // backup.
+        let config = std::fs::read(settings.config_path()).unwrap();
+        std::fs::write(settings.config_path(), b"{\"ignore_pat").unwrap();
+        old.request(&Request::SyncNow { id: None }).unwrap();
+        std::thread::sleep(Duration::from_secs(3));
+        std::fs::write(settings.config_path(), config).unwrap();
         old.stop().unwrap();
 
         // A new computer has none of the old one's settings.
