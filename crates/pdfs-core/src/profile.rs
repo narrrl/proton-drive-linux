@@ -118,6 +118,25 @@ pub struct Profile {
     pub mountpoint: Option<String>,
 }
 
+/// The ignore patterns a restore on a new computer takes over: those of the
+/// newest profile from a machine named `hostname`, else of the newest one.
+/// `None` when that machine used the built-in list.
+///
+/// The profile under this computer's own `machine_id` is passed over. It says
+/// what this computer has already.
+pub fn saved_ignore_patterns<'a>(
+    profiles: &'a [Profile],
+    machine_id: Option<&str>,
+    hostname: &str,
+) -> Option<&'a [String]> {
+    profiles
+        .iter()
+        .filter(|p| machine_id.is_none() || p.machine_id.as_deref() != machine_id)
+        .max_by_key(|p| (p.hostname == hostname, p.saved_at))?
+        .ignore_patterns
+        .as_deref()
+}
+
 /// The saved arrangement of the folder with uid `remote_uid`, from the
 /// profiles of every computer that syncs the device.
 ///
@@ -194,6 +213,41 @@ mod tests {
             cache_budget: Some(5_000_000_000),
             mountpoint: Some("/home/nils/ProtonDrive".to_string()),
         }
+    }
+
+    #[test]
+    fn a_new_computer_takes_the_patterns_of_the_one_it_continues() {
+        let of = |machine: &str, hostname: &str, saved_at: i64, pattern: Option<&str>| Profile {
+            machine_id: Some(machine.into()),
+            hostname: hostname.into(),
+            saved_at,
+            ignore_patterns: pattern.map(|p| vec![p.to_string()]),
+            ..sample()
+        };
+        let profiles = [
+            of("old", "laptop", 10, Some("old")),
+            of("older", "laptop", 5, Some("older")),
+            of("desk", "desktop", 20, Some("desk")),
+            of("me", "laptop", 30, None),
+        ];
+        let saved = |hostname| saved_ignore_patterns(&profiles, Some("me"), hostname);
+        assert_eq!(
+            saved("laptop").unwrap(),
+            ["old"],
+            "not its own, not an older one"
+        );
+        assert_eq!(
+            saved("renamed").unwrap(),
+            ["desk"],
+            "the newest without a namesake"
+        );
+        // The computer it continues went back to the built-in list.
+        let reset = [
+            of("old", "laptop", 10, None),
+            of("desk", "desktop", 5, Some("desk")),
+        ];
+        assert!(saved_ignore_patterns(&reset, Some("me"), "laptop").is_none());
+        assert!(saved_ignore_patterns(&[], None, "laptop").is_none());
     }
 
     #[test]
