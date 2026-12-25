@@ -6030,6 +6030,74 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_change_whose_listing_could_not_be_dropped_on_disk_is_seen_after_a_restart() {
+        // A failed write was only logged, and the cursor stored all the same:
+        // the folder was still listed in the database, and no event named it
+        // again (B57).
+        let drive = FakeDrive::new();
+        let dir = scratch("event-write-fails");
+        drive.device().mkdir("docs");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let names = |daemon: &Daemon| -> Vec<String> {
+            std::fs::read_dir(daemon.mountpoint.join("docs"))
+                .map(|items| {
+                    items
+                        .map(|item| item.unwrap().file_name().into_string().unwrap())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        assert!(names(&daemon).is_empty());
+        drive.device().write("docs/before.txt", b"before");
+        assert!(wait_until(Duration::from_secs(30), || {
+            names(&daemon) == ["before.txt"]
+        }));
+        std::thread::sleep(Duration::from_secs(2));
+
+        let db = rusqlite::Connection::open(dir.join("pdfs.db")).unwrap();
+        db.busy_timeout(Duration::from_secs(10)).unwrap();
+        let cursor = || -> String {
+            db.query_row(
+                "SELECT value FROM sync_state WHERE key = 'event_cursor'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        let before = cursor();
+        db.execute_batch(
+            "CREATE TRIGGER listings_fail BEFORE UPDATE OF listed ON nodes WHEN NEW.listed = 0
+             BEGIN SELECT RAISE(ABORT, 'simulated full disk'); END;",
+        )
+        .unwrap();
+        // Nothing here lists the folder again, so only the event tells of it.
+        // The feed is read as soon as the link is back.
+        daemon.client.set_online(false);
+        std::thread::sleep(Duration::from_secs(1));
+        drive.device().write("docs/new.txt", b"new");
+        daemon.client.set_online(true);
+        std::thread::sleep(Duration::from_secs(15));
+        assert_eq!(cursor(), before, "the change is offered again");
+
+        // The disk has room again, and the next change moves the cursor.
+        db.execute_batch("DROP TRIGGER listings_fail").unwrap();
+        drive.device().write("other.txt", b"other");
+        assert!(wait_until(Duration::from_secs(30), || cursor() != before));
+        drop(db);
+        let daemon = daemon.restart().unwrap();
+        assert!(
+            wait_until(Duration::from_secs(20), || names(&daemon)
+                .iter()
+                .any(|name| name == "new.txt")),
+            "{:?}",
+            names(&daemon)
+        );
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     #[ignore = "mounts FUSE: run explicitly on an isolated fake Drive"]
     fn attaching_my_files_preserves_local_files_and_syncs_both_ways() {
         use std::os::unix::fs::MetadataExt;

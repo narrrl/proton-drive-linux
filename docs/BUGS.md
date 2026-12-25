@@ -85,7 +85,6 @@ original wording.
 | [B71](#b71--conflict-sweep-is-not-production-ready-auto-trash-loop-crit-13) | Conflict sweep is not production-ready (auto-trash loop, CRIT-13) | Items 5 to 10 of the entry |
 | [B68](#b68--profile-backup-cannot-be-written-to-the-device-root) | Profile backup cannot be written to the device root | Backup health is not shown in the app; the restore was not re-run |
 | [B64](#b64--stable-publishing-lacks-data-safety-and-recovery-gates-crit-12) | Stable publishing lacks data-safety and recovery gates (CRIT-12) | Recovery approval before a release |
-| [B57](#b57--event-cursor-can-advance-past-unapplied-state-high-14) | Event cursor can advance past unapplied state (HIGH-14) | Database and apply fault tests |
 | [B56](#b56--database-schema-version-parsing-fails-open-high-13) | Database schema version parsing fails open (HIGH-13) | Checking the tables against the version |
 | [B12](#b12--cold-enumeration-is-slow-per-entry-and-goes-superlinear-past-500) | Cold enumeration is slow per entry, and goes superlinear past ~500 | The attribute-invalidation follow-up is unverified |
 | [B8](#b8--no-way-to-complete-a-captcha-so-a-gated-sign-in-is-unrecoverable) | No way to complete a CAPTCHA, so a gated sign-in is unrecoverable | Not tested against a real verification request |
@@ -352,6 +351,7 @@ a live account since.
 | [B60](#b60--config-writes-are-non-atomic-and-parse-errors-are-overwritten-high-17) | Config writes are non-atomic and parse errors are overwritten (HIGH-17) |
 | [B59](#b59--private-state-permission-enforcement-fails-open-high-16) | Private state permission enforcement fails open (HIGH-16) |
 | [B58](#b58--control-socket-has-unbounded-frames-and-connections-high-15) | Control socket has unbounded frames and connections (HIGH-15) |
+| [B57](#b57--event-cursor-can-advance-past-unapplied-state-high-14) | Event cursor can advance past unapplied state (HIGH-14) |
 | [B48](#b48--successful-unlink-can-reappear-from-a-stale-remote-listing) | Successful unlink can reappear from a stale remote listing |
 | [B42](#b42--local-delete-failure-is-recorded-as-sync-success-high-12) | Local delete failure is recorded as sync success (HIGH-12) |
 | [B38](#b38--sync-task-panic-could-authorize-destructive-mode-switch-high-08) | Sync task panic could authorize destructive mode switch (HIGH-08) |
@@ -10435,7 +10435,7 @@ socket authority and permissions, not resource bounds.
 
 ### B57 — Event cursor can advance past unapplied state (HIGH-14)
 
-**Status:** Partly fixed — cursor now advances per successfully invalidated event; DB/apply fault tests remain
+**Status:** Fixed (unverified)
 **Found:** 2026-07-22, 1.0 event-recovery audit
 **Where:** `crates/pdfs-fuse/src/background.rs`, `run_event_sync`
 
@@ -10448,6 +10448,20 @@ and committing its cursor have no atomic relationship.
 cursor atomically, or advance only through the last durable event. Retry failed
 prerequisites. Crash/fault-test every event and cursor boundary, first seed,
 duplicate replay, malformed events, and database-full conditions.
+
+**Fix for a write that fails (2026-12-25).** An event drops its folder's listing in the tree at once and in
+the database right after. If the second failed, on a full disk say, it was only logged, and the cursor was
+stored all the same. After a restart the folder still counted as listed, and no event named it again: a file
+made on another device stayed out of sight. The database now remembers that a change to the tree was lost.
+Before the cursor is stored, no folder is left marked as listed, so the next start reads them all again. If
+that cannot be written either, the cursor stays and the events come again.
+
+**The other cases.** Restart between two events, a lost first cursor, a repeated event and a failed apply have
+tests in `pdfs_vfs::changes` and `sim::daemon` (B361, B362). The photo feed stores its changes and its cursor
+in one transaction (`photo_feed_failure_keeps_the_cursor_and_a_stale_listing_cannot_restore_deleted_rows`).
+
+**Test:** `a_change_whose_listing_could_not_be_dropped_on_disk_is_seen_after_a_restart` in `sim::daemon`. It
+fails in 3 of 3 runs without the fix and passes in 3 of 3 with it.
 
 ---
 

@@ -118,6 +118,16 @@ pub struct Db {
     /// entries a previous run left behind can be told from this run's own
     /// (see `replace`).
     run: u64,
+    /// How many changes to the tree could not be written, and how many of
+    /// them [`Db::repair_lost_tree_writes`] has made up for.
+    lost_tree_writes: LostWrites,
+}
+
+/// See [`Db::repair_lost_tree_writes`].
+#[derive(Default)]
+struct LostWrites {
+    lost: std::sync::atomic::AtomicU64,
+    repaired: std::sync::atomic::AtomicU64,
 }
 
 /// Idle read-only connections, opened on demand and kept for reuse.
@@ -305,6 +315,7 @@ impl Db {
             }),
             _single_writer: single_writer,
             run: next_run(),
+            lost_tree_writes: LostWrites::default(),
         };
         // A drain claim names a worker thread in the process that took it, and
         // the single-writer lock above says that process is not running. Any
@@ -419,6 +430,7 @@ impl Db {
             readers: None,
             _single_writer: None,
             run: next_run(),
+            lost_tree_writes: LostWrites::default(),
         };
         db.migrate()?;
         Ok(db.into_conn())
@@ -444,6 +456,7 @@ impl Db {
             readers: None,
             _single_writer: None,
             run: next_run(),
+            lost_tree_writes: LostWrites::default(),
         };
         db.migrate()?;
         Ok(db)

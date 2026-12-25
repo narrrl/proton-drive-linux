@@ -531,8 +531,9 @@ pub(super) async fn run_event_sync(
             let _ = core.sync.tx.send(crate::sync::SyncMsg::Reconcile(id));
         }
         // Only now that the listings above are dropped in the database too: a
-        // stop before that has to be offered these events again (B361).
-        if let Err(e) = changes.save() {
+        // stop before that has to be offered these events again (B361). One
+        // that could not be dropped there is made up for first (B57).
+        if let Err(e) = db.repair_lost_tree_writes().and_then(|()| changes.save()) {
             warn!(error = %e, "storing the event cursor failed; retrying after the next batch");
         }
         if whole {

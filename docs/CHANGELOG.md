@@ -62,6 +62,8 @@ Schema: 54.
 
 ### Fixed
 
+- **Changes from other devices are no longer missed when the disk is full for a moment.** The folder could
+  show its old contents, also after a restart, until something in it changed again (B57).
 - **Restoring folders tells you at once when one was left out, and why.** It said "Restoring folders…" even
   when none could be, and the reason was only under Activity (B269).
 - **Reading a large file in the mount from start to end now loads further ahead.** It was meant to load
