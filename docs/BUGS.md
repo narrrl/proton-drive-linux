@@ -97,6 +97,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B381](#b381--a-settings-change-can-give-up-while-another-process-saves-several) | A settings change can give up while another process saves several |
 | [B378](#b378--a-volume-that-was-closed-to-us-is-polled-forever) | A volume that was closed to us is polled forever |
 | [B377](#b377--an-invitee-who-joins-proton-stays-invited-as-external) | An invitee who joins Proton stays invited as external |
 | [B374](#b374--an-album-still-shows-a-photo-just-taken-out-of-it) | An album still shows a photo just taken out of it |
@@ -481,6 +482,25 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B381 — A settings change can give up while another process saves several
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-25, `concurrent_changes_to_different_settings_are_all_kept` failed in a full test run on a
+busy disk: "config.json is being changed by another process; try again".
+**Where:** `lock_config` in `crates/pdfs-core/src/config.rs`.
+
+**Cause.** A change waits up to 5 s for the lock on the settings, and asked for it every 10 ms. While another
+process makes one change after the other, the lock is free only for a moment between two of them, and most of
+the questions came while it was taken.
+
+**Fix.** The wait is left to the kernel, which wakes a waiter each time the lock is let go. It is done on a
+thread, so that it can still end after 5 s.
+
+**Verified:** two threads making 100 saves each on a busy disk, five runs each way. The longest wait was
+7.1 s with the questions, over the limit, and 3.0 s with the kernel's wait.
+
+---
 
 ### B363 — A rename made while its folder is listed comes undone
 

@@ -686,20 +686,29 @@ fn lock_config(path: &Path) -> Result<std::fs::File> {
         options.mode(0o600);
     }
     let file = options.open(PathBuf::from(name))?;
-    let deadline = std::time::Instant::now() + CONFIG_LOCK_WAIT;
-    loop {
-        match file.try_lock() {
-            Ok(()) => return Ok(file),
-            Err(std::fs::TryLockError::WouldBlock) => {}
-            Err(std::fs::TryLockError::Error(e)) => return Err(Error::Io(e)),
-        }
-        if std::time::Instant::now() >= deadline {
-            return Err(Error::Other(format!(
-                "{} is being changed by another process; try again",
-                path.display()
-            )));
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+    // Free nearly always, and then no thread is needed.
+    match file.try_lock() {
+        Ok(()) => return Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => {}
+        Err(std::fs::TryLockError::Error(e)) => return Err(Error::Io(e)),
+    }
+    // The kernel wakes a waiter each time the lock is let go. Asking every
+    // 10 ms instead mostly found it taken again while another process made
+    // several changes in a row, and gave up after the whole wait.
+    let (locked, wait) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("pdfs-config-lock".into())
+        .spawn(move || {
+            let taken = file.lock().map(|()| file);
+            // Nobody waits any more: the file drops here, and the lock with it.
+            let _ = locked.send(taken);
+        })?;
+    match wait.recv_timeout(CONFIG_LOCK_WAIT) {
+        Ok(taken) => taken.map_err(Error::Io),
+        Err(_) => Err(Error::Other(format!(
+            "{} is being changed by another process; try again",
+            path.display()
+        ))),
     }
 }
 
