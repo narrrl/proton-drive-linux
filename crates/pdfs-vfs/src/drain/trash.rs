@@ -12,8 +12,8 @@ use proton_drive_rs::{AvailableNameTarget, NodeKind};
 use tracing::{debug, error, info, warn};
 
 use super::{
-    DRAIN_BACKOFF_MIN, Drain, DrainHost, adoptable, is_gone, is_local_uid_str, now_millis,
-    staged_sha1,
+    DRAIN_BACKOFF_MIN, Drain, DrainHost, adoptable, holds_name, is_gone, is_local_uid_str,
+    now_millis, staged_sha1,
 };
 
 type DrainResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -107,6 +107,9 @@ impl<H: DrainHost> Drain<'_, H> {
         if let Err(e) = self.db.clear_own_sealed_rev(&uid.to_string()) {
             debug!(%uid, error = %e, "clearing the sealed-revision record failed");
         }
+        if let Err(e) = self.db.clear_sent_uploads(&uid.to_string()) {
+            debug!(%uid, error = %e, "clearing the notes of sent uploads failed");
+        }
         self.state.placeholders.lock().remove(&uid);
         self.invalidate_trash();
         self.host
@@ -145,16 +148,14 @@ impl<H: DrainHost> Drain<'_, H> {
         &self,
         op: &PendingOp,
     ) -> DrainResult<Option<(NodeUid, NodeUid, String)>> {
-        let mut targets: Vec<(String, String)> = op
-            .parent_uid
-            .clone()
-            .zip(op.name.clone())
-            .into_iter()
-            .collect();
-        for target in self.db.create_targets(op.id)? {
-            if !targets.contains(&target) {
-                targets.push(target);
-            }
+        // Only where the create was sent. A rename after that changed the op's
+        // own name, and another file made under the new one, empty as a new
+        // file is, was taken for this one: it was trashed, and what the create
+        // made stayed on Drive (`docs/BUGS.md` B390). A row from before sends
+        // were recorded has only its own name.
+        let mut targets = self.db.create_targets(op.id)?;
+        if targets.is_empty() {
+            targets.extend(op.parent_uid.clone().zip(op.name.clone()));
         }
         for (parent, name) in targets {
             if is_local_uid_str(&parent) {
@@ -255,8 +256,8 @@ impl<H: DrainHost> Drain<'_, H> {
         let tree = self.tree();
         Ok(children
             .into_iter()
-            .find(|node| node.name == name && !node.trashed)
-            .map(|node| hidden.contains(&node.uid) || tree.by_uid.contains_key(&node.uid)))
+            .find(|node| holds_name(node, parent, name))
+            .map(|node| hidden.contains(&node.uid) || tree.known_as_other(&node.uid)))
     }
 
     /// The node in `parent` under `name` a withdrawn create made, if it is one
@@ -280,17 +281,17 @@ impl<H: DrainHost> Drain<'_, H> {
             .host
             .block_on_bounded(self.drive.enumerate_nodes_light(&uids))?;
         // As for a create's own twin (`Core::adoptable_twin` in `pdfs-fuse`):
-        // a node this mount trashed is not one, and a node in the tree was
-        // answered for. A file of the user's renamed to the name the create
+        // a node this mount trashed is not one, nor one the tree knows as
+        // another file. A file of the user's renamed to the name the create
         // was sent under was taken for it, and trashed (`docs/BUGS.md` B193).
         let hidden = self.writes.hidden();
         let Some(twin) = children
             .into_iter()
-            .find(|node| node.name == name && !node.trashed && !hidden.contains(&node.uid))
+            .find(|node| holds_name(node, parent, name) && !hidden.contains(&node.uid))
         else {
             return Ok(None);
         };
-        if self.tree().by_uid.contains_key(&twin.uid) {
+        if self.tree().known_as_other(&twin.uid) {
             return Ok(None);
         }
         // Nor is a node another create on the wire was sent to make: a new

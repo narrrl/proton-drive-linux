@@ -275,7 +275,8 @@ rewrite: they find the parent's uid through `parent_lid`.
 ### Conflicts
 
 A `revision` op stores the revision it was based on. If Drive's current revision differs and is
-not one this daemon sealed itself (`own_sealed_rev` table), the queued bytes are kept as a
+not one this daemon sealed itself (`own_sealed_rev` table) or sent without hearing that it landed
+(`sent_upload`, the SHA-1 noted before each upload), the queued bytes are kept as a
 conflict copy (`Core::revision_conflict`) next to the remote version. A name taken on Drive by a
 node this machine has not seen lands under a conflict name too. Both go to the activity log.
 
@@ -384,6 +385,10 @@ the event feed reports in the folder (§6), and a poll every 120 s. Passes are s
    | new | — | upload as new |
    | — | new | download as new |
 
+   A path that is a file on one side and a folder on the other, or not what it was at the last pass,
+   is taken apart before that (`pdfs_sync::kinds`). The side that did not change gives way: this
+   pass deletes the old one, and one that follows at once syncs the new one. When both changed,
+   the one here becomes a conflict copy, a folder with all that is in it.
 5. **Applies** the actions, folders before their contents, a few at a time.
 6. **Settles.** The baseline is updated from what actually happened. A failed local delete or
    conflict copy keeps the old baseline.
@@ -420,6 +425,8 @@ baseline therefore also records the active revision id each file was synced at (
 - **An upload checks first.** `upload_revision` reads the node and leaves a file whose revision
   moved since the walk for the next pass, which classifies it as a conflict. A revision committed
   between that check and the SDK's own revision draft is not caught.
+- **A deletion checks first.** Before it trashes a file on Drive, the pass reads its revision, and
+  before a folder, it lists what is left in it. What changed since the walk stays.
 - **The baseline records what was transferred.** A download records the revision the pass
   planned to fetch, not a read-back that may already show a newer one. An upload records the
   read-back only when its SHA-1 is the one sent.

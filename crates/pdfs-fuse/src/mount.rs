@@ -222,6 +222,65 @@ fn lazy_unmount(mountpoint: &Path) -> bool {
     false
 }
 
+/// How long a mount that is there already may take to answer.
+const MOUNT_ANSWER: Duration = Duration::from_secs(10);
+
+/// End the mount a killed daemon left at `mountpoint` if programs still wait on
+/// it.
+///
+/// The kernel ends a mount once the process that served it is gone, and a
+/// process is gone once all its threads are. A thread telling the kernel that
+/// an entry of a folder changed waits for that folder's lock, and not even
+/// `SIGKILL` ends the wait. A program deleting a file there holds the lock
+/// until the daemon answers. Killed in between, the daemon stayed half dead
+/// and the program hung for good, and the lazy unmount of the next start only
+/// hid the mount from others (`docs/BUGS.md` B393).
+///
+/// Aborting the connection fails what waits on it, which lets both go. A
+/// daemon that is alive answers for its root from memory, and is left alone.
+pub(super) fn end_hung_mount(mountpoint: &Path) {
+    let Some(connection) = pdfs_core::mountpoint::own_connection(mountpoint) else {
+        return;
+    };
+    let (answered, answer) = std::sync::mpsc::channel();
+    let root = mountpoint.to_path_buf();
+    // On a thread of its own: only the abort ends the wait.
+    let asked = std::thread::Builder::new()
+        .name("pdfs-mount-probe".into())
+        .spawn(move || {
+            ask_for_attributes(&root);
+            let _ = answered.send(());
+        });
+    if asked.is_ok()
+        && answer.recv_timeout(MOUNT_ANSWER) == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+    {
+        warn!(mountpoint = %mountpoint.display(), "a killed daemon's mount still holds programs up");
+        abort_fuse_connection(connection);
+        // Dead once the abort is through, which `is_stale_mount` goes by.
+        let _ = answer.recv_timeout(MOUNT_ANSWER);
+    }
+}
+
+/// Have whoever serves `path` say what it is, not the kernel's cache.
+fn ask_for_attributes(path: &Path) {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return;
+    };
+    // SAFETY: `path` is a C string, and `found` is the buffer statx fills. A
+    // zeroed one is valid.
+    unsafe {
+        let mut found: libc::statx = std::mem::zeroed();
+        libc::statx(
+            libc::AT_FDCWD,
+            path.as_ptr(),
+            libc::AT_STATX_FORCE_SYNC,
+            libc::STATX_BASIC_STATS,
+            &mut found,
+        );
+    }
+}
+
 /// Make sure `mountpoint` is a directory a mount can go on, clearing a dead
 /// mount a killed daemon left there first.
 ///
@@ -230,6 +289,7 @@ fn lazy_unmount(mountpoint: &Path) -> bool {
 /// forever and never got as far as [`check_mountpoint`], which would have
 /// cleared the mount (`docs/BUGS.md` B279).
 pub fn prepare_mountpoint(mountpoint: &Path) -> std::io::Result<()> {
+    end_hung_mount(mountpoint);
     if is_stale_mount(mountpoint) {
         clear_stale_mount(mountpoint);
     }
@@ -646,9 +706,9 @@ pub(crate) fn mount_with(
     // Writes queued by a previous run (or left behind by a crash) are still owed
     // an upload, and reads must be served from their staged blobs until they land.
     core.recovery().hydrate_pending();
-    // A replacing rename a stop cut off: its victim comes back, or its end
-    // state stands. After `hydrate_pending`, which hides queued trashes.
-    core.recovery().settle_replaces();
+    // A replacing rename a stop cut off: it is finished, or its victim comes
+    // back. After `hydrate_pending`, which hides queued trashes.
+    core.recovery().settle_replaces(true);
     // Then the writes that were fsynced but never closed, which the cache moved
     // aside at open. After `hydrate_pending`, so a recovered partial write can
     // see an already-queued write to the same node.

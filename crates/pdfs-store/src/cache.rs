@@ -569,6 +569,21 @@ pub struct ContentCache {
     open_copies: Mutex<OpenCopies>,
 }
 
+/// The extension of a staged write that is still being copied.
+const PARTIAL_EXT: &str = "partial";
+
+/// Which of two staged writes was staged later, from the names
+/// [`ContentCache::stage_write`] gives them. `None` for a file named otherwise.
+pub fn staged_after(blob: &Path, other: &Path) -> Option<bool> {
+    let stamp = |path: &Path| {
+        let mut parts = path.file_name()?.to_str()?.rsplitn(3, '-');
+        let n: u64 = parts.next()?.parse().ok()?;
+        let millis: i64 = parts.next()?.parse().ok()?;
+        parts.next().map(|_| (millis, n))
+    };
+    Some(stamp(blob)? > stamp(other)?)
+}
+
 impl ContentCache {
     fn staging_path(&self, meta: &StagedWrite) -> PathBuf {
         // The uid goes in the name so a staged file can be tied back to its node
@@ -630,6 +645,9 @@ impl ContentCache {
         // Staging, by contrast, is deliberately preserved across runs.
         let staging_dir = content_dir.join("staging");
         std::fs::create_dir_all(&staging_dir)?;
+        for dir in [&scratch_dir, &staging_dir] {
+            Self::discard_unfinished(dir);
+        }
         if let Some(parent) = pins_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -1467,7 +1485,7 @@ impl ContentCache {
     }
 
     /// Record that the write buffered in `scratch` is durable, so a crash before
-    /// `close(2)` does not lose it.
+    /// `close(2)` does not lose it. For a staged blob, describe it anew.
     ///
     /// Called from `fsync(2)`, whose contract is that the bytes survive a crash.
     /// The scratch file itself does survive — it is a real file — but nothing
@@ -1525,6 +1543,17 @@ impl ContentCache {
         for entry in entries.flatten() {
             let blob = entry.path();
             if blob.extension().is_some_and(|e| e == "json") {
+                // Killed between the two moves below, the last open left the
+                // bytes in recovery and the sidecar here.
+                let rescued = blob
+                    .file_name()
+                    .map(|name| recovery_dir.join(name))
+                    .filter(|side| side.with_extension("").exists() && !side.exists());
+                if let Some(side) = rescued
+                    && !blob.with_extension("").exists()
+                {
+                    let _ = std::fs::rename(&blob, side);
+                }
                 continue;
             }
             let side = Self::scratch_sidecar(&blob);
@@ -1572,6 +1601,23 @@ impl ContentCache {
             }
             if !Self::scratch_sidecar(&blob).exists() {
                 let _ = std::fs::remove_file(blob);
+            }
+        }
+    }
+
+    /// Remove what a daemon killed in the middle of staging a write leaves: a
+    /// copy that was not finished, and a sidecar whose bytes are elsewhere.
+    fn discard_unfinished(dir: &Path) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let ext = path.extension().and_then(|ext| ext.to_str());
+            if ext == Some(PARTIAL_EXT)
+                || (ext == Some("json") && !path.with_extension("").exists())
+            {
+                let _ = std::fs::remove_file(path);
             }
         }
     }
@@ -1705,18 +1751,11 @@ impl ContentCache {
         use std::io::Write as _;
 
         let path = path.to_path_buf();
-        let copied = if let Err(e) = std::fs::rename(scratch, &path) {
-            if e.kind() != std::io::ErrorKind::CrossesDevices {
-                return Err(e.into());
-            }
-            std::fs::copy(scratch, &path)?;
-            true
-        } else {
-            false
-        };
-        sync_file(&path)?;
-        // Sidecar last: a staged file without one is still recoverable bytes,
-        // while a sidecar without a file would describe nothing.
+        sync_file(scratch)?;
+        // Sidecar first. A daemon killed in between leaves the bytes in scratch,
+        // under the marker their `fsync` left, and the next one recovers them.
+        // The other way round they were in staging with nothing to say whose
+        // they are (`docs/BUGS.md` B384).
         let side = path.with_extension("json");
         let side_tmp = path.with_extension("json.tmp");
         let mut side_file = std::fs::OpenOptions::new()
@@ -1727,6 +1766,26 @@ impl ContentCache {
         side_file.sync_all()?;
         drop(side_file);
         std::fs::rename(&side_tmp, &side)?;
+        let copied = match std::fs::rename(scratch, &path) {
+            Ok(()) => false,
+            Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+                // Under the final name only once it is whole.
+                let partial = path.with_extension(PARTIAL_EXT);
+                let copy = std::fs::copy(scratch, &partial)
+                    .and_then(|_| sync_file(&partial))
+                    .and_then(|()| std::fs::rename(&partial, &path));
+                if let Err(e) = copy {
+                    let _ = std::fs::remove_file(&partial);
+                    let _ = std::fs::remove_file(&side);
+                    return Err(e.into());
+                }
+                true
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&side);
+                return Err(e.into());
+            }
+        };
         sync_dir(&self.staging_dir)?;
         if copied {
             std::fs::remove_file(scratch)?;
@@ -3542,6 +3601,79 @@ mod tests {
         drop(c);
         let c2 = ContentCache::open(content, pins, 0, db).unwrap();
         assert!(c2.recovered_writes().is_empty());
+    }
+
+    /// The cache as the next daemon opens it.
+    fn reopen(c: ContentCache, dir: &Path) -> ContentCache {
+        let (content, db) = (c.content_dir.clone(), c.db.clone());
+        drop(c);
+        ContentCache::open(content, dir.join("pins.json"), 0, db).unwrap()
+    }
+
+    fn a_write(uid: &NodeUid, len: u64) -> StagedWrite {
+        StagedWrite {
+            uid: uid.to_string(),
+            len,
+            base_size: 0,
+            base_mtime: 100,
+            authored: vec![(0, len)],
+            complete: true,
+            based_on: None,
+        }
+    }
+
+    /// A daemon killed at any point of staging a synced write leaves it where
+    /// the next one finds it: with its sidecar in scratch, or in staging
+    /// (`docs/BUGS.md` B384).
+    #[test]
+    fn a_synced_write_is_described_wherever_staging_it_stopped() {
+        let (c, d) = cache();
+        let write = a_write(&uid("a"), 6);
+        let (_f, scratch) = c.create_scratch().unwrap();
+        std::fs::write(&scratch, b"synced").unwrap();
+        c.mark_scratch_durable(&scratch, &write).unwrap();
+        // The bytes cannot get to staging: a folder has their name.
+        let to = c.staging_path(&write);
+        std::fs::create_dir(&to).unwrap();
+        assert!(c.stage_write_at(&write, &scratch, &to).is_err());
+        assert!(scratch.exists() && ContentCache::scratch_sidecar(&scratch).exists());
+        assert!(!to.with_extension("json").exists());
+        std::fs::remove_dir(&to).unwrap();
+
+        // Killed with only the sidecar in staging.
+        std::fs::write(to.with_extension("json"), b"{}").unwrap();
+        std::fs::write(to.with_extension(PARTIAL_EXT), b"syn").unwrap();
+        let c = reopen(c, d.path());
+        assert!(std::fs::read_dir(&c.staging_dir).unwrap().next().is_none());
+        let recovered = c.recovered_writes();
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(std::fs::read(&recovered[0].0).unwrap(), b"synced");
+
+        // Killed in the middle of the rescue itself.
+        let side = ContentCache::scratch_sidecar(&recovered[0].0);
+        std::fs::rename(&side, c.scratch_dir.join(side.file_name().unwrap())).unwrap();
+        assert!(c.recovered_writes().is_empty());
+        let c = reopen(c, d.path());
+        assert_eq!(c.recovered_writes().len(), 1);
+    }
+
+    #[test]
+    fn staged_writes_know_which_came_later() {
+        let (c, _d) = cache();
+        let a = c.staging_path(&a_write(&uid("a-b"), 1));
+        let b = c.staging_path(&a_write(&uid("a-b"), 1));
+        assert_eq!(staged_after(&b, &a), Some(true));
+        assert_eq!(staged_after(&a, &b), Some(false));
+        assert_eq!(staged_after(&a, &a), Some(false));
+        assert_eq!(staged_after(Path::new("/s/notes-1"), &a), None);
+        // A later run counts from zero again.
+        assert_eq!(
+            staged_after(
+                Path::new("/s/v~a-1700000000002-0"),
+                Path::new("/s/v~a-1700000000001-9")
+            ),
+            Some(true)
+        );
     }
 
     /// A directory on a *different* filesystem from the cache, so the

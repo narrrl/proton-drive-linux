@@ -708,6 +708,24 @@ pub(super) fn preserve_conflict_copy(path: &Path, stamp: i64) -> std::io::Result
     unreachable!("u32 conflict suffix space exhausted")
 }
 
+/// [`preserve_conflict_copy`] for a file or a folder. A folder is renamed as it
+/// is, with everything in it.
+pub(super) fn set_aside(path: &Path, stamp: i64) -> std::io::Result<PathBuf> {
+    if !std::fs::symlink_metadata(path)?.is_dir() {
+        return preserve_conflict_copy(path, stamp);
+    }
+    for suffix in 0..=u32::MAX {
+        let conflict = conflict_path_with_suffix(path, stamp, suffix);
+        if std::fs::symlink_metadata(&conflict).is_ok() {
+            continue;
+        }
+        std::fs::rename(path, &conflict)?;
+        sync_parent_dir(&conflict)?;
+        return Ok(conflict);
+    }
+    unreachable!("u32 conflict suffix space exhausted")
+}
+
 pub(super) fn sync_parent_dir(path: &Path) -> std::io::Result<()> {
     match path.parent() {
         Some(parent) => std::fs::File::open(parent)?.sync_all(),

@@ -40,6 +40,7 @@ use tracing::{debug, info, warn};
 
 use crate::effect::{self, EffectState};
 use crate::evidence::{Evidence, RemoteEvidence, Side};
+use crate::kinds::{KindClash, kind_clash};
 use crate::local_dirty::{Claim, LocalWalk, root_id};
 use crate::planner::HasKind;
 use crate::root::{Doubt, Phase as RootPhase, RootInput, Suspension};
@@ -313,6 +314,14 @@ impl Syncer {
                     debug!(id = folder.id, state, "sync: pass finished");
                 }
                 self.report_unscanned(folder.id, name, &outcome.unscanned);
+                // The other half is due now, not at the next poll. A pass that
+                // got nowhere with it waits like any other.
+                if outcome.kinds_changed > 0
+                    && outcome.errors == 0
+                    && outcome.deleted + outcome.conflicts > 0
+                {
+                    let _ = self.tx.send(SyncMsg::Reconcile(folder.id));
+                }
                 // Summarise a pass that actually moved something. A poll over an
                 // unchanged folder does nothing and says nothing — otherwise the
                 // feed would fill with "synced, 0 changes" every two minutes.

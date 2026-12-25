@@ -146,7 +146,7 @@ impl<H: DrainHost> Drain<'_, H> {
     }
 
     /// [`Self::enqueue_rename`] for a node the tree has under `original_name`.
-    fn enqueue_rename_from(
+    pub fn enqueue_rename_from(
         &self,
         uid: &NodeUid,
         old_parent_uid: &NodeUid,

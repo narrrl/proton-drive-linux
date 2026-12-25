@@ -31,6 +31,10 @@
 //! - **A full account** ([`FakeDrive::set_quota`]) refusing uploads with
 //!   `InsufficientQuota`.
 //!
+//! A Drive can outlive the process ([`FakeDrive::on_disk`]): every change is
+//! written to a journal before anyone sees it, and the next process reads it
+//! back. That is what a run that kills its daemon needs.
+//!
 //! It also holds the account's computers, each with a root folder outside My
 //! files, so a simulated daemon can register its own and sync a local folder.
 //!
@@ -66,6 +70,7 @@ use proton_drive_rs::{
 };
 use sha1::{Digest as _, Sha1};
 
+use super::journal::{Change, Journal};
 use super::rng::Rng;
 use crate::{DriveApi, NodeOutcomes, OutcomeStream, RevisionRead, RevisionUpload, SealedUpload};
 
@@ -78,24 +83,24 @@ const HISTORY: Duration = Duration::from_secs(120);
 
 /// What a file holds on the fake Drive.
 #[derive(Clone, Debug)]
-struct FileData {
-    media_type: String,
-    revision: String,
-    content: Arc<Vec<u8>>,
-    block_sizes: Vec<u64>,
+pub(super) struct FileData {
+    pub(super) media_type: String,
+    pub(super) revision: String,
+    pub(super) content: Arc<Vec<u8>>,
+    pub(super) block_sizes: Vec<u64>,
     /// Every revision the file has had, oldest first, the active one last.
-    revisions: Vec<(String, Arc<Vec<u8>>)>,
+    pub(super) revisions: Vec<(String, Arc<Vec<u8>>)>,
 }
 
 /// One node as Drive has it at one moment.
 #[derive(Clone, Debug)]
-struct Remote {
-    parent: Option<NodeUid>,
-    name: String,
-    trashed: bool,
-    created: i64,
-    modified: i64,
-    file: Option<FileData>,
+pub(super) struct Remote {
+    pub(super) parent: Option<NodeUid>,
+    pub(super) name: String,
+    pub(super) trashed: bool,
+    pub(super) created: i64,
+    pub(super) modified: i64,
+    pub(super) file: Option<FileData>,
 }
 
 /// One entry of the event log.
@@ -120,6 +125,8 @@ struct Server {
     /// The account's computers, oldest first, as `(name, type, root folder)`.
     /// [`Computer`] is not `Clone`, so each answer builds them afresh.
     devices: Vec<(String, DeviceType, NodeUid)>,
+    /// Where changes go first, for a Drive that outlives the process.
+    journal: Option<Journal>,
 }
 
 impl Server {
@@ -265,7 +272,13 @@ impl Server {
 
     /// Record a new version of `uid` and log the change.
     fn put(&mut self, uid: &NodeUid, remote: Option<Remote>) {
-        let now = Instant::now();
+        if let Some(journal) = &mut self.journal {
+            journal.append(uid, remote.as_ref());
+        }
+        self.apply(uid, remote, Instant::now());
+    }
+
+    fn apply(&mut self, uid: &NodeUid, remote: Option<Remote>, now: Instant) {
         let event_id = DriveEventId::from(format!("ev{}", self.events.len() + 1));
         let event = match &remote {
             Some(remote) => DriveEvent::NodeUpdated {
@@ -394,6 +407,7 @@ impl FakeDrive {
             block_pattern: vec![pdfs_store::cache::BLOCK_SIZE],
             max_space: 1 << 40,
             devices: Vec::new(),
+            journal: None,
         };
         let now = now_secs();
         server.nodes.insert(
@@ -413,6 +427,44 @@ impl FakeDrive {
         Arc::new(Self {
             server: Mutex::new(server),
         })
+    }
+
+    /// A Drive kept in the journal at `path`: what an earlier process left
+    /// there, and every change from now on. `changed` is called once a change
+    /// is in the journal and before the client that made it hears of it, with
+    /// the number of changes this process has made. A daemon that dies there
+    /// leaves a change Drive has and nobody knows of.
+    ///
+    /// Computers are not kept, so a daemon on such a Drive syncs no folders.
+    pub fn on_disk(
+        path: &std::path::Path,
+        changed: impl Fn(u64) + Send + 'static,
+    ) -> std::io::Result<Arc<Self>> {
+        let drive = Self::new();
+        let mut server = drive.server.lock();
+        for Change { uid, at, remote } in Journal::read(path)? {
+            let number = |id: &str, prefix| id.strip_prefix(prefix)?.parse::<u64>().ok();
+            let link = uid.link_id.to_string();
+            server.next_link = server.next_link.max(number(&link, "L").unwrap_or(0));
+            if let Some(file) = remote.as_ref().and_then(|remote| remote.file.as_ref()) {
+                let revision = number(&file.revision, "rev").unwrap_or(0);
+                server.next_revision = server.next_revision.max(revision);
+            }
+            server.apply(&uid, remote, at);
+        }
+        server.journal = Some(Journal::open(path, Box::new(changed))?);
+        drop(server);
+        Ok(drive)
+    }
+
+    /// The tree kept in the journal at `path`, as [`tree`](Self::tree) gives
+    /// it, for a process that only looks on.
+    pub fn tree_on_disk(path: &std::path::Path) -> std::io::Result<BTreeMap<String, Entry>> {
+        let drive = Self::new();
+        for Change { uid, at, remote } in Journal::read(path)? {
+            drive.server.lock().apply(&uid, remote, at);
+        }
+        Ok(drive.tree())
     }
 
     /// A connection to this Drive for one simulated daemon.
@@ -2155,6 +2207,7 @@ impl DriveApi for FakeClient {
 
     async fn create_device(&self, name: &str, device_type: DeviceType) -> Result<Computer> {
         self.request(true, |server| {
+            assert!(server.journal.is_none(), "a journal keeps no computers");
             // A device root has no parent: like on Drive, it is not in My files.
             // It is listed at once, as the My files root is: the listing lag is
             // about children appearing, and the daemon lists the new root next.

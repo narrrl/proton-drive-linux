@@ -200,6 +200,16 @@ impl Daemon {
         self.start()
     }
 
+    /// Kill the daemon as a crash would, and start it on what is left.
+    pub fn crash(&self) -> Result<()> {
+        let Some(mut child) = self.child.lock().take() else {
+            bail!("the {} daemon is not a child of this run", self.instance);
+        };
+        child.kill().context("killing the daemon")?;
+        child.wait().context("waiting for the killed daemon")?;
+        self.start()
+    }
+
     /// Pause or resume the daemon process (SIGSTOP / SIGCONT), to make it
     /// miss answers the way a dropped network does.
     pub fn signal(&self, signal: i32) -> Result<()> {

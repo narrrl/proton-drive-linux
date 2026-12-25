@@ -283,6 +283,13 @@ pub fn contract_cases() -> Vec<Case> {
         .scale(2)
         .tag(Tag::Fault),
         Case::new(
+            "a daemon killed at any moment loses nothing that was synced",
+            faults::killed_daemon,
+        )
+        .live()
+        .scale(3)
+        .tag(Tag::Fault),
+        Case::new(
             "a write made while the daemon is frozen lands once it thaws",
             faults::write_while_frozen,
         )

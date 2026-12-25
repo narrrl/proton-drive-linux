@@ -11,7 +11,7 @@ use super::Db;
 use pdfs_core::Result;
 
 /// Current schema version. Bump on every forward migration added below.
-pub(super) const SCHEMA_VERSION: i64 = 54;
+pub(super) const SCHEMA_VERSION: i64 = 55;
 
 impl Db {
     pub(super) fn migrate(&self) -> Result<()> {
@@ -617,6 +617,9 @@ impl Db {
         }
         if current < 54 {
             tx.execute_batch(MIGRATION_V54)?;
+        }
+        if current < 55 {
+            tx.execute_batch(MIGRATION_V55)?;
         }
         tx.execute(
             "INSERT INTO sync_state (key, value) VALUES ('schema_version', ?1)
@@ -1895,4 +1898,15 @@ const MIGRATION_V47: &str = "
 CREATE INDEX IF NOT EXISTS trash_parent ON trash(parent_uid);
 DELETE FROM trash;
 DELETE FROM sync_state WHERE key IN ('trash_synced_ms', 'trash_complete_ms');
+";
+
+/// v55: the SHA-1s of the bytes uploaded to a file since a revision of it was
+/// last recorded in `own_sealed_rev`. Any of them may be the revision Drive has.
+const MIGRATION_V55: &str = "
+CREATE TABLE IF NOT EXISTS sent_upload (
+  uid     TEXT NOT NULL,
+  sha1    TEXT NOT NULL,
+  sent_at INTEGER NOT NULL,
+  PRIMARY KEY (uid, sha1)
+);
 ";
