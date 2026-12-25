@@ -2445,6 +2445,61 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_rename_made_while_its_folder_is_listed_keeps_its_name() {
+        // The rename had looked its folder up when an event dropped the
+        // listing. The next one read Drive and the queue before the rename was
+        // in either, and put the folder back under its old name (B363).
+        let drive = FakeDrive::new();
+        let dir = scratch("rename-while-listing");
+        drive.device().mkdir("docs");
+        let moved = drive.device().mkdir("docs/old");
+        let victim = drive.device().mkdir("docs/new");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        std::thread::sleep(Duration::from_secs(2));
+        let docs = daemon.mountpoint.join("docs");
+        assert_eq!(std::fs::read_dir(&docs).unwrap().count(), 2);
+        let listed = || match daemon.request(&Request::ListDir {
+            path: "docs".into(),
+        }) {
+            Ok(Response::Entries { entries }) => {
+                let mut found: Vec<(String, String)> =
+                    entries.into_iter().map(|e| (e.name, e.uid)).collect();
+                found.sort();
+                found
+            }
+            other => panic!("listing docs: {other:?}"),
+        };
+        // A rename over a folder first lists it, to see that it is empty.
+        let emptiness = daemon.client.hold_next_children_of(&victim);
+        std::thread::scope(|scope| {
+            let renamer = scope.spawn(|| std::fs::rename(docs.join("old"), docs.join("new")));
+            assert!(wait_until(Duration::from_secs(30), || emptiness.reached()));
+            drive.device().write("docs/other.txt", b"elsewhere");
+            std::thread::sleep(crate::POLL_INTERVAL + Duration::from_secs(2));
+            let listing = daemon
+                .client
+                .hold_next_listed(&drive.lookup("docs").unwrap());
+            let reader = scope.spawn(listed);
+            assert!(wait_until(Duration::from_secs(30), || listing.reached()));
+            drop(emptiness);
+            assert!(
+                wait_until(Duration::from_secs(20), || renamer.is_finished()),
+                "the rename waited for the listing"
+            );
+            renamer.join().unwrap().unwrap();
+            drop(listing);
+            reader.join().unwrap();
+        });
+        let names: Vec<(String, String)> = listed();
+        assert_eq!(names.len(), 2, "{names:?}");
+        assert_eq!(names[0], ("new".to_owned(), moved.to_string()));
+        assert_eq!(names[1].0, "other.txt");
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_change_made_while_a_folder_is_listed_is_not_missed() {
         // Drive answered the listing of a folder, and another device made a
         // file in it before the tree had the answer. The event found no listing

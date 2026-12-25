@@ -1285,7 +1285,11 @@ impl State {
         pdfs_drive::rename_node_to(&mut entry.node, name);
         entry.node.parent_uid = Some(new_parent_uid.clone());
         let node = entry.node.clone();
+        // A listing that read Drive and the queue before the rename was in
+        // either would put the old name back (docs/BUGS.md B363).
+        self.outdate_listing_asked(old_parent);
         if old_parent != new_parent {
+            self.outdate_listing_asked(new_parent);
             if let Some(kids) = self.children.get_mut(&old_parent) {
                 kids.retain(|&k| k != ino);
             }
@@ -1313,12 +1317,18 @@ impl State {
     /// so that is noted as well ([`State::listing_dropped_since`]).
     pub fn invalidate_listing(&mut self, ino: u64) {
         self.children.remove(&ino);
-        if let Some((_, drops)) = self.listings_asked.get_mut(&ino) {
-            *drops += 1;
-        }
+        self.outdate_listing_asked(ino);
         if let Some(e) = self.entries.get(&ino) {
             let uid = e.uid.clone();
             self.outbox.push(DbWrite::SetListed(uid, false));
+        }
+    }
+
+    /// Note that a listing of `ino` on its way from Drive may be older than
+    /// what the tree has now.
+    fn outdate_listing_asked(&mut self, ino: u64) {
+        if let Some((_, drops)) = self.listings_asked.get_mut(&ino) {
+            *drops += 1;
         }
     }
 
@@ -1331,8 +1341,9 @@ impl State {
         *drops
     }
 
-    /// Whether the listing of `ino` was dropped since `asked`. What Drive
-    /// answered may lack the change that dropped it (`docs/BUGS.md` B359).
+    /// Whether the listing of `ino` was dropped since `asked`, or a rename here
+    /// changed it. What Drive answered may lack that change (`docs/BUGS.md`
+    /// B359, B363).
     pub fn listing_dropped_since(&self, ino: u64, asked: u64) -> bool {
         self.listings_asked
             .get(&ino)
