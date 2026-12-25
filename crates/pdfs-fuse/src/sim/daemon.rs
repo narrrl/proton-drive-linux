@@ -746,6 +746,57 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The backup of folders and pins was tried once per change. One that failed
+    /// offline waited for the next change, and nothing showed it (B68).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_settings_backup_that_failed_offline_is_made_once_online() {
+        let backup = |daemon: &Daemon| match daemon.request(&Request::Diagnostics) {
+            Ok(Response::Diagnostics { diagnostics }) => {
+                diagnostics.profile_backup.unwrap_or_default()
+            }
+            other => panic!("unexpected answer {other:?}"),
+        };
+        let drive = FakeDrive::new();
+        let dir = scratch("settings-backup");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let file = daemon.mountpoint.join("keep.txt");
+        std::fs::write(&file, b"kept").unwrap();
+        sync_folder(&daemon, &dir.join("docs"), "mirror");
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                let state = backup(&daemon);
+                state.saved_at.is_some() && state.due_since.is_none()
+            }),
+            "{:?}",
+            backup(&daemon)
+        );
+
+        daemon.client.set_online(false);
+        let path = file.to_string_lossy().into_owned();
+        daemon.request(&Request::Pin { path }).unwrap();
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                let state = backup(&daemon);
+                state.error.is_some() && state.due_since.is_some()
+            }),
+            "{:?}",
+            backup(&daemon)
+        );
+
+        daemon.client.set_online(true);
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                let state = backup(&daemon);
+                state.error.is_none() && state.due_since.is_none()
+            }),
+            "{:?}",
+            backup(&daemon)
+        );
+        daemon.stop().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// A folder with files in it is not mounted over, and its files stay where
     /// they are; once it is empty, the mount comes up (B277, #67).
     #[test]

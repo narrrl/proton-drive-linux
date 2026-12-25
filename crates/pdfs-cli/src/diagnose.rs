@@ -1,6 +1,7 @@
 //! `pdfs diagnose`: checks of this computer that need no running daemon.
 
 use super::*;
+use pdfs_core::control::ProfileBackupState;
 
 #[derive(Default)]
 pub(super) struct DiagnoseReport {
@@ -315,6 +316,11 @@ pub(super) fn cmd_diagnose() -> Result<()> {
                 for (level, check, detail) in engine_health(diagnostics.sync.as_ref()) {
                     report.finding(level, check, detail);
                 }
+                if let Some((level, detail)) =
+                    backup_health(diagnostics.profile_backup.as_ref(), unix_now())
+                {
+                    report.finding(level, "  settings backup", detail);
+                }
             }
             match await_integrity_check() {
                 Ok(CtlResponse::CacheReport {
@@ -471,6 +477,25 @@ pub(super) fn diagnose_keys(report: &mut DiagnoseReport) {
     }
 }
 
+/// How the backup of this computer's folders and settings on Drive is doing.
+/// `None` when there is nothing to say: an older daemon, or no save yet.
+fn backup_health(state: Option<&ProfileBackupState>, now: i64) -> Option<(DiagnoseLevel, String)> {
+    let state = state?;
+    let age = |at: i64| human_age(u64::try_from(now - at).unwrap_or(0));
+    if let (Some(error), Some(due)) = (&state.error, state.due_since) {
+        return Some((
+            DiagnoseLevel::Warn,
+            format!(
+                "not saved to Drive; a change has waited for {}: {error}. It is tried again \
+                 by itself, at the latest when the link is back or the service starts",
+                age(due)
+            ),
+        ));
+    }
+    let saved = state.saved_at?;
+    Some((DiagnoseLevel::Ok, format!("last saved {} ago", age(saved))))
+}
+
 #[cfg(test)]
 mod diagnose_tests {
     use super::*;
@@ -553,6 +578,32 @@ mod diagnose_tests {
         let panicked = engine_health(Some(&engine(true, None, 0, 2)));
         assert_eq!(panicked.len(), 1);
         assert_eq!(panicked[0].1.trim(), "sync passes");
+    }
+
+    /// A failed backup of the folders and settings warns; one that waits its
+    /// turn, and an older daemon, say nothing (B68).
+    #[test]
+    fn a_failed_settings_backup_is_a_warning() {
+        assert!(backup_health(None, 100).is_none());
+        let mut state = ProfileBackupState {
+            due_since: Some(40),
+            ..Default::default()
+        };
+        assert!(backup_health(Some(&state), 100).is_none());
+        state.error = Some("no route to host".into());
+        let (level, detail) = backup_health(Some(&state), 100).unwrap();
+        assert!(matches!(level, DiagnoseLevel::Warn));
+        assert!(
+            detail.contains("1m") && detail.contains("no route"),
+            "{detail}"
+        );
+        let saved = ProfileBackupState {
+            saved_at: Some(40),
+            ..Default::default()
+        };
+        let (level, detail) = backup_health(Some(&saved), 100).unwrap();
+        assert!(matches!(level, DiagnoseLevel::Ok));
+        assert!(detail.contains("1m"), "{detail}");
     }
 
     #[test]

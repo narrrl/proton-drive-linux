@@ -83,7 +83,7 @@ original wording.
 | [B259](#b259--the-sync-engine-can-die-or-hang-and-nothing-shows-it-until-a-restart) | The sync engine can die or hang, and nothing shows it until a restart | No pass deadline; an ended engine is reported, not restarted; the trigger in #53 is not known |
 | [B72](#b72--pdfs-trash-never-returns) | `pdfs trash` never returns | The slowness of the first refresh is unmeasured |
 | [B71](#b71--conflict-sweep-is-not-production-ready-auto-trash-loop-crit-13) | Conflict sweep is not production-ready (auto-trash loop, CRIT-13) | Items 5 to 10 of the entry |
-| [B68](#b68--profile-backup-cannot-be-written-to-the-device-root) | Profile backup cannot be written to the device root | Backup health is not shown in the app; the restore was not re-run |
+| [B68](#b68--profile-backup-cannot-be-written-to-the-device-root) | Profile backup cannot be written to the device root | The restore on a replacement machine was not re-run |
 | [B64](#b64--stable-publishing-lacks-data-safety-and-recovery-gates-crit-12) | Stable publishing lacks data-safety and recovery gates (CRIT-12) | Recovery approval before a release |
 | [B57](#b57--event-cursor-can-advance-past-unapplied-state-high-14) | Event cursor can advance past unapplied state (HIGH-14) | Database and apply fault tests |
 | [B56](#b56--database-schema-version-parsing-fails-open-high-13) | Database schema version parsing fails open (HIGH-13) | Checking the tables against the version |
@@ -10198,9 +10198,9 @@ default (B71) precisely so that stays true until there is field evidence.
 
 ### B68 — Profile backup cannot be written to the device root
 
-**Status:** Partly fixed — the destination is fixed and verified live
-(2026-07-31, see **B78**); backup health is still invisible in the UI and the
-replacement-machine restore has not been re-run
+**Status:** Partly fixed. The destination is fixed and verified live (2026-07-31, see **B78**). A failed
+backup is tried again and shown (2026-12-25, unverified). The restore on a replacement machine has not been
+re-run.
 **Found:** complete managed-live mode matrix against the 1.0.0 release binary
 **Where:** `crates/pdfs-fuse/src/profile.rs`, profile backup destination
 
@@ -10217,6 +10217,18 @@ the explicit remote-folder mapping. Repeated retries also add noisy warnings.
 rather than directly at the device root, reuse that folder by stable identity,
 and make backup health visible. Verify upload, replacement, restart restore, and
 byte-identical fresh-state recovery on a dedicated account.
+
+**Fix for the health of the backup (2026-12-25).** A save that failed was dropped with a line in the journal.
+A folder added offline was in no backup until something else changed. The change is now noted in the database
+(`profile_due_since`) until a save took it, and a save that failed is tried again after 5 s, 30 s and 5 min, and
+when the link is back or the daemon starts. `pdfs diagnose` shows when the last save got through, or since
+when one is waiting and why. A change made just as a save ended could also be left out, and is not any more.
+
+The first save of a new computer could fail on its own: it listed the folder it had just made, which Drive
+may not list yet. It knows that folder to be empty and does not ask any more.
+
+**Test:** `sim::daemon::tests::a_settings_backup_that_failed_offline_is_made_once_online` and
+`a_failed_settings_backup_is_a_warning`.
 
 ---
 

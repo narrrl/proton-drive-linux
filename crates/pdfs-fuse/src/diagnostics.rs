@@ -21,7 +21,8 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use pdfs_core::control::{
     AdmissionLoad, BackgroundJob, Diagnostics, DriveCallStat, EffectIntent, EffectReport,
-    FuseJobStat, InflightRequest, ServiceState, ThreadCpu, UploadPathStat, WorkerState,
+    FuseJobStat, InflightRequest, ProfileBackupState, ServiceState, ThreadCpu, UploadPathStat,
+    WorkerState,
 };
 
 use pdfs_core::lifecycle::ServiceBoard;
@@ -247,7 +248,10 @@ impl Core {
             })
             .unwrap_or_default();
         inflight.sort_by_key(|request| std::cmp::Reverse(request.age_secs));
-        let (pending_ops, effects) = self.database_quickly().unzip();
+        let (pending_ops, effects, profile_backup) = match self.database_quickly() {
+            Some((pending, effects, backup)) => (Some(pending), Some(effects), Some(backup)),
+            None => (None, None, None),
+        };
 
         Diagnostics {
             uptime_secs: STARTED.elapsed().as_secs(),
@@ -272,6 +276,7 @@ impl Core {
             pending_ops,
             effects,
             sync: Some(self.sync.engine.report()),
+            profile_backup,
             services: self
                 .services
                 .health()
@@ -361,15 +366,17 @@ impl Core {
         }
     }
 
-    /// Queued mutations and the mirror effects not settled yet, or `None`
+    /// Queued mutations, the mirror effects not settled yet and the state of
+    /// the profile backup, or `None`
     /// when the database did not answer within [`DATABASE_DEADLINE`] or an
     /// earlier probe is still waiting on it.
     ///
     /// The supervisor asks for a report every tick. One thread per report
     /// would pile up behind a database that never answers, so a second probe
     /// is not started until the first one has returned.
-    fn database_quickly(&self) -> Option<(u64, EffectReport)> {
+    fn database_quickly(&self) -> Option<(u64, EffectReport, ProfileBackupState)> {
         let db = self.db.clone();
+        let profile = self.profile();
         probe_once(
             &self.services,
             &self.pending_probe,
@@ -378,7 +385,8 @@ impl Core {
                 let counts = db.pending_op_counts().ok()?;
                 let pending = counts.uploads.max(0) as u64 + counts.changes.max(0) as u64;
                 let intents = db.sync_intents(None).ok()?;
-                Some((pending, effect_report(intents, now_secs())))
+                let effects = effect_report(intents, now_secs());
+                Some((pending, effects, profile.backup_state()))
             },
         )
     }
