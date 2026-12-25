@@ -97,6 +97,10 @@ const LIMIT_WAIT_MAX: Duration = Duration::from_secs(30);
 /// is cleared wholesale rather than aged — losing the ramp costs one read.
 const MAX_PREFETCH_STREAMS: usize = 256;
 
+/// Readers followed in one file. Two programs that read a file at different
+/// places each keep their window; more than this many look like random access.
+const MAX_READERS_PER_FILE: usize = 4;
+
 /// How many `RevisionReader`s stay open at once.
 ///
 /// A reader holds its revision's content key and block table — a few KB even for
@@ -420,9 +424,9 @@ type BlockFlight = proton_media_rs::SingleFlight<BlockKey, BlockResult>;
 /// told from random ones and only the former prefetched (audit T2).
 #[derive(Default)]
 struct Prefetch {
-    /// Per node: the block index a sequential reader should ask for next, and
-    /// the window depth it has earned.
-    streams: Mutex<HashMap<NodeUid, (u64, u64)>>,
+    /// Per node, the readers seen last, the latest at the end: the block index
+    /// each should ask for next, and the window depth it has earned.
+    streams: Mutex<HashMap<NodeUid, Vec<(u64, u64)>>>,
 }
 
 impl Prefetch {
@@ -445,18 +449,26 @@ impl Prefetch {
         if streams.len() > MAX_PREFETCH_STREAMS {
             streams.clear();
         }
-        let stream = streams.entry(uid.clone()).or_insert((0, 0));
-        let (next, depth) = *stream;
-        let in_order = first <= next && first + PREFETCH_REORDER >= next;
-        if in_order && last < next {
+        let readers = streams.entry(uid.clone()).or_insert_with(|| vec![(0, 0)]);
+        // The latest first: of two readers close to each other, this read most
+        // likely belongs to the one that is moving.
+        let reader = readers
+            .iter()
+            .rposition(|&(next, _)| first <= next && first + PREFETCH_REORDER >= next);
+        let Some(reader) = reader else {
+            if readers.len() >= MAX_READERS_PER_FILE {
+                readers.remove(0);
+            }
+            readers.push((last + 1, 0));
+            return 0;
+        };
+        let (next, depth) = readers.remove(reader);
+        if last < next {
+            readers.push((next, depth));
             return 0;
         }
-        let depth = if in_order {
-            (depth * 2).clamp(PREFETCH_MIN, PREFETCH_MAX)
-        } else {
-            0
-        };
-        *stream = (last + 1, depth);
+        let depth = (depth * 2).clamp(PREFETCH_MIN, PREFETCH_MAX);
+        readers.push((last + 1, depth));
         depth
     }
 }
@@ -1519,6 +1531,28 @@ mod prefetch_tests {
             .map(|next| prefetch.window(&node, next, next))
             .collect();
         assert_eq!(depths, vec![2, 4, 8, 8, 8, 8]);
+    }
+
+    #[test]
+    fn two_readers_of_one_file_each_keep_their_window() {
+        let prefetch = Prefetch::default();
+        let node = uid("a");
+        for block in 0..4 {
+            prefetch.window(&node, block, block);
+            prefetch.window(&node, 100 + block, 100 + block);
+        }
+        assert_eq!(prefetch.window(&node, 4, 4), PREFETCH_MAX);
+        assert_eq!(prefetch.window(&node, 104, 104), PREFETCH_MAX);
+    }
+
+    #[test]
+    fn a_file_read_at_random_follows_only_the_last_few_places() {
+        let prefetch = Prefetch::default();
+        let node = uid("a");
+        for block in 1..50 {
+            assert_eq!(prefetch.window(&node, block * 10, block * 10), 0);
+        }
+        assert_eq!(prefetch.streams.lock()[&node].len(), MAX_READERS_PER_FILE);
     }
 
     #[test]

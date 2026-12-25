@@ -132,7 +132,10 @@ files mountpoint stays in `config.json`; its row is written at start as a copy o
 before the network:
 
 1. **Whole-file blob.** A file kept available offline is downloaded completely into the content
-   cache and read from there.
+   cache and read from there. The 32 copies read last stay open (`MAX_OPEN_COPIES`), so a read
+   checks a copy's file only once. A copy that is replaced or evicted is closed at once, which
+   gives its disk space back. Windows opens the copy for each read, as an open file there cannot
+   be replaced.
 2. **Stream ring.** An in-memory ring of recently decrypted blocks (`RING_BYTES`, 128 MiB). The
    kernel reads in pieces far smaller than a block.
 3. **Block cache.** Blocks on disk under `content/blocks/`. They count against `cache_budget` and
