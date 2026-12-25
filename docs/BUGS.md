@@ -71,7 +71,6 @@ original wording.
 | [B307](#b307--a-write-in-the-echoes-simulation-can-wait-20-s-for-a-drive-call-that-never-answers) | A write in the echoes simulation can wait 20 s for a Drive call that never answers | Cause not found; seen once in CI |
 | [B91](#b91--the-daemon-hung-overnight-and-nothing-could-say-what-it-was-waiting-on) | The daemon hung overnight, and nothing could say what it was waiting on | The cause is not diagnosed; the daemon now reports where it is stuck and is restarted |
 | [B65](#b65--release-artifacts-lack-supply-chain-verification-med-11) | Release artifacts lack supply-chain verification (MED-11) | No SBOM, provenance or checksums |
-| [B10](#b10--glib-critical-when-the-launcher-closes-over-an-in-flight-open) | GLib critical when the launcher closes over an in-flight open |  |
 
 ### Partly fixed
 
@@ -368,6 +367,7 @@ a live account since.
 | [B19](#b19--remote-folder-trashing-on-mode-switch-failure-crit-02) | Remote folder trashing on mode switch failure (CRIT-02) |
 | [B14](#b14--provisional-ciphertext-sizes-make-rsync-read-short-and-abort-the-file) | Provisional (ciphertext) sizes make rsync read short and abort the file |
 | [B13](#b13--rename-over-an-existing-destination-fails-instead-of-replacing-it) | `rename` over an existing destination fails instead of replacing it |
+| [B10](#b10--glib-critical-when-the-launcher-closes-over-an-in-flight-open) | GLib critical when the launcher closes over an in-flight open |
 
 ### Won't fix, not a bug, closed
 
@@ -2613,6 +2613,9 @@ call either waited on something held elsewhere, or the fake left it without an a
 
 **Fix.** Not done. Needs a reproduction under load with the state directory and `daemon.log`
 of a failing run, which the simulation keeps.
+
+**Tried again (2026-12-25).** Seed 4 passed 364 of 364 times on `419f7f52` plus the B57 fix, eight runs at a
+time for eight minutes. Not reproduced, so the cause is still not known.
 
 ---
 
@@ -10574,7 +10577,12 @@ too, without changing the database; only a database with no tables yet is new. T
 with `optional()`, so a database error is no longer taken for "no version" either. Test:
 `refuses_a_malformed_or_missing_schema_version_without_touching_it`, which failed on `main`: a
 database holding only `schema_version = 'abc'` opened and was migrated from the first version.
-Left: checking that the tables match the version, and upgrade fixtures from every released schema.
+
+**Released schemas (2026-12-25).** No migration a release has shipped was changed later, compared over every
+release tag up to 4.4. So a database of any release has the tables that the migrations up to its version
+make. `a_released_migration_is_never_changed` keeps it that way. Upgrades are tested from a database 2.8.2
+wrote and from V16, V17, V35 and V40 fixtures, not from every version.
+Left: checking, as a database opens, that its tables match its version.
 
 ---
 
@@ -12287,7 +12295,7 @@ empty output before.
 
 ### B10 — GLib critical when the launcher closes over an in-flight open
 
-**Status:** Open (side finding)
+**Status:** Fixed (unverified)
 **Found:** 2026-07-19, seen in `pdfs-prompt` output immediately after a
 successful Enter-to-open while verifying B9.
 
@@ -12312,6 +12320,10 @@ teardown is exactly the shape of bug that later turns into one of those.
 
 **Where to start:** run `pdfs-prompt` under `G_DEBUG=fatal-criticals` to turn
 the warning into an abort and get a real backtrace naming the store.
+
+**Fix.** The step it came from is gone. Since `39ab4aae` (2026-07-22) the launcher does not close its window
+after an open: `Ui::dismiss` hides it, and the process stays for the next summon. Read in the code; the
+critical itself was not reproduced, before or after.
 
 ---
 
