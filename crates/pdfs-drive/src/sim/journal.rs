@@ -6,7 +6,7 @@
 //! last line without its newline is a change that was never made.
 
 use std::fs::File;
-use std::io::Write as _;
+use std::io::{Seek as _, SeekFrom, Write as _};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -88,12 +88,14 @@ impl Journal {
                 .map_or(0, |at| at + 1),
             Err(_) => 0,
         };
-        let file = File::options()
+        // Not opened to append: Windows cuts no file through such a handle.
+        let mut file = File::options()
             .create(true)
-            .append(true)
+            .write(true)
             .truncate(false)
             .open(path)?;
         file.set_len(whole as u64)?;
+        file.seek(SeekFrom::End(0))?;
         Ok(Self {
             file,
             made: 0,

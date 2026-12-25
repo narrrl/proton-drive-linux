@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
@@ -117,10 +118,12 @@ pub fn killed_daemon(ctx: &mut Ctx) -> Result<()> {
             "the daemon is not a child of this run, so it cannot be killed",
         ));
     }
+    let folder = ctx.path("killed");
+    sys!(fs::create_dir(&folder))?;
     let mut held: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     for (round, life) in [0, 150, 700, 2_000, 4_500, 9_000].into_iter().enumerate() {
         let write = |held: &mut BTreeMap<String, Vec<u8>>, name: String, data: Vec<u8>| {
-            write_durable(&ctx.path(&name), &data)?;
+            write_durable(&folder.join(&name), &data)?;
             held.insert(name, data);
             anyhow::Ok(())
         };
@@ -133,13 +136,13 @@ pub fn killed_daemon(ctx: &mut Ctx) -> Result<()> {
             write(&mut held, format!("small {}.txt", n % 4), data)?;
             if n % 3 == 1 {
                 let (from, to) = (format!("small {}.txt", n % 4), format!("moved {round}.txt"));
-                sys!(fs::rename(ctx.path(&from), ctx.path(&to)))?;
+                sys!(fs::rename(folder.join(&from), folder.join(&to)))?;
                 let moved = held.remove(&from).unwrap_or_default();
                 held.insert(to, moved);
             }
             if n % 5 == 4 {
                 let gone = format!("moved {round}.txt");
-                sys!(fs::remove_file(ctx.path(&gone)))?;
+                sys!(fs::remove_file(folder.join(&gone)))?;
                 held.remove(&gone);
             }
             if Instant::now() >= dies {
@@ -148,19 +151,19 @@ pub fn killed_daemon(ctx: &mut Ctx) -> Result<()> {
             std::thread::sleep(Duration::from_millis(80));
         }
         daemon.crash()?;
-        same_files(ctx, &held, &format!("after kill {}", round + 1))?;
+        same_files(&folder, &held, &format!("after kill {}", round + 1))?;
     }
     daemon.wait_for_queue()?;
-    daemon.command(&["refresh", &ctx.root.to_string_lossy()])?;
-    same_files(ctx, &held, "once everything was uploaded")
+    daemon.command(&["refresh", &folder.to_string_lossy()])?;
+    same_files(&folder, &held, "once everything was uploaded")
 }
 
 /// Whether the folder holds exactly `held`. A folder of a daemon that has just
 /// come up may still be mounting.
-fn same_files(ctx: &Ctx, held: &BTreeMap<String, Vec<u8>>, when: &str) -> Result<()> {
+fn same_files(folder: &Path, held: &BTreeMap<String, Vec<u8>>, when: &str) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(60);
     let names = loop {
-        let listed = fs::read_dir(&ctx.root).and_then(|entries| {
+        let listed = fs::read_dir(folder).and_then(|entries| {
             entries
                 .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
                 .collect::<std::io::Result<Vec<_>>>()
@@ -182,7 +185,7 @@ fn same_files(ctx: &Ctx, held: &BTreeMap<String, Vec<u8>>, when: &str) -> Result
         "{when} the folder has {names:?}, expected {expected:?}"
     );
     for (name, data) in held {
-        check_bytes(&read(&ctx.path(name))?, data, &format!("{name} {when}"))?;
+        check_bytes(&read(&folder.join(name))?, data, &format!("{name} {when}"))?;
     }
     Ok(())
 }
