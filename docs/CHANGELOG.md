@@ -72,6 +72,9 @@ Schema: 54.
   wait until you changed something else. `pdfs diagnose` shows when it was last saved (B68).
 - **A new file renamed just as its upload finishes no longer stays under its old name as well.** The old
   name could not be deleted, and a later file of that name could be mistaken for it (B380).
+- **A conflict copy is no longer called identical to a file you just edited.** An edit that kept the file's
+  size still counted as the old content until it was uploaded. With `conflict_sweep` set to `enforce`, the
+  only copy of the old content could be moved to the trash (B71).
 - **Reading a large file in the mount from start to end now loads further ahead.** It was meant to load
   up to 8 blocks ahead, and stayed at 2 for every program that reads less than 4 MiB at a time, which is
   nearly all of them (B376).

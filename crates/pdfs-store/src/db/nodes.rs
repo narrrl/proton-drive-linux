@@ -607,13 +607,23 @@ impl Db {
     /// names this way. They loaded every node and parsed its JSON to find
     /// them: 60 MiB for a drive of 59,000 nodes, every five minutes, to find
     /// none on most drives. The name column is read for each row and only a
-    /// match is parsed.
+    /// match is parsed. A file under a folder in the trash is not live.
     pub fn live_files_named_with(&self, fragment: &str) -> Result<Vec<Node>> {
         let conn = self.read()?;
         let mut stmt = conn.prepare(&format!(
             "SELECT {NODE_NOW} FROM nodes n LEFT JOIN nodes p ON p.lid = n.parent_lid
               WHERE instr(n.name, ?1) > 0 AND n.is_dir = 0 AND n.trashed = 0
-                AND n.node_json IS NOT NULL"
+                AND n.node_json IS NOT NULL
+                AND NOT EXISTS (
+                  WITH RECURSIVE above(lid, parent_lid, trashed, depth) AS (
+                    SELECT a.lid, a.parent_lid, a.trashed, 0 FROM nodes a WHERE a.lid = n.parent_lid
+                    UNION ALL
+                    SELECT a.lid, a.parent_lid, a.trashed, above.depth + 1
+                      FROM nodes a JOIN above ON a.lid = above.parent_lid
+                     WHERE above.depth < 1024
+                  )
+                  SELECT 1 FROM above WHERE trashed <> 0
+                )"
         ))?;
         let rows = stmt.query_map([fragment], |row| row.get::<_, String>(0))?;
         let mut nodes = Vec::new();

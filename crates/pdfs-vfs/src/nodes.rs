@@ -69,11 +69,25 @@ pub fn is_unrevised(node: &Node) -> bool {
 /// left alone. See [`Core::stamp_pending_sizes`] for why this exists.
 pub fn apply_pending_sizes(nodes: &mut [Node], sizes: &HashMap<NodeUid, u64>) {
     for node in nodes {
-        if let Some(&len) = sizes.get(&node.uid)
-            && let NodeKind::File { claimed_size, .. } = &mut node.kind
-        {
-            *claimed_size = Some(len as i64);
+        if let Some(&len) = sizes.get(&node.uid) {
+            set_unsealed_size(node, len);
         }
+    }
+}
+
+/// Give a file the size of content Drive does not have yet, and drop its
+/// digest, which is that of the content Drive has. The digest was kept, and a
+/// conflict copy of the old content counted as a duplicate of a file that had
+/// been edited to other content of the same size (`docs/BUGS.md` B71).
+pub fn set_unsealed_size(node: &mut Node, size: u64) {
+    if let NodeKind::File {
+        claimed_size,
+        content_sha1,
+        ..
+    } = &mut node.kind
+    {
+        *claimed_size = Some(size as i64);
+        *content_sha1 = None;
     }
 }
 
@@ -169,6 +183,25 @@ mod pending_size_tests {
             node_size(&nodes[1]),
             4096,
             "a file with nothing queued keeps the size the server reported"
+        );
+    }
+
+    /// The digest Drive lists is that of the content before the queued write.
+    /// With it and the size of the new content, an edit that kept the size
+    /// read as no edit (B71).
+    #[test]
+    fn a_queued_write_drops_the_digest_of_the_content_before_it() {
+        let mut nodes = vec![file("queued", 3), file("settled", 3)];
+        for node in &mut nodes {
+            if let NodeKind::File { content_sha1, .. } = &mut node.kind {
+                *content_sha1 = Some("aaa".into());
+            }
+        }
+        apply_pending_sizes(&mut nodes, &HashMap::from([(uid("queued"), 3)]));
+        assert_eq!(pdfs_drive::node_content_sha1(&nodes[0]), None);
+        assert_eq!(
+            pdfs_drive::node_content_sha1(&nodes[1]).as_deref(),
+            Some("aaa")
         );
     }
 

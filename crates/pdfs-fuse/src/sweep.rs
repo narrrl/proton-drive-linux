@@ -16,7 +16,8 @@
 //! Identity is proved without downloading anything: the SHA-1 comes from the
 //! revision's decrypted extended attributes, which enumeration already reads. A
 //! copy whose sibling has no recorded SHA-1 is treated as divergent — the sweep
-//! never removes a file it cannot prove is a duplicate.
+//! never removes a file it cannot prove is a duplicate. A file with a queued
+//! write has no digest until the write lands, so neither does it.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -27,6 +28,7 @@ use std::time::Duration;
 use pdfs_core::batch;
 use pdfs_core::config::SweepMode;
 use pdfs_core::control::ActivityKind;
+use proton_drive_rs::proton_sdk::ProtonError;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 use tracing::{debug, info, warn};
 
@@ -123,6 +125,8 @@ pub(crate) trait SweepHost: Send + Sync {
     fn is_online(&self) -> bool;
     /// Whether a node is being written or held open in any mount.
     fn is_busy(&self, uid: &NodeUid) -> bool;
+    /// Whether `error` means Drive cannot be reached, and note that it cannot.
+    fn lost_link(&self, error: &ProtonError, what: &str) -> bool;
     /// For one pass: whether the conflict listing can show a copy.
     fn conflict_locator(&self) -> Box<dyn Fn(&NodeUid) -> bool + '_>;
     /// Unhook a node Drive no longer has from every mount, and drop its
@@ -142,6 +146,10 @@ impl SweepHost for Core {
 
     fn is_busy(&self, uid: &NodeUid) -> bool {
         Core::is_busy(self, uid)
+    }
+
+    fn lost_link(&self, error: &ProtonError, what: &str) -> bool {
+        Core::lost_link(self, error, what)
     }
 
     fn conflict_locator(&self) -> Box<dyn Fn(&NodeUid) -> bool + '_> {
@@ -237,8 +245,13 @@ impl Sweeper {
             }
         };
 
+        // A copy no longer there needs no note that it was seen.
+        self.state
+            .conflict_notified
+            .lock()
+            .retain(|uid| copies.iter().any(|copy| copy.uid == *uid));
+
         let listed = self.host.conflict_locator();
-        let online = self.host.is_online();
         for node in &copies {
             if node.trashed || node.is_folder() || !self.host.is_own_or_virtual(&node.uid) {
                 continue;
@@ -257,8 +270,9 @@ impl Sweeper {
             match decide(node, sibling.as_ref(), &base, self.state.sweep_mode) {
                 SweepAction::Remove => {
                     // Only while online — the remote trash is the point. Offline,
-                    // it waits for a later pass.
-                    if online {
+                    // it waits for a later pass. Asked for each copy: the link
+                    // can go while the ones before it are trashed.
+                    if self.host.is_online() {
                         self.remove_conflict_copy(node, &base);
                     }
                 }
@@ -277,7 +291,9 @@ impl Sweeper {
     }
 
     /// The live file named `base` beside the conflict copy `node`, if there is
-    /// one this daemon shows.
+    /// one this daemon shows. Of several, one that differs from the copy, so a
+    /// copy counts as a duplicate only when every file of that name has its
+    /// content, in whatever order the rows come.
     fn original_of(
         &self,
         node: &proton_drive_rs::Node,
@@ -286,11 +302,10 @@ impl Sweeper {
         let Some(parent) = node.parent_uid.as_ref() else {
             return Ok(None);
         };
-        Ok(self
-            .db
-            .live_files_named(parent, base)?
-            .into_iter()
-            .find(|sibling| !sibling.is_folder() && self.host.is_own_or_virtual(&sibling.uid)))
+        let mut originals = self.db.live_files_named(parent, base)?;
+        originals.retain(|o| !o.is_folder() && self.host.is_own_or_virtual(&o.uid));
+        let differs = originals.iter().position(|o| !is_identical(node, o));
+        Ok(originals.into_iter().nth(differs.unwrap_or(0)))
     }
 
     /// Trash a conflict copy proven identical to its live sibling, and unhook it
@@ -306,7 +321,7 @@ impl Sweeper {
     fn remove_conflict_copy(&self, snapshot: &proton_drive_rs::Node, base: &str) {
         let uid = &snapshot.uid;
         let name = snapshot.name.as_str();
-        if !self.duplicate_still_removable(snapshot) {
+        if !self.duplicate_still_removable(snapshot) || !self.original_still_holds(snapshot, base) {
             return;
         }
         match self
@@ -316,6 +331,7 @@ impl Sweeper {
         {
             Ok(()) => {}
             Err(e) if super::is_gone(&e) => {}
+            Err(e) if self.host.lost_link(&e, "trash a duplicate conflict copy") => return,
             Err(e) => {
                 warn!(%uid, name, error = %e, "conflict sweep: trashing duplicate failed");
                 return;
@@ -341,6 +357,31 @@ impl Sweeper {
             true,
         );
         info!(%uid, name, base, "conflict sweep: removed identical conflict copy");
+    }
+
+    /// Whether the original still has the copy's content, just before the copy
+    /// goes. The pass read it before it trashed the copies ahead of this one,
+    /// and an edit or a delete of it since makes the copy the only file with
+    /// that content.
+    fn original_still_holds(&self, copy: &proton_drive_rs::Node, base: &str) -> bool {
+        let name = copy.name.as_str();
+        match self.original_of(copy, base) {
+            Ok(Some(original)) => {
+                let uid = original.uid.to_string();
+                let settled = matches!(self.db.has_any_op(&uid), Ok(false))
+                    && !self.host.is_busy(&original.uid);
+                if !settled || !is_identical(copy, &original) {
+                    debug!(name, "conflict sweep: the original is changing; skipping");
+                    return false;
+                }
+                true
+            }
+            Ok(None) => false,
+            Err(e) => {
+                warn!(name, error = ?e, "conflict sweep: re-reading the original failed; skipping");
+                false
+            }
+        }
     }
 
     /// Re-check, immediately before the destructive call, everything the pass
@@ -465,7 +506,7 @@ fn decide(
 /// Whether two file nodes provably hold the same bytes: equal size and equal,
 /// present content SHA-1. A missing digest on either side is not proof, so the
 /// sweep treats it as divergent rather than risk removing a real difference.
-fn is_identical(a: &proton_drive_rs::Node, b: &proton_drive_rs::Node) -> bool {
+pub(crate) fn is_identical(a: &proton_drive_rs::Node, b: &proton_drive_rs::Node) -> bool {
     if node_size(a) != node_size(b) {
         return false;
     }
@@ -478,6 +519,8 @@ fn is_identical(a: &proton_drive_rs::Node, b: &proton_drive_rs::Node) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pdfs_drive::sim::fake_drive::{FakeClient, FakeDrive, Faults};
+    use pdfs_store::db::{OP_REVISION, PendingOp};
     use proton_drive_rs::NodeKind;
     use proton_drive_rs::proton_sdk::ids::{LinkId, VolumeId};
 
@@ -636,5 +679,238 @@ mod tests {
             conflict_base_name("archive.tar (sync-conflict 7).gz").as_deref(),
             Some("archive.tar.gz")
         );
+    }
+
+    /// Stands in for the daemon: what is open, and what the feed was told.
+    #[derive(Default)]
+    struct Host {
+        offline: std::sync::atomic::AtomicBool,
+        busy: Mutex<HashSet<NodeUid>>,
+        lost: Mutex<usize>,
+        log: Mutex<Vec<(ActivityKind, String)>>,
+    }
+
+    impl SweepHost for Host {
+        fn is_own_or_virtual(&self, _uid: &NodeUid) -> bool {
+            true
+        }
+        fn is_online(&self) -> bool {
+            !self.offline.load(std::sync::atomic::Ordering::SeqCst)
+        }
+        fn is_busy(&self, uid: &NodeUid) -> bool {
+            self.busy.lock().contains(uid)
+        }
+        fn lost_link(&self, error: &ProtonError, _what: &str) -> bool {
+            let lost = pdfs_drive::is_network_error(error);
+            if lost {
+                *self.lost.lock() += 1;
+                self.offline
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            lost
+        }
+        fn conflict_locator(&self) -> Box<dyn Fn(&NodeUid) -> bool + '_> {
+            Box::new(|_| true)
+        }
+        fn forget(&self, _uid: &NodeUid) {}
+        fn log_activity(&self, kind: ActivityKind, target: &str, _detail: String, _ok: bool) {
+            self.log.lock().push((kind, target.to_string()));
+        }
+    }
+
+    const COPY: &str = "f (sync-conflict 1).txt";
+
+    /// An enforcing sweep over a Drive with `f.txt` and one or two copies of it.
+    struct Sweep {
+        _rt: tokio::runtime::Runtime,
+        dir: std::path::PathBuf,
+        drive: Arc<FakeDrive>,
+        client: FakeClient,
+        host: Arc<Host>,
+        sweeper: Sweeper,
+    }
+
+    impl Sweep {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("pdfs-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_all()
+                .build()
+                .unwrap();
+            let drive = FakeDrive::new();
+            let client = drive.client(1, Faults::none());
+            let host = Arc::new(Host::default());
+            let sweeper = Sweeper {
+                drive: Arc::new(client.clone()),
+                rt: rt.handle().clone(),
+                db: Arc::new(Db::open(&dir.join("cache.db")).unwrap()),
+                shutdown: Arc::default(),
+                state: SweepState::new(SweepMode::Enforce),
+                host: host.clone(),
+            };
+            let sweep = Sweep {
+                _rt: rt,
+                dir,
+                drive,
+                client,
+                host,
+                sweeper,
+            };
+            sweep.add("f.txt", "aaa");
+            sweep.add(COPY, "aaa");
+            sweep
+        }
+
+        /// Put a file on Drive and in the database.
+        fn add(&self, name: &str, sha1: &str) -> NodeUid {
+            let uid = self.drive.device().write(name, b"abc");
+            let node = proton_drive_rs::Node {
+                uid: uid.clone(),
+                parent_uid: Some(self.drive.root()),
+                ..file(name, 3, Some(sha1))
+            };
+            self.sweeper.db.upsert_node(&node).unwrap();
+            uid
+        }
+
+        fn uid(&self, name: &str) -> NodeUid {
+            self.drive.lookup(name).unwrap()
+        }
+
+        fn queue_write(&self, name: &str) {
+            let op = PendingOp {
+                id: 0,
+                kind: OP_REVISION.to_string(),
+                uid: self.uid(name).to_string(),
+                parent_uid: None,
+                name: None,
+                blob_path: None,
+                meta_json: None,
+                created_at: 1,
+                attempts: 0,
+                last_error: None,
+                next_attempt_at: 0,
+            };
+            self.sweeper.db.enqueue_op(&op).unwrap();
+        }
+
+        /// Whether the copy is still on Drive after a pass.
+        fn keeps_copy(&self) -> bool {
+            self.sweeper.sweep_once();
+            self.drive.lookup(COPY).is_some()
+        }
+    }
+
+    impl Drop for Sweep {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[test]
+    fn a_duplicate_with_nothing_in_its_way_is_trashed() {
+        let sweep = Sweep::new("sweep-removes");
+        assert!(!sweep.keeps_copy());
+        assert!(sweep.drive.lookup("f.txt").is_some());
+        assert_eq!(
+            *sweep.host.log.lock(),
+            [(ActivityKind::Trash, COPY.to_string())]
+        );
+    }
+
+    /// An edit of either file that Drive does not have yet: the one says the
+    /// copy is about to change, the other that the original is (B71).
+    #[test]
+    fn a_queued_write_of_the_copy_or_the_original_keeps_the_copy() {
+        for (name, dir) in [(COPY, "sweep-queued-copy"), ("f.txt", "sweep-queued-orig")] {
+            let sweep = Sweep::new(dir);
+            sweep.queue_write(name);
+            assert!(sweep.keeps_copy(), "a write of {name} was queued");
+        }
+    }
+
+    #[test]
+    fn an_open_copy_or_original_keeps_the_copy() {
+        for (name, dir) in [(COPY, "sweep-open-copy"), ("f.txt", "sweep-open-orig")] {
+            let sweep = Sweep::new(dir);
+            sweep.host.busy.lock().insert(sweep.uid(name));
+            assert!(sweep.keeps_copy(), "{name} was open");
+        }
+    }
+
+    /// The pass reads every copy first and then trashes one at a time. What
+    /// changed since is read again before each.
+    #[test]
+    fn a_copy_or_original_changed_since_the_pass_read_it_is_kept() {
+        let sweep = Sweep::new("sweep-stale");
+        let db = &sweep.sweeper.db;
+        let copy = db.live_files_named_with(CONFLICT_MARKER).unwrap().remove(0);
+        let original = db.node_by_uid(&sweep.uid("f.txt").to_string());
+        let original = original.unwrap().unwrap();
+
+        let mut edited = original.clone();
+        pdfs_vfs::nodes::set_unsealed_size(&mut edited, 3);
+        db.upsert_node(&edited).unwrap();
+        sweep.sweeper.remove_conflict_copy(&copy, "f.txt");
+        assert!(sweep.drive.lookup(COPY).is_some(), "the original changed");
+
+        db.delete_node(&original.uid).unwrap();
+        sweep.sweeper.remove_conflict_copy(&copy, "f.txt");
+        assert!(sweep.drive.lookup(COPY).is_some(), "the original is gone");
+
+        db.upsert_node(&original).unwrap();
+        let mut newer = copy.clone();
+        if let NodeKind::File {
+            active_revision_id, ..
+        } = &mut newer.kind
+        {
+            *active_revision_id = Some("newer".into());
+        }
+        db.upsert_node(&newer).unwrap();
+        sweep.sweeper.remove_conflict_copy(&copy, "f.txt");
+        assert!(sweep.drive.lookup(COPY).is_some(), "the copy changed");
+    }
+
+    /// Two files can have one name on Drive. The copy goes only when both have
+    /// its content, whichever row the database gives first.
+    #[test]
+    fn a_copy_that_differs_from_one_of_two_originals_is_kept() {
+        for shas in [["aaa", "bbb"], ["bbb", "aaa"]] {
+            let sweep = Sweep::new(&format!("sweep-two-{}", shas[0]));
+            let db = &sweep.sweeper.db;
+            db.delete_node(&sweep.uid("f.txt")).unwrap();
+            for (link, sha) in ["one", "two"].into_iter().zip(shas) {
+                let mut node = file(link, 3, Some(sha));
+                node.name = "f.txt".into();
+                node.parent_uid = Some(sweep.drive.root());
+                db.upsert_node(&node).unwrap();
+            }
+            assert!(sweep.keeps_copy(), "{shas:?}");
+        }
+    }
+
+    /// The link goes with the first call; the second copy is not tried.
+    #[test]
+    fn a_pass_stops_trashing_when_the_link_goes() {
+        let sweep = Sweep::new("sweep-offline");
+        sweep.add("f (sync-conflict 2).txt", "aaa");
+        sweep.client.set_online(false);
+        assert!(sweep.keeps_copy());
+        assert_eq!(*sweep.host.lost.lock(), 1);
+        assert!(sweep.drive.lookup("f (sync-conflict 2).txt").is_some());
+    }
+
+    #[test]
+    fn a_copy_that_is_gone_is_not_remembered() {
+        let sweep = Sweep::new("sweep-forgets");
+        let uid = sweep.add("g (sync-conflict 3).txt", "ccc");
+        sweep.sweeper.sweep_once();
+        assert!(sweep.sweeper.state.conflict_notified.lock().contains(&uid));
+        sweep.sweeper.db.delete_node(&uid).unwrap();
+        sweep.sweeper.sweep_once();
+        assert!(sweep.sweeper.state.conflict_notified.lock().is_empty());
     }
 }
