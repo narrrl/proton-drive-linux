@@ -698,7 +698,8 @@ pub enum Request {
     /// [`Response::RestorableFolders`].
     ListRestorableFolders,
     /// Attach the given remote device folders to local paths and sync them down.
-    /// Replies with [`Response::Ok`].
+    /// Replies with [`Response::Ok`] once all are attached, or with an error
+    /// that says which were left out and why. The downloads follow.
     RestoreSyncFolders {
         items: Vec<RestoreItem>,
     },

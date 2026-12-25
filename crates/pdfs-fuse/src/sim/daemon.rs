@@ -6404,7 +6404,7 @@ mod tests {
         // folders are compared.
         daemon.request(&Request::RegisterDevice).unwrap();
         let restore_path = dir.join("forged-device-restore");
-        daemon
+        let error = daemon
             .request(&Request::RestoreSyncFolders {
                 items: vec![control::RestoreItem {
                     remote_uid: folder.remote_uid.clone(),
@@ -6412,13 +6412,9 @@ mod tests {
                     mode: "ondemand".into(),
                 }],
             })
-            .unwrap();
-        assert!(wait_until(Duration::from_secs(30), || {
-            matches!(daemon.request(&Request::ListActivity { limit: 100 }),
-            Ok(Response::Activity { items }) if items.iter().any(|item| {
-                !item.ok && item.detail.contains("not a folder under this device")
-            }))
-        }));
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("not a folder under this device"), "{error}");
         assert!(!restore_path.exists());
         match daemon.request(&Request::ListLocations).unwrap() {
             Response::Locations { items } => assert!(items.iter().any(|m| {
@@ -6475,6 +6471,46 @@ mod tests {
             } => message,
             other => panic!("unexpected answer {other:?}"),
         }
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_restore_that_left_a_folder_out_says_so() {
+        // The answer was "restoring folders" before any work was done, so one
+        // that attached nothing looked like one still downloading (B269).
+        let drive = FakeDrive::new();
+        let dir = scratch("restore-says-what-it-did");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let id = sync_folder(&daemon, &dir.join("docs"), "mirror");
+        let folder = listed_folder(&daemon, id).unwrap();
+        let again = dir.join("docs again");
+        let restore = Request::RestoreSyncFolders {
+            items: vec![control::RestoreItem {
+                remote_uid: folder.remote_uid,
+                local_path: again.to_string_lossy().into_owned(),
+                mode: "mirror".into(),
+            }],
+        };
+        let error = daemon.request(&restore).unwrap_err().to_string();
+        assert!(
+            error.contains("restored no folders") && error.contains("already synced"),
+            "{error}"
+        );
+        assert!(!again.exists());
+
+        daemon
+            .request(&Request::RemoveSyncFolder {
+                id,
+                delete_remote: false,
+            })
+            .unwrap();
+        match daemon.request(&restore) {
+            Ok(Response::Ok { message }) => assert_eq!(message, "restored 1 folder(s)"),
+            other => panic!("unexpected answer {other:?}"),
+        }
+        assert!(again.exists());
+        daemon.stop().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
