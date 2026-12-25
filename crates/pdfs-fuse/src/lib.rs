@@ -2194,7 +2194,7 @@ mod tests {
             node_helper_in_volume("device-volume", "fork", Some("device"), "fork", true);
         let fork_uid = fork_node.uid.clone();
         let fork_ino = state.intern(fork_root, fork_node);
-        state.children.insert(fork_root, vec![fork_ino]);
+        state.children.insert(fork_root, vec![fork_ino].into());
 
         let both = [super::ROOT_INO, fork_root];
         assert!(state.owns_visible_uid(&primary_uid, &both));
@@ -2229,7 +2229,9 @@ mod tests {
             node_helper_in_volume("device-volume", "child", Some("device"), "child.txt", false);
         let child_uid = child_node.uid.clone();
         let child_ino = state.intern(super::ROOT_INO, child_node);
-        state.children.insert(super::ROOT_INO, vec![child_ino]);
+        state
+            .children
+            .insert(super::ROOT_INO, vec![child_ino].into());
 
         assert!(visible(&state, &child_uid));
 
@@ -2239,7 +2241,7 @@ mod tests {
             "an invalidated listing is unknown and must not hide a valid resident child"
         );
 
-        state.children.insert(super::ROOT_INO, Vec::new());
+        state.children.insert(super::ROOT_INO, Vec::new().into());
         assert!(
             !visible(&state, &child_uid),
             "a present listing that omits the child proves it is no longer visible"
@@ -2254,7 +2256,9 @@ mod tests {
             node_helper_in_volume("primary-volume", "child", Some("root"), "child.txt", false);
         let child_uid = child_node.uid.clone();
         let child_ino = state.intern(super::ROOT_INO, child_node);
-        state.children.insert(super::ROOT_INO, vec![child_ino]);
+        state
+            .children
+            .insert(super::ROOT_INO, vec![child_ino].into());
 
         // Simulate ensure_children observing a complete primary-root listing.
         let snapshot = RootListingSnapshot::capture(&state, super::ROOT_INO).unwrap();
@@ -2298,7 +2302,9 @@ mod tests {
         let child =
             node_helper_in_volume("primary-volume", "child", Some("root"), "child.txt", false);
         let child_ino = state.intern(super::ROOT_INO, child);
-        state.children.insert(super::ROOT_INO, vec![child_ino]);
+        state
+            .children
+            .insert(super::ROOT_INO, vec![child_ino].into());
         let stale_snapshot = RootListingSnapshot::capture(&state, super::ROOT_INO).unwrap();
 
         let mut persisted_virtual = virtual_node(root_uid.clone(), "Shared with me".into(), 0);
@@ -2327,7 +2333,9 @@ mod tests {
 
         state.invalidate_listing(super::ROOT_INO);
         state.entries.get_mut(&child_ino).unwrap().node.name = "Shared with me".into();
-        state.children.insert(super::ROOT_INO, vec![child_ino]);
+        state
+            .children
+            .insert(super::ROOT_INO, vec![child_ino].into());
         let replacement_snapshot = RootListingSnapshot::capture(&state, super::ROOT_INO).unwrap();
         assert_ne!(stale_snapshot, replacement_snapshot);
         assert_eq!(
@@ -2406,7 +2414,9 @@ mod tests {
         let child =
             node_helper_in_volume("primary-volume", "child", Some("root"), "child.txt", false);
         let child_ino = state.intern(super::ROOT_INO, child);
-        state.children.insert(super::ROOT_INO, vec![child_ino]);
+        state
+            .children
+            .insert(super::ROOT_INO, vec![child_ino].into());
         let snapshot = RootListingSnapshot::capture(&state, super::ROOT_INO).unwrap();
 
         let mut descendant = node_helper_in_volume(
@@ -2522,7 +2532,9 @@ mod tests {
             node_helper_in_volume("device-volume", "open", Some("device"), "open.txt", false);
         let open_uid = open_node.uid.clone();
         let open_ino = state.intern(super::ROOT_INO, open_node);
-        state.children.insert(super::ROOT_INO, vec![open_ino]);
+        state
+            .children
+            .insert(super::ROOT_INO, vec![open_ino].into());
         state.entries.get_mut(&open_ino).unwrap().open_count = 1;
 
         let revoked_node =
@@ -2543,7 +2555,7 @@ mod tests {
             .get_mut(&super::ROOT_INO)
             .unwrap()
             .push(revoked_ino);
-        state.children.insert(revoked_ino, vec![child_ino]);
+        state.children.insert(revoked_ino, vec![child_ino].into());
 
         assert!(visible(&state, &open_uid));
         assert!(visible(&state, &child_uid));
@@ -2587,9 +2599,11 @@ mod tests {
         cycle_a_entry.parent = cycle_b;
         cycle_a_entry.node.parent_uid = Some(cycle_b_uid);
 
-        state.children.insert(super::ROOT_INO, vec![foreign_ino]);
-        state.children.insert(cycle_a, vec![cycle_b]);
-        state.children.insert(cycle_b, vec![cycle_a]);
+        state
+            .children
+            .insert(super::ROOT_INO, vec![foreign_ino].into());
+        state.children.insert(cycle_a, vec![cycle_b].into());
+        state.children.insert(cycle_b, vec![cycle_a].into());
 
         assert!(
             !visible(&state, &foreign_uid),
@@ -3686,7 +3700,8 @@ mod tests {
             parent,
             node_helper("file_child", "parent_uid", "file.txt", false),
         );
-        st.children.insert(parent, vec![folder_child, file_child]);
+        st.children
+            .insert(parent, vec![folder_child, file_child].into());
 
         // unlink on folder -> EISDIR check
         let folder_entry = st.entries.get(&folder_child).unwrap();
@@ -3770,8 +3785,8 @@ mod tests {
         let moved = node_helper("moved", "src", "a.txt", false);
         let uid = moved.uid.clone();
         let ino = state.intern(src, moved);
-        state.children.insert(src, vec![ino]);
-        state.children.insert(dst, vec![]);
+        state.children.insert(src, vec![ino].into());
+        state.children.insert(dst, vec![].into());
         let dst_uid = state.entries[&dst].uid.clone();
 
         let mut notify = NotifyBatch::default();
@@ -3823,15 +3838,15 @@ mod tests {
         let moved = node_helper("moved", "src", "a.txt", false);
         let uid = moved.uid.clone();
         let ino = state.intern(src, moved);
-        state.children.insert(src, vec![ino]);
-        state.children.insert(dst, vec![]);
+        state.children.insert(src, vec![ino].into());
+        state.children.insert(dst, vec![].into());
         let dst_uid = state.entries[&dst].uid.clone();
 
         let mut notify = NotifyBatch::default();
         let outcome = relocate_in_mount(&mut state, &mut notify, &uid, &dst_uid, "b.txt", true);
         assert_eq!(outcome, Some(("a.txt".to_string(), true)));
-        assert_eq!(state.children.get(&src), Some(&vec![]));
-        assert_eq!(state.children.get(&dst), Some(&vec![ino]));
+        assert!(state.children[&src].is_empty());
+        assert_eq!(state.children[&dst], vec![ino]);
         assert_eq!(state.entries[&ino].node.name, "b.txt");
         for folder in [src, dst] {
             assert!(
@@ -3853,7 +3868,7 @@ mod tests {
         let file_node = node_helper("open-trash", "parent", "dirty.txt", false);
         let uid = file_node.uid.clone();
         let ino = state.intern(parent, file_node);
-        state.children.insert(parent, vec![ino]);
+        state.children.insert(parent, vec![ino].into());
         state.entries.get_mut(&ino).unwrap().open_count = 1;
 
         // The typed DB operation atomically replaces the old revision with the
@@ -3971,8 +3986,15 @@ mod tests {
         ]
         .into_iter()
         .collect();
-        let mut listings = pdfs_vfs::tree::listed_children(&entries, vec![1, 2]);
-        listings.values_mut().for_each(|kids| kids.sort());
+        let listings: HashMap<u64, Vec<u64>> =
+            pdfs_vfs::tree::listed_children(&entries, vec![1, 2])
+                .into_iter()
+                .map(|(folder, kids)| {
+                    let mut kids = kids.to_vec();
+                    kids.sort();
+                    (folder, kids)
+                })
+                .collect();
         assert_eq!(listings, HashMap::from([(1, vec![2, 3]), (2, vec![4])]));
     }
 

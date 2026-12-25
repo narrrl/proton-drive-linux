@@ -1054,27 +1054,22 @@ impl ProtonFs {
     /// this may block. `lookup` answers a cached parent on the dispatch loop,
     /// where it may not.
     fn serve_lookup(&self, parent: u64, name: &str, reply: ReplyEntry, off_loop: bool) {
-        let find = |st: &State, kids: &[u64]| {
-            kids.iter().copied().find_map(|ino| {
-                st.entries
-                    .get(&ino)
-                    .filter(|e| e.node.name == name)
-                    .map(|e| {
-                        // A `lookup` reply carries attrs with the same TTL a
-                        // `getattr` would, so `ls -l` — which is one `lookup`
-                        // per entry and no `getattr` at all — takes its sizes
-                        // from here. Resolving only in `getattr` left the whole
-                        // listing provisional (`docs/BUGS.md` B14).
-                        let provisional = matches!(
-                            &e.node.kind,
-                            NodeKind::File {
-                                claimed_size: None,
-                                ..
-                            }
-                        )
-                        .then(|| (e.parent, e.uid.clone()));
-                        (ino, self.attr(ino, &e.node, e.access), provisional)
-                    })
+        let find = |st: &State, _: &[u64]| {
+            st.child(parent, name).map(|(ino, e)| {
+                // A `lookup` reply carries attrs with the same TTL a `getattr`
+                // would, so `ls -l` — which is one `lookup` per entry and no
+                // `getattr` at all — takes its sizes from here. Resolving only
+                // in `getattr` left the whole listing provisional
+                // (`docs/BUGS.md` B14).
+                let provisional = matches!(
+                    &e.node.kind,
+                    NodeKind::File {
+                        claimed_size: None,
+                        ..
+                    }
+                )
+                .then(|| (e.parent, e.uid.clone()));
+                (ino, self.attr(ino, &e.node, e.access), provisional)
             })
         };
         let hit = match self.read_listing(parent, off_loop, find) {

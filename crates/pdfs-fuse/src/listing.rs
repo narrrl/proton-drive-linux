@@ -200,7 +200,7 @@ impl Core {
             }
             child_inos.push(st.intern_from_db(ino, node));
         }
-        st.children.insert(ino, child_inos);
+        st.children.insert(ino, child_inos.into());
         let root_snapshot = primary_root.then(|| RootListingSnapshot::capture(&st, ino).unwrap());
         drop(st);
         self.flush_access_changes();
@@ -411,11 +411,11 @@ impl Core {
             for uid in &removed {
                 st.hide_foreign_subtree(uid);
             }
-            let children = snapshot
+            let children: Vec<u64> = snapshot
                 .into_iter()
                 .map(|node| st.intern_from_db(ino, node))
                 .collect();
-            st.children.insert(ino, children);
+            st.children.insert(ino, children.into());
             drop(st);
             self.flush_access_changes();
             if let Some(key) = foreign_key.as_deref() {
@@ -466,7 +466,7 @@ impl Core {
             .collect();
         let inos = st.intern_batch_with_inos(ino, filtered_nodes, preassigned);
         child_inos.extend(inos);
-        st.children.insert(ino, child_inos);
+        st.children.insert(ino, child_inos.into());
         let root_snapshot = primary_root.then(|| RootListingSnapshot::capture(&st, ino).unwrap());
         // Record the listing as complete so a later restart (or a trimmed hot
         // cache) can rebuild it from the DB without the API. Written with the

@@ -16,6 +16,9 @@ use proton_drive_rs::proton_sdk::ids::NodeUid;
 use proton_drive_rs::{Node, NodeKind};
 use tracing::warn;
 
+mod kids;
+pub use kids::{Entries, Kids};
+
 /// Why the tree refused an operation on a node. The kernel adapter maps it
 /// to an errno.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,12 +107,12 @@ pub fn ino_lid(ino: u64) -> Option<i64> {
 /// translates at the kernel boundary.
 pub struct State {
     /// inode -> node metadata.
-    pub entries: HashMap<u64, Entry>,
+    pub entries: Entries,
     /// Dedupe inodes by node uid so a node keeps a stable inode across lookups.
     pub by_uid: HashMap<NodeUid, u64>,
     /// Cached directory listings: parent inode -> child inodes. Presence of a
     /// key means the directory has been enumerated.
-    pub children: HashMap<u64, Vec<u64>>,
+    pub children: HashMap<u64, Kids>,
     /// The folders whose listing is on its way from Drive, with how many
     /// callers asked and how often it was dropped meanwhile
     /// ([`State::listing_asked`]).
@@ -364,7 +367,7 @@ impl State {
     /// ([`lid_ino`]).
     pub fn new(db: Arc<Db>, share_access: HashMap<NodeUid, Access>) -> Self {
         Self {
-            entries: HashMap::new(),
+            entries: Entries::default(),
             by_uid: HashMap::new(),
             children: HashMap::new(),
             listings_asked: HashMap::new(),
@@ -471,6 +474,13 @@ impl State {
             }
             current = parent;
         }
+    }
+
+    /// The child of folder `parent` called `name`. `None` as well when the
+    /// folder is not listed.
+    pub fn child(&self, parent: u64, name: &str) -> Option<(u64, &Entry)> {
+        let ino = self.children.get(&parent)?.named(&self.entries, name)?;
+        self.entries.get(&ino).map(|entry| (ino, entry))
     }
 
     /// One directory's entries as `readdir` reports them: `.` and `..` first, then
@@ -664,7 +674,7 @@ impl State {
 
     fn resident_children(&self) -> HashMap<u64, Vec<u64>> {
         let mut children: HashMap<u64, Vec<u64>> = HashMap::new();
-        for (&ino, entry) in &self.entries {
+        for (&ino, entry) in self.entries.iter() {
             if entry.parent != ino {
                 children.entry(entry.parent).or_default().push(ino);
             }
@@ -1424,9 +1434,11 @@ impl State {
 ///
 /// A pass per listed folder took 1.7 s on a tree of 37,000 nodes with 4,600 of
 /// them listed, at every start before the mount came up (`docs/BUGS.md` B167).
-pub fn listed_children(entries: &HashMap<u64, Entry>, listed: Vec<u64>) -> HashMap<u64, Vec<u64>> {
-    let mut children: HashMap<u64, Vec<u64>> =
-        listed.into_iter().map(|ino| (ino, Vec::new())).collect();
+pub fn listed_children(entries: &HashMap<u64, Entry>, listed: Vec<u64>) -> HashMap<u64, Kids> {
+    let mut children: HashMap<u64, Kids> = listed
+        .into_iter()
+        .map(|ino| (ino, Kids::default()))
+        .collect();
     for (&ino, entry) in entries {
         if ino != entry.parent
             && !entry.node.trashed
@@ -1458,7 +1470,7 @@ mod tests {
         NodeUid::new(VolumeId::from("vol"), LinkId::from(link))
     }
 
-    fn node(link: &str, parent: &str, name: &str, is_dir: bool) -> Node {
+    pub(super) fn node(link: &str, parent: &str, name: &str, is_dir: bool) -> Node {
         Node {
             uid: uid(link),
             parent_uid: Some(uid(parent)),
@@ -1545,8 +1557,8 @@ mod tests {
         let src = st.intern(0, node("src", "root", "src", true));
         let dst = st.intern(0, node("dst", "root", "dst", true));
         let f = st.intern(src, node("f", "src", "f.txt", false));
-        st.children.insert(src, vec![f]);
-        st.children.insert(dst, vec![]);
+        st.children.insert(src, vec![f].into());
+        st.children.insert(dst, vec![].into());
         st.flushed_db().set_listed(&uid("src"), true).unwrap();
         st.flushed_db().set_listed(&uid("dst"), true).unwrap();
         (st, dir, src, dst)
@@ -1801,10 +1813,10 @@ mod tests {
 
         // Memory-only children (using intern_mem so DB is not populated yet)
         let f1 = st.intern_mem(folder, node("file1_uid", "dir_uid", "file1.txt", false));
-        st.children.insert(folder, vec![f1]);
+        st.children.insert(folder, vec![f1].into());
         assert!(st.has_children(folder), "has child in memory");
 
-        st.children.insert(folder, vec![]);
+        st.children.insert(folder, vec![].into());
         assert!(!st.has_children(folder), "cleared memory children");
 
         // DB children
@@ -2191,7 +2203,7 @@ mod tests {
             .unwrap();
         st.share_access.insert(virtual_uid.clone(), Access::Viewer);
         let virtual_ino = st.intern(owned_root, virtual_node);
-        st.children.insert(virtual_ino, Vec::new());
+        st.children.insert(virtual_ino, Vec::new().into());
         assert_eq!(st.entries[&virtual_ino].access, Access::Viewer);
 
         let viewer = st.intern(virtual_ino, node("viewer", "sharedwithme", "Viewer", true));
@@ -2210,10 +2222,10 @@ mod tests {
         assert_eq!(st.entries[&unknown].access, Access::Viewer);
         assert_eq!(st.entries[&child].access, Access::Editor);
 
-        st.children
-            .get_mut(&virtual_ino)
-            .unwrap()
-            .extend([viewer, editor, unknown]);
+        let shared = st.children.get_mut(&virtual_ino).unwrap();
+        for ino in [viewer, editor, unknown] {
+            shared.push(ino);
+        }
         let changed = st.hide_shared_root(&uid("editor"));
         assert!(changed.contains(&editor));
         assert!(changed.contains(&child));

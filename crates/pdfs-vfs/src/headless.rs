@@ -300,12 +300,7 @@ impl NamespaceHost for LocalHost {
     fn lookup_child(&self, parent: u64, name: &str) -> Result<Option<(u64, NodeUid)>, HostError> {
         let st = self.0.state.lock();
         Ok(st
-            .children
-            .get(&parent)
-            .into_iter()
-            .flatten()
-            .filter_map(|ino| st.entries.get(ino).map(|entry| (*ino, entry)))
-            .find(|(_, entry)| entry.node.name == name)
+            .child(parent, name)
             .map(|(ino, entry)| (ino, entry.uid.clone())))
     }
 
@@ -429,7 +424,7 @@ impl Headless {
         let root = {
             let mut st = StateGuard::new(state.lock(), &db);
             let ino = st.install_root(local_node(root_uid.clone(), root_uid, String::new(), true));
-            st.children.insert(ino, Vec::new());
+            st.children.insert(ino, Vec::new().into());
             ino
         };
         let host = LocalHost::new(state.clone(), db.clone(), cache.clone());
