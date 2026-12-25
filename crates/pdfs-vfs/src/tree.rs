@@ -222,6 +222,7 @@ impl DbWrite {
                 Self::SetShareAccess(..) => "set_share_access",
             };
             warn!(%error, write = what, "db write-through failed");
+            db.note_lost_tree_write();
         }
     }
 }

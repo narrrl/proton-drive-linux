@@ -2,6 +2,7 @@
 //! full-text index over names and paths that backs `Request::Search`.
 
 use std::collections::HashSet;
+use std::sync::atomic::Ordering;
 
 use rusqlite::types::Value;
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -572,6 +573,29 @@ impl Db {
             &format!("UPDATE nodes SET listed = ?2 WHERE {key} = ?1"),
             params![uid, listed as i64],
         )?;
+        Ok(())
+    }
+
+    /// Note that a change to the tree is not in the database: the write failed,
+    /// on a full disk say.
+    pub fn note_lost_tree_write(&self) {
+        self.lost_tree_writes.lost.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Make up for changes to the tree that could not be written, if there are
+    /// any: no folder counts as listed any more, so the next start reads each
+    /// again. Called before the event cursor is stored. Without it a folder
+    /// whose listing an event had dropped could stay listed here, and with the
+    /// cursor past that event nothing named it again (`docs/BUGS.md` B57).
+    pub fn repair_lost_tree_writes(&self) -> Result<()> {
+        let lost = self.lost_tree_writes.lost.load(Ordering::SeqCst);
+        if lost == self.lost_tree_writes.repaired.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        self.conn
+            .lock()
+            .execute("UPDATE nodes SET listed = 0 WHERE listed <> 0", [])?;
+        self.lost_tree_writes.repaired.store(lost, Ordering::SeqCst);
         Ok(())
     }
 

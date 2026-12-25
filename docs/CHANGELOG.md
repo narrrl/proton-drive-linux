@@ -66,6 +66,8 @@ Schema: 54.
   stopped it for all folders until the service was restarted (B259).
 - **You are told when a synced folder cannot be watched for changes.** Its changes are then found every two
   minutes instead of at once. It shows under Activity and in `pdfs diagnose` (B262).
+- **Changes from other devices are no longer missed when the disk is full for a moment.** The folder could
+  show its old contents, also after a restart, until something in it changed again (B57).
 - **Restoring folders tells you at once when one was left out, and why.** It said "Restoring folders…" even
   when none could be, and the reason was only under Activity (B269).
 - **The backup of your folders and settings is made later if it fails, offline for example.** It used to
