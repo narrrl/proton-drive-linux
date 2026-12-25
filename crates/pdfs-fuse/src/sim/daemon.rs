@@ -3333,6 +3333,10 @@ mod tests {
         let dir = scratch("mirror-kinds");
         let (daemon, folder, _client) = start_mirror(&drive, &dir, &[("anchor.txt", b"stays")]);
         let local = dir.join("local");
+        // Enough that stays for the deletions below to be a small part of it.
+        for n in 0..30 {
+            std::fs::write(local.join(format!("stays-{n}.txt")), b"stays").unwrap();
+        }
         for side in ["here", "there", "both"] {
             std::fs::write(local.join(format!("{side}-file")), b"file").unwrap();
             let folder = local.join(format!("{side}-folder"));
@@ -3346,6 +3350,8 @@ mod tests {
         assert!(wait_until(Duration::from_secs(60), same));
         quiet_pass(&daemon, folder).expect("a quiet pass is traced");
 
+        // No pass sees only some of what follows.
+        daemon.client.set_online(false);
         let device = drive.device();
         let to_folder_here = |name: &str| {
             std::fs::remove_file(local.join(name)).unwrap();
@@ -3370,6 +3376,8 @@ mod tests {
         std::fs::write(local.join("both-folder/mine.txt"), b"added here").unwrap();
         device.trash("mirrored/both-folder");
         device.write("mirrored/both-folder", b"new there");
+
+        daemon.client.set_online(true);
 
         let expected = |tree: &crate::sim::model::Tree| {
             let file = |path: &str| tree.get(path).cloned().flatten();
