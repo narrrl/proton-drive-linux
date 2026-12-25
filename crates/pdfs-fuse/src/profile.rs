@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use pdfs_core::control::RestorableFolder;
+use pdfs_core::control::{Response, RestorableFolder};
 use pdfs_core::mounts::MountMode;
 use pdfs_core::profile::{
     PROFILE_DIR_NAME, PROFILE_FILE_NAME, PROFILE_VERSION, Profile, ProfileFolder, ProfilePin,
@@ -561,12 +561,26 @@ impl RestoreOutcome {
     }
 
     /// Whether the restore did all it was asked. A skipped folder is a
-    /// failure the user has to see: the reply went out as "restoring folders"
-    /// before any work, and a restore that skipped every folder used to be
-    /// logged as a success, so nothing anywhere said that nothing would
+    /// failure the user has to see: a restore that skipped every folder used
+    /// to be logged as a success, so nothing anywhere said that nothing would
     /// download (`docs/BUGS.md` B269).
     pub(crate) fn complete(&self) -> bool {
         self.skipped.is_empty()
+    }
+
+    /// The answer to the request: an error that says which folders were left
+    /// out and why, if any were.
+    pub(crate) fn into_reply(self) -> Response {
+        if self.complete() {
+            return Response::Ok {
+                message: self.summary(),
+            };
+        }
+        Response::error(CoreError::invalid(format!(
+            "{}: {}",
+            self.summary(),
+            self.skipped.join("; ")
+        )))
     }
 }
 

@@ -265,42 +265,30 @@ pub(super) fn answer(ask: &Ask<'_>, request: CtlRequest) -> CtlResponse {
                 CtlRequest::RestoreSyncFolders { items } => (None, items),
                 _ => unreachable!("matched above"),
             };
-            // Like AddSyncFolder: each restored folder downloads a whole tree,
-            // which outlasts the socket timeout. Ack, then work.
-            let core = core.clone();
-            if let Err(error) =
-                core.services
-                    .clone()
-                    .spawn_job("pdfs-restore-sync-folders", move || {
-                        match core.restore_sync_folders(&items, device.as_deref()) {
-                            Ok(outcome) => {
-                                core.profile().touch_profile();
-                                if !outcome.complete() {
-                                    warn!(skipped = ?outcome.skipped, "restore skipped folders");
-                                }
-                                core.log_activity(
-                                    ActivityKind::Download,
-                                    outcome.summary(),
-                                    outcome.skipped.join("; "),
-                                    outcome.complete(),
-                                );
-                            }
-                            Err(e) => {
-                                warn!(error = %e, "restore failed");
-                                core.log_activity(
-                                    ActivityKind::Download,
-                                    "restore folders",
-                                    &e,
-                                    false,
-                                );
-                            }
-                        }
-                    })
-            {
-                tracing::warn!(%error, "could not start pdfs-restore-sync-folders");
-            }
-            CtlResponse::Ok {
-                message: "restoring folders".to_string(),
+            // Answered once the folders are attached, not before: the sync
+            // engine downloads them, so this is a few calls to Drive, and
+            // what was skipped, and why, is the answer (`docs/BUGS.md` B269).
+            match core.restore_sync_folders(&items, device.as_deref()) {
+                Ok(outcome) => {
+                    if outcome.restored > 0 {
+                        core.profile().touch_profile();
+                    }
+                    if !outcome.complete() {
+                        warn!(skipped = ?outcome.skipped, "restore skipped folders");
+                    }
+                    core.log_activity(
+                        ActivityKind::Download,
+                        outcome.summary(),
+                        outcome.skipped.join("; "),
+                        outcome.complete(),
+                    );
+                    outcome.into_reply()
+                }
+                Err(e) => {
+                    warn!(error = %e, "restore failed");
+                    core.log_activity(ActivityKind::Download, "restore folders", &e, false);
+                    CtlResponse::error(e)
+                }
             }
         }
         // `control` only hands over what `request!` matches.

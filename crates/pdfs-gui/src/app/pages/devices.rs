@@ -838,8 +838,8 @@ fn show_restore_picker(
         if items.is_empty() {
             return;
         }
-        // The daemon acks before the downloads finish, like AddSyncFolder — the
-        // rows appear as the periodic refresh picks them up.
+        // The daemon answers once the folders are attached, before their
+        // downloads finish, and with an error that names what it left out.
         run_devices_mutation(
             &ui,
             match &device {

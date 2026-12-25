@@ -62,6 +62,8 @@ Schema: 54.
 
 ### Fixed
 
+- **Restoring folders tells you at once when one was left out, and why.** It said "Restoring folders…" even
+  when none could be, and the reason was only under Activity (B269).
 - **Reading a large file in the mount from start to end now loads further ahead.** It was meant to load
   up to 8 blocks ahead, and stayed at 2 for every program that reads less than 4 MiB at a time, which is
   nearly all of them (B376).
