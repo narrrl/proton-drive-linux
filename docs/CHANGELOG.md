@@ -56,7 +56,10 @@ Schema: 54.
   up to 8 blocks ahead, and stayed at 2 for every program that reads less than 4 MiB at a time, which is
   nearly all of them (B376).
 - **Reads from the mount cost less work.** The list of a file's blocks stays in memory. It was read from
-  disk again for every 128 KiB, and written again for every block downloaded.
+  disk again for every 128 KiB, and written again for every block downloaded. Files kept offline stay
+  open between reads, where each read used to look up, open and check the copy again.
+- **Two programs reading different parts of one large file both load ahead.** Each one's reads looked like
+  jumps to the other's, so neither did.
 - **Folders with thousands of files stay quick.** Every file name looked up compared the names of the whole
   folder, so listing one with 20,000 files compared 200 million names (B379).
 - **Places no longer starts over all the time.** Every change in Photos showed the progress of the whole

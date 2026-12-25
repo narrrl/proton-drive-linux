@@ -18,7 +18,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -405,6 +405,87 @@ struct KnownGeometry {
     geometry: Arc<BlockGeometry>,
 }
 
+/// Whole-file copies whose descriptor stays open between reads.
+const MAX_OPEN_COPIES: usize = 32;
+
+/// A cached whole-file copy that passed [`ContentCache::valid_blob`], kept open.
+struct OpenCopy {
+    mtime: i64,
+    size: u64,
+    file: Arc<std::fs::File>,
+    /// [`OpenCopies::reads`] at the last read, for eviction.
+    last_read: u64,
+}
+
+/// The copies kept open, by cache key.
+///
+/// The kernel reads a file in pieces of 128 KiB, and each used to read and
+/// parse the copy's `.meta` and open the copy again.
+#[derive(Default)]
+struct OpenCopies {
+    copies: HashMap<String, OpenCopy>,
+    /// Counts reads, as a clock for eviction.
+    reads: u64,
+    /// Raised whenever a copy is replaced or removed. A read that checked a
+    /// copy before that must not keep it open after.
+    drops: u64,
+}
+
+impl OpenCopies {
+    fn get(&mut self, key: &str, mtime: i64, size: u64) -> Option<Arc<std::fs::File>> {
+        self.reads += 1;
+        let copy = self.copies.get_mut(key)?;
+        if (copy.mtime, copy.size) != (mtime, size) {
+            return None;
+        }
+        copy.last_read = self.reads;
+        Some(copy.file.clone())
+    }
+
+    /// Keep `file` open, unless a copy was dropped since `drops` was read.
+    fn keep(&mut self, key: &str, mtime: i64, size: u64, file: Arc<std::fs::File>, drops: u64) {
+        if self.drops != drops {
+            return;
+        }
+        if self.copies.len() >= MAX_OPEN_COPIES
+            && !self.copies.contains_key(key)
+            && let Some(oldest) = self
+                .copies
+                .iter()
+                .min_by_key(|(_, copy)| copy.last_read)
+                .map(|(key, _)| key.clone())
+        {
+            self.copies.remove(&oldest);
+        }
+        self.copies.insert(
+            key.to_string(),
+            OpenCopy {
+                mtime,
+                size,
+                file,
+                last_read: self.reads,
+            },
+        );
+    }
+}
+
+/// Fill `buf` from `file` at `offset`. Many readers share one descriptor, so
+/// on Unix this does not move its cursor. Elsewhere the descriptor is not
+/// shared, see [`ContentCache::open_copy`].
+fn read_exact_at(file: &std::fs::File, buf: &mut [u8], offset: u64) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::FileExt::read_exact_at(file, buf, offset)
+    }
+    #[cfg(not(unix))]
+    {
+        use std::io::{Seek as _, SeekFrom};
+        let mut file = file;
+        file.seek(SeekFrom::Start(offset))?;
+        file.read_exact(buf)
+    }
+}
+
 /// Content cache rooted at a directory, with a sibling pin-registry file.
 pub struct ContentCache {
     /// Directory holding `<key>` blobs and `<key>.meta` tags.
@@ -482,6 +563,10 @@ pub struct ContentCache {
     /// The block geometry of files read lately, so a read does not parse its
     /// sidecar again. See [`block_geometry`](Self::block_geometry).
     geometries: Mutex<HashMap<NodeUid, KnownGeometry>>,
+    /// Whole-file copies read lately. Whatever replaces or removes a copy on
+    /// disk calls [`forget_open_copy`](Self::forget_open_copy) afterwards, which
+    /// also gives its disk space back.
+    open_copies: Mutex<OpenCopies>,
 }
 
 impl ContentCache {
@@ -564,6 +649,7 @@ impl ContentCache {
             db,
             touches: Mutex::new(HashMap::new()),
             geometries: Mutex::new(HashMap::new()),
+            open_copies: Mutex::new(OpenCopies::default()),
             // The rescue above has already run, so start by looking once.
             recovery_pending: AtomicBool::new(true),
         };
@@ -725,20 +811,53 @@ impl ContentCache {
         offset: u64,
         len: u64,
     ) -> Option<Vec<u8>> {
-        let blob = self.valid_blob(uid, mtime, size)?;
+        let key = Self::key(uid);
+        let file = self.open_copy(&key, uid, mtime, size)?;
         // Record the access for LRU in the cache index. Best effort — a failed
         // update only makes eviction order slightly less accurate.
-        self.touch(Self::key(uid));
-        let mut f = std::fs::File::open(&blob).ok()?;
+        self.touch(key);
         if offset >= size {
             return Some(Vec::new());
         }
         let end = offset.saturating_add(len).min(size);
         let want = (end - offset) as usize;
-        f.seek(SeekFrom::Start(offset)).ok()?;
         let mut buf = vec![0u8; want];
-        f.read_exact(&mut buf).ok()?;
+        read_exact_at(&file, &mut buf, offset).ok()?;
         Some(buf)
+    }
+
+    /// The validated copy of `uid`, open for reading. Stays open for the next
+    /// read, except on Windows, where an open file cannot be replaced.
+    fn open_copy(
+        &self,
+        key: &str,
+        uid: &NodeUid,
+        mtime: i64,
+        size: u64,
+    ) -> Option<Arc<std::fs::File>> {
+        let drops = {
+            let mut open = self.open_copies.lock();
+            if let Some(file) = open.get(key, mtime, size) {
+                return Some(file);
+            }
+            open.drops
+        };
+        let blob = self.valid_blob(uid, mtime, size)?;
+        let file = Arc::new(std::fs::File::open(blob).ok()?);
+        if cfg!(unix) {
+            self.open_copies
+                .lock()
+                .keep(key, mtime, size, file.clone(), drops);
+        }
+        Some(file)
+    }
+
+    /// Close the copy kept open under `key`. Called after the copy on disk was
+    /// replaced or removed.
+    fn forget_open_copy(&self, key: &str) {
+        let mut open = self.open_copies.lock();
+        open.drops += 1;
+        open.copies.remove(key);
     }
 
     /// Write the whole content of `uid` at `(mtime, size)` to `dst` from the
@@ -814,6 +933,7 @@ impl ContentCache {
         std::fs::rename(&tmp, &blob)?;
         let meta = serde_json::to_vec(&Meta { mtime, size })?;
         std::fs::write(self.meta_path(uid), meta)?;
+        self.forget_open_copy(&Self::key(uid));
         // Register the blob in the LRU index before enforcing the budget so the
         // newest entry is weighed (and ordered most-recent) like any other.
         self.db
@@ -851,6 +971,7 @@ impl ContentCache {
         let _ = std::fs::remove_file(&tmp);
         let meta = serde_json::to_vec(&Meta { mtime, size })?;
         std::fs::write(self.meta_path(uid), meta)?;
+        self.forget_open_copy(&Self::key(uid));
         self.db
             .cache_touch(&Self::key(uid), KIND_BLOB, bytes, now_millis())?;
         self.blob_bytes.fetch_add(bytes, Ordering::Relaxed);
@@ -1223,6 +1344,9 @@ impl ContentCache {
                     continue;
                 }
                 let _ = std::fs::remove_file(dir.join(format!("{key}.meta")));
+                if kind == KIND_BLOB {
+                    self.forget_open_copy(&key);
+                }
                 if self.db.cache_remove(&key).is_err() {
                     skipped += 1;
                     continue;
@@ -1474,6 +1598,7 @@ impl ContentCache {
             let m = content_dir.join(format!("{key}.meta"));
             let _ = std::fs::remove_file(&p);
             let _ = std::fs::remove_file(&m);
+            self.forget_open_copy(&key);
             let _ = self.db.cache_remove(&key);
             self.blob_bytes.fetch_sub(bytes, Ordering::Relaxed);
             break; // Evict one item at a time until space is freed
@@ -1768,6 +1893,7 @@ impl ContentCache {
     pub fn evict(&self, uid: &NodeUid) {
         let _ = std::fs::remove_file(self.blob_path(uid));
         let _ = std::fs::remove_file(self.meta_path(uid));
+        self.forget_open_copy(&Self::key(uid));
         for ttype in [1, 2] {
             let _ = std::fs::remove_file(self.thumb_blob(uid, ttype));
             let _ = std::fs::remove_file(self.thumb_meta(uid, ttype));
@@ -2103,6 +2229,7 @@ impl ContentCache {
                 }
                 let _ = std::fs::remove_file(self.content_dir.join(&key));
                 let _ = std::fs::remove_file(self.content_dir.join(format!("{key}.meta")));
+                self.forget_open_copy(&key);
                 let _ = self.db.cache_remove(&key);
                 freed = freed.saturating_add(size);
             }
@@ -2262,6 +2389,66 @@ mod tests {
     /// The drain promotes a staged upload into the cache by path and then
     /// unlinks the staging name. The cached copy has to survive that, and the
     /// promote has to charge the LRU index like [`ContentCache::store`] does.
+    #[test]
+    #[cfg(unix)]
+    fn a_copy_stays_open_until_it_is_replaced_or_removed() {
+        let (c, _dir) = cache();
+        let u = uid("n1");
+        let open = || c.open_copies.lock().copies.len();
+        c.store(&u, 100, 5, b"hello").unwrap();
+        assert_eq!(c.read_range(&u, 100, 5, 0, 5).unwrap(), b"hello");
+        assert_eq!(open(), 1);
+        // Served by the open descriptor: the tag is not read again.
+        std::fs::remove_file(c.meta_path(&u)).unwrap();
+        assert_eq!(c.read_range(&u, 100, 5, 1, 3).unwrap(), b"ell");
+
+        // A new revision, even one of the same size.
+        c.store(&u, 200, 5, b"world").unwrap();
+        assert_eq!(open(), 0);
+        assert!(c.read_range(&u, 100, 5, 0, 5).is_none());
+        assert_eq!(c.read_range(&u, 200, 5, 0, 5).unwrap(), b"world");
+
+        c.evict(&u);
+        assert_eq!(open(), 0);
+        assert!(c.read_range(&u, 200, 5, 0, 5).is_none());
+
+        c.store(&u, 200, 5, b"world").unwrap();
+        c.read_range(&u, 200, 5, 0, 5).unwrap();
+        c.clear_unpinned();
+        assert_eq!(open(), 0);
+        assert!(c.read_range(&u, 200, 5, 0, 5).is_none());
+    }
+
+    #[test]
+    fn a_copy_checked_before_it_was_replaced_is_not_kept_open() {
+        let (c, dir) = cache();
+        let path = dir.path().join("old");
+        std::fs::write(&path, b"old").unwrap();
+        let file = || Arc::new(std::fs::File::open(&path).unwrap());
+        let drops = c.open_copies.lock().drops;
+        c.forget_open_copy("k");
+        c.open_copies.lock().keep("k", 1, 3, file(), drops);
+        assert!(c.open_copies.lock().copies.is_empty());
+    }
+
+    #[test]
+    fn the_copy_read_longest_ago_is_closed_first() {
+        let (c, dir) = cache();
+        let path = dir.path().join("copy");
+        std::fs::write(&path, b"abc").unwrap();
+        let file = Arc::new(std::fs::File::open(&path).unwrap());
+        let mut open = c.open_copies.lock();
+        for n in 0..MAX_OPEN_COPIES {
+            assert!(open.get(&n.to_string(), 1, 3).is_none());
+            open.keep(&n.to_string(), 1, 3, file.clone(), 0);
+        }
+        assert!(open.get("0", 1, 3).is_some());
+        open.keep("new", 1, 3, file, 0);
+        assert_eq!(open.copies.len(), MAX_OPEN_COPIES);
+        assert!(open.copies.contains_key("0"));
+        assert!(!open.copies.contains_key("1"));
+    }
+
     #[test]
     fn store_file_adopts_blob_and_survives_source_unlink() {
         let (c, d) = cache();
