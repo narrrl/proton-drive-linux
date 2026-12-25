@@ -797,6 +797,58 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// The ignore patterns were in the backup of a computer's settings, but no
+    /// restore put them back, and a change of them alone was not backed up
+    /// (B382).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_new_computer_leaves_out_what_the_old_one_left_out() {
+        isolate_from_the_developer();
+        let settings = pdfs_core::config::AppDirs::new().unwrap();
+        let builtin = settings.load_config().resolved_ignore_patterns();
+        let drive = FakeDrive::new();
+        let dir = scratch("restore-patterns");
+        let old = Daemon::start(&dir.join("old"), drive.client(1, Faults::lan())).unwrap();
+        sync_folder(&old, &dir.join("docs"), "mirror");
+        std::thread::sleep(Duration::from_secs(3));
+        // As `pdfs sync ignore add` does it.
+        settings
+            .change_ignore_patterns(|list| list.push("*.scratch".into()))
+            .unwrap();
+        old.request(&Request::SyncNow { id: None }).unwrap();
+        std::thread::sleep(Duration::from_secs(3));
+        old.stop().unwrap();
+
+        // A new computer has none of the old one's settings.
+        settings
+            .change_ignore_patterns(|list| *list = builtin.clone())
+            .unwrap();
+        std::fs::remove_file(settings.machine_id_path()).unwrap();
+        let new = Daemon::start(&dir.join("new"), drive.client(2, Faults::lan())).unwrap();
+        let items = match new.request(&Request::ListRestorableFolders).unwrap() {
+            Response::RestorableFolders { items } => items,
+            other => panic!("unexpected answer {other:?}"),
+        };
+        assert_eq!(items.len(), 1);
+        let local = dir.join("restored");
+        new.request(&Request::RestoreSyncFolders {
+            items: vec![control::RestoreItem {
+                remote_uid: items[0].remote_uid.clone(),
+                local_path: local.to_string_lossy().into_owned(),
+                mode: "mirror".into(),
+            }],
+        })
+        .unwrap();
+        let restored = settings.load_config().resolved_ignore_patterns();
+        new.stop().unwrap();
+        settings
+            .change_ignore_patterns(|list| *list = builtin.clone())
+            .unwrap();
+        assert_eq!(restored.last().map(String::as_str), Some("*.scratch"));
+        assert_eq!(restored.len(), builtin.len() + 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// A folder with files in it is not mounted over, and its files stay where
     /// they are; once it is empty, the mount comes up (B277, #67).
     #[test]

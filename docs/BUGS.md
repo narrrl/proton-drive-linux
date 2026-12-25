@@ -79,13 +79,9 @@ original wording.
 | [B270](#b270--one-file-left-in-a-mirror-folder-clears-the-wipe-guard-for-all-the-others) | One file left in a mirror folder clears the wipe guard for all the others | A loss under nine in ten still goes through; no choice offered in the app |
 | [B263](#b263--a-mount-that-can-never-succeed-retries-every-5-s-and-tells-only-the-journal) | A mount that can never succeed retries every 5 s and tells only the journal | Errors no retry fixes back off like network errors |
 | [B259](#b259--the-sync-engine-can-die-or-hang-and-nothing-shows-it-until-a-restart) | The sync engine can die or hang, and nothing shows it until a restart | No pass deadline; the trigger in #53 is not known |
-| [B72](#b72--pdfs-trash-never-returns) | `pdfs trash` never returns | The slowness of the first refresh is unmeasured |
 | [B71](#b71--conflict-sweep-is-not-production-ready-auto-trash-loop-crit-13) | Conflict sweep is not production-ready (auto-trash loop, CRIT-13) | Items 5 to 10 of the entry |
-| [B68](#b68--profile-backup-cannot-be-written-to-the-device-root) | Profile backup cannot be written to the device root | The restore on a replacement machine was not re-run |
-| [B68](#b68--profile-backup-cannot-be-written-to-the-device-root) | Profile backup cannot be written to the device root | Backup health is not shown in the app; the restore was not re-run |
 | [B64](#b64--stable-publishing-lacks-data-safety-and-recovery-gates-crit-12) | Stable publishing lacks data-safety and recovery gates (CRIT-12) | Recovery approval before a release |
 | [B56](#b56--database-schema-version-parsing-fails-open-high-13) | Database schema version parsing fails open (HIGH-13) | Checking the tables against the version |
-| [B12](#b12--cold-enumeration-is-slow-per-entry-and-goes-superlinear-past-500) | Cold enumeration is slow per entry, and goes superlinear past ~500 | The attribute-invalidation follow-up is unverified |
 | [B8](#b8--no-way-to-complete-a-captcha-so-a-gated-sign-in-is-unrecoverable) | No way to complete a CAPTCHA, so a gated sign-in is unrecoverable | Not tested against a real verification request |
 
 ### Fixed, not verified live
@@ -95,6 +91,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
 | [B380](#b380--a-file-renamed-as-its-upload-finishes-stays-under-its-old-name-too) | A file renamed as its upload finishes stays under its old name too |
 | [B381](#b381--a-settings-change-can-give-up-while-another-process-saves-several) | A settings change can give up while another process saves several |
 | [B378](#b378--a-volume-that-was-closed-to-us-is-polled-forever) | A volume that was closed to us is polled forever |
@@ -434,8 +431,10 @@ a live account since.
 | [B75](#b75--network-work-on-fusers-single-dispatch-thread-freezes-the-whole-mount) | Network work on fuser's single dispatch thread freezes the whole mount |
 | [B74](#b74--a-drained-create-never-reaches-a-sync-folder-mounts-inode-space-so-the-file-reads-as-empty) | A drained create never reaches a sync-folder mount's inode space, so the file reads as empty |
 | [B73](#b73--unimplemented-fuse-handlers-log-a-warn-per-probe) | Unimplemented FUSE handlers log a WARN per probe |
+| [B72](#b72--pdfs-trash-never-returns) | `pdfs trash` never returns |
 | [B70](#b70--browser-in-flight-temp-files-uploaded-and-conflict-forked-on-the-on-demand-mount) | Browser in-flight temp files uploaded and conflict-forked on the on-demand mount |
 | [B69](#b69--spurious-sync-conflict-copies-from-mtime-keyed-revision-identity-b16b25-root-fix) | Spurious `(sync-conflict)` copies from mtime-keyed revision identity (B16/B25 root fix) |
+| [B68](#b68--profile-backup-cannot-be-written-to-the-device-root) | Profile backup cannot be written to the device root |
 | [B63](#b63--release-version-identity-is-inconsistent-and-unenforced-high-20) | Release version identity is inconsistent and unenforced (HIGH-20) |
 | [B55](#b55--incomplete-local-scans-are-interpreted-as-deletions-crit-11) | Incomplete local scans are interpreted as deletions (CRIT-11) |
 | [B54](#b54--total-wipe-guard-does-not-protect-a-one-entry-baseline-crit-10) | Total-wipe guard does not protect a one-entry baseline (CRIT-10) |
@@ -465,6 +464,7 @@ a live account since.
 | [B18](#b18--subtree-erasure-via-posix-unlink--rmdir-crit-01) | Subtree erasure via POSIX `unlink` / `rmdir` (CRIT-01) |
 | [B17](#b17--fuse-mount-lock-contention-missing-next_attempt_at-in-db-enqueue-and-ioctl-enotty-fix) | FUSE mount lock contention, missing next_attempt_at in DB enqueue, and ioctl ENOTTY fix |
 | [B16](#b16--aria2c-preallocation--rapid-sequential-writes-trigger-false-self-conflict-copies) | aria2c preallocation / rapid sequential writes trigger false self-conflict copies |
+| [B12](#b12--cold-enumeration-is-slow-per-entry-and-goes-superlinear-past-500) | Cold enumeration is slow per entry, and goes superlinear past ~500 |
 | [B11](#b11--a-file-moved-while-its-create-is-still-queued-reads-as-empty) | A file moved while its create is still queued reads as empty |
 | [B9](#b9--enter-did-not-open-the-selected-result-in-the-launcher) | Enter did not open the selected result in the launcher |
 | [B7](#b7--renamed-directory-reads-as-missing-until-the-entry-ttl-expires) | Renamed directory reads as missing until the entry TTL expires |
@@ -485,6 +485,31 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B382 — A restore on a new computer syncs what the old one left out
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-25, restoring on an empty profile against a dedicated account (B68)
+**Where:** `crates/pdfs-fuse/src/profile.rs`, `restore_sync_folders` and `resume_save`
+
+**Repro:** `pdfs sync ignore add '*.labbtest'`, then restore the computer's folders on a new one. There
+`pdfs sync ignore check` says of such a file: "Synced: no pattern matches it".
+
+**Cause.** Two gaps. The backup of a computer's settings has held the ignore patterns all along, and
+`RECOVERY.md` lists them under what survives, but no restore read them. And the app and `pdfs` write the
+patterns to `config.json` themselves, so the daemon did not know that they had changed: they reached the
+backup only when a folder or a pin changed later.
+
+**Fix.** Restoring this computer's own backup takes over the patterns of the computer it continues, before
+the first folder is attached. It does so only where no folder is synced yet and the patterns are
+untouched, so it never changes what a computer in use syncs. The daemon remembers which settings the last
+backup held and compares them at its start, when the link is back and on "sync all", which the app and
+`pdfs` ask for after a change.
+
+**Test:** `sim::daemon::tests::a_new_computer_leaves_out_what_the_old_one_left_out`, which fails in 3 of 3
+runs without either half, and `a_new_computer_takes_the_patterns_of_the_one_it_continues`.
+
+---
 
 ### B380 — A file renamed as its upload finishes stays under its old name too
 
@@ -9959,8 +9984,7 @@ errno contract; they pass unchanged.
 
 ### B72 — `pdfs trash` never returns
 
-**Status:** Hardened in-tree 2026-07-26 — the hang is gone by construction; the
-underlying slowness of the first refresh is still unmeasured (live-pending).
+**Status:** Fixed and verified live (2026-12-25)
 **Found:** capturing a trash baseline before the B69/B70 live validation. `pdfs trash`
 produced no output and was still running when killed at 120 s. Daemon was healthy
 and every other CLI call (`pdfs sync list`, `pdfs --version`) returned promptly.
@@ -10004,6 +10028,10 @@ to on-storage size) is the next lever.
 **Impact:** the trash listing is the user's recovery path after any destructive
 operation, including the B71 sweep. It needs to work before the sweep is allowed
 to trash anything.
+
+**Measured live (2026-12-25).** 4.4.3 with a new database: 78 items in the trash were listed in 2.8 s and
+878 in 5.4 s, of which 0.4 s was the list of uids. The next `pdfs trash` was answered at once. So the
+first refresh is no longer slow enough to matter.
 
 ---
 
@@ -10274,9 +10302,8 @@ default (B71) precisely so that stays true until there is field evidence.
 
 ### B68 — Profile backup cannot be written to the device root
 
-**Status:** Partly fixed. The destination is fixed and verified live (2026-07-31, see **B78**). A failed
-backup is tried again and shown (2026-12-25, unverified). The restore on a replacement machine has not been
-re-run.
+**Status:** Fixed. The destination (2026-07-31, see **B78**) and the restore (2026-12-25) are verified
+live. The retry of a failed backup is tested in simulation only.
 **Found:** complete managed-live mode matrix against the 1.0.0 release binary
 **Where:** `crates/pdfs-fuse/src/profile.rs`, profile backup destination
 
@@ -10308,6 +10335,13 @@ fails notes the change again if the save before it took that note.
 
 **Test:** `sim::daemon::tests::a_settings_backup_that_failed_offline_is_made_once_online`,
 `profile::tests::the_outcome_of_a_save_is_noted` and `a_failed_settings_backup_is_a_warning`.
+
+**Restored on a new computer, live (2026-12-25).** 4.4.3 on a dedicated account: a mirror folder and an
+on-demand folder with 21 files each, a pin and an ignore pattern. The settings, state, cache and both
+folders were moved away and the client was started anew. The host name was the same, so `pdfs sync restore
+--yes` found the computer without `pdfs devices adopt`. Both folders were back in their modes, all 42
+files byte-identical, with no conflict copies. The ignore pattern did not come back (B382). The pin did
+not either, which `RECOVERY.md` lists as a known gap.
 
 ---
 
@@ -12044,7 +12078,7 @@ now succeed with `x` holding `b`.
 
 ### B12 — Cold enumeration is slow per entry, and goes superlinear past ~500
 
-**Status:** Both causes fixed and verified (2026-07-20); attr-invalidation follow-up unverified
+**Status:** Fixed and verified live (2026-07-20, the sizes 2026-12-25)
 **Found:** 2026-07-20, measuring improvements.md P2.8 ("pipeline
 `enumerate_nodes_detail`") before implementing it, to decide whether the
 bottleneck was network or crypto.
@@ -12234,6 +12268,10 @@ the running daemon for them.
 **Do not implement improvements.md P2.8 before this is understood.** Pipelining
 would parallelize the cliff rather than remove it, and at 793 entries the cliff is
 33 s of the 38.8 s — far more than concurrency could win back.
+
+**The sizes, live (2026-12-25).** 4.4.3 with a new database, a folder of 800 files: the names came in 1.55
+s. A `stat` of every file right after took 7.5 s in all and gave the real size each time, never a
+provisional one.
 
 ---
 

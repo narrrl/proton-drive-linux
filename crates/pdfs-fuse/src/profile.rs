@@ -16,7 +16,7 @@ use pdfs_core::control::{ProfileBackupState, Response, RestorableFolder};
 use pdfs_core::mounts::MountMode;
 use pdfs_core::profile::{
     PROFILE_DIR_NAME, PROFILE_FILE_NAME, PROFILE_VERSION, Profile, ProfileFolder, ProfilePin,
-    is_profile_file_name, profile_file_name, saved_folder,
+    is_profile_file_name, profile_file_name, saved_folder, saved_ignore_patterns,
 };
 use pdfs_core::{CoreError, CoreResult};
 use proton_drive_rs::proton_sdk::ids::NodeUid;
@@ -36,6 +36,9 @@ use std::sync::Arc;
 const DUE_KEY: &str = "profile_due_since";
 const SAVED_KEY: &str = "profile_saved_at";
 const ERROR_KEY: &str = "profile_save_error";
+/// The settings from `config.json` in the last save that got through, as
+/// [`saved_settings`] writes them.
+const SETTINGS_KEY: &str = "profile_saved_settings";
 
 /// How long after each failure in a row a save is tried again. Past the last
 /// one it waits for the link, the next change or the next start.
@@ -109,6 +112,7 @@ impl Core {
         if items.is_empty() {
             return Err(CoreError::invalid("nothing to restore"));
         }
+        let own_backup = device.is_none();
         let device = self
             .devices()
             .restore_source(device)?
@@ -123,6 +127,12 @@ impl Core {
         let device_root = super::parse_uid(&device.root_uid)
             .ok_or_else(|| CoreError::internal("invalid device root"))?;
         let children = self.devices().device_root_nodes(&device_root)?;
+        // Before a folder is attached, so its first pass goes by them. Not
+        // where folders are synced already: a pattern from elsewhere would
+        // change what those sync.
+        if own_backup && existing.is_empty() {
+            self.profile().restore_ignore_patterns(&device_root);
+        }
         let reserved = crate::devices::sync_root_reserved();
         let mut roots: Vec<PathBuf> = existing
             .iter()
@@ -255,12 +265,69 @@ impl ProfileBackup {
         self.start_save();
     }
 
-    /// Save the profile if an earlier save of it did not get through.
+    /// Save the profile if an earlier save of it did not get through, or if a
+    /// setting in it has changed since. The app and `pdfs` write settings to
+    /// `config.json` themselves, also while no daemon runs, so nothing tells
+    /// of the change (`docs/BUGS.md` B382).
     pub(crate) fn resume_save(&self) {
         match self.db.state_i64(DUE_KEY) {
             Ok(Some(_)) => self.start_save(),
+            Ok(None) if self.settings_changed() => self.touch_profile(),
             Ok(None) => {}
             Err(error) => warn!(%error, "reading whether the profile is saved failed"),
+        }
+    }
+
+    /// Whether the last save holds other settings than `config.json` now.
+    fn settings_changed(&self) -> bool {
+        if !matches!(self.db.device_get(), Ok(Some(_))) {
+            return false;
+        }
+        let Ok(dirs) = pdfs_core::config::AppDirs::new() else {
+            return false;
+        };
+        let cfg = dirs.load_config();
+        let now = saved_settings(&cfg.ignore_patterns, cfg.cache_budget, &cfg.mountpoint);
+        match self.db.state_str(SETTINGS_KEY) {
+            Ok(saved) => saved.as_deref() != Some(now.as_str()),
+            Err(error) => {
+                warn!(%error, "reading which settings are saved failed");
+                false
+            }
+        }
+    }
+
+    /// Take over the ignore patterns of the computer this one continues, unless
+    /// it has patterns of its own. Without them the files left out there were
+    /// synced here (`docs/BUGS.md` B382).
+    ///
+    /// A profile that cannot be read does not stop the restore of the folders.
+    fn restore_ignore_patterns(&self, root_uid: &NodeUid) {
+        let dirs = match pdfs_core::config::AppDirs::new() {
+            Ok(dirs) => dirs,
+            Err(error) => {
+                warn!(%error, "no settings folder; ignore patterns not restored");
+                return;
+            }
+        };
+        if dirs.load_config().ignore_patterns.is_some() {
+            return;
+        }
+        let profiles = match self.load_profiles(root_uid) {
+            Ok(profiles) => profiles,
+            Err(e) => {
+                warn!(error = %e.message, "could not read profiles; ignore patterns not restored");
+                return;
+            }
+        };
+        let machine_id = dirs.machine_id().ok();
+        let hostname = this_hostname();
+        let Some(saved) = saved_ignore_patterns(&profiles, machine_id.as_deref(), &hostname) else {
+            return;
+        };
+        match dirs.change_ignore_patterns(|list| *list = saved.to_vec()) {
+            Ok(_) => info!(patterns = saved.len(), "ignore patterns restored"),
+            Err(error) => warn!(%error, "saving the restored ignore patterns failed"),
         }
     }
 
@@ -413,6 +480,14 @@ impl ProfileBackup {
                     .map_err(|e| CoreError::from_api(&e, "upload profile"))?;
             }
         }
+        let settings = saved_settings(
+            &profile.ignore_patterns,
+            profile.cache_budget,
+            &profile.mountpoint,
+        );
+        self.db
+            .set_state_str(SETTINGS_KEY, &settings)
+            .map_err(|e| CoreError::internal(format!("db: {e:?}")))?;
         info!(folders = profile.folders.len(), "profile backed up");
         Ok(true)
     }
@@ -657,6 +732,16 @@ impl ProfileBackup {
             })
             .collect())
     }
+}
+
+/// The settings of `config.json` that a [`Profile`] holds, as one text to
+/// compare.
+fn saved_settings(
+    ignore_patterns: &Option<Vec<String>>,
+    cache_budget: Option<u64>,
+    mountpoint: &Option<String>,
+) -> String {
+    serde_json::json!([ignore_patterns, cache_budget, mountpoint]).to_string()
 }
 
 /// Only device backups belong in the device's cross-machine profile.

@@ -192,6 +192,10 @@ pub(super) fn answer(ask: &Ask<'_>, request: CtlRequest) -> CtlResponse {
         },
         CtlRequest::SyncNow { id } => {
             core.sync_now(id);
+            // Asked for by the app and `pdfs` once they changed the patterns.
+            if id.is_none() {
+                core.profile().resume_save();
+            }
             CtlResponse::Ok {
                 message: match id {
                     Some(id) => format!("reconciling folder {id}"),
