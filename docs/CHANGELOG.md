@@ -11,35 +11,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
-Moves to proton-sdk 0.19.
-
-### Added
-
-- **People you invited before they had a Proton account get in on their own once they join.** Their
-  invitation used to stay at "no Proton account yet" until you invited them a second time (B377).
-- **Send an invitation email again.** In the Share dialog, or with `pdfs share-resend`.
-- **The role of someone without a Proton account can be changed** before they accept.
-- **Photos uploaded from here carry their size.** Other Proton apps can lay out the gallery before they
-  have loaded the pictures.
-
-### Changed
-
-- **Shared with me follows Drive's own notice** when something is shared with you or taken back, instead
-  of asking for the whole list every minute.
-- **Many requests at once cope better with Drive's rate limits.** One "too many requests" answer now makes
-  all requests of that kind wait, not only the one that got it.
-
-### Fixed
-
-- **A volume Drive closed to the account is no longer asked about every 10 seconds** as if the request had
-  failed by chance (B378).
-
 ## [4.5.0] — 2026-12-25
 
 A new Places map, one layout for all pages, and fixes for changes that meet an upload, another
 device's edit or a dropped connection at the wrong moment: files and folders could read as empty, a
 deleted file could stay on Drive or come back, and an edit from another device could be replaced. It
-moves to proton-sdk 0.18.1.
+moves to proton-sdk 0.19.
 
 Eleven of these fixes (B349, B350, B352 to B356, B360, B364, B366 and B367) are by André J
 ([@ajnadox](https://github.com/ajnadox)). Thank you.
@@ -54,6 +31,12 @@ Schema: 54.
 - **The map can be used with the keyboard:** arrow keys, `+`, `-` and `0`.
 - **The Sync page's Overview lists what happened last,** with a way to the whole History. It was nearly
   empty while everything was up to date.
+- **People you invited before they had a Proton account get in on their own once they join.** Their
+  invitation used to stay at "no Proton account yet" until you invited them a second time (B377).
+- **Send an invitation email again.** In the Share dialog, or with `pdfs share-resend`.
+- **The role of someone without a Proton account can be changed** before they accept.
+- **Photos uploaded from here carry their size.** Other Proton apps can lay out the gallery before they
+  have loaded the pictures.
 
 ### Changed
 
@@ -72,6 +55,10 @@ Schema: 54.
   their whole names.
 - **Albums and Drive galleries have their buttons beside their headings.** Hidden albums is the lock there.
 - **Shared with me shows a path only inside a shared folder.**
+- **Shared with me follows Drive's own notice** when something is shared with you or taken back, instead
+  of asking for the whole list every minute.
+- **Many requests at once cope better with Drive's rate limits.** One "too many requests" answer now makes
+  all requests of that kind wait, not only the one that got it.
 
 ### Fixed
 
@@ -142,6 +129,8 @@ Schema: 54.
   folder albums asked you to check your connection (proton-gallery-app-rs 0.6).
 - **A connection dropped while several files wait for the same key is retried.** The error lost
   its kind on the way and counted as a permanent one (proton-sdk 0.18).
+- **A volume Drive closed to the account is no longer asked about every 10 seconds** as if the request had
+  failed by chance (B378).
 
 ### Removed
 
