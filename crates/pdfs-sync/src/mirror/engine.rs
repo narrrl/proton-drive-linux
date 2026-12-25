@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use pdfs_core::control::SyncEngineState;
 use tracing::error;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::trace::PassTrace;
 use super::*;
@@ -37,6 +37,10 @@ pub const SYNC_CONCURRENCY: usize = 8;
 /// How long after a failed watch the engine tries the watches again. Each try
 /// walks the folder's whole tree, so not on every burst.
 const REWATCH_RETRY: Duration = Duration::from_secs(600);
+/// How long after a panic outside a pass the engine starts again, doubled for
+/// each one in a row up to [`RESTART_MAX`].
+const RESTART_MIN: Duration = Duration::from_secs(5);
+const RESTART_MAX: Duration = Duration::from_secs(600);
 
 /// A message to the sync engine's control thread.
 pub enum SyncMsg {
@@ -62,6 +66,8 @@ pub struct EngineHealth {
     running: AtomicBool,
     pass: Mutex<Option<PassClock>>,
     panics: AtomicU64,
+    /// The folders whose watch failed, by local path.
+    unwatched: Mutex<BTreeSet<PathBuf>>,
     /// The running pass's trace, while a pass runs.
     trace: Mutex<Option<PassTrace>>,
     /// The last trace of each folder's pass that got past its checks.
@@ -121,6 +127,11 @@ impl EngineHealth {
             pass_age_secs: pass.map_or(0, |p| p.started.elapsed().as_secs()),
             pass_idle_secs: pass.map_or(0, |p| p.moved.elapsed().as_secs()),
             panics: self.panics.load(Ordering::Relaxed),
+            unwatched: self
+                .unwatched
+                .try_lock()
+                .map(|u| u.iter().map(|p| p.to_string_lossy().into_owned()).collect())
+                .unwrap_or_default(),
             traces,
         }
     }
@@ -150,6 +161,15 @@ impl EngineHealth {
             self.traces.lock().insert(trace.folder_id(), trace);
         }
         finished
+    }
+
+    /// Note the folders whose watch failed. Returns those that were watched, or
+    /// not there, the last time, which are the ones to tell the user about.
+    pub(super) fn note_unwatched(&self, failed: BTreeSet<PathBuf>) -> Vec<PathBuf> {
+        let mut unwatched = self.unwatched.lock();
+        let new = failed.difference(&unwatched).cloned().collect();
+        *unwatched = failed;
+        new
     }
 
     /// Apply `f` to the running pass's trace. Does nothing outside a pass.
@@ -228,6 +248,9 @@ fn run_pass_by_id(core: &Syncer, id: i64) {
 /// filesystem watcher and serialises reconcile passes, and starts the periodic
 /// poll thread. It receives on `rx`; senders live in [`SyncParts::tx`]. Passes
 /// never overlap. Returns on [`SyncMsg::Stop`] or when the channel closes.
+///
+/// A panic outside a pass starts it again on the same channel, so what was
+/// sent to it meanwhile is still there (`docs/BUGS.md` B259).
 pub fn run(core: Syncer, rx: Receiver<SyncMsg>) {
     let health = core.engine.clone();
     let _running = Running::start(&health);
@@ -256,6 +279,65 @@ pub fn run(core: Syncer, rx: Receiver<SyncMsg>) {
         ),
         Err(e) => warn!(error = ?e, "sync: cannot read the effects the last run sent"),
     }
+    spawn_poll(&core);
+    keep_running(
+        || serve(&core, &rx),
+        |again_in| {
+            health.panics.fetch_add(1, Ordering::Relaxed);
+            // The watches went with the run that panicked. A change made until
+            // they are back has no event, so the next passes walk in full.
+            core.local_dirty.lost();
+            core.roots.input_all(RootInput::Doubted(Doubt::WatchLost));
+            error!(
+                again_in_secs = again_in.as_secs(),
+                "sync engine stopped by a panic outside a pass; starting it again"
+            );
+            core.shutdown.sleep(again_in)
+        },
+    );
+}
+
+/// Call `serve` until it returns. After a panic in it, `pause` is given how
+/// long to wait, and says whether to go on. A run that lasted longer than
+/// [`RESTART_MAX`] starts the waits from the shortest again.
+pub(super) fn keep_running(mut serve: impl FnMut(), mut pause: impl FnMut(Duration) -> bool) {
+    let mut wait = RESTART_MIN;
+    loop {
+        let started = Instant::now();
+        if std::panic::catch_unwind(AssertUnwindSafe(&mut serve)).is_ok() {
+            return;
+        }
+        if started.elapsed() > RESTART_MAX {
+            wait = RESTART_MIN;
+        }
+        if !pause(wait) {
+            return;
+        }
+        wait = (wait * 2).min(RESTART_MAX);
+    }
+}
+
+/// Start the thread that asks for a pass over every folder once every
+/// [`POLL_INTERVAL`].
+fn spawn_poll(core: &Syncer) {
+    let tx = core.tx.clone();
+    let shutdown = core.shutdown.clone();
+    let spawned = std::thread::Builder::new()
+        .name("pdfs-sync-poll".into())
+        .spawn(move || {
+            while shutdown.sleep(POLL_INTERVAL) {
+                if tx.send(SyncMsg::ReconcileAll).is_err() {
+                    break;
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        warn!(error = %e, "sync: no poll thread; changes on Drive are found late");
+    }
+}
+
+/// Watch the folders and run the passes asked for on `rx`, until a stop.
+fn serve(core: &Syncer, rx: &Receiver<SyncMsg>) {
     // Paths the watcher currently covers, mapped to their folder id, so an event
     // path can be resolved back to the folder it belongs to.
     let watched: Arc<Mutex<Vec<(PathBuf, i64)>>> = Arc::new(Mutex::new(Vec::new()));
@@ -299,37 +381,21 @@ pub fn run(core: Syncer, rx: Receiver<SyncMsg>) {
         Err(e) => {
             warn!(error = %e, "filesystem watcher unavailable; sync is poll-only");
             // Still run the loop so polling and explicit SyncNow work.
-            poll_only_loop(&core, rx);
+            poll_only_loop(core, rx);
             return;
         }
     };
 
-    // Periodic remote poll.
-    {
-        let tx = core.tx.clone();
-        let shutdown = core.shutdown.clone();
-        std::thread::Builder::new()
-            .name("pdfs-sync-poll".into())
-            .spawn(move || {
-                while shutdown.sleep(POLL_INTERVAL) {
-                    if tx.send(SyncMsg::ReconcileAll).is_err() {
-                        break;
-                    }
-                }
-            })
-            .ok();
-    }
-
-    let (mut unwatched, _) = rewatch(&core, &mut watcher, &watched);
+    let (mut unwatched, _) = rewatch(core, &mut watcher, &watched);
     let mut last_rewatch = Instant::now();
-    run_burst(&core, &HashSet::new(), true);
+    run_burst(core, &HashSet::new(), true);
 
     while let Ok(msg) = rx.recv() {
         let mut ids: HashSet<i64> = HashSet::new();
         let mut all = false;
         let mut do_rewatch = false;
         if !classify(msg, &mut ids, &mut all, &mut do_rewatch)
-            || !settle(&rx, &mut ids, &mut all, &mut do_rewatch)
+            || !settle(rx, &mut ids, &mut all, &mut do_rewatch)
         {
             info!("sync engine stopping");
             return;
@@ -342,7 +408,7 @@ pub fn run(core: Syncer, rx: Receiver<SyncMsg>) {
         }
         if do_rewatch {
             let newly;
-            (unwatched, newly) = rewatch(&core, &mut watcher, &watched);
+            (unwatched, newly) = rewatch(core, &mut watcher, &watched);
             // A change made before its folder was watched has no event. A
             // folder whose root came back was watched only after the pass
             // that found it walked it, so what was written in between waits
@@ -351,33 +417,27 @@ pub fn run(core: Syncer, rx: Receiver<SyncMsg>) {
             ids.extend(newly);
             last_rewatch = Instant::now();
         }
-        run_burst(&core, &ids, all);
+        run_burst(core, &ids, all);
     }
 }
 
 /// Fallback loop when no filesystem watcher could be created: poll + SyncNow only.
-fn poll_only_loop(core: &Syncer, rx: Receiver<SyncMsg>) {
-    {
-        let tx = core.tx.clone();
-        let shutdown = core.shutdown.clone();
-        std::thread::spawn(move || {
-            while shutdown.sleep(POLL_INTERVAL) {
-                if tx.send(SyncMsg::ReconcileAll).is_err() {
-                    break;
-                }
-            }
-        });
-    }
+fn poll_only_loop(core: &Syncer, rx: &Receiver<SyncMsg>) {
+    report_all_unwatched(core);
     run_burst(core, &HashSet::new(), true);
     while let Ok(msg) = rx.recv() {
         let mut ids: HashSet<i64> = HashSet::new();
         let mut all = false;
         let mut do_rewatch = false;
         if !classify(msg, &mut ids, &mut all, &mut do_rewatch)
-            || !settle(&rx, &mut ids, &mut all, &mut do_rewatch)
+            || !settle(rx, &mut ids, &mut all, &mut do_rewatch)
         {
             info!("sync engine stopping");
             return;
+        }
+        // Folders were added, removed or came back; none of them is watched.
+        if do_rewatch {
+            report_all_unwatched(core);
         }
         run_burst(core, &ids, all);
     }
@@ -584,16 +644,8 @@ fn rewatch(
     watcher: &mut notify::RecommendedWatcher,
     watched: &Mutex<Vec<(PathBuf, i64)>>,
 ) -> (bool, Vec<i64>) {
-    let want: Vec<(PathBuf, i64)> = match core.store.sync_folder_list() {
-        Ok(f) => f
-            .into_iter()
-            .filter(|f| f.mode == "mirror")
-            .map(|f| (PathBuf::from(f.local_path), f.id))
-            .collect(),
-        Err(e) => {
-            warn!(error = ?e, "sync: cannot list folders to watch");
-            return (false, Vec::new());
-        }
+    let Some(want) = folders_to_watch(core) else {
+        return (false, Vec::new());
     };
     let mut have = watched.lock().clone();
     let before = have.clone();
@@ -620,7 +672,7 @@ fn rewatch(
         same
     });
     // Add newly wanted watches.
-    let mut failed = false;
+    let mut failed = BTreeSet::new();
     let mut newly = Vec::new();
     for (path, id) in &want {
         if have.iter().any(|(p, _)| p == path) {
@@ -638,7 +690,7 @@ fn rewatch(
                 // added. Their events would match no folder and run a pass over
                 // every one, and they hold watches the next folder needs (B262).
                 let _ = watcher.unwatch(path);
-                failed = true;
+                failed.insert(path.clone());
                 warn!(
                     path = %path.display(),
                     error = %e,
@@ -649,7 +701,56 @@ fn rewatch(
         }
     }
     *watched.lock() = have;
-    (failed, newly)
+    let any_failed = !failed.is_empty();
+    report_unwatched(core, failed);
+    (any_failed, newly)
+}
+
+/// The folders a watch belongs on, by local path and id. `None` when the
+/// database cannot say.
+fn folders_to_watch(core: &Syncer) -> Option<Vec<(PathBuf, i64)>> {
+    match core.store.sync_folder_list() {
+        Ok(folders) => Some(
+            folders
+                .into_iter()
+                .filter(|f| f.mode == "mirror")
+                .map(|f| (PathBuf::from(f.local_path), f.id))
+                .collect(),
+        ),
+        Err(e) => {
+            warn!(error = ?e, "sync: cannot list folders to watch");
+            None
+        }
+    }
+}
+
+/// Without a watcher no folder is watched: report every one.
+fn report_all_unwatched(core: &Syncer) {
+    if let Some(folders) = folders_to_watch(core) {
+        report_unwatched(core, folders.into_iter().map(|(path, _)| path).collect());
+    }
+}
+
+/// Keep `failed`, the folders without a watch, for the diagnostics, and tell
+/// the user about those that had one until now.
+fn report_unwatched(core: &Syncer, failed: BTreeSet<PathBuf>) {
+    for path in core.engine.note_unwatched(only_present(failed)) {
+        core.log_activity(
+            ActivityKind::Sync,
+            format!("cannot watch {}", base_name(&path.to_string_lossy())),
+            "changes to files in it are found every two minutes, not at once; raising \
+             fs.inotify.max_user_watches or max_user_instances usually helps",
+            false,
+        );
+    }
+}
+
+/// Leave out the folders that are gone, such as one on a disk that is not
+/// plugged in. They cannot be watched either, but no limit is to blame, and
+/// their pass says that they are missing.
+pub(super) fn only_present(mut folders: BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    folders.retain(|path| root_id(path).is_some());
+    folders
 }
 
 /// Keep the watches in `have` that `want` still asks for, and return the paths

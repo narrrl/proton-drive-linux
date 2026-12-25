@@ -2625,8 +2625,14 @@ pub struct SyncEngineState {
     pub pass_age_secs: u64,
     /// How long since that pass last reported progress.
     pub pass_idle_secs: u64,
-    /// Passes that ended in a panic since the daemon started.
+    /// Panics since the daemon started, in a pass or in the engine around it.
+    /// Neither ends the engine.
     pub panics: u64,
+    /// The synced folders whose files cannot be watched for changes, by local
+    /// path. Their changes are found by the poll only. Empty from a daemon
+    /// that predates the field.
+    #[serde(default)]
+    pub unwatched: Vec<String>,
     /// Where the running pass, and the last pass over each folder, spent their
     /// time. Empty from a daemon that predates the field.
     #[serde(default)]
