@@ -447,6 +447,7 @@ impl Core {
         // Downloads for pins failed while the link was down, and the events
         // that would have named the files are behind us (`docs/BUGS.md` B282).
         self.recheck_all_pins();
+        self.profile().resume_save();
         // A mirror pass the outage failed is not asked for again: the event
         // that named its change was read before the drop. Without this the
         // folder waited for the engine's two-minute poll (`docs/BUGS.md` B321).

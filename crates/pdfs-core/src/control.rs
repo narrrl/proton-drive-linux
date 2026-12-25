@@ -2387,6 +2387,10 @@ pub struct Diagnostics {
     /// The folder-sync engine. `None` from a daemon that predates the field.
     #[serde(default)]
     pub sync: Option<SyncEngineState>,
+    /// The backup of this computer's folders and settings on Drive. `None`
+    /// from a daemon that predates the field.
+    #[serde(default)]
+    pub profile_backup: Option<ProfileBackupState>,
     /// Every kind of call made to Drive since start: how many, how many
     /// failed, and how long they took. Empty from a daemon that predates the
     /// field.
@@ -2563,6 +2567,19 @@ pub struct ServiceState {
     pub running: bool,
     /// How long ago the thread was started.
     pub age_secs: u64,
+}
+
+/// How the backup of this computer's folders, pins and settings on Drive is
+/// doing, in [`Diagnostics::profile_backup`]. Another computer restores from it.
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+pub struct ProfileBackupState {
+    /// When the last save got through (epoch seconds), if one did since the
+    /// daemon keeps the time.
+    pub saved_at: Option<i64>,
+    /// Since when a change waits to be saved (epoch seconds).
+    pub due_since: Option<i64>,
+    /// Why the last save failed. `None` once one worked.
+    pub error: Option<String>,
 }
 
 /// One kind of call to Drive, in [`Diagnostics::drive_calls`].

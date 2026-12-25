@@ -71,7 +71,6 @@ original wording.
 | [B307](#b307--a-write-in-the-echoes-simulation-can-wait-20-s-for-a-drive-call-that-never-answers) | A write in the echoes simulation can wait 20 s for a Drive call that never answers | Cause not found; seen once in CI |
 | [B91](#b91--the-daemon-hung-overnight-and-nothing-could-say-what-it-was-waiting-on) | The daemon hung overnight, and nothing could say what it was waiting on | The cause is not diagnosed; the daemon now reports where it is stuck and is restarted |
 | [B65](#b65--release-artifacts-lack-supply-chain-verification-med-11) | Release artifacts lack supply-chain verification (MED-11) | No SBOM, provenance or checksums |
-| [B10](#b10--glib-critical-when-the-launcher-closes-over-an-in-flight-open) | GLib critical when the launcher closes over an in-flight open |  |
 
 ### Partly fixed
 
@@ -82,9 +81,9 @@ original wording.
 | [B259](#b259--the-sync-engine-can-die-or-hang-and-nothing-shows-it-until-a-restart) | The sync engine can die or hang, and nothing shows it until a restart | No pass deadline; the trigger in #53 is not known |
 | [B72](#b72--pdfs-trash-never-returns) | `pdfs trash` never returns | The slowness of the first refresh is unmeasured |
 | [B71](#b71--conflict-sweep-is-not-production-ready-auto-trash-loop-crit-13) | Conflict sweep is not production-ready (auto-trash loop, CRIT-13) | Items 5 to 10 of the entry |
+| [B68](#b68--profile-backup-cannot-be-written-to-the-device-root) | Profile backup cannot be written to the device root | The restore on a replacement machine was not re-run |
 | [B68](#b68--profile-backup-cannot-be-written-to-the-device-root) | Profile backup cannot be written to the device root | Backup health is not shown in the app; the restore was not re-run |
 | [B64](#b64--stable-publishing-lacks-data-safety-and-recovery-gates-crit-12) | Stable publishing lacks data-safety and recovery gates (CRIT-12) | Recovery approval before a release |
-| [B57](#b57--event-cursor-can-advance-past-unapplied-state-high-14) | Event cursor can advance past unapplied state (HIGH-14) | Database and apply fault tests |
 | [B56](#b56--database-schema-version-parsing-fails-open-high-13) | Database schema version parsing fails open (HIGH-13) | Checking the tables against the version |
 | [B12](#b12--cold-enumeration-is-slow-per-entry-and-goes-superlinear-past-500) | Cold enumeration is slow per entry, and goes superlinear past ~500 | The attribute-invalidation follow-up is unverified |
 | [B8](#b8--no-way-to-complete-a-captcha-so-a-gated-sign-in-is-unrecoverable) | No way to complete a CAPTCHA, so a gated sign-in is unrecoverable | Not tested against a real verification request |
@@ -96,6 +95,8 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B380](#b380--a-file-renamed-as-its-upload-finishes-stays-under-its-old-name-too) | A file renamed as its upload finishes stays under its old name too |
+| [B381](#b381--a-settings-change-can-give-up-while-another-process-saves-several) | A settings change can give up while another process saves several |
 | [B378](#b378--a-volume-that-was-closed-to-us-is-polled-forever) | A volume that was closed to us is polled forever |
 | [B377](#b377--an-invitee-who-joins-proton-stays-invited-as-external) | An invitee who joins Proton stays invited as external |
 | [B374](#b374--an-album-still-shows-a-photo-just-taken-out-of-it) | An album still shows a photo just taken out of it |
@@ -181,6 +182,7 @@ a live account since.
 | [B297](#b297--the-simulations-fail-and-hang-when-run-in-parallel-and-nothing-stops-that) | The simulations fail and hang when run in parallel, and nothing stops that |
 | [B296](#b296--a-busy-database-stalls-reads-and-piles-up-diagnostics-threads) | A busy database stalls reads, and piles up diagnostics threads |
 | [B294](#b294--a-mirror-folder-too-large-to-finish-in-one-run-never-syncs-and-holds-back-the-others) | A mirror folder too large to finish in one run never syncs, and holds back the others |
+| [B71](#b71--conflict-sweep-is-not-production-ready-auto-trash-loop-crit-13) | Conflict sweep is not production-ready (auto-trash loop, CRIT-13) |
 | [B67](#b67--fresh-state-restore-can-silently-select-a-new-device-high-22) | Fresh-state restore can silently select a new device (HIGH-22) |
 | [B66](#b66--local-only-pending-data-is-not-protected-at-shutdown-high-21) | Local-only pending data is not protected at shutdown (HIGH-21) |
 | [B291](#b291--on-fedora-45s-oo7-every-saved-sign-in-is-lost-at-the-next-reboot) | On Fedora 45's oo7, every saved sign-in is lost at the next reboot |
@@ -352,6 +354,7 @@ a live account since.
 | [B60](#b60--config-writes-are-non-atomic-and-parse-errors-are-overwritten-high-17) | Config writes are non-atomic and parse errors are overwritten (HIGH-17) |
 | [B59](#b59--private-state-permission-enforcement-fails-open-high-16) | Private state permission enforcement fails open (HIGH-16) |
 | [B58](#b58--control-socket-has-unbounded-frames-and-connections-high-15) | Control socket has unbounded frames and connections (HIGH-15) |
+| [B57](#b57--event-cursor-can-advance-past-unapplied-state-high-14) | Event cursor can advance past unapplied state (HIGH-14) |
 | [B48](#b48--successful-unlink-can-reappear-from-a-stale-remote-listing) | Successful unlink can reappear from a stale remote listing |
 | [B42](#b42--local-delete-failure-is-recorded-as-sync-success-high-12) | Local delete failure is recorded as sync success (HIGH-12) |
 | [B38](#b38--sync-task-panic-could-authorize-destructive-mode-switch-high-08) | Sync task panic could authorize destructive mode switch (HIGH-08) |
@@ -364,6 +367,7 @@ a live account since.
 | [B19](#b19--remote-folder-trashing-on-mode-switch-failure-crit-02) | Remote folder trashing on mode switch failure (CRIT-02) |
 | [B14](#b14--provisional-ciphertext-sizes-make-rsync-read-short-and-abort-the-file) | Provisional (ciphertext) sizes make rsync read short and abort the file |
 | [B13](#b13--rename-over-an-existing-destination-fails-instead-of-replacing-it) | `rename` over an existing destination fails instead of replacing it |
+| [B10](#b10--glib-critical-when-the-launcher-closes-over-an-in-flight-open) | GLib critical when the launcher closes over an in-flight open |
 
 ### Won't fix, not a bug, closed
 
@@ -481,6 +485,51 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B380 — A file renamed as its upload finishes stays under its old name too
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-24, simulation `one_client_on_a_slow_link` (profile `one-client-wifi`, seed 3), once in
+several hundred runs.
+**Where:** `Drain::retire_create` in `crates/pdfs-vfs/src/drain/create.rs`; `State` in
+`crates/pdfs-vfs/src/tree.rs`.
+
+**Repro:** `sim::daemon::tests::a_file_renamed_and_listed_as_its_create_lands_is_there_once`.
+
+**Cause.** Drive lists a new file before it has answered the create. With the file renamed here meanwhile,
+a listing of its folder has it twice: from Drive by the old name, and from the queue by the new one. The two
+had an inode each. When the answer came, the uid Drive gave was pointed at the inode of the second, and
+nothing led to the first any more. It stayed in the folder under the old name, and since a delete goes by
+the uid, no delete could take it out. A file made under that name later was mistaken for it: deletes and
+renames went to the old file, which was in the trash by then, and the rename was refused for good.
+
+**Fix.** The landing takes the entry the listing made out of the tree, and moves what it held to the one
+that stays (`State::land`).
+
+**What is left.** Between the listing and the answer the file still shows under both names. The names it
+was sent with are known (`pending_op.sent_to`), but another device's file may have the same name, and
+nothing tells the two apart until Drive answers.
+
+**Verified:** without the fix the simulation test fails in 3 of 3 runs, with it 3 of 3 pass. That the seed 3
+run hit this is read from its log: the same node was trashed four times and was found by its name after each.
+### B381 — A settings change can give up while another process saves several
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-25, `concurrent_changes_to_different_settings_are_all_kept` failed in a full test run on a
+busy disk: "config.json is being changed by another process; try again".
+**Where:** `lock_config` in `crates/pdfs-core/src/config.rs`.
+
+**Cause.** A change waits up to 5 s for the lock on the settings, and asked for it every 10 ms. While another
+process makes one change after the other, the lock is free only for a moment between two of them, and most of
+the questions came while it was taken.
+
+**Fix.** The wait is left to the kernel, which wakes a waiter each time the lock is let go. It is done on a
+thread, so that it can still end after 5 s.
+
+**Verified:** two threads making 100 saves each on a busy disk, five runs each way. The longest wait was
+7.1 s with the questions, over the limit, and 3.0 s with the kernel's wait.
+
+---
 
 ### B363 — A rename made while its folder is listed comes undone
 
@@ -2564,6 +2613,9 @@ call either waited on something held elsewhere, or the fake left it without an a
 
 **Fix.** Not done. Needs a reproduction under load with the state directory and `daemon.log`
 of a failing run, which the simulation keeps.
+
+**Tried again (2026-12-25).** Seed 4 passed 364 of 364 times on `419f7f52` plus the B57 fix, eight runs at a
+time for eight minutes. Not reproduced, so the cause is still not known.
 
 ---
 
@@ -9957,9 +10009,8 @@ to trash anything.
 
 ### B71 — Conflict sweep is not production-ready (auto-trash loop, CRIT-13)
 
-**Status:** Blockers 1–4 fixed in-tree 2026-07-26; items 5–10 and the remaining
-cleanup still open. The sweep is safe to leave running (it is report-only by
-default and cannot trash anything until explicitly switched to `enforce`).
+**Status:** Fixed (unverified). Items 1 to 4 were fixed on 2026-07-26, the rest on 2026-12-25. The sweep
+stays report-only by default; `enforce` has not been run on a live account.
 **Where:** `crates/pdfs-fuse/src/sweep.rs`, spawn site `crates/pdfs-fuse/src/mount.rs`,
 config surface `crates/pdfs-core/src/config.rs`.
 
@@ -10070,6 +10121,25 @@ grouped because they gate the same feature.
 - **Docs.** `docs/ARCHITECTURE.md` thread map does not list `pdfs-conflict-sweep`;
   `docs/RECOVERY.md` needs a "the sweep trashed a file, recover it from Proton
   trash" path.
+
+**Fix for the rest (2026-12-25):**
+
+- **5** was fixed earlier: the pass asks for names with the marker (`Db::live_files_named_with`).
+- **6:** still one call per copy, on purpose. What is read again just before the call is only worth
+  something right before it, and a batch puts the other copies in between. The sweep runs on its own
+  thread, and nothing waits for it.
+- **7:** the link is asked for before each copy, and an error that means Drive cannot be reached marks the
+  mount offline, which ends the trashing for that pass.
+- **8:** with several files of the original's name, the copy is a duplicate only if all of them have its
+  content.
+- **9:** a file under a folder in the trash is not a live file for the query.
+- **10:** the digest was wrong in one way: a write that is still queued changed the node's size and kept
+  its digest. An original edited to other content of the same size counted as identical to the copy of its
+  old content, and `enforce` would have trashed the copy. The digest now goes with the old size
+  (`nodes::set_unsealed_size`). The original is also read again just before the copy is trashed, and an
+  original that is open, has a queued write or is gone keeps the copy.
+- `conflict_notified` keeps only copies that are still there.
+- **Tests** for each interlock, against the fake Drive and a temporary database (`sweep::tests`).
 
 **Mitigating context from the 2026-07-26 pre-run snapshot:** the account had only
 2 conflict copies left, both divergent in size *and* `content_sha1`, so the
@@ -10204,9 +10274,9 @@ default (B71) precisely so that stays true until there is field evidence.
 
 ### B68 — Profile backup cannot be written to the device root
 
-**Status:** Partly fixed — the destination is fixed and verified live
-(2026-07-31, see **B78**); backup health is still invisible in the UI and the
-replacement-machine restore has not been re-run
+**Status:** Partly fixed. The destination is fixed and verified live (2026-07-31, see **B78**). A failed
+backup is tried again and shown (2026-12-25, unverified). The restore on a replacement machine has not been
+re-run.
 **Found:** complete managed-live mode matrix against the 1.0.0 release binary
 **Where:** `crates/pdfs-fuse/src/profile.rs`, profile backup destination
 
@@ -10223,6 +10293,21 @@ the explicit remote-folder mapping. Repeated retries also add noisy warnings.
 rather than directly at the device root, reuse that folder by stable identity,
 and make backup health visible. Verify upload, replacement, restart restore, and
 byte-identical fresh-state recovery on a dedicated account.
+
+**Fix for the health of the backup (2026-12-25).** A save that failed was dropped with a line in the journal.
+A folder added offline was in no backup until something else changed. The change is now noted in the database
+(`profile_due_since`) until a save took it, and a save that failed is tried again after 5 s, 30 s and 5 min, and
+when the link is back or the daemon starts. `pdfs diagnose` shows when the last save got through, or since
+when one is waiting and why. A change made just as a save ended could also be left out, and is not any more.
+
+The first save of a new computer could fail on its own: it listed the folder it had just made, which Drive
+may not list yet. It knows that folder to be empty and does not ask any more.
+
+Without a computer on Drive there is nothing to save, and `pdfs diagnose` gives no time then. A save that
+fails notes the change again if the save before it took that note.
+
+**Test:** `sim::daemon::tests::a_settings_backup_that_failed_offline_is_made_once_online`,
+`profile::tests::the_outcome_of_a_save_is_noted` and `a_failed_settings_backup_is_a_warning`.
 
 ---
 
@@ -10441,7 +10526,7 @@ socket authority and permissions, not resource bounds.
 
 ### B57 — Event cursor can advance past unapplied state (HIGH-14)
 
-**Status:** Partly fixed — cursor now advances per successfully invalidated event; DB/apply fault tests remain
+**Status:** Fixed (unverified)
 **Found:** 2026-07-22, 1.0 event-recovery audit
 **Where:** `crates/pdfs-fuse/src/background.rs`, `run_event_sync`
 
@@ -10454,6 +10539,20 @@ and committing its cursor have no atomic relationship.
 cursor atomically, or advance only through the last durable event. Retry failed
 prerequisites. Crash/fault-test every event and cursor boundary, first seed,
 duplicate replay, malformed events, and database-full conditions.
+
+**Fix for a write that fails (2026-12-25).** An event drops its folder's listing in the tree at once and in
+the database right after. If the second failed, on a full disk say, it was only logged, and the cursor was
+stored all the same. After a restart the folder still counted as listed, and no event named it again: a file
+made on another device stayed out of sight. The database now remembers that a change to the tree was lost.
+Before the cursor is stored, no folder is left marked as listed, so the next start reads them all again. If
+that cannot be written either, the cursor stays and the events come again.
+
+**The other cases.** Restart between two events, a lost first cursor, a repeated event and a failed apply have
+tests in `pdfs_vfs::changes` and `sim::daemon` (B361, B362). The photo feed stores its changes and its cursor
+in one transaction (`photo_feed_failure_keeps_the_cursor_and_a_stale_listing_cannot_restore_deleted_rows`).
+
+**Test:** `a_change_whose_listing_could_not_be_dropped_on_disk_is_seen_after_a_restart` in `sim::daemon`. It
+fails in 3 of 3 runs without the fix and passes in 3 of 3 with it.
 
 ---
 
@@ -10478,7 +10577,12 @@ too, without changing the database; only a database with no tables yet is new. T
 with `optional()`, so a database error is no longer taken for "no version" either. Test:
 `refuses_a_malformed_or_missing_schema_version_without_touching_it`, which failed on `main`: a
 database holding only `schema_version = 'abc'` opened and was migrated from the first version.
-Left: checking that the tables match the version, and upgrade fixtures from every released schema.
+
+**Released schemas (2026-12-25).** No migration a release has shipped was changed later, compared over every
+release tag up to 4.4. So a database of any release has the tables that the migrations up to its version
+make. `a_released_migration_is_never_changed` keeps it that way. Upgrades are tested from a database 2.8.2
+wrote and from V16, V17, V35 and V40 fixtures, not from every version.
+Left: checking, as a database opens, that its tables match its version.
 
 ---
 
@@ -12191,7 +12295,7 @@ empty output before.
 
 ### B10 — GLib critical when the launcher closes over an in-flight open
 
-**Status:** Open (side finding)
+**Status:** Fixed (unverified)
 **Found:** 2026-07-19, seen in `pdfs-prompt` output immediately after a
 successful Enter-to-open while verifying B9.
 
@@ -12216,6 +12320,10 @@ teardown is exactly the shape of bug that later turns into one of those.
 
 **Where to start:** run `pdfs-prompt` under `G_DEBUG=fatal-criticals` to turn
 the warning into an abort and get a real backtrace naming the store.
+
+**Fix.** The step it came from is gone. Since `39ab4aae` (2026-07-22) the launcher does not close its window
+after an open: `Ui::dismiss` hides it, and the process stays for the next summon. Read in the code; the
+critical itself was not reproduced, before or after.
 
 ---
 

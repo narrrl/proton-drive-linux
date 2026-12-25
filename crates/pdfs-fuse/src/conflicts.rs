@@ -82,11 +82,7 @@ impl Core {
                 modified: node.modification_time,
                 original_size: original.map(node_size),
                 original_modified: original.map(|o| o.modification_time),
-                identical: original.is_some_and(|o| {
-                    node_size(o) == node_size(node)
-                        && node_content_sha1(node)
-                            .is_some_and(|sha| node_content_sha1(o).as_deref() == Some(&sha))
-                }),
+                identical: original.is_some_and(|o| sweep::is_identical(node, o)),
                 path,
             });
         }

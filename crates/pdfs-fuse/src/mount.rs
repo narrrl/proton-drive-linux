@@ -837,6 +837,8 @@ pub(crate) fn mount_with(
             account::run_account_sync(core.clone()),
         );
     }
+    // A save of the profile that did not get through before the last stop.
+    core.profile().resume_save();
     // Not in a simulation: `client` there reaches no API, and the thread, still
     // waiting on it after the stop, held the database a test opens next.
     if online && matches!(host, Host::Daemon) {

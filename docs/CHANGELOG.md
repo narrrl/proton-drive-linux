@@ -18,8 +18,8 @@ device's edit or a dropped connection at the wrong moment: files and folders cou
 deleted file could stay on Drive or come back, and an edit from another device could be replaced. It
 moves to proton-sdk 0.19.
 
-Eleven of these fixes (B349, B350, B352 to B356, B360, B364, B366 and B367) are by André J
-([@ajnadox](https://github.com/ajnadox)). Thank you.
+Twenty-two of these fixes (B57, B68, B71, B259, B262, B269, B349, B350, B352 to B356, B360 to B364, B366,
+B367, B380 and B381) are by André J ([@ajnadox](https://github.com/ajnadox)). Thank you.
 
 Schema: 54.
 
@@ -66,8 +66,19 @@ Schema: 54.
   stopped it for all folders until the service was restarted (B259).
 - **You are told when a synced folder cannot be watched for changes.** Its changes are then found every two
   minutes instead of at once. It shows under Activity and in `pdfs diagnose` (B262).
+- **Changes from other devices are no longer missed when the disk is full for a moment.** The folder could
+  show its old contents, also after a restart, until something in it changed again (B57).
 - **Restoring folders tells you at once when one was left out, and why.** It said "Restoring folders…" even
   when none could be, and the reason was only under Activity (B269).
+- **The backup of your folders and settings is made later if it fails, offline for example.** It used to
+  wait until you changed something else. `pdfs diagnose` shows when it was last saved (B68).
+- **A new file renamed just as its upload finishes no longer stays under its old name as well.** The old
+  name could not be deleted, and a later file of that name could be mistaken for it (B380).
+- **A conflict copy is no longer called identical to a file you just edited.** An edit that kept the file's
+  size still counted as the old content until it was uploaded. With `conflict_sweep` set to `enforce`, the
+  only copy of the old content could be moved to the trash (B71).
+- **Saving a setting no longer fails when several are saved in a row** by the app and the service at the
+  same time on a busy disk (B381).
 - **Reading a large file in the mount from start to end now loads further ahead.** It was meant to load
   up to 8 blocks ahead, and stayed at 2 for every program that reads less than 4 MiB at a time, which is
   nearly all of them (B376).

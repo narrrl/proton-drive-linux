@@ -9293,7 +9293,8 @@ fn removing_a_local_tree_takes_only_that_tree() {
 }
 
 /// The conflict sweep's two queries: names holding the marker, then the
-/// original beside each. Trashed files and folders are neither.
+/// original beside each. Trashed files, files under a trashed folder and
+/// folders are neither.
 #[test]
 fn conflict_copies_and_their_originals_are_found_by_name() {
     let db = Db::open_in_memory().unwrap();
@@ -9308,6 +9309,13 @@ fn conflict_copies_and_their_originals_are_found_by_name() {
         file("elsewhere", "other", "a.txt", 1),
         trashed,
         folder("dir", Some("root"), "d (sync-conflict pc 20261214)"),
+        {
+            let mut bin = folder("bin", Some("root"), "Thrown away");
+            bin.trashed = true;
+            bin
+        },
+        folder("inner", Some("bin"), "Inner"),
+        file("under", "inner", "c (sync-conflict pc 20261214).txt", 1),
     ])
     .unwrap();
 
@@ -9594,4 +9602,109 @@ fn gallery_locations_are_read_from_its_catalog() {
     );
     assert!(gallery_locations(&dir.join("missing.db")).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Every migration a release has shipped, with the start of its SHA-256.
+///
+/// A database in use ran these texts. One changed afterwards gives a new
+/// database other tables than an upgraded one, under the same version number
+/// (`docs/BUGS.md` B56). Add a migration here once a release has it, and write
+/// a new one instead of changing one that is listed.
+const RELEASED_MIGRATIONS: &[(&str, &str)] = &[
+    ("MIGRATION_V1", "7f8b72f24f695d23"),
+    ("MIGRATION_V2", "0a6f40d47e083131"),
+    ("MIGRATION_V3", "3ae4c688b2ec6787"),
+    ("MIGRATION_V4", "ec4775a8aa6800f7"),
+    ("MIGRATION_V5", "830d120a13a5f932"),
+    ("MIGRATION_V6", "c5cc90c9a0a3443e"),
+    ("MIGRATION_V7", "e23daabc24252091"),
+    ("MIGRATION_V8", "37d1c607147fd4ae"),
+    ("MIGRATION_V9", "37f63f6cce2ae178"),
+    ("MIGRATION_V10", "cb33300a947b55fb"),
+    ("MIGRATION_V11", "be8af3cee1fa97c5"),
+    ("MIGRATION_V12", "0eaf888e25f09753"),
+    ("MIGRATION_V13", "b03591a5bdc1c54d"),
+    ("MIGRATION_V14", "3578722d5f1c4d02"),
+    ("MIGRATION_V15", "6a4839a379512c7a"),
+    ("MIGRATION_V16", "3f440bd9168df3dd"),
+    ("MIGRATION_V17", "9eb563d9aacbe945"),
+    ("MIGRATION_V18", "fc24dacf2a946024"),
+    ("MIGRATION_V19", "67fc7bc20c65c918"),
+    ("MIGRATION_V20", "9f774d6cf93bc8be"),
+    ("MIGRATION_V21", "cfeaec40cd794cf1"),
+    ("MIGRATION_V22", "38b71b11e30fad17"),
+    ("MIGRATION_V24", "8d01153bf467e085"),
+    ("MIGRATION_V25", "5a0a54543ae2d91d"),
+    ("MIGRATION_V26", "28886561368855cb"),
+    ("MIGRATION_V27", "c9271ee571776445"),
+    ("MIGRATION_V28", "cfa0cc7e27d366b0"),
+    ("MIGRATION_V29", "133452df406495f3"),
+    ("MIGRATION_V30", "f0ef36bb994dfc80"),
+    ("MIGRATION_V31", "2ee8abeda7c0220f"),
+    ("MIGRATION_V32", "c17a0236de070977"),
+    ("MIGRATION_V33", "c1504b4ea7170b73"),
+    ("MIGRATION_V34", "b2dcb2b1934c185d"),
+    ("MIGRATION_V35", "2036aa254c7770d7"),
+    ("MIGRATION_V36", "f368734303e9f68a"),
+    ("MIGRATION_V37", "539297cce7857b34"),
+    ("MIGRATION_V38", "f1dcf054513fa585"),
+    ("MIGRATION_V39", "4f13b9ea724bbd44"),
+    ("MIGRATION_V40", "d7e12938b33e51ad"),
+    ("MIGRATION_V41", "cf66b47961bedbc0"),
+    ("MIGRATION_V42", "34cc36f4387b536f"),
+    ("MIGRATION_V43", "9d8cb8458e0d0e7c"),
+    ("MIGRATION_V44", "67479bd4aafc8776"),
+    ("MIGRATION_V45_FOLDERS", "70044c216e8c2914"),
+    ("MIGRATION_V45_MOUNTS", "0286b6ef61bdc8b2"),
+    ("MIGRATION_V46", "c87c5e283e164619"),
+    ("MIGRATION_V46_ALBUM_PHOTOS", "c18107f401a592c2"),
+    ("MIGRATION_V47", "5f14d6134c38d0b5"),
+    ("MIGRATION_V48", "77f20d8f41439adb"),
+    ("MIGRATION_V49", "afdba2ac5107bdaf"),
+    ("MIGRATION_V49_COLUMNS", "ddba93d580078b2b"),
+    ("MIGRATION_V50", "8c85fc8b1b296324"),
+    ("MIGRATION_V51", "d126d6aa227e4f3f"),
+    ("MIGRATION_V52", "16a5e3efd6b9cb29"),
+    ("MIGRATION_V53", "5076ca6b8d62c4e0"),
+];
+
+#[test]
+fn a_released_migration_is_never_changed() {
+    use sha2::{Digest, Sha256};
+    let mut texts = std::collections::BTreeMap::new();
+    for part in include_str!("migrations.rs")
+        .split("\nconst MIGRATION_")
+        .skip(1)
+    {
+        // V22 is a list of texts, compared whole.
+        let (name, rest) = part.split_once(": ").unwrap();
+        let sql = match rest.strip_prefix("&str = \"") {
+            Some(text) => text.split_once("\";").unwrap().0,
+            None => {
+                rest.split_once("= [")
+                    .unwrap()
+                    .1
+                    .split_once("\n];")
+                    .unwrap()
+                    .0
+            }
+        };
+        texts.insert(format!("MIGRATION_{name}"), sql);
+    }
+    for (name, hash) in RELEASED_MIGRATIONS {
+        let sql = texts
+            .remove(*name)
+            .unwrap_or_else(|| panic!("{name} is gone, and databases in use still need it"));
+        let now: String = Sha256::digest(sql.as_bytes())
+            .iter()
+            .take(8)
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(now, *hash, "{name} was released: add a new migration");
+    }
+    // Only the newest version can be one no release has yet.
+    let newest = format!("MIGRATION_V{SCHEMA_VERSION}");
+    for name in texts.keys() {
+        assert!(name.starts_with(&newest), "list {name} as released");
+    }
 }

@@ -746,6 +746,57 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The backup of folders and pins was tried once per change. One that failed
+    /// offline waited for the next change, and nothing showed it (B68).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_settings_backup_that_failed_offline_is_made_once_online() {
+        let backup = |daemon: &Daemon| match daemon.request(&Request::Diagnostics) {
+            Ok(Response::Diagnostics { diagnostics }) => {
+                diagnostics.profile_backup.unwrap_or_default()
+            }
+            other => panic!("unexpected answer {other:?}"),
+        };
+        let drive = FakeDrive::new();
+        let dir = scratch("settings-backup");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let file = daemon.mountpoint.join("keep.txt");
+        std::fs::write(&file, b"kept").unwrap();
+        sync_folder(&daemon, &dir.join("docs"), "mirror");
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                let state = backup(&daemon);
+                state.saved_at.is_some() && state.due_since.is_none()
+            }),
+            "{:?}",
+            backup(&daemon)
+        );
+
+        daemon.client.set_online(false);
+        let path = file.to_string_lossy().into_owned();
+        daemon.request(&Request::Pin { path }).unwrap();
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                let state = backup(&daemon);
+                state.error.is_some() && state.due_since.is_some()
+            }),
+            "{:?}",
+            backup(&daemon)
+        );
+
+        daemon.client.set_online(true);
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                let state = backup(&daemon);
+                state.error.is_none() && state.due_since.is_none()
+            }),
+            "{:?}",
+            backup(&daemon)
+        );
+        daemon.stop().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// A folder with files in it is not mounted over, and its files stay where
     /// they are; once it is empty, the mount comes up (B277, #67).
     #[test]
@@ -1414,6 +1465,52 @@ mod tests {
             drive.tree()
         );
         assert!(!path.exists());
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_renamed_and_listed_as_its_create_lands_is_there_once() {
+        // Drive had made the file and its answer was on its way when the file
+        // was renamed here and its folder listed again. The listing had the
+        // file twice, by the old name from Drive and by the new one from the
+        // queue. The landing joined the two and left the first in the folder,
+        // where no delete reached it (B380).
+        let drive = FakeDrive::new();
+        let dir = scratch("listed-as-create-lands");
+        drive.device().mkdir("docs");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        std::thread::sleep(Duration::from_secs(2));
+        let docs = daemon.mountpoint.join("docs");
+        let names = || {
+            let mut names: Vec<String> = std::fs::read_dir(&docs)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        assert!(names().is_empty());
+
+        let create = daemon.client.hold_reply_to_next_create();
+        daemon.write_new(&docs.join("old.txt"), b"abc").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || create.reached()));
+        std::fs::rename(docs.join("old.txt"), docs.join("new.txt")).unwrap();
+        drive.device().write("docs/other.txt", b"elsewhere");
+        assert!(wait_until(Duration::from_secs(30), || {
+            names().contains(&"other.txt".to_owned())
+        }));
+        drop(create);
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+        assert_eq!(names(), ["new.txt", "other.txt"]);
+
+        std::fs::remove_file(docs.join("new.txt")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+        assert_eq!(names(), ["other.txt"]);
+        assert!(drive.lookup("docs/new.txt").is_none());
+        assert!(drive.lookup("docs/old.txt").is_none());
 
         assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
         let _ = std::fs::remove_dir_all(&dir);
@@ -6025,6 +6122,74 @@ mod tests {
                 names(&daemon, folder)
             );
         }
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_change_whose_listing_could_not_be_dropped_on_disk_is_seen_after_a_restart() {
+        // A failed write was only logged, and the cursor stored all the same:
+        // the folder was still listed in the database, and no event named it
+        // again (B57).
+        let drive = FakeDrive::new();
+        let dir = scratch("event-write-fails");
+        drive.device().mkdir("docs");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let names = |daemon: &Daemon| -> Vec<String> {
+            std::fs::read_dir(daemon.mountpoint.join("docs"))
+                .map(|items| {
+                    items
+                        .map(|item| item.unwrap().file_name().into_string().unwrap())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        assert!(names(&daemon).is_empty());
+        drive.device().write("docs/before.txt", b"before");
+        assert!(wait_until(Duration::from_secs(30), || {
+            names(&daemon) == ["before.txt"]
+        }));
+        std::thread::sleep(Duration::from_secs(2));
+
+        let db = rusqlite::Connection::open(dir.join("pdfs.db")).unwrap();
+        db.busy_timeout(Duration::from_secs(10)).unwrap();
+        let cursor = || -> String {
+            db.query_row(
+                "SELECT value FROM sync_state WHERE key = 'event_cursor'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        let before = cursor();
+        db.execute_batch(
+            "CREATE TRIGGER listings_fail BEFORE UPDATE OF listed ON nodes WHEN NEW.listed = 0
+             BEGIN SELECT RAISE(ABORT, 'simulated full disk'); END;",
+        )
+        .unwrap();
+        // Nothing here lists the folder again, so only the event tells of it.
+        // The feed is read as soon as the link is back.
+        daemon.client.set_online(false);
+        std::thread::sleep(Duration::from_secs(1));
+        drive.device().write("docs/new.txt", b"new");
+        daemon.client.set_online(true);
+        std::thread::sleep(Duration::from_secs(15));
+        assert_eq!(cursor(), before, "the change is offered again");
+
+        // The disk has room again, and the next change moves the cursor.
+        db.execute_batch("DROP TRIGGER listings_fail").unwrap();
+        drive.device().write("other.txt", b"other");
+        assert!(wait_until(Duration::from_secs(30), || cursor() != before));
+        drop(db);
+        let daemon = daemon.restart().unwrap();
+        assert!(
+            wait_until(Duration::from_secs(20), || names(&daemon)
+                .iter()
+                .any(|name| name == "new.txt")),
+            "{:?}",
+            names(&daemon)
+        );
         assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
         let _ = std::fs::remove_dir_all(&dir);
     }

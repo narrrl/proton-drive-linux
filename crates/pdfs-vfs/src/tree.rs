@@ -222,6 +222,7 @@ impl DbWrite {
                 Self::SetShareAccess(..) => "set_share_access",
             };
             warn!(%error, write = what, "db write-through failed");
+            db.note_lost_tree_write();
         }
     }
 }
@@ -1252,6 +1253,56 @@ impl State {
         Some((entry.parent, entry.node.name))
     }
 
+    /// Give the entry made here as `local` the uid Drive gave it, now that its
+    /// create has landed. The inode stays. Does nothing for a `local` the tree
+    /// does not have.
+    ///
+    /// Drive lists a new node before it answers the create, so a listing taken
+    /// in between may have put the node in the tree under `real` already, by the
+    /// name it was sent with. There is one node, so that second entry goes, and
+    /// what it held goes to the one that stays. Left in, it had no uid
+    /// that led to it, so nothing could take it out of its folder: a file
+    /// deleted later was still there under its old name (`docs/BUGS.md` B380).
+    /// Returns its parent and name, for the kernel to be told.
+    pub fn land(&mut self, local: &NodeUid, real: &NodeUid) -> Option<(u64, String)> {
+        let ino = self.by_uid.remove(local)?;
+        let listed = self.by_uid.get(real).copied().filter(|&at| at != ino);
+        let held = listed.and_then(|at| self.children.remove(&at));
+        let gone = listed.and_then(|_| self.forget_mem(real));
+        self.by_uid.insert(real.clone(), ino);
+        // The node too: the next write of it upserts the row by the node's
+        // uid, and would bring the placeholder row back.
+        if let Some(e) = self.entries.get_mut(&ino) {
+            e.uid = real.clone();
+            e.node.uid = real.clone();
+        }
+        // Its children still name the placeholder as their parent, and the
+        // next write of one would put it back on the row.
+        for kid in self
+            .children
+            .get(&ino)
+            .map(|kids| kids.to_vec())
+            .unwrap_or_default()
+        {
+            if let Some(e) = self.entries.get_mut(&kid)
+                && e.node.parent_uid.as_ref() == Some(local)
+            {
+                e.node.parent_uid = Some(real.clone());
+            }
+        }
+        for kid in held.iter().flat_map(|kids| kids.iter().copied()) {
+            if let Some(e) = self.entries.get_mut(&kid) {
+                e.parent = ino;
+            }
+            if let Some(kids) = self.children.get_mut(&ino)
+                && !kids.contains(&kid)
+            {
+                kids.push(kid);
+            }
+        }
+        gone
+    }
+
     /// Move a node to a new parent and/or name within the tree, writing it
     /// through like any other mutation.
     ///
@@ -1413,12 +1464,11 @@ impl State {
     }
 
     /// Update a file entry's recorded plaintext size so `getattr` reflects an
-    /// in-progress write before the new revision is sealed.
+    /// in-progress write before the new revision is sealed. The digest goes:
+    /// it is that of the content before the write.
     pub fn set_size(&mut self, ino: u64, size: u64) {
-        if let Some(e) = self.entries.get_mut(&ino)
-            && let NodeKind::File { claimed_size, .. } = &mut e.node.kind
-        {
-            *claimed_size = Some(size as i64);
+        if let Some(e) = self.entries.get_mut(&ino) {
+            crate::nodes::set_unsealed_size(&mut e.node, size);
         }
     }
 
@@ -1588,6 +1638,39 @@ mod tests {
         st.flushed_db().set_listed(&uid("src"), true).unwrap();
         st.flushed_db().set_listed(&uid("dst"), true).unwrap();
         (st, dir, src, dst)
+    }
+
+    /// A folder listed from Drive before its mkdir was answered is in the tree
+    /// twice. Landing leaves one, with what either held (`docs/BUGS.md` B380).
+    #[test]
+    fn a_landed_node_listed_before_its_answer_is_there_once() {
+        let dir = TempDir::new();
+        let db = Arc::new(Db::open(&dir.0.join("t.db")).unwrap());
+        let mut st = State::new(db, HashMap::new());
+        let top = st.intern_from_db(crate::ids::ROOT_INO, node("top", "root", "top", true));
+        let mut made = node("made", "top", "new", true);
+        made.uid = uid("stand-in");
+        let here = st.intern_from_db(top, made);
+        let there = st.intern_from_db(top, node("made", "top", "old", true));
+        let ours = st.intern_from_db(here, node("ours", "stand-in", "ours.txt", false));
+        let theirs = st.intern_from_db(there, node("theirs", "made", "theirs.txt", false));
+        st.children.insert(top, vec![here, there].into());
+        st.children.insert(here, vec![ours].into());
+        st.children.insert(there, vec![theirs].into());
+
+        assert_eq!(
+            st.land(&uid("stand-in"), &uid("made")),
+            Some((top, "old".to_owned()))
+        );
+        assert_eq!(st.children[&top], vec![here]);
+        assert_eq!(st.children[&here], vec![ours, theirs]);
+        assert_eq!(st.entries[&theirs].parent, here);
+        assert_eq!(st.entries[&ours].node.parent_uid, Some(uid("made")));
+        assert!(!st.entries.contains_key(&there));
+
+        assert!(st.unlink_mem(&uid("made")).is_some());
+        assert!(st.children[&top].is_empty());
+        assert_eq!(st.land(&uid("stand-in"), &uid("made")), None);
     }
 
     /// A create's row takes its real uid before the tree does. A rename sent in

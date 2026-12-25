@@ -10,8 +10,9 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
-use pdfs_core::control::{Response, RestorableFolder};
+use pdfs_core::control::{ProfileBackupState, Response, RestorableFolder};
 use pdfs_core::mounts::MountMode;
 use pdfs_core::profile::{
     PROFILE_DIR_NAME, PROFILE_FILE_NAME, PROFILE_VERSION, Profile, ProfileFolder, ProfilePin,
@@ -26,8 +27,23 @@ use super::drive::DriveApi;
 use super::sync;
 use super::{Core, now_secs, parse_uid, this_hostname};
 use pdfs_core::lifecycle::ServiceBoard;
+use pdfs_core::shutdown::Shutdown;
 use pdfs_store::db::Db;
 use std::sync::Arc;
+
+/// `sync_state` keys of the backup: since when a change waits to be saved, when
+/// the last save got through, and why the last one did not.
+const DUE_KEY: &str = "profile_due_since";
+const SAVED_KEY: &str = "profile_saved_at";
+const ERROR_KEY: &str = "profile_save_error";
+
+/// How long after each failure in a row a save is tried again. Past the last
+/// one it waits for the link, the next change or the next start.
+const RETRY_AFTER: [Duration; 3] = [
+    Duration::from_secs(5),
+    Duration::from_secs(30),
+    Duration::from_secs(300),
+];
 
 /// Coalescing flags for background profile saves.
 ///
@@ -58,6 +74,7 @@ pub(crate) struct ProfileBackup {
     rt: tokio::runtime::Handle,
     db: Arc<Db>,
     services: ServiceBoard,
+    shutdown: Arc<Shutdown>,
     devices: Devices,
 }
 
@@ -69,6 +86,7 @@ impl Core {
             rt: self.rt.clone(),
             db: self.db.clone(),
             services: self.services.clone(),
+            shutdown: self.shutdown.clone(),
             devices: self.devices(),
         }
     }
@@ -187,14 +205,76 @@ impl Core {
     }
 }
 
+/// Note how a save went. `due` is when the change it took was made, and
+/// `changed` whether another came while it ran. That one is still to be saved.
+fn note_outcome(
+    db: &Db,
+    due: Option<i64>,
+    changed: bool,
+    outcome: &CoreResult<bool>,
+) -> pdfs_core::Result<()> {
+    match outcome {
+        Ok(saved) => {
+            match saved {
+                true => db.set_state_i64(SAVED_KEY, now_secs())?,
+                // No computer to save for: a time would claim a backup that
+                // is not there.
+                false => db.clear_state(SAVED_KEY)?,
+            }
+            db.clear_state(ERROR_KEY)?;
+            if !changed && db.state_i64(DUE_KEY)? == due {
+                db.clear_state(DUE_KEY)?;
+            }
+        }
+        Err(e) => {
+            db.set_state_str(ERROR_KEY, &e.message)?;
+            // A change made just as the save before this one ended lost its
+            // note to it. Without one, no later start makes this save.
+            if db.state_i64(DUE_KEY)?.is_none() {
+                db.set_state_i64(DUE_KEY, due.unwrap_or_else(now_secs))?;
+            }
+        }
+    }
+    Ok(())
+}
+
 impl ProfileBackup {
     /// Note that the arrangement this machine's profile describes has changed,
     /// and upload a fresh profile in the background.
     ///
     /// Fire-and-forget by design: callers are mutation paths (add/remove a sync
     /// folder, switch a mode, pin a node, save settings) whose success does not
-    /// depend on the backup succeeding.
+    /// depend on the backup succeeding. The change is noted in the database
+    /// until a save took it, so one that fails, offline say, is made when the
+    /// link is back or the daemon starts ([`Self::resume_save`]). It used to
+    /// wait for the next change (`docs/BUGS.md` B68).
     pub(crate) fn touch_profile(&self) {
+        if let Err(error) = self.db.set_state_i64(DUE_KEY, now_secs()) {
+            warn!(%error, "noting that the profile changed failed");
+        }
+        self.start_save();
+    }
+
+    /// Save the profile if an earlier save of it did not get through.
+    pub(crate) fn resume_save(&self) {
+        match self.db.state_i64(DUE_KEY) {
+            Ok(Some(_)) => self.start_save(),
+            Ok(None) => {}
+            Err(error) => warn!(%error, "reading whether the profile is saved failed"),
+        }
+    }
+
+    /// The state of the backup, for `pdfs diagnose`.
+    pub(crate) fn backup_state(&self) -> ProfileBackupState {
+        let read = |key| self.db.state_i64(key).ok().flatten();
+        ProfileBackupState {
+            saved_at: read(SAVED_KEY),
+            due_since: read(DUE_KEY),
+            error: self.db.state_str(ERROR_KEY).ok().flatten(),
+        }
+    }
+
+    fn start_save(&self) {
         let (saving, dirty) = save_state();
         dirty.store(true, Ordering::SeqCst);
         // Someone is already uploading; they will see DIRTY and take another lap.
@@ -204,16 +284,58 @@ impl ProfileBackup {
         let this = self.clone();
         if let Err(error) = self.services.spawn_job("pdfs-profile-backup", move || {
             let (saving, dirty) = save_state();
-            while dirty.swap(false, Ordering::SeqCst) {
-                if let Err(e) = this.save_profile() {
-                    warn!(error = %e.message, "profile backup failed");
-                    break;
+            loop {
+                let mut waits = RETRY_AFTER.iter();
+                while dirty.swap(false, Ordering::SeqCst) {
+                    if this.save_noted() {
+                        waits = RETRY_AFTER.iter();
+                        continue;
+                    }
+                    match waits.next() {
+                        Some(&wait) if this.wait_to_retry(wait) => {
+                            dirty.store(true, Ordering::SeqCst);
+                        }
+                        _ => break,
+                    }
+                }
+                saving.store(false, Ordering::SeqCst);
+                // A change between the last look at `dirty` and the line above
+                // saw a save under way and left it to this one.
+                if !dirty.load(Ordering::SeqCst) || saving.swap(true, Ordering::SeqCst) {
+                    return;
                 }
             }
-            saving.store(false, Ordering::SeqCst);
         }) {
             tracing::warn!(%error, "could not start pdfs-profile-backup");
+            saving.store(false, Ordering::SeqCst);
         }
+    }
+
+    /// Wait out `wait` before a save that failed is tried again, or until the
+    /// profile changes or the link is back. Whether to go on: not at a stop.
+    fn wait_to_retry(&self, wait: Duration) -> bool {
+        let until = Instant::now() + wait;
+        while Instant::now() < until && !save_state().1.load(Ordering::SeqCst) {
+            if !self.shutdown.sleep(Duration::from_millis(500)) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// One save, with its outcome noted in the database. Whether it worked.
+    fn save_noted(&self) -> bool {
+        let due = self.db.state_i64(DUE_KEY).ok().flatten();
+        let outcome = self.save_profile();
+        if let Err(e) = &outcome {
+            warn!(error = %e.message, "profile backup failed; it is tried again");
+        }
+        let changed = save_state().1.load(Ordering::SeqCst);
+        if let Err(error) = note_outcome(&self.db, due, changed, &outcome) {
+            warn!(%error, "noting the profile backup's outcome failed");
+            return false;
+        }
+        outcome.is_ok()
     }
 
     /// Serialize this machine's arrangement and upload it to its own
@@ -228,13 +350,14 @@ impl ProfileBackup {
     /// Does nothing when no device is registered: a machine that has never
     /// synced a folder has nothing to describe, and registering a device just to
     /// hold an empty profile would put a stray computer in the user's Drive.
-    pub(crate) fn save_profile(&self) -> CoreResult<()> {
+    /// Returns whether there was one, and so whether anything was saved.
+    pub(crate) fn save_profile(&self) -> CoreResult<bool> {
         let Some(device) = self
             .db
             .device_get()
             .map_err(|e| CoreError::internal(format!("db: {e:?}")))?
         else {
-            return Ok(());
+            return Ok(false);
         };
         let root_uid = parse_uid(&device.root_uid).ok_or_else(|| {
             CoreError::internal(format!("bad device root uid: {}", device.root_uid))
@@ -250,13 +373,19 @@ impl ProfileBackup {
 
         // The device root itself rejects file creation (B78), so the profile
         // lives one level down, in a folder created on first save.
-        let dir_uid = self.ensure_profile_dir(&root_uid)?;
+        let (dir_uid, created) = self.ensure_profile_dir(&root_uid)?;
 
         // Replace the existing document rather than adding a second file of the
         // same name: the profile is a single mutable record, and a folder with
         // `profile.json` and `profile (1).json` in it teaches the restore
         // nothing about which to trust.
-        let existing = self.find_device_child_file(&dir_uid, &file_name)?;
+        // A folder made just now is empty, and Drive may not list it yet: the
+        // first save of a new computer failed on that.
+        let existing = if created {
+            None
+        } else {
+            self.find_device_child_file(&dir_uid, &file_name)?
+        };
         match existing {
             Some(uid) => self
                 .rt
@@ -285,7 +414,7 @@ impl ProfileBackup {
             }
         }
         info!(folders = profile.folders.len(), "profile backed up");
-        Ok(())
+        Ok(true)
     }
 
     /// Snapshot the local arrangement into a [`Profile`].
@@ -375,17 +504,17 @@ impl ProfileBackup {
     }
 
     /// The device's `.proton-drive-linux` folder, creating it if this is the
-    /// first save on this device.
+    /// first save on this device. Also whether it was made now.
     ///
     /// Reused by stable identity rather than recreated: a second folder of the
     /// same name would split the profile across two documents, and the restore
     /// would have no way to tell which is current.
-    pub(crate) fn ensure_profile_dir(&self, root_uid: &NodeUid) -> CoreResult<NodeUid> {
+    pub(crate) fn ensure_profile_dir(&self, root_uid: &NodeUid) -> CoreResult<(NodeUid, bool)> {
         if let Some(uid) = self
             .devices
             .find_device_child_folder(root_uid, PROFILE_DIR_NAME)?
         {
-            return Ok(uid);
+            return Ok((uid, false));
         }
         let uid = self
             .rt
@@ -395,7 +524,7 @@ impl ProfileBackup {
             )
             .map_err(|e| CoreError::from_api(&e, "create profile folder"))?;
         info!(name = PROFILE_DIR_NAME, "created device profile folder");
-        Ok(uid)
+        Ok((uid, true))
     }
 
     /// Download and parse the profiles of every computer that syncs this
@@ -618,6 +747,41 @@ fn default_local_path(name: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What `pdfs diagnose` says of the backup, and whether the next start
+    /// makes it, both come from these notes (B68).
+    #[test]
+    fn the_outcome_of_a_save_is_noted() {
+        let dir = crate::sim::daemon::scratch("profile-save-outcome");
+        let db = Db::open(&dir.join("cache.db")).unwrap();
+        let at = |key| db.state_i64(key).unwrap();
+        let failed: CoreResult<bool> = Err(CoreError::internal("no route to host"));
+
+        db.set_state_i64(DUE_KEY, 5).unwrap();
+        note_outcome(&db, Some(5), false, &Ok(true)).unwrap();
+        assert!(at(SAVED_KEY).is_some() && at(DUE_KEY).is_none());
+
+        // Another change came while the save ran.
+        db.set_state_i64(DUE_KEY, 5).unwrap();
+        note_outcome(&db, Some(5), true, &Ok(true)).unwrap();
+        assert_eq!(at(DUE_KEY), Some(5));
+        note_outcome(&db, Some(4), false, &Ok(true)).unwrap();
+        assert_eq!(at(DUE_KEY), Some(5));
+
+        // The save before took the note of the change this one failed to save.
+        db.clear_state(DUE_KEY).unwrap();
+        note_outcome(&db, None, false, &failed).unwrap();
+        assert!(at(DUE_KEY).is_some());
+        assert!(db.state_str(ERROR_KEY).unwrap().is_some());
+
+        // Without a computer on Drive there is no backup to give a time for.
+        let due = at(DUE_KEY);
+        note_outcome(&db, due, false, &Ok(false)).unwrap();
+        assert!(at(SAVED_KEY).is_none() && at(DUE_KEY).is_none());
+        assert!(db.state_str(ERROR_KEY).unwrap().is_none());
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn attached_my_files_folders_are_not_in_the_device_profile() {
