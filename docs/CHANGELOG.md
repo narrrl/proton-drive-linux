@@ -52,6 +52,11 @@ Schema: 54.
 
 ### Fixed
 
+- **Reading a large file in the mount from start to end now loads further ahead.** It was meant to load
+  up to 8 blocks ahead, and stayed at 2 for every program that reads less than 4 MiB at a time, which is
+  nearly all of them (B376).
+- **Reads from the mount cost less work.** The list of a file's blocks stays in memory. It was read from
+  disk again for every 128 KiB, and written again for every block downloaded.
 - **Places no longer starts over all the time.** Every change in Photos showed the progress of the whole
   library, photos Drive did not answer for were asked for every few seconds, and the page was built anew
   each time. New photos now appear in place, and the map stays where you left it (B370).
