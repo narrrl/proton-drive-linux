@@ -62,6 +62,10 @@ Schema: 54.
 
 ### Fixed
 
+- **Folder sync starts again on its own after an internal error.** An error outside a single folder's sync
+  stopped it for all folders until the service was restarted (B259).
+- **You are told when a synced folder cannot be watched for changes.** Its changes are then found every two
+  minutes instead of at once. It shows under Activity and in `pdfs diagnose` (B262).
 - **Restoring folders tells you at once when one was left out, and why.** It said "Restoring folders…" even
   when none could be, and the reason was only under Activity (B269).
 - **Reading a large file in the mount from start to end now loads further ahead.** It was meant to load

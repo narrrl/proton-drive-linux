@@ -275,7 +275,7 @@ pub(super) fn sync_engine_line(sync: &pdfs_core::control::SyncEngineState) -> St
         ),
     };
     if sync.panics > 0 {
-        line.push_str(&format!("; {} pass(es) panicked", sync.panics));
+        line.push_str(&format!("; {} panic(s)", sync.panics));
     }
     line
 }

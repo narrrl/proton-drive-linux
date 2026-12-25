@@ -533,6 +533,7 @@ mod diagnose_tests {
                 pass_age_secs: idle * 2,
                 pass_idle_secs: idle,
                 panics,
+                unwatched: Vec::new(),
                 traces: Vec::new(),
             };
         assert!(engine_health(None).is_empty());
@@ -553,6 +554,14 @@ mod diagnose_tests {
         let panicked = engine_health(Some(&engine(true, None, 0, 2)));
         assert_eq!(panicked.len(), 1);
         assert_eq!(panicked[0].1.trim(), "sync passes");
+
+        let unwatched = engine_health(Some(&SyncEngineState {
+            running: true,
+            unwatched: vec!["/home/u/docs".into()],
+            ..Default::default()
+        }));
+        assert_eq!(unwatched.len(), 1);
+        assert!(unwatched[0].2.starts_with("/home/u/docs cannot be watched"));
     }
 
     #[test]
