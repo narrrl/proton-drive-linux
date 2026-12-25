@@ -581,7 +581,12 @@ impl<H: DrainHost> Drain<'_, H> {
                 }
                 // Its children still name the placeholder as their parent, and
                 // the next write of one would put it back on the row.
-                for kid in st.children.get(&ino).cloned().unwrap_or_default() {
+                for kid in st
+                    .children
+                    .get(&ino)
+                    .map(|kids| kids.to_vec())
+                    .unwrap_or_default()
+                {
                     if let Some(e) = st.entries.get_mut(&kid)
                         && e.node.parent_uid.as_ref() == Some(local)
                     {

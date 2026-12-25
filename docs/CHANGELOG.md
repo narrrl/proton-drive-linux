@@ -57,6 +57,8 @@ Schema: 54.
   nearly all of them (B376).
 - **Reads from the mount cost less work.** The list of a file's blocks stays in memory. It was read from
   disk again for every 128 KiB, and written again for every block downloaded.
+- **Folders with thousands of files stay quick.** Every file name looked up compared the names of the whole
+  folder, so listing one with 20,000 files compared 200 million names (B379).
 - **Places no longer starts over all the time.** Every change in Photos showed the progress of the whole
   library, photos Drive did not answer for were asked for every few seconds, and the page was built anew
   each time. New photos now appear in place, and the map stays where you left it (B370).

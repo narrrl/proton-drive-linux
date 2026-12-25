@@ -82,6 +82,11 @@ id** (`lid`), given when the row is made and never changed. Rows link to their p
   table. `~/ProtonDrive` and each online-only synced folder are FUSE sessions rooted at different
   nodes of that tree; each session calls its own root inode 1 and translates at the kernel
   boundary.
+- **Finding a child by name.** `State::child` answers a lookup. A folder with 64 children or more
+  gets an index from the hash of the name to its inodes on the first lookup (`tree/kids.rs`). The
+  tree notes each inode whose node changed, and the index catches up from those notes before the
+  next lookup, so no code that changes a node has to think of it. Debug builds use the index for
+  every folder and compare each answer with a search through all children.
 
 ### Listings on demand
 

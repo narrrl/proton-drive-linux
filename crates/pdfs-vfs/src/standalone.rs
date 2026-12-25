@@ -697,12 +697,7 @@ impl NamespaceHost for DriveHost {
     fn lookup_child(&self, parent: u64, name: &str) -> Result<Option<(u64, NodeUid)>, HostError> {
         let st = self.0.tree.lock();
         Ok(st
-            .children
-            .get(&parent)
-            .into_iter()
-            .flatten()
-            .filter_map(|ino| st.entries.get(ino).map(|entry| (*ino, entry)))
-            .find(|(_, entry)| entry.node.name == name)
+            .child(parent, name)
             .map(|(ino, entry)| (ino, entry.uid.clone())))
     }
 
@@ -871,7 +866,7 @@ mod tests {
         let root = {
             let mut st = StateGuard::new(tree.lock(), &db);
             let ino = st.install_root(root_node);
-            st.children.insert(ino, Vec::new());
+            st.children.insert(ino, Vec::new().into());
             ino
         };
         let writes = WriteState::default();

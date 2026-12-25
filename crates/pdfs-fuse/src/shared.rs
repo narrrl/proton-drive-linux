@@ -144,7 +144,7 @@ impl Core {
                 if st.children.contains_key(&ino) {
                     return Ok(());
                 }
-                let children = nodes
+                let children: Vec<u64> = nodes
                     .into_iter()
                     .map(|node| {
                         let access = st
@@ -155,7 +155,7 @@ impl Core {
                         st.intern_published_share_root(ino, node, access)
                     })
                     .collect();
-                st.children.insert(ino, children);
+                st.children.insert(ino, children.into());
                 drop(st);
                 self.flush_access_changes();
                 return Ok(());
@@ -231,7 +231,7 @@ impl Core {
             let child = st.intern_published_share_root(ino, node, access);
             children.push(child);
         }
-        st.children.insert(ino, children);
+        st.children.insert(ino, children.into());
         drop(st);
         self.flush_access_changes();
         self.mark_shared_refresh_success(SHARED_WITH_ME_SYNCED_MS);
