@@ -617,7 +617,7 @@ pub(crate) fn repaint_share_people(state: &Rc<ShareDialog>, entries: &[ShareEntr
 
         if entry.kind != ShareEntryKind::Member {
             let resend = gtk4::Button::builder()
-                .icon_name("mail-send-symbolic")
+                .icon_name("view-refresh-symbolic")
                 .tooltip_text(gettext("Send the invitation again"))
                 .valign(gtk4::Align::Center)
                 .build();
