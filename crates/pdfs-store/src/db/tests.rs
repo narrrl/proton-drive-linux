@@ -860,6 +860,47 @@ fn completing_trash_atomically_removes_the_op_and_retained_node() {
     assert!(db.pending_ops().unwrap().is_empty());
 }
 
+/// A rename and an edit queued for a file after its trash have nothing to
+/// change once it is in the trash. They were tried again for ever (B398).
+#[test]
+fn a_landed_trash_takes_what_was_queued_after_it() {
+    let db = Db::open_in_memory().unwrap();
+    let (gone, kept) = (uid("gone"), uid("kept"));
+    db.upsert_nodes(&[
+        folder("root", None, "My files"),
+        file("gone", "root", "gone.txt", 4),
+        file("kept", "root", "kept.txt", 4),
+    ])
+    .unwrap();
+    let queue = |kind: &str, uid: &NodeUid, blob: Option<&str>| {
+        let op = PendingOp {
+            id: 0,
+            kind: kind.into(),
+            uid: uid.to_string(),
+            parent_uid: (kind == OP_RENAME).then(|| self::uid("root").to_string()),
+            name: (kind != OP_REVISION).then(|| "new.txt".into()),
+            blob_path: blob.map(str::to_string),
+            meta_json: None,
+            created_at: 1,
+            attempts: 0,
+            last_error: None,
+            next_attempt_at: 0,
+        };
+        db.enqueue_op(&op).unwrap().0
+    };
+    let trash = queue(OP_TRASH, &gone, None);
+    queue(OP_RENAME, &gone, None);
+    queue(OP_REVISION, &gone, Some("/staging/late"));
+    let other = queue(OP_REVISION, &kept, Some("/staging/kept"));
+
+    assert_eq!(
+        db.complete_trash_op(trash, &gone).unwrap(),
+        ["/staging/late"]
+    );
+    let left: Vec<i64> = db.pending_ops().unwrap().iter().map(|op| op.id).collect();
+    assert_eq!(left, [other]);
+}
+
 #[test]
 fn children_if_listed_gated_on_flag() {
     let db = Db::open_in_memory().unwrap();
@@ -4853,10 +4894,7 @@ fn a_withdrawn_create_s_trash_is_pointed_at_the_node_it_made() {
         !db.has_pending_trash_named("new.txt", Some(&parent))
             .unwrap()
     );
-    assert_eq!(
-        db.complete_trash_op(id, &real).unwrap().as_deref(),
-        Some("/staging/sent")
-    );
+    assert_eq!(db.complete_trash_op(id, &real).unwrap(), ["/staging/sent"]);
     assert!(db.pending_ops().unwrap().is_empty());
 }
 
@@ -4907,8 +4945,8 @@ fn a_create_withdrawn_after_it_failed_queues_a_trash_that_keeps_its_blob() {
 
     let local = NodeUid::new(VolumeId::from("local"), LinkId::from("sent"));
     assert_eq!(
-        db.complete_trash_op(sent, &local).unwrap().as_deref(),
-        Some("/staging/sent")
+        db.complete_trash_op(sent, &local).unwrap(),
+        ["/staging/sent"]
     );
     assert!(db.pending_ops().unwrap().is_empty());
 }

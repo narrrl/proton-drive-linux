@@ -103,6 +103,8 @@ a live account since.
 | [B394](#b394--a-crash-right-after-a-new-file-landed-makes-the-next-save-a-conflict-copy) | A crash right after a new file landed makes the next save a conflict copy |
 | [B395](#b395--an-on-demand-folder-stays-dead-after-the-daemon-was-killed) | An on-demand folder stays dead after the daemon was killed |
 | [B396](#b396--windows-a-move-under-a-new-name-is-refused-for-the-old-one) | Windows: a move under a new name is refused for the old one |
+| [B397](#b397--windows-a-file-replaced-just-before-a-restart-comes-back) | Windows: a file replaced just before a restart comes back |
+| [B398](#b398--a-change-queued-as-its-file-is-deleted-is-tried-for-ever) | A change queued as its file is deleted is tried for ever |
 | [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
 | [B380](#b380--a-file-renamed-as-its-upload-finishes-stays-under-its-old-name-too) | A file renamed as its upload finishes stays under its old name too |
 | [B381](#b381--a-settings-change-can-give-up-while-another-process-saves-several) | A settings change can give up while another process saves several |
@@ -497,6 +499,44 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B398 — A change queued as its file is deleted is tried for ever
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, a test of the Windows client that changes the same files from several threads
+**Where:** `Db::complete_trash_op` in `crates/pdfs-store/src/db/nodes.rs`
+
+**Repro:** Delete a file while its last save or a rename is being queued by another thread. On Windows the watch
+queues saves while Windows announces deletes. The queue never becomes empty.
+
+**Cause.** Deleting a file drops what is queued for it. A rename or an edit queued just after that stayed. Once the
+trash had landed, the rename found the file in the trash and the edit found its staged bytes gone, at every try.
+
+**Fix.** A trash that lands takes with it what was queued for the file after it.
+
+**Test:** `db::tests::a_landed_trash_takes_what_was_queued_after_it`.
+
+---
+
+### B397 — Windows: a file replaced just before a restart comes back
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, a kill run of the Windows client (`proton-drive-windows`)
+**Where:** `Drain::retire_trash_op` in `crates/pdfs-vfs/src/drain/trash.rs`
+
+**Repro:** On Windows, rename a file over another one and end the client at once. Start it again. The replaced file
+can be there again beside the new one under an escaped name, and a later rename or delete under that name is
+refused.
+
+**Cause.** A listing leaves out the files deleted here. It asks the queue, and a list in memory that a delete adds
+to. After a restart that list was empty, and a listing that Drive answered before the trash landed was compared
+with the queue after it. The daemon on Linux fills the list when it starts.
+
+**Fix.** The drain adds the file to the list before the trash leaves the queue.
+
+**Test:** `standalone::tests::a_trash_an_earlier_run_queued_hides_the_file`.
+
+---
 
 ### B396 — Windows: a move under a new name is refused for the old one
 

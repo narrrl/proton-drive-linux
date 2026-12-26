@@ -32,6 +32,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   The next start ends what still waits on the old mount (B393).
 - **On-demand folders come back after the daemon was killed.** One could stay unreachable until the next
   restart (B395).
+- **A change to a file that is being deleted no longer stays in the queue for good** (B398).
 
 ### Changed
 

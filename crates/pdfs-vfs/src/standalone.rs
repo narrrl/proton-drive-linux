@@ -983,6 +983,23 @@ mod tests {
         assert_eq!(f.on_drive("a.txt"), file(b"hello drive"));
     }
 
+    /// A trash an earlier run queued lands. A listing that Drive answered
+    /// before that still has the file, and must not show it again (B397).
+    #[test]
+    fn a_trash_an_earlier_run_queued_hides_the_file() {
+        let drive = FakeDrive::new();
+        let uid = drive
+            .device()
+            .write("gone.txt", b"deleted before the restart");
+        let f = fixture("trash-restart", drive);
+        f.db.replace_ops_with_trash(&uid.to_string(), "gone.txt", 1)
+            .unwrap();
+        let _workers = f.host.start_drain(1);
+        assert!(f.host.wait_drained(LANDS));
+        assert_eq!(f.on_drive("gone.txt"), None);
+        assert!(f.host.0.writes.hidden().contains(&uid));
+    }
+
     /// A folder, a file in it, a rename and a trash all go through the queue
     /// and reach Drive in order.
     #[test]

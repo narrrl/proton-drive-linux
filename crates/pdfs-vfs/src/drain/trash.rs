@@ -134,7 +134,11 @@ impl<H: DrainHost> Drain<'_, H> {
 
     /// Remove a trash op that landed, and the blob of a create it withdrew.
     pub fn retire_trash_op(&self, op: &PendingOp, uid: &NodeUid) -> DrainResult<()> {
-        if let Some(blob) = self.db.complete_trash_op(op.id, uid)? {
+        // Hidden where it was deleted, but not after a restart. A listing Drive
+        // answered before the trash landed still has the node, and finds
+        // neither the op nor the row once this returns (`docs/BUGS.md` B397).
+        self.writes.hide(uid);
+        for blob in self.db.complete_trash_op(op.id, uid)? {
             self.cache.discard_staged(Path::new(&blob));
         }
         Ok(())

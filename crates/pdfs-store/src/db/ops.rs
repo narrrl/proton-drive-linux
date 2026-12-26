@@ -323,6 +323,20 @@ pub(super) struct SentTarget {
     at_ms: Option<i64>,
 }
 
+/// Drop the renames and edits queued for `uid`, and return their blobs.
+pub(super) fn drop_changes_tx(tx: &rusqlite::Transaction<'_>, uid: &str) -> Result<Vec<String>> {
+    let lid = node_lid(tx, uid)?;
+    let mut stmt = tx.prepare(&format!(
+        "DELETE FROM pending_op WHERE {} AND kind IN (?2, ?4) RETURNING blob_path",
+        on_node(3)
+    ))?;
+    let blobs = stmt.query_map(params![uid, OP_RENAME, lid, OP_REVISION], |r| {
+        r.get::<_, Option<String>>(0)
+    })?;
+    let blobs: Vec<Option<String>> = blobs.collect::<std::result::Result<_, _>>()?;
+    Ok(blobs.into_iter().flatten().collect())
+}
+
 /// The `sent_to` column: `[[parent, name, at_ms], …]`, or `[[parent, name], …]`
 /// as written before the time was kept. `None` when it does not parse.
 pub(super) fn parse_sent_to(json: Option<&str>) -> Option<Vec<SentTarget>> {

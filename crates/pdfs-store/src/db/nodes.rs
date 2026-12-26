@@ -9,7 +9,8 @@ use rusqlite::{OptionalExtension, Transaction, params};
 
 use super::Db;
 use super::ops::{
-    OP_CREATE, OP_MKDIR, OP_RENAME, local_lid, local_uid, parse_sent_to, wake_ops_waiting_for_tx,
+    OP_CREATE, OP_MKDIR, OP_RENAME, drop_changes_tx, local_lid, local_uid, parse_sent_to,
+    wake_ops_waiting_for_tx,
 };
 use pdfs_core::{Access, Result};
 use proton_drive_rs::proton_sdk::ids::{LinkId, NodeUid, VolumeId};
@@ -317,9 +318,14 @@ impl Db {
     /// backoff, and the name is free now. It is made due at once
     /// ([`Db::wake_ops_waiting_for`]).
     ///
-    /// Returns the staged blob of the create the trash withdrew, if it kept
-    /// one, for the caller to discard.
-    pub fn complete_trash_op(&self, op_id: i64, uid: &NodeUid) -> Result<Option<String>> {
+    /// What was queued for the node after its trash goes with it. A rename or
+    /// an edit that another thread was about to queue as the file was deleted
+    /// had nothing to change any more, and was tried again for ever
+    /// (`docs/BUGS.md` B398).
+    ///
+    /// Returns the staged blobs these ops kept, and the one of the create the
+    /// trash withdrew, for the caller to discard.
+    pub fn complete_trash_op(&self, op_id: i64, uid: &NodeUid) -> Result<Vec<String>> {
         let uid = uid.to_string();
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
@@ -331,6 +337,8 @@ impl Db {
             )
             .optional()?
             .unwrap_or_default();
+        let mut blobs = drop_changes_tx(&tx, &uid)?;
+        blobs.extend(blob);
         drop_node_row_tx(&tx, &uid)?;
         tx.execute("DELETE FROM pending_op WHERE id = ?1", params![op_id])?;
         // The names it held besides its own ([`Db::has_pending_trash_named`]).
@@ -339,7 +347,7 @@ impl Db {
             wake_ops_waiting_for_tx(&tx, &name)?;
         }
         tx.commit()?;
-        Ok(blob)
+        Ok(blobs)
     }
 
     /// Check if a folder node has any non-trashed children in the database.
