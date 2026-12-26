@@ -5260,6 +5260,115 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A new file was moved into a new folder before Drive's answer came, and
+    /// another one took its name. Both found the empty file the first had made
+    /// at about the same time, and both took it over: they were one file on
+    /// Drive, and one of the two was missing there (B418).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn two_new_files_do_not_take_over_the_same_node() {
+        let drive = FakeDrive::new();
+        let dir = scratch("two-files-one-node");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = |name: &str| daemon.mountpoint.join(name);
+        daemon.client.set_faults(Faults {
+            drop_reply: 1.0,
+            ..Faults::lan()
+        });
+        std::fs::File::create(path("b.txt")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.lookup("b.txt").is_some()
+                && daemon
+                    .pending()
+                    .is_ok_and(|items| items.iter().any(|item| item.attempts > 0))
+        }));
+        daemon.client.set_online(false);
+        daemon.client.set_faults(Faults::lan());
+        std::fs::create_dir(path("z")).unwrap();
+        std::fs::rename(path("b.txt"), path("z/d")).unwrap();
+        daemon.write_new(&path("b.txt"), b"new").unwrap();
+        let folder = daemon.client.hold_next_mkdir();
+        daemon.client.set_online(true);
+        assert!(wait_until(Duration::from_secs(60), || folder.reached()));
+        // The first file looks for what it made, and the second one takes it
+        // over before Drive answers.
+        std::thread::sleep(Duration::from_secs(3));
+        let listing = daemon.client.hold_next_children_of(&drive.root());
+        let taken = daemon
+            .client
+            .hold_next_landing(&drive.lookup("b.txt").unwrap());
+        drop(folder);
+        assert!(wait_until(Duration::from_secs(30), || listing.reached()));
+        assert!(wait_until(Duration::from_secs(15), || taken.reached()));
+        drop(listing);
+        std::thread::sleep(Duration::from_secs(2));
+        drop(taken);
+        assert!(
+            wait_until(Duration::from_secs(90), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+            }),
+            "{:?}",
+            daemon.pending()
+        );
+        let expected = [
+            ("b.txt".to_string(), Some(b"new".to_vec())),
+            ("z".to_string(), None),
+            ("z/d".to_string(), Some(Vec::new())),
+        ]
+        .into();
+        assert_eq!(crate::sim::run::contents(drive.tree()), expected);
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file was renamed and deleted while its create was landing, so on Drive
+    /// it kept its first name until the trash went out. The trash did not know
+    /// that name, and a new file of it became a conflict copy (B419).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_renamed_and_deleted_as_it_lands_holds_its_name_on_drive() {
+        let drive = FakeDrive::new();
+        let dir = scratch("deleted-as-it-lands");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = |name: &str| daemon.mountpoint.join(name);
+        let landing = daemon.client.hold_next_landing_of_any();
+        daemon.write_new(&path("a.txt"), b"old").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || landing.reached()));
+        daemon.client.set_online(false);
+        std::thread::scope(|threads| {
+            let gone = threads.spawn(|| {
+                std::fs::rename(path("a.txt"), path("b.txt")).unwrap();
+                std::fs::remove_file(path("b.txt")).unwrap();
+            });
+            // The delete waits for the landing.
+            std::thread::sleep(Duration::from_secs(1));
+            drop(landing);
+            gone.join().unwrap();
+        });
+        let trash = daemon
+            .client
+            .hold_next_trash(&drive.lookup("a.txt").unwrap());
+        daemon.client.set_online(true);
+        assert!(wait_until(Duration::from_secs(60), || trash.reached()));
+        daemon.write_new(&path("a.txt"), b"new").unwrap();
+        // Long enough for the create to be sent and find the name taken.
+        std::thread::sleep(Duration::from_secs(5));
+        drop(trash);
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+            }),
+            "{:?}",
+            daemon.pending()
+        );
+        let expected = [("a.txt".to_string(), Some(b"new".to_vec()))].into();
+        assert_eq!(crate::sim::run::contents(drive.tree()), expected);
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Two files swapped names without a link, and a file took the name of the
     /// folder it was in. Each change held up the one it waited for: the swap
     /// ended with a conflict name, and the other never ended (B404).
