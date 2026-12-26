@@ -640,6 +640,16 @@ impl Db {
         .map_err(Into::into)
     }
 
+    /// Drop the renames and edits queued for `uid`, a file deleted here.
+    /// Returns their staged blobs, for the caller to discard.
+    pub fn drop_changes(&self, uid: &str) -> Result<Vec<String>> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        let blobs = drop_changes_tx(&tx, uid)?;
+        tx.commit()?;
+        Ok(blobs)
+    }
+
     /// What a listing of `parent_uid` must leave out for the queued trashes:
     /// the names a withdrawn create holds there ([`Db::has_withdrawn_create`])
     /// and the uid of every node a queued trash takes away.
