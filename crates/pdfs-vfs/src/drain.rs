@@ -16,7 +16,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 use pdfs_core::control::ActivityKind;
@@ -181,6 +181,9 @@ pub struct DrainState {
     /// Drive holds that name until the create lands and a rename or trash
     /// queued behind it frees it again.
     pub creating: Arc<Mutex<HashMap<i64, (NodeUid, String)>>>,
+    /// The creates this run sent and got no answer to, and when it last gave
+    /// up on one ([`Drain::may_land_late`]).
+    pub unanswered: UnansweredCreates,
     /// Nodes on Drive an op on the wire takes for what an unanswered create of
     /// its own made, with that op's id ([`Drain::claim_twin`]).
     pub claimed_twins: Arc<Mutex<HashMap<NodeUid, i64>>>,
@@ -233,6 +236,7 @@ impl Default for DrainState {
         Self {
             drain_wake: Arc::new((Mutex::new(false), Condvar::new())),
             creating: Arc::new(Mutex::new(HashMap::new())),
+            unanswered: UnansweredCreates::default(),
             claimed_twins: Arc::new(Mutex::new(HashMap::new())),
             unadopted: Arc::new(Mutex::new(HashMap::new())),
             reading_back: Arc::new(Mutex::new(HashSet::new())),
@@ -243,6 +247,49 @@ impl Default for DrainState {
             upload_cancel: Arc::new(Mutex::new(HashMap::new())),
             landing_uploads: Arc::new(AtomicU64::new(0)),
         }
+    }
+}
+
+/// How long Drive may go on with a create nobody waits for any more, because
+/// the link dropped or the daemon was killed, and still make the node.
+///
+/// In the acceptance run that found this a small upload took 5.6 s at most, and
+/// one of 3142 made its file a second after the daemon had been killed
+/// (`docs/BUGS.md` B426).
+pub const LATE_CREATE_WAIT: Duration = Duration::from_secs(10);
+
+/// When creates went unanswered, by op id.
+#[derive(Clone)]
+pub struct UnansweredCreates {
+    /// When this run began. What the run before had on the wire went
+    /// unanswered at that time at the latest.
+    since: Instant,
+    given_up: Arc<Mutex<HashMap<i64, Instant>>>,
+}
+
+impl Default for UnansweredCreates {
+    fn default() -> Self {
+        Self {
+            since: Instant::now(),
+            given_up: Arc::default(),
+        }
+    }
+}
+
+impl UnansweredCreates {
+    /// An attempt at create `id` ended without an answer from Drive.
+    pub fn note(&self, id: i64) {
+        let mut given_up = self.given_up.lock();
+        // One that is over says no more than none does.
+        given_up.retain(|_, at| at.elapsed() < LATE_CREATE_WAIT);
+        given_up.insert(id, Instant::now());
+    }
+
+    /// Whether an attempt at create `id` went unanswered less than
+    /// [`LATE_CREATE_WAIT`] ago.
+    fn lately(&self, id: i64) -> bool {
+        let at = self.given_up.lock().get(&id).copied();
+        at.unwrap_or(self.since).elapsed() < LATE_CREATE_WAIT
     }
 }
 
@@ -435,6 +482,18 @@ impl<H: DrainHost> Drain<'_, H> {
         self.state.claimed_twins.lock().retain(|_, id| *id != op.id);
     }
 
+    /// Whether Drive may yet make the node of create `op`, although nothing is
+    /// there now: an attempt at it went unanswered a moment ago, or was on the
+    /// wire when the run before was killed.
+    ///
+    /// A daemon killed as it sent a file looked for the file a second later,
+    /// found nothing and was done with it. Then Drive made it. The user had
+    /// deleted the file and made a new one, which landed as a conflict copy
+    /// (`docs/BUGS.md` B426).
+    pub fn may_land_late(&self, op: &PendingOp) -> bool {
+        self.state.unanswered.lately(op.id)
+    }
+
     /// When a queued create was first sent, or when it was queued if never.
     pub fn first_sent(&self, op: &PendingOp) -> i64 {
         match self.db.create_first_sent(op.id) {
@@ -448,11 +507,40 @@ impl<H: DrainHost> Drain<'_, H> {
     }
 }
 
+/// The error for an op that waits for what a create of its own, sent and not
+/// answered, may still make ([`Drain::may_land_late`]).
+#[derive(Debug)]
+pub struct MayLandLate(pub String);
+
+impl std::fmt::Display for MayLandLate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "an upload of {:?} went unanswered, and Drive may still make the file",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for MayLandLate {}
+
 /// The API's response code for a failed call, when it failed at the API.
 fn api_code(e: &(dyn std::error::Error + 'static)) -> Option<ResponseCode> {
     match e.downcast_ref::<ProtonError>() {
         Some(ProtonError::Api(api)) => Some(api.code),
         _ => None,
+    }
+}
+
+/// Whether a failed call can have left Drive at work on it: it was sent, and
+/// neither done nor refused as far as this machine heard. A gateway's own
+/// error (5xx) says nothing about what is behind it.
+pub fn is_unanswered(e: &(dyn std::error::Error + 'static)) -> bool {
+    match e.downcast_ref::<ProtonError>() {
+        Some(ProtonError::Api(api)) => api.http_status >= 500 || api.http_status == 408,
+        Some(ProtonError::Transport(link)) => !link.is_connect(),
+        Some(_) => true,
+        None => false,
     }
 }
 
@@ -744,7 +832,36 @@ pub fn now_millis() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proton_drive_rs::proton_sdk::error::ProtonApiError;
     use proton_drive_rs::proton_sdk::ids::{LinkId, VolumeId};
+
+    /// A create Drive refused made nothing, so nothing waits for it. One with
+    /// no answer, or only a gateway's, may still be worked on (B426).
+    #[test]
+    fn only_a_create_without_an_answer_may_land_late() {
+        let answered = |http_status| {
+            is_unanswered(&ProtonError::Api(ProtonApiError {
+                code: ResponseCode::Unknown,
+                http_status,
+                message: String::new(),
+                details: None,
+            }))
+        };
+        assert!(answered(408) && answered(502) && answered(504));
+        assert!(!answered(409) && !answered(422) && !answered(429));
+
+        let creates = UnansweredCreates {
+            since: Instant::now() - 2 * LATE_CREATE_WAIT,
+            given_up: Arc::default(),
+        };
+        assert!(!creates.lately(1), "nothing went unanswered in this run");
+        creates.note(1);
+        assert!(creates.lately(1) && !creates.lately(2));
+        assert!(
+            UnansweredCreates::default().lately(1),
+            "the run before may have been killed as it sent one"
+        );
+    }
 
     #[test]
     fn a_node_read_in_another_folder_does_not_hold_the_name() {

@@ -28,14 +28,17 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
-- **A new file deleted while it uploads** no longer waits five seconds more to reach Drive's trash after a lost answer,
-  and neither does what is saved under its name next (B425).
+- **A deleted file no longer comes back** when Drive finishes its upload just after the connection dropped or
+  the client was killed. A new file saved under the name could become a conflict copy, and a renamed file could end
+  up on Drive twice (B426).
 - **A file saved just before the network went away** can be opened for writing again while offline. If the
   answer after the upload was lost, it could give `Input/output error` (B422).
 - **A file deleted and saved again** just before a restart no longer gets a conflict copy with the same content
   when the answer to its upload was lost (B423).
 - **A damaged database is refused at start** when a table or column is missing, with an error that says which.
   It used to open and fail later (B56).
+- **A new file deleted while it uploads** no longer waits five seconds more to reach Drive's trash after a lost answer,
+  and neither does what is saved under its name next (B425).
 - **A Drive that Proton refuses to open** is tried again less and less often, up to every half hour, instead of
   every two minutes for good. Signing in or **Retry** still tries at once (B263).
 - **The client builds on musl**, which Alpine Linux uses.

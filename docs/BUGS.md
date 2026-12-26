@@ -47,6 +47,33 @@ original wording.
    it in the index in the same change.
 
 ```markdown
+### B426 — A deleted file comes back when Drive finishes its upload late
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, acceptance run on `main` at `914f80c1`, case "a daemon killed at any moment loses nothing that was
+synced", once in five runs of it
+**Where:** `Drain::sent_create_unlisted` in `crates/pdfs-vfs/src/drain/trash.rs`
+
+**Repro:** Save a new file, then delete it or replace it, and save another under its name. Kill the daemon while it sends the
+first one, and start it again at once. Now and then Drive ends with the deleted file under the name and the new one
+as a conflict copy. No bytes are lost, but the name shows the old ones. A file renamed instead of deleted can end up
+on Drive twice, under the old and the new name.
+
+**Cause.** Drive goes on with a request whose sender is gone. In the run, the new daemon looked for the file a second after
+the kill. It was not listed and its name was free, so the daemon took it for never made and was done with it. Then
+Drive made it. A link that drops during an upload can do the same without a kill.
+
+**Fix.** For ten seconds after an upload went unanswered, or after a start with one still queued, a free name no longer
+means that the file was never made. The trash, or the retry under the new name, looks again every two seconds until
+then. Only a new file of the same name waits with it. Small uploads took 5.6 s at most in the run.
+
+**Test:** `a_deleted_file_whose_create_lands_late_does_not_come_back`,
+`a_deleted_file_whose_create_lands_after_a_restart_does_not_come_back` and
+`a_renamed_file_whose_create_lands_late_is_there_once` in `sim::daemon::tests`. The fake Drive can now make a file after the
+daemon that sent it is gone.
+
+---
+
 ### B423 — A file deleted and made again around a restart gets a conflict copy
 
 **Status:** Fixed (unverified)
@@ -107,12 +134,13 @@ a live account since.
 | Entry | Title |
 |---|---|
 | [B422](#b422--a-new-revision-whose-size-was-not-read-back-cannot-be-opened-for-writing-offline) | A new revision whose size was not read back cannot be opened for writing offline |
-| [B425](#b425--a-file-deleted-while-it-uploads-is-read-back-from-drive-before-it-is-trashed) | A file deleted while it uploads is read back from Drive before it is trashed |
+| [B426](#b426--a-deleted-file-comes-back-when-drive-finishes-its-upload-late) | A deleted file comes back when Drive finishes its upload late |
 | [B423](#b423--a-file-deleted-and-made-again-around-a-restart-gets-a-conflict-copy) | A file deleted and made again around a restart gets a conflict copy |
 | [B56](#b56--database-schema-version-parsing-fails-open-high-13) | Database schema version parsing fails open (HIGH-13) |
 | [B263](#b263--a-mount-that-can-never-succeed-retries-every-5-s-and-tells-only-the-journal) | A mount that can never succeed retries every 5 s and tells only the journal |
 | [B414](#b414--a-slow-start-of-ffmpeg-turns-video-thumbnails-off) | A slow start of ffmpeg turns video thumbnails off |
 | [B413](#b413--a-thumbnail-just-made-is-made-again) | A thumbnail just made is made again |
+| [B425](#b425--a-file-deleted-while-it-uploads-is-read-back-from-drive-before-it-is-trashed) | A file deleted while it uploads is read back from Drive before it is trashed |
 | [B417](#b417--what-is-written-while-a-conflict-copy-is-made-is-lost) | What is written while a conflict copy is made is lost |
 | [B416](#b416--a-synced-folder-deleted-here-comes-back-from-the-trash-empty) | A synced folder deleted here comes back from the trash empty |
 | [B415](#b415--a-file-saved-while-a-folder-goes-online-only-is-deleted) | A file saved while a folder goes online-only is deleted |

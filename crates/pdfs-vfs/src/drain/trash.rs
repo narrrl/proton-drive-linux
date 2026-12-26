@@ -12,8 +12,8 @@ use proton_drive_rs::{AvailableNameTarget, NodeKind};
 use tracing::{debug, error, info, warn};
 
 use super::{
-    DRAIN_BACKOFF_MIN, Drain, DrainHost, adoptable, holds_name, is_gone, is_local_uid_str,
-    now_millis, staged_sha1,
+    DRAIN_BACKOFF_MIN, Drain, DrainHost, MayLandLate, adoptable, holds_name, is_gone,
+    is_local_uid_str, now_millis, staged_sha1,
 };
 
 type DrainResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -191,6 +191,9 @@ impl<H: DrainHost> Drain<'_, H> {
     /// A name held by a listed node this mount knows, such as a file the user
     /// made since, says nothing about the create, and after the wait a taken
     /// name is someone else's: in both cases the trash is satisfied as before.
+    ///
+    /// Fails with [`MayLandLate`] while the name is free but Drive may still be
+    /// at work on the create ([`Drain::may_land_late`]).
     pub fn withdrawn_create_unlisted(&self, op: &PendingOp) -> DrainResult<bool> {
         self.sent_create_unlisted(op, |parent, name| {
             Ok(self.withdrawn_twin_in(op, parent, name)?.is_some())
@@ -210,10 +213,16 @@ impl<H: DrainHost> Drain<'_, H> {
         if targets.is_empty() {
             return Ok(false);
         }
-        if !self.sent_lately(op) {
+        let may_land_late = self.may_land_late(op);
+        if !self.sent_lately(op) && !may_land_late {
             return Ok(false);
         }
         for (parent, name) in targets {
+            // Where a create goes next, Drive's name check settles which of
+            // its attempts made the node.
+            let goes_there = op.kind != OP_TRASH
+                && (op.parent_uid.as_deref(), op.name.as_deref())
+                    == (Some(parent.as_str()), Some(name.as_str()));
             let Some(parent) = parse_uid(&parent) else {
                 continue;
             };
@@ -240,6 +249,9 @@ impl<H: DrainHost> Drain<'_, H> {
             ))?;
             if free != name {
                 return Ok(true);
+            }
+            if may_land_late && !goes_there {
+                return Err(MayLandLate(name).into());
             }
         }
         Ok(false)
