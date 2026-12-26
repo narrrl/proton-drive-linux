@@ -319,7 +319,7 @@ pub enum Released {
     /// The last handle: the write state, now the caller's to queue. The inode
     /// stays [releasing](OpenFiles::owed) until
     /// [`OpenFiles::finish_release`].
-    Last(WriteHandle),
+    Last(Box<WriteHandle>),
 }
 
 impl OpenFiles {
@@ -431,7 +431,7 @@ impl OpenFiles {
         }
         let writer = self.writes.remove(&ino).expect("looked up above");
         self.retiring.insert(ino, writer.read_view());
-        Released::Last(writer)
+        Released::Last(Box::new(writer))
     }
 
     /// The release of `ino` has queued what it wrote.

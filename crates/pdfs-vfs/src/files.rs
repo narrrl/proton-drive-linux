@@ -523,7 +523,7 @@ impl<H: FilesHost> Files<H> {
             let (handle, releasing) = match st.open.release(fh) {
                 Released::Last(h) => {
                     let ino = h.ino;
-                    (Some(h), Some(ino))
+                    (Some(*h), Some(ino))
                 }
                 Released::StillOpen { .. } | Released::NotWriting => (None, None),
             };
