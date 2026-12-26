@@ -24,6 +24,7 @@ again.
 | [openSUSE Tumbleweed and Leap 16](#opensuse-tumbleweed-and-leap-16) | COPR repository `narl-rs/proton-drive-linux` | With `zypper update` |
 | [NixOS](#nixos-flake) | The flake in this repository | With `nix flake update` |
 | [Fedora Atomic](#fedora-atomic-silverblue-kinoite-bazzite-bluefin) (Silverblue, Kinoite, Bazzite, Bluefin) | Home-directory tarball or COPR package layered with `rpm-ostree` | Rerun the tarball installer or use `rpm-ostree upgrade` |
+| [Any distribution with Flatpak](#flatpak) | The project's Flatpak repository | With `flatpak update` or the software center |
 | [Anything else](#other-distributions), immutable ones included | `.tar.gz` from the release page, installed into your home folder by its `install.sh`, or [build from source](#build-from-source) | Run the new release's `install.sh` |
 
 Release packages are for x86_64 and ARM64 (aarch64). You also need a Secret Service provider,
@@ -157,6 +158,23 @@ sudo zypper install proton-drive-linux
 On Leap 16.0, write `opensuse-leap-16.0` for both `opensuse-tumbleweed` in the address. zypper asks
 you to trust the repository's key the first time. `sudo zypper update` then brings each release, and
 on Tumbleweed `sudo zypper dup` does too.
+
+### Flatpak
+
+For distributions that have no package above, such as Void, Gentoo, Mageia, Solus and AlmaLinux:
+
+```bash
+flatpak install --user https://narrrl.github.io/proton-drive-linux/io.narl.proton-drive-linux.flatpakref
+```
+
+You do this once. `flatpak update`, and the software center, then bring each new release. The computer needs
+`fusermount3`, which most distributions have in a package named `fuse3`.
+
+If there is a package for your distribution, take that one: the Flatpak needs access to your home folder and
+to programs outside its sandbox, so the sandbox protects little.
+
+In a terminal, the commands in this documentation start with
+`flatpak run --command=pdfs io.narl.proton-drive-linux` instead of `pdfs`.
 
 ### Fedora Atomic (Silverblue, Kinoite, Bazzite, Bluefin)
 
@@ -324,6 +342,7 @@ browser, solve it, then press Enter.
 | AUR | `paru -Syu`, or your AUR helper's equivalent |
 | Nix flake | `nix flake update proton-drive-linux`, or change the pinned tag, then rebuild |
 | Fedora Atomic | `rpm-ostree upgrade`, then reboot |
+| Flatpak | `flatpak update`, or the software center |
 | `.deb` | `sudo apt update && sudo apt upgrade`, or the system's updater |
 | Release `.rpm` | Download the new release and install it over the old one |
 | `.tar.gz` | Download the new release and run its `install.sh` |

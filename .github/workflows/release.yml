@@ -8,6 +8,8 @@ on:
 
 permissions:
   contents: write
+  # Whether GitHub Pages is on (flatpak-repo).
+  pages: read
 
 jobs:
   checks:
@@ -408,6 +410,112 @@ jobs:
           chmod +x appimage-bin/proton-drive-linux/*
           packaging/apt/test.sh appimage-bin/proton-drive-linux "$VERSION"
 
+  # The Flatpak, for distributions without a package. It has its own jobs and
+  # stops nothing else: a runtime or Flathub that is down holds up no release.
+  flatpak:
+    name: Build the Flatpak (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Flatpak
+        run: |
+          grep -rl packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -f || true
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder appstream
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - name: Build
+        run: |
+          scripts/fetch-basemap.sh
+          flatpak-builder --user --install --install-deps-from=flathub --disable-rofiles-fuse \
+            --repo=flatpak-${{ matrix.arch }} build-flatpak \
+            packaging/flatpak/io.narl.proton-drive-linux.yml
+
+      - name: Check that it runs
+        run: |
+          version="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          app=io.narl.proton-drive-linux
+          flatpak run --command=pdfs "$app" --version | grep -F "$version"
+          flatpak run --command=exiftool "$app" -ver
+          # shellcheck disable=SC2016 # expanded in the sandbox
+          flatpak run --command=sh "$app" -c \
+            'for p in pdfs pdfs-app pdfs-tray pdfs-prompt; do ldd "/app/bin/$p"; done' > libraries.txt
+          ! grep "not found" libraries.txt
+
+      # One archive: an artifact of the repository's many small files is slow.
+      - name: Pack the build
+        run: tar -cf flatpak-${{ matrix.arch }}.tar flatpak-${{ matrix.arch }}
+
+      - name: Upload the build
+        uses: actions/upload-artifact@v7
+        with:
+          name: flatpak-build-${{ matrix.arch }}
+          path: flatpak-${{ matrix.arch }}.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  # Both architectures in one signed repository, after checking that an install
+  # from it updates. GitHub Pages serves it; without Pages or the signing key (a
+  # fork) the check still runs and nothing is published.
+  flatpak-repo:
+    name: Check the Flatpak repository
+    needs: flatpak
+    runs-on: ubuntu-24.04
+    environment: 'rpm signing'
+    outputs:
+      publish: ${{ steps.site.outputs.publish }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download the builds
+        uses: actions/download-artifact@v8
+        with:
+          pattern: flatpak-build-*
+          merge-multiple: true
+
+      - name: Install through it and update
+        run: |
+          grep -rl packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -f || true
+          sudo apt-get update
+          sudo apt-get install -y flatpak ostree
+          for build in flatpak-*.tar; do tar -xf "$build"; done
+          packaging/flatpak/test.sh flatpak-x86_64 flatpak-aarch64
+
+      - name: Sign the repository
+        id: site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_KEY_NAME: ${{ secrets.GPG_KEY_NAME }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          url="$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url 2>/dev/null)" || url=""
+          if [ -z "$GPG_PRIVATE_KEY" ] || [ -z "$GPG_KEY_NAME" ]; then
+            echo "::notice::No signing key: the Flatpak is not published."
+          elif [ -z "$url" ]; then
+            echo "::notice::GitHub Pages is off: the Flatpak is not published (packaging/flatpak/README.md)."
+          else
+            echo "$GPG_PRIVATE_KEY" | gpg --batch --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" --import
+            packaging/flatpak/build-repo.sh site "$url" "$GPG_KEY_NAME" flatpak-x86_64 flatpak-aarch64
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload the site
+        if: steps.site.outputs.publish == 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
   # The flake is the Nix release: a tag is what `github:narrrl/proton-drive-linux/vX.Y.Z`
   # pins, so it has to build before the release is announced.
   nix:
@@ -515,6 +623,18 @@ jobs:
       - uses: narrrl/proton-rs/.github/actions/release-check@9c25bfcfd50f37a2bce5915c75bb1a60d460c0e3
         with:
           tag: ${{ github.ref_name }}
+
+  flatpak-publish:
+    name: Publish the Flatpak
+    needs: [verify-release, flatpak-repo]
+    if: startsWith(github.ref, 'refs/tags/') && needs.flatpak-repo.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    environment: github-pages
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@v5
 
   aur:
     name: Publish AUR packages
