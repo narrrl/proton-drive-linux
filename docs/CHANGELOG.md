@@ -13,6 +13,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **Going online-only keeps what is not on Drive.** A file saved in the folder while it switched was deleted
+  with the local copy (B415).
 - **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its
   ignore patterns too, and a change of the patterns alone is backed up (B382).
 - **A crash no longer loses a save that was synced to disk.** Killed at the wrong moment, the daemon went

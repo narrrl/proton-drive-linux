@@ -90,6 +90,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B415](#b415--a-file-saved-while-a-folder-goes-online-only-is-deleted) | A file saved while a folder goes online-only is deleted |
 | [B384](#b384--a-crash-between-two-steps-of-a-save-loses-a-synced-write) | A crash between two steps of a save loses a synced write |
 | [B385](#b385--a-crash-during-an-upload-makes-the-next-save-a-conflict-copy) | A crash during an upload makes the next save a conflict copy |
 | [B386](#b386--a-crash-during-a-rename-over-a-file-loses-that-file) | A crash during a rename over a file loses that file |
@@ -513,6 +514,30 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B415 — A file saved while a folder goes online-only is deleted
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-25, reading the switch
+**Where:** `crates/pdfs-fuse/src/devices.rs`, `Core::apply_sync_folder_mode`; `evict_mirror_tree` in
+`crates/pdfs-sync/src/mirror/local.rs`
+
+**Repro:** Switch a synced folder to **Online only** on a slow link, and save a new file in it while the
+switch waits on Drive. The file is gone, and was never on Drive.
+
+**Cause.** The switch checked that all of the folder was on Drive (B198), then asked Drive for the folder,
+and then deleted everything in it, whatever was there by then.
+
+**Fix.** Drive is asked first. The local copy is then deleted path by path: only what the last sync recorded,
+and a file only if it is still as it was synced, which is looked at right before it is deleted. If anything
+stays, the switch stops there and says what, instead of mounting over it. Switching back to **Mirror**
+uploads it.
+
+**Test:** `sim::daemon::tests::a_file_saved_during_the_switch_to_on_demand_is_kept`,
+`mirror::tests::an_eviction_deletes_only_what_is_on_drive` and
+`an_eviction_empties_a_folder_that_is_all_on_drive`.
+
+---
 
 ### B412 — A folder moved offline into a new one of its name forks it
 
