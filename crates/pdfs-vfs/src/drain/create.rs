@@ -19,10 +19,13 @@ use tracing::{debug, info, warn};
 
 use super::{
     Drain, DrainHost, EarlierTwin, LandingUpload, NAME_HOLD_ATTEMPTS, adoptable,
-    held_by_queued_change, holds_bytes, is_already_exists, is_gone, is_local_uid_str,
+    held_by_queued_change, holds_bytes, holds_name, is_already_exists, is_gone, is_local_uid_str,
     keeps_landed_upload, now_millis, placed_in, staged_sha1,
 };
 use crate::open::PendingRevision;
+
+/// How long after a node was made Drive may answer that it has no such node.
+const UNLISTED_NODE_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
 type DrainResult<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -104,6 +107,17 @@ impl<H: DrainHost> Drain<'_, H> {
         if let (Some(parent_str), Some(name)) = (op.parent_uid.as_deref(), op.name.as_deref())
             && let Some(parent) = parse_uid(parent_str)
         {
+            // What an earlier attempt made is taken over at once, under the name
+            // it has: the wanted name is for the rename behind it to wait for.
+            // Waiting here for it held up in turn whoever wants the name the
+            // node has, and that one gave up first (docs/BUGS.md B410).
+            if let Some(twin) = self.earlier_twin(op, parent_str, name)? {
+                let place = (twin.parent.clone(), twin.name.clone());
+                self.state.creating.lock().insert(op.id, place);
+                let adopted = self.create_local_node(op, Some(twin));
+                self.state.creating.lock().remove(&op.id);
+                return adopted;
+            }
             // Another create sent with the name and renamed since may have left
             // its node under it, which its retry adopts and renames away. Sent
             // first, this create took that node for someone else's and landed
@@ -120,12 +134,14 @@ impl<H: DrainHost> Drain<'_, H> {
                 .lock()
                 .insert(op.id, (parent, name.to_string()));
         }
-        let created = self.create_local_node(op);
+        let created = self.create_local_node(op, None);
         self.state.creating.lock().remove(&op.id);
         created
     }
 
-    pub fn create_local_node(&self, op: &PendingOp) -> DrainResult<()> {
+    /// Make the node of create `op`, or take over `earlier`, the one an earlier
+    /// attempt made.
+    fn create_local_node(&self, op: &PendingOp, earlier: Option<EarlierTwin>) -> DrainResult<()> {
         let local = parse_uid(&op.uid).ok_or("pending op has an unparseable uid")?;
         let parent_str = op.parent_uid.as_deref().ok_or("create op has no parent")?;
         // `run_pending_drain` will not offer an op whose parent is still a
@@ -135,7 +151,7 @@ impl<H: DrainHost> Drain<'_, H> {
         }
         let parent = parse_uid(parent_str).ok_or("create op has an unparseable parent")?;
         let wanted = op.name.clone().ok_or("create op has no name")?;
-        if self.db.has_withdrawn_create(parent_str, &wanted)? {
+        if earlier.is_none() && self.db.has_withdrawn_create(parent_str, &wanted)? {
             return Err(held_by_queued_change(&wanted));
         }
 
@@ -155,7 +171,7 @@ impl<H: DrainHost> Drain<'_, H> {
         // An earlier attempt, sent before the file was renamed or moved, may
         // have made it and lost the answer. That node is ours where it was
         // sent, and the rename follows it (`docs/BUGS.md` B184).
-        let mut real = match self.earlier_twin(op, parent_str, &wanted)? {
+        let mut real = match earlier {
             Some(EarlierTwin {
                 parent: was_in,
                 name: was_named,
@@ -199,7 +215,8 @@ impl<H: DrainHost> Drain<'_, H> {
             blob_landed = holds_blob;
         }
         if real.as_ref().is_err_and(|e| is_already_exists(e.as_ref()))
-            && self.name_is_held(op, Some(&parent), &wanted)?
+            && (self.free_name(op, &parent, &wanted)?
+                || self.name_is_held(op, Some(&parent), &wanted)?)
         {
             return Err(held_by_queued_change(&wanted));
         }
@@ -260,7 +277,15 @@ impl<H: DrainHost> Drain<'_, H> {
         // a create before it lists the node, and those ops sent before then
         // found no folder or dropped the rename as gone. Best effort:
         // `adopt_real_uid` reads it back again and reports the failure.
-        let _ = self.host.read_back(&real);
+        let listed = self.host.read_back(&real);
+        // An adopted node is of the revision Drive lists as long as that holds
+        // what this op sent.
+        let revision = match (revision, listed) {
+            (None, Ok(node)) if blob_landed && self.holds_what_was_sent(op, &node)? => {
+                node_revision_id(&node)
+            }
+            (revision, _) => revision,
+        };
 
         // Retire the op before touching anything else: if we crash here the node
         // exists remotely and the local placeholder is reconciled by the event
@@ -273,6 +298,7 @@ impl<H: DrainHost> Drain<'_, H> {
             real: &real.to_string(),
             sent: (&sent.0, &sent.1),
             landed: (&home.to_string(), &name),
+            revision: revision.as_deref(),
         };
         // Counted from the op's retirement until the bytes are cached and the
         // tree has the real uid, as an upload is. Uncounted, the queue read
@@ -329,6 +355,14 @@ impl<H: DrainHost> Drain<'_, H> {
         Ok(())
     }
 
+    /// Whether `node` holds the bytes create `op` has staged.
+    fn holds_what_was_sent(&self, op: &PendingOp, node: &Node) -> DrainResult<bool> {
+        Ok(match op.blob_path.as_deref() {
+            Some(blob) => holds_bytes(node, &staged_sha1(Path::new(blob))?),
+            None => node.is_file() && node_size(node) == 0,
+        })
+    }
+
     /// Whether a create other than `op` is on the wire under `name`, in any
     /// folder.
     pub fn creating_named(&self, op: &PendingOp, name: &str) -> bool {
@@ -354,6 +388,11 @@ impl<H: DrainHost> Drain<'_, H> {
             let Some(was_in) = parse_uid(&was_in) else {
                 continue;
             };
+            // Which of the two made a node there shows once that one is
+            // answered. Taken for neither, it stayed as a second copy (B410).
+            if self.another_create_sent_as(op, &was_in, &was_named) {
+                return Err(held_by_queued_change(&was_named));
+            }
             match self.adoptable_twin(op, &was_in, &was_named) {
                 Ok(Some((twin, holds_blob))) => {
                     return Ok(Some(EarlierTwin {
@@ -405,14 +444,14 @@ impl<H: DrainHost> Drain<'_, H> {
         let hidden = self.writes.hidden();
         let Some(twin) = children
             .into_iter()
-            .find(|node| node.name == name && !node.trashed && !hidden.contains(&node.uid))
+            .find(|node| holds_name(node, parent, name) && !hidden.contains(&node.uid))
         else {
             return Ok(None);
         };
-        // A node in the tree was answered for, by this mount or by a listing:
-        // the same race after the first create landed. Without the adoption,
-        // an unanswered twin forks a conflict copy, which loses nothing.
-        if self.tree().by_uid.contains_key(&twin.uid) {
+        // The tree may know it as another file: the same race after the first
+        // create landed. Without the adoption, an unanswered twin forks a
+        // conflict copy, which loses nothing.
+        if self.tree().known_as_other(&twin.uid) {
             return Ok(None);
         }
         // The light listing carries no file size or digest.
@@ -942,11 +981,39 @@ impl<H: DrainHost> Drain<'_, H> {
         true
     }
 
+    /// Drive's node `uid`, or `None` for one that is gone.
+    ///
+    /// Drive answers a create before it lists the node, and a daemon killed in
+    /// between has nothing to say that it waited for that. Asked by the next
+    /// one, Drive did not have the node yet: a queued rename was dropped, and a
+    /// queued write became a conflict copy (`docs/BUGS.md` B408). So a node
+    /// that was made moments ago is asked for again.
+    pub fn fetch_settled(&self, uid: &NodeUid) -> DrainResult<Option<Node>> {
+        match self.fetch_node_remote(uid)? {
+            None if self.made_lately(uid) => Err(super::read_back_pending()),
+            fetched => Ok(fetched),
+        }
+    }
+
+    /// Whether the node `uid` was made less than [`UNLISTED_NODE_WAIT`] ago.
+    fn made_lately(&self, uid: &NodeUid) -> bool {
+        let known = {
+            let st = self.tree();
+            let entry = st.by_uid.get(uid).and_then(|ino| st.entries.get(ino));
+            entry.map(|entry| entry.node.creation_time)
+        };
+        let made = known.or_else(|| {
+            let row = self.db.node_by_uid(&uid.to_string()).ok().flatten();
+            row.map(|node| node.creation_time)
+        });
+        made.is_some_and(|at| now_secs().abs_diff(at) < UNLISTED_NODE_WAIT.as_secs())
+    }
+
     /// Whether a folder a queued op targets has stopped being a place a node can
     /// go. A failure to ask is not an answer: only a definite "trashed" or "not
     /// there" counts, so a network fault leaves the op to retry normally.
     pub fn parent_is_gone(&self, parent: &NodeUid) -> bool {
-        match self.fetch_node_remote(parent) {
+        match self.fetch_settled(parent) {
             Ok(Some(node)) => node.trashed,
             Ok(None) => true,
             Err(_) => false,

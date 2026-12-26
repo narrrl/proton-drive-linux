@@ -2,10 +2,12 @@
 //! the SDK's 30 s request timeout, so the requests in flight come back as
 //! lost answers when it thaws, the way they do on a dropped link.
 
+use std::collections::BTreeMap;
 use std::fs;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 
 use super::regressions::{conflict_copies, describe_uploads};
 use crate::case::{Ctx, skip};
@@ -102,6 +104,89 @@ pub fn b320_write_after_lost_answer(ctx: &mut Ctx) -> Result<()> {
         conflicts.is_empty(),
         "a write after a lost answer made conflict copies: {conflicts:?}"
     );
+    Ok(())
+}
+
+/// What was synced before a kill is there after it, in the mount and on Drive.
+///
+/// The daemon is killed after ever longer rounds of small changes, with a large
+/// upload on its way, so it dies while it stages, queues, uploads and settles.
+pub fn killed_daemon(ctx: &mut Ctx) -> Result<()> {
+    let daemon = ctx.require_mount("a mirror folder keeps its files itself")?;
+    if daemon.pid().is_none() {
+        return Err(skip(
+            "the daemon is not a child of this run, so it cannot be killed",
+        ));
+    }
+    let folder = ctx.path("killed");
+    sys!(fs::create_dir(&folder))?;
+    let mut held: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    for (round, life) in [0, 150, 700, 2_000, 4_500, 9_000].into_iter().enumerate() {
+        let write = |held: &mut BTreeMap<String, Vec<u8>>, name: String, data: Vec<u8>| {
+            write_durable(&folder.join(&name), &data)?;
+            held.insert(name, data);
+            anyhow::Ok(())
+        };
+        let large = pattern(9 * MIB + round, &format!("kill large {round}"));
+        write(&mut held, "large.bin".into(), large)?;
+        let dies = Instant::now() + Duration::from_millis(life);
+        for n in 0.. {
+            let data = pattern(100 + 977 * n, &format!("kill {round} {n}"));
+            // Four names, so that writes replace queued and uploading ones.
+            write(&mut held, format!("small {}.txt", n % 4), data)?;
+            if n % 3 == 1 {
+                let (from, to) = (format!("small {}.txt", n % 4), format!("moved {round}.txt"));
+                sys!(fs::rename(folder.join(&from), folder.join(&to)))?;
+                let moved = held.remove(&from).unwrap_or_default();
+                held.insert(to, moved);
+            }
+            if n % 5 == 4 {
+                let gone = format!("moved {round}.txt");
+                sys!(fs::remove_file(folder.join(&gone)))?;
+                held.remove(&gone);
+            }
+            if Instant::now() >= dies {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(80));
+        }
+        daemon.crash()?;
+        same_files(&folder, &held, &format!("after kill {}", round + 1))?;
+    }
+    daemon.wait_for_queue()?;
+    daemon.command(&["refresh", &folder.to_string_lossy()])?;
+    same_files(&folder, &held, "once everything was uploaded")
+}
+
+/// Whether the folder holds exactly `held`. A folder of a daemon that has just
+/// come up may still be mounting.
+fn same_files(folder: &Path, held: &BTreeMap<String, Vec<u8>>, when: &str) -> Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let names = loop {
+        let listed = fs::read_dir(folder).and_then(|entries| {
+            entries
+                .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
+                .collect::<std::io::Result<Vec<_>>>()
+        });
+        match listed {
+            Ok(mut names) if !names.is_empty() || Instant::now() >= deadline => {
+                names.sort();
+                break names;
+            }
+            Err(error) if Instant::now() >= deadline => {
+                return Err(error).with_context(|| format!("listing the folder {when}"));
+            }
+            _ => std::thread::sleep(Duration::from_millis(200)),
+        }
+    };
+    let expected: Vec<&String> = held.keys().collect();
+    check!(
+        names.iter().eq(expected.iter().copied()),
+        "{when} the folder has {names:?}, expected {expected:?}"
+    );
+    for (name, data) in held {
+        check_bytes(&read(&folder.join(name))?, data, &format!("{name} {when}"))?;
+    }
     Ok(())
 }
 

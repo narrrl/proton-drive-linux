@@ -35,9 +35,10 @@ const EMPTY_CHECK_ATTEMPTS: usize = 16;
 pub enum ReplaceOutcome {
     /// It reached its end state, or nothing is left to undo: forget it.
     Done,
-    /// The victim's trash is still queued but the rename never was: drop the
-    /// queued trash, so the victim stays where it is.
-    WithdrawVictimTrash,
+    /// The victim is gone from here but the rename was never queued: queue it
+    /// now. Its trash may have reached Drive already, and one never uploaded
+    /// has nothing left to come back from.
+    FinishRename,
     /// The rename did not happen and the victim is in Drive's trash: restore
     /// it.
     RestoreVictim,
@@ -46,22 +47,23 @@ pub enum ReplaceOutcome {
 }
 
 /// What the queue says about a cut-off replace: whether the source's rename
-/// was queued, and whether the victim's trash is.
+/// was queued, and whether the victim was removed: its trash is queued, or the
+/// create it still waited for is gone.
 ///
 /// Answers without Drive where it can, which is every case the queued path
 /// left: a queued rename carries the end state and the drain finishes it, and
-/// a queued trash without a queued rename means the stop came between the two.
-/// A victim whose own create was still queued had nothing on Drive to restore.
+/// a removed victim without a queued rename means the stop came between the two.
+/// A victim still waiting for its create was not touched yet.
 pub fn settle_from_queue(
     rename_queued: bool,
-    victim_trash_queued: bool,
+    victim_removed: bool,
     victim_local: bool,
 ) -> Option<ReplaceOutcome> {
     if rename_queued {
         return Some(ReplaceOutcome::Done);
     }
-    if victim_trash_queued {
-        return Some(ReplaceOutcome::WithdrawVictimTrash);
+    if victim_removed {
+        return Some(ReplaceOutcome::FinishRename);
     }
     if victim_local {
         return Some(ReplaceOutcome::Done);
@@ -728,10 +730,8 @@ mod tests {
     fn the_queue_settles_what_the_queued_path_left() {
         use ReplaceOutcome::*;
         assert_eq!(settle_from_queue(true, true, false), Some(Done));
-        assert_eq!(
-            settle_from_queue(false, true, false),
-            Some(WithdrawVictimTrash)
-        );
+        assert_eq!(settle_from_queue(false, true, false), Some(FinishRename));
+        assert_eq!(settle_from_queue(false, true, true), Some(FinishRename));
         assert_eq!(settle_from_queue(false, false, true), Some(Done));
         assert_eq!(settle_from_queue(false, false, false), None);
     }

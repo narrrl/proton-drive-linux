@@ -17,6 +17,41 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   content of an older revision in the cache (B383).
 - **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its
   ignore patterns too, and a change of the patterns alone is backed up (B382).
+- **A crash no longer loses a save that was synced to disk.** Killed at the wrong moment, the daemon went
+  back to the save before (B384).
+- **A crash during an upload no longer makes a conflict copy** of your own next save (B385, B394).
+- **A crash while one file is renamed over another no longer loses a file.** Many programs save that way. The
+  rename is now finished at the next start (B386).
+- **An append after two crashes no longer writes zeros** over the start of a new file (B387).
+- **A lost answer from Drive leaves no second copy.** A new file that was renamed, or saved as another file
+  moved away, before its upload was confirmed is still known as your own (B388, B392). Deleting it no longer
+  takes an empty file of another device with it (B390).
+- **A synced folder keeps what another device just changed.** Deleting a file or folder here no longer takes a
+  newer version with it that this computer had not seen yet (B389).
+- **A synced folder follows a file that became a folder**, and a folder that became a file. The two sides used
+  to stay different without a word (B391), or to stop for two minutes with a sync error (B402).
+- **A program no longer hangs for good after the daemon was killed** while it deleted, renamed or made a file.
+  The next start ends what still waits on the old mount (B393).
+- **On-demand folders come back after the daemon was killed.** One could stay unreachable until the next
+  restart (B395).
+- **A crash as a file is made no longer leaves an empty conflict copy** beside it when it is made again (B399).
+- **A crash as an upload is confirmed no longer loses the next save** of the new file (B406), or its new name (B408).
+- **A crash as a file is deleted or renamed no longer undoes that here.** The deleted file came back empty (B407), and
+  the renamed one kept its old name in the mount (B411).
+- **Two files can swap names offline.** One ended up under a conflict name (B404). So did a new folder that the
+  old one of its name was moved into (B412), and new files that took each other's names before Drive had confirmed
+  them, after a crash too (B403, B410).
+- **A file moved out of a folder before the folder is deleted no longer gets stuck in the trash** when its upload was
+  not confirmed yet (B405), and a file moved during its upload no longer shows in both folders (B409).
+- **A change to a file that is being deleted no longer stays in the queue for good** (B398).
+
+### Changed
+
+- **The client is tested by killing it.** New simulation runs kill the daemon at random moments and check that
+  nothing is lost. The acceptance suite does the same against Drive. Others change a synced folder on both
+  sides at once and check that both end up the same.
+
+Schema: 55.
 
 ## [4.5.0] — 2026-12-25
 

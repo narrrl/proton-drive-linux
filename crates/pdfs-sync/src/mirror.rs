@@ -40,6 +40,7 @@ use tracing::{debug, info, warn};
 
 use crate::effect::{self, EffectState};
 use crate::evidence::{Evidence, RemoteEvidence, Side};
+use crate::kinds::{KindClash, kind_clash};
 use crate::local_dirty::{Claim, LocalWalk, root_id};
 use crate::planner::HasKind;
 use crate::root::{Doubt, Phase as RootPhase, RootInput, Suspension};
@@ -313,6 +314,14 @@ impl Syncer {
                     debug!(id = folder.id, state, "sync: pass finished");
                 }
                 self.report_unscanned(folder.id, name, &outcome.unscanned);
+                // The other half is due now, not at the next poll. A pass that
+                // got nowhere with it waits like any other.
+                if outcome.kinds_changed > 0
+                    && outcome.errors == 0
+                    && outcome.deleted + outcome.conflicts > 0
+                {
+                    let _ = self.tx.send(SyncMsg::Reconcile(folder.id));
+                }
                 // Summarise a pass that actually moved something. A poll over an
                 // unchanged folder does nothing and says nothing — otherwise the
                 // feed would fill with "synced, 0 changes" every two minutes.
@@ -2536,6 +2545,25 @@ mod tests {
         )
         .unwrap();
         unscanned
+    }
+
+    /// The mark of a folder can outlive it. The pass failed on one that was a
+    /// file by then, and the synced folder stayed as it was (B402).
+    #[test]
+    fn a_rewalk_follows_a_marked_folder_that_became_a_file() {
+        let root = sync_test_dir("rewalk-kind");
+        std::fs::create_dir(root.join("d")).unwrap();
+        std::fs::write(root.join("d/in.txt"), b"in").unwrap();
+        let (mut kept, _) = scan(&root).unwrap();
+        let dirty = crate::local_dirty::LocalDirty::default();
+        std::fs::remove_dir_all(root.join("d")).unwrap();
+        std::fs::write(root.join("d"), b"a file now").unwrap();
+        dirty.mark(1, "d/in.txt");
+        dirty.mark(1, "d");
+        let unscanned = rewalk(&root, &IgnoreRules::load(&root, &[]), &dirty, &mut kept);
+        assert!(unscanned.is_empty());
+        assert_eq!(shape(&kept), shape(&scan(&root).unwrap().0));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

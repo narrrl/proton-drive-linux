@@ -3,4 +3,5 @@
 //! [`rng::Rng`] that makes a run replayable.
 
 pub mod fake_drive;
+mod journal;
 pub mod rng;

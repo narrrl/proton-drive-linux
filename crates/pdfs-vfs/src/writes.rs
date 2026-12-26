@@ -225,6 +225,11 @@ impl WriteState {
         self.hidden.lock().clone()
     }
 
+    /// Whether `uid` was removed here.
+    pub fn is_hidden(&self, uid: &NodeUid) -> bool {
+        self.hidden.lock().contains(uid)
+    }
+
     /// Leave `uid` out of listings from now on: it was removed here.
     pub fn hide(&self, uid: &NodeUid) {
         self.hidden.lock().insert(uid.clone());

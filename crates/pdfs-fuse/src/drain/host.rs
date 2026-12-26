@@ -72,7 +72,7 @@ impl DrainHost for Core {
         self.recovery().recover_fsynced_writes();
         // One a stop cut off that waited for Drive.
         if online {
-            self.recovery().settle_replaces();
+            self.recovery().settle_replaces(false);
         }
     }
 

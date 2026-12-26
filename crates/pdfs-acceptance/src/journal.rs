@@ -19,7 +19,7 @@ use crate::daemon::Daemon;
 const WARNINGS: &[&str] = &[
     "queued write conflicts; keeping a conflict copy",
     "a fuse worker has held the same job for a long time",
-    "re-interned an authority missing from the local tree",
+    REREAD,
     "panicked at",
 ];
 
@@ -30,6 +30,12 @@ const WARNINGS: &[&str] = &[
 const STOP_STARTED: &str = "aborted FUSE connection to unblock unmount";
 const STOP_ENDED: &[&str] = &["daemon stopping", "control socket listening"];
 const LATE_REPLY: &str = "Failed to send FUSE reply: No such file or directory";
+
+// A daemon killed as it trashes the node of a create the user took back has no
+// row for that node. The next one reads it again, once for each op the killed
+// one had claimed. Any more than those still count.
+const CLAIMS_LEFT: &str = "released drain claims left by a previous run ops=";
+const REREAD: &str = "re-interned an authority missing from the local tree";
 
 /// Files a case makes conflict on purpose carry this in their name, and the
 /// daemon's conflict warning names the file.
@@ -44,6 +50,7 @@ fn error_level(line: &str) -> bool {
 pub fn problems(lines: &[String]) -> Vec<String> {
     let mut found = Vec::new();
     let mut stopping = false;
+    let mut rereads: u32 = 0;
     for (index, line) in lines.iter().enumerate() {
         // A panic prints its message on the line after its location.
         if line.contains("panicked at") {
@@ -55,6 +62,13 @@ pub fn problems(lines: &[String]) -> Vec<String> {
             stopping = true;
         } else if STOP_ENDED.iter().any(|m| line.contains(m)) {
             stopping = false;
+        }
+        if let Some((_, ops)) = line.split_once(CLAIMS_LEFT) {
+            rereads = ops.trim().parse().unwrap_or(0);
+        }
+        if rereads > 0 && line.contains(REREAD) {
+            rereads -= 1;
+            continue;
         }
         if (stopping && line.contains(LATE_REPLY)) || line.contains(INTENDED_CONFLICT) {
             continue;
@@ -184,6 +198,15 @@ mod tests {
              2026 INFO an ERRORS word is no level",
         ));
         assert_eq!(found.len(), 3, "{found:?}");
+    }
+
+    #[test]
+    fn a_killed_daemon_explains_as_many_rereads_as_it_had_claims() {
+        let reread = "INFO re-interned an authority missing from the local tree; retrying";
+        let left = "INFO released drain claims left by a previous run ops=1";
+        let found = problems(&lines(&format!("{left}\n{reread}\n{reread}")));
+        assert_eq!(found, [reread]);
+        assert_eq!(problems(&lines(reread)).len(), 1);
     }
 
     #[test]

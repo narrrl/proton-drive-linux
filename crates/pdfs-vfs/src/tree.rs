@@ -121,6 +121,12 @@ pub struct State {
     /// A root is its own parent. Kept after its session unmounts: the node is
     /// still one of ours.
     pub roots: HashSet<u64>,
+    /// The inodes of nodes this run first heard of from a listing, and that
+    /// nothing here has answered for, renamed or written since. One may be what
+    /// a create of ours made whose answer was lost ([`State::known_as_other`]).
+    /// A start takes over what an earlier run heard of like this
+    /// ([`Db::maybe_made_unanswered`]).
+    only_listed: HashSet<u64>,
     /// The next inode for a node the database could not give a local id, from
     /// a range lids never reach ([`FALLBACK_INO`]).
     pub next_ino: u64,
@@ -373,6 +379,13 @@ impl State {
             children: HashMap::new(),
             listings_asked: HashMap::new(),
             roots: HashSet::new(),
+            only_listed: match db.maybe_made_unanswered() {
+                Ok(lids) => lids.into_iter().map(lid_ino).collect(),
+                Err(e) => {
+                    warn!(error = %e, "db maybe_made_unanswered failed");
+                    HashSet::new()
+                }
+            },
             next_ino: FALLBACK_INO,
             open: OpenFiles::default(),
             access_changes: HashSet::new(),
@@ -1148,9 +1161,29 @@ impl State {
             .map(|node| {
                 let access = self.access_for_node(parent, &node);
                 let ino = inos.remove(&node.uid);
-                self.intern_mem_at(parent, node, access, ino)
+                let new = !self.by_uid.contains_key(&node.uid);
+                let ino = self.intern_mem_at(parent, node, access, ino);
+                if new {
+                    self.only_listed.insert(ino);
+                }
+                ino
             })
             .collect()
+    }
+
+    /// Whether the tree has `uid` as a node that no create of ours still
+    /// waiting for its answer can have made: one a create here was answered
+    /// with, one known before the file was made, or one renamed or written here.
+    ///
+    /// A node only a listing brought is not. Drive lists a new node whether or
+    /// not its create was answered, so the listing can be the first to tell of
+    /// what our own create made. Taken for another's, the create's retry landed
+    /// as a conflict copy, and the trash of a create the user took back left
+    /// the file on Drive (`docs/BUGS.md` B388).
+    pub fn known_as_other(&self, uid: &NodeUid) -> bool {
+        self.by_uid
+            .get(uid)
+            .is_some_and(|ino| !self.only_listed.contains(ino))
     }
 
     /// Record `uid`'s listing as complete once the lock is released, after the
@@ -1245,6 +1278,7 @@ impl State {
     /// deletes it after the remote mutation lands.
     pub fn forget_mem(&mut self, uid: &NodeUid) -> Option<(u64, String)> {
         let ino = self.by_uid.remove(uid)?;
+        self.only_listed.remove(&ino);
         let entry = self.entries.remove(&ino)?;
         self.children.remove(&ino);
         if let Some(kids) = self.children.get_mut(&entry.parent) {
@@ -1267,6 +1301,7 @@ impl State {
     pub fn land(&mut self, local: &NodeUid, real: &NodeUid) -> Option<(u64, String)> {
         let ino = self.by_uid.remove(local)?;
         let listed = self.by_uid.get(real).copied().filter(|&at| at != ino);
+        self.only_listed.remove(&ino);
         let held = listed.and_then(|at| self.children.remove(&at));
         let gone = listed.and_then(|_| self.forget_mem(real));
         self.by_uid.insert(real.clone(), ino);
@@ -1330,6 +1365,7 @@ impl State {
         let Some(entry) = self.entries.get_mut(&ino) else {
             return;
         };
+        self.only_listed.remove(&ino);
         let old_parent = entry.parent;
         entry.parent = new_parent;
         entry.access = access;
@@ -1495,6 +1531,7 @@ impl State {
     /// and then serves the old size for it, so the caller has to be able to turn
     /// it into a failed `release`.
     pub fn record_pending_write(&mut self, ino: u64, size: u64, mtime: i64) -> Option<Node> {
+        self.only_listed.remove(&ino);
         self.set_size(ino, size);
         self.touch_mtime(ino, mtime);
         self.entries.get(&ino).map(|e| e.node.clone())

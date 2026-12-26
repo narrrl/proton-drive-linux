@@ -249,7 +249,8 @@ pub(super) fn leave_out(
             unscanned.unreadable(rel.to_string(), &error.to_string());
             Ok(())
         }
-        std::io::ErrorKind::NotFound => {
+        // A folder replaced by a file is gone just the same (B402).
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => {
             debug!(%what, "sync: gone mid-scan; leaving it out of the pass");
             unscanned.vanished(rel.to_string());
             Ok(())
@@ -451,7 +452,14 @@ pub(super) fn rewalk_local_tree(
             }
             Err(error) => {
                 dropped.insert(dir.to_string());
-                if error.kind() != std::io::ErrorKind::NotFound {
+                // What took its place is in the listing of the folder above.
+                // Failing the pass for a folder that is a file by now left the
+                // synced folder as it was until the next poll (B402).
+                let gone = matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                );
+                if !gone {
                     let what = format!("read {}", path.display());
                     leave_out(dir, ScanError::Io { what, error }, unscanned)
                         .map_err(|e| e.to_string())?;
@@ -702,6 +710,24 @@ pub(super) fn preserve_conflict_copy(path: &Path, stamp: i64) -> std::io::Result
         target.sync_all()?;
         sync_parent_dir(&conflict)?;
         std::fs::remove_file(path)?;
+        sync_parent_dir(&conflict)?;
+        return Ok(conflict);
+    }
+    unreachable!("u32 conflict suffix space exhausted")
+}
+
+/// [`preserve_conflict_copy`] for a file or a folder. A folder is renamed as it
+/// is, with everything in it.
+pub(super) fn set_aside(path: &Path, stamp: i64) -> std::io::Result<PathBuf> {
+    if !std::fs::symlink_metadata(path)?.is_dir() {
+        return preserve_conflict_copy(path, stamp);
+    }
+    for suffix in 0..=u32::MAX {
+        let conflict = conflict_path_with_suffix(path, stamp, suffix);
+        if std::fs::symlink_metadata(&conflict).is_ok() {
+            continue;
+        }
+        std::fs::rename(path, &conflict)?;
         sync_parent_dir(&conflict)?;
         return Ok(conflict);
     }

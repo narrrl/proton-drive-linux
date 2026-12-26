@@ -185,12 +185,6 @@ pub struct DrainState {
     /// them, with the placeholder's. The drain adopts one before it sends
     /// anything else for it.
     pub unadopted: Arc<Mutex<HashMap<NodeUid, NodeUid>>>,
-    /// The SHA-1s of revisions this daemon uploaded to a file since it last
-    /// read the file back, whose revision ids it does not know: an upload
-    /// whose read-back went unanswered (`docs/BUGS.md` B157), and one whose
-    /// own answer did, which may have landed (B320). Several, because an
-    /// upload that did not land must not hide one that did.
-    pub sealed_unread: Arc<Mutex<HashMap<NodeUid, Vec<String>>>>,
     /// Files whose upload has landed and is being read back: from when the
     /// op is retired until the revision is recorded as ours, or as unread.
     /// The next write to the file waits for it ([`ReadingBack`]).
@@ -237,7 +231,6 @@ impl Default for DrainState {
             drain_wake: Arc::new((Mutex::new(false), Condvar::new())),
             creating: Arc::new(Mutex::new(HashMap::new())),
             unadopted: Arc::new(Mutex::new(HashMap::new())),
-            sealed_unread: Arc::new(Mutex::new(HashMap::new())),
             reading_back: Arc::new(Mutex::new(HashSet::new())),
             landing_creates: LandingCreates::default(),
             landed: Arc::new(Mutex::new(HashMap::new())),
@@ -364,13 +357,13 @@ impl<H: DrainHost> Drain<'_, H> {
     /// (`Db::finish_create`). The op that wants the name waits for it rather
     /// than land under a conflict name.
     ///
-    /// A trash is waited for as long as it takes. The rest only for
-    /// [`NAME_HOLD_ATTEMPTS`]: two files swapping names each hold the name the
-    /// other wants. Past that, a queued rename away from the name is still
-    /// waited for while it is not itself waiting for a name, up to
-    /// [`NAME_HOLD_PATIENCE`]: on a slow link it may be queued behind an upload
-    /// that lost an answer, and the create landed as a conflict copy a moment
-    /// before the rename freed the name (#298).
+    /// A trash is waited for as long as it takes, the rest for
+    /// [`NAME_HOLD_PATIENCE`]: on a slow link a rename may be queued behind an
+    /// upload that lost an answer, and the create landed as a conflict copy a
+    /// moment before the rename freed the name (#298). The change may itself
+    /// wait for a name. Such a chain comes to an end: files that wait for each
+    /// other step aside, and a create takes over what an earlier attempt made
+    /// without waiting (`docs/BUGS.md` B404, B410).
     pub fn name_is_held(
         &self,
         op: &PendingOp,
@@ -387,16 +380,20 @@ impl<H: DrainHost> Drain<'_, H> {
         if op.attempts >= NAME_HOLD_PATIENCE {
             return Ok(false);
         }
-        if op.attempts >= NAME_HOLD_ATTEMPTS {
-            return Ok(self.db.has_pending_move_from_not_waiting(name)?);
-        }
         let creating = self
             .state
             .creating
             .lock()
             .iter()
             .any(|(id, (p, n))| *id != op.id && Some(p) == parent && n == name);
-        Ok(creating || self.db.has_pending_move_from(name)?)
+        // A create sent with the name in an earlier run, and renamed since, is
+        // not on the wire, and nothing is queued behind it until its next try
+        // finds what it made (`docs/BUGS.md` B403).
+        let sent = match &parent_uid {
+            Some(parent) => self.db.has_create_sent_as(parent, name, op.id)?,
+            None => false,
+        };
+        Ok(creating || sent || self.db.has_pending_move_from(name, op.id)?)
     }
 
     /// Whether a create other than `op` is on the wire, sent as `name` in
@@ -453,15 +450,15 @@ pub fn is_access_refused(e: &(dyn std::error::Error + 'static)) -> bool {
     )
 }
 
-/// How many attempts an op waits for a rename or a create on the wire to free
-/// the name it wants. Two files swapping names each wait for the other, so the
-/// wait has to end; a conflict name ends it.
+/// How many attempts an op waits for a name before it does something about it:
+/// a rename steps aside, for the other of two files that swap names, and a
+/// create is sent though another one may have made a file under the name.
 pub const NAME_HOLD_ATTEMPTS: i64 = 4;
 
-/// How many attempts an op waits for a queued rename that is not in a cycle
-/// to free the name it wants ([`Drain::name_is_held`]). A held name retries
-/// every [`DRAIN_BACKOFF_MIN`], so this is about a minute, and the rename's
-/// landing wakes the op at once.
+/// How many attempts an op waits for a queued change to free the name it wants
+/// ([`Drain::name_is_held`]), before it takes a conflict name. A held name
+/// retries every [`DRAIN_BACKOFF_MIN`], so this is about a minute, and the
+/// change's landing wakes the op at once.
 pub const NAME_HOLD_PATIENCE: i64 = 30;
 
 /// The retryable error for an op whose name a change of ours has yet to free
@@ -658,6 +655,16 @@ pub fn adoptable(is_dir: bool, twin: &Node, first_sent_ms: i64, sent: &[String])
     }
 }
 
+/// Whether `node`, read after `parent` was listed, is live in it under `name`.
+///
+/// The listing and the read are two calls. A node moved away in between was
+/// still listed, and read with the name it has in its new folder. A file
+/// moved out and given the name of a new one hid the new one's own node, which
+/// then landed again as a conflict copy (`docs/BUGS.md` B392).
+pub fn holds_name(node: &Node, parent: &NodeUid, name: &str) -> bool {
+    node.name == name && !node.trashed && node.parent_uid.as_ref().is_none_or(|at| at == parent)
+}
+
 /// Whether `node` is a file whose content has SHA-1 `sha`.
 pub fn holds_bytes(node: &Node, sha: &str) -> bool {
     matches!(&node.kind, NodeKind::File { content_sha1: Some(have), .. }
@@ -666,17 +673,7 @@ pub fn holds_bytes(node: &Node, sha: &str) -> bool {
 
 /// The lowercase-hex SHA-1 of a staged blob, as Drive reports a file's.
 pub fn staged_sha1(blob: &Path) -> Result<String, Box<dyn std::error::Error>> {
-    sent_sha1(&mut File::open(blob)?)
-}
-
-/// [`staged_sha1`] of a blob through a handle opened before the upload went
-/// out. A newer write that replaces the upload discards its blob while it is
-/// on the wire; the upload may still land, and only the handle still reads
-/// what it sent (`docs/BUGS.md` B322).
-pub fn sent_sha1(sent: &mut File) -> Result<String, Box<dyn std::error::Error>> {
-    use std::io::{Seek, SeekFrom};
-    sent.seek(SeekFrom::Start(0))?;
-    Ok(pdfs_drive::digest::sha1_of(sent)?)
+    Ok(pdfs_drive::digest::sha1_of(&mut File::open(blob)?)?)
 }
 
 /// How long the create of a new file waits for the file to be closed.
@@ -708,4 +705,25 @@ pub fn now_millis() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proton_drive_rs::proton_sdk::ids::{LinkId, VolumeId};
+
+    #[test]
+    fn a_node_read_in_another_folder_does_not_hold_the_name() {
+        let uid = |link: &str| NodeUid::new(VolumeId::from("v"), LinkId::from(link));
+        let (here, there) = (uid("here"), uid("there"));
+        let mut node = crate::nodes::local_node(uid("n"), here.clone(), "a.txt".into(), false);
+        assert!(holds_name(&node, &here, "a.txt"));
+        assert!(!holds_name(&node, &here, "b.txt"));
+        // Listed in `here`, moved, and read after that.
+        node.parent_uid = Some(there);
+        assert!(!holds_name(&node, &here, "a.txt"));
+        node.parent_uid = Some(here.clone());
+        node.trashed = true;
+        assert!(!holds_name(&node, &here, "a.txt"));
+    }
 }

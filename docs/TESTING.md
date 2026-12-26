@@ -59,10 +59,55 @@ filesystem as it happens. At the end every link comes up and the run checks:
 
 `sim/daemon.rs` holds scenario tests for single bugs, run the same way.
 
+### Kill runs
+
+The runs above stop a daemon in order. The kill runs (`sim/kill.rs`) end it with `SIGKILL`, as a crash or
+the kernel's out-of-memory killer does. Their daemon is a process of its own, and their Drive is kept in a
+journal on disk, so it outlives the daemon. One half of the kills comes at a random time. The other half
+comes right after the nth change Drive made, before the daemon hears its answer.
+
+Every write is synced, so a call that returned is done for good. After each kill the next daemon must show
+exactly what the client's model holds. Only the call the kill interrupted may have happened or not. At the
+end the queue must drain, Drive must hold the model with no conflict copy, and no staged bytes may be left.
+
+| Test | Seeds | Kills per seed |
+|---|---|---|
+| `a_killed_daemon_loses_nothing_on_a_good_link` | 4 | 4 |
+| `a_killed_daemon_loses_nothing_on_a_slow_link` | 2 | 3 |
+| `a_daemon_killed_as_drive_makes_a_change_loses_nothing` | 40 | 1 |
+
+The last one runs eight seeds side by side, on a slow link, and kills only on a change of Drive's. Most faults
+of this kind need a lost answer and a kill close together, and a slower machine makes both more likely. For a
+search, give it hundreds of seeds: 360 of them take about six minutes and found B403 to B407.
+
+A kill can also leave the mount hung, with the interrupted call waiting on it (B393). The run then does what
+the next start does about it, and notes `the mount hung until it was cleared` in its steps.
+
+`SIGKILL` leaves what was written in the page cache, so these runs do not show what a power loss does.
+
+```bash
+PDFS_SIM_SEEDS=30 cargo test -p pdfs-fuse --lib sim::kill -- --ignored --test-threads=1
+```
+
+### Mirror runs
+
+A folder synced in mirror mode is a plain folder, so programs change it without the daemon knowing. The
+mirror runs (`sim/mirror.rs`) change the folder on disk and its copy on Drive at the same time, in rounds.
+In some rounds the link is down or the daemon stopped. After each round both sides must agree, and:
+
+- `mine/`, which only programs here write, is what the model says, and `theirs/` is what the other device made.
+- In `shared/`, where both write the same files, nothing written is lost. When both wrote a file, one version
+  is a conflict copy. When one side wrote and the other deleted, what was written stays.
+
+| Test | Seeds | Rounds | Outages |
+|---|---|---|---|
+| `a_mirror_and_another_device_agree` | 3 | 3 | no |
+| `a_mirror_catches_up_after_an_outage` | 3 | 4 | yes |
+
 The tests mount FUSE, so they are ignored by default:
 
 ```bash
-cargo test -p pdfs-fuse --lib sim:: -- --ignored --test-threads=1   # what CI runs
+cargo test -p pdfs-fuse --lib sim:: -- --ignored --test-threads=1   # what CI runs, in two jobs
 PDFS_SIM_SEEDS=50 cargo test -p pdfs-fuse --lib sim::run -- --ignored --test-threads=1
 PDFS_SIM_SEED=7 RUST_LOG=pdfs_fuse=debug cargo test -p pdfs-fuse --lib \
   sim::run::tests::one_client_on_a_flaky_link -- --ignored --exact --nocapture
@@ -75,7 +120,7 @@ PDFS_SIM_SEED=7 RUST_LOG=pdfs_fuse=debug cargo test -p pdfs-fuse --lib \
 | `PDFS_SIM_MEASURE` | Run `a_thousand_files_drain_as_fast_on_wifi_as_on_lan`, which times 1,000 files in 100 folders on a LAN and a Wi-Fi profile and prints the times |
 
 A failure is a seed that can be replayed, but the daemon uses real threads, so a race may need
-several replays. In CI, the `simulation` job uploads the failed seed's steps and daemon logs,
+several replays. In CI, the `simulation` jobs upload the failed seed's steps, Drive journal and daemon logs,
 along with thread stacks when the watchdog catches a hang.
 
 ## Acceptance suite
@@ -226,7 +271,10 @@ Besides the syscall contract:
 - **Faults.** The daemon is frozen with `SIGSTOP` for 40 s, past the SDK's 30 s request timeout,
   so the requests in flight come back as lost answers. A write right after an upload whose answer
   was lost is no conflict copy (B320), and a write made while the daemon was frozen lands once it
-  thaws.
+  thaws. The daemon is
+  also killed six times with `SIGKILL`, ever later into rounds of saves, renames and deletes around a
+  large upload. After each restart, and once everything is uploaded, the folder must hold what was synced
+  and no conflict copy (B384 to B386).
 - **Performance.** One edit from the write to its revision on Drive, 50 small files from the
   writes to all uploaded, and files that are not on this device, from the open to the first and
   the last byte. That case evicts a 64 KiB file and an 8 MiB one by pinning and unpinning their

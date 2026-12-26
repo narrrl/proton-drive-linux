@@ -28,8 +28,8 @@ use tracing::{info, warn};
 use super::sync::{self, base_name};
 use super::{
     Core, SecondaryInsertRejection, SecondaryMount, SwitchBlocked, clear_stale_mount,
-    device_type_str, dir_is_empty, evict_dir_contents, fuse_connection_id, is_stale_mount,
-    now_secs, parse_uid, spawn_session, sync_folder_info, this_hostname,
+    device_type_str, dir_is_empty, end_hung_mount, evict_dir_contents, fuse_connection_id,
+    is_stale_mount, now_secs, parse_uid, spawn_session, sync_folder_info, this_hostname,
 };
 
 /// How long a removal waits for a running pass to reach a checkpoint and let
@@ -1471,6 +1471,9 @@ impl Core {
             // A daemon killed before it could unmount can leave a dead FUSE
             // connection over the path. Clear it only after the row identity
             // and mode have been revalidated under the folder lock.
+            if !self.mounts.lock().contains_key(&folder.id) {
+                end_hung_mount(&local);
+            }
             if is_stale_mount(&local) {
                 warn!(id = folder.id, path = %local.display(), "restore on-demand: clearing stale mount");
                 clear_stale_mount(&local);
