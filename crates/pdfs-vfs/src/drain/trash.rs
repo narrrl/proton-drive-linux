@@ -346,7 +346,9 @@ impl<H: DrainHost> Drain<'_, H> {
             _ => None,
         };
         let sent = self.create_sent_digests(op.id, current);
-        Ok(adoptable(is_dir, &twin, self.first_sent(op), &sent).then_some(twin.uid))
+        let ours =
+            adoptable(is_dir, &twin, self.first_sent(op), &sent) && self.claim_twin(op, &twin.uid);
+        Ok(ours.then_some(twin.uid))
     }
 
     /// Trash the node a create made after the file was deleted, or replaced by
