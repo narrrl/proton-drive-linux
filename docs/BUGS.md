@@ -528,33 +528,6 @@ a live account since.
 
 Newest first.
 
-### B426 — A deleted file comes back when Drive finishes its upload late
-
-**Status:** Fixed (unverified)
-**Found:** 2026-12-26, acceptance run on `main` at `914f80c1`, case "a daemon killed at any moment loses nothing that was
-synced", once in five runs of it
-**Where:** `Drain::sent_create_unlisted` in `crates/pdfs-vfs/src/drain/trash.rs`
-
-**Repro:** Save a new file, then delete it or replace it, and save another under its name. Kill the daemon while it sends the
-first one, and start it again at once. Now and then Drive ends with the deleted file under the name and the new one
-as a conflict copy. No bytes are lost, but the name shows the old ones. A file renamed instead of deleted can end up
-on Drive twice, under the old and the new name.
-
-**Cause.** Drive goes on with a request whose sender is gone. In the run, the new daemon looked for the file a second after
-the kill. It was not listed and its name was free, so the daemon took it for never made and was done with it. Then
-Drive made it. A link that drops during an upload can do the same without a kill.
-
-**Fix.** For ten seconds after an upload went unanswered, or after a start with one still queued, a free name no longer
-means that the file was never made. The trash, or the retry under the new name, looks again every two seconds until
-then. Only a new file of the same name waits with it. Small uploads took 5.6 s at most in the run.
-
-**Test:** `a_deleted_file_whose_create_lands_late_does_not_come_back`,
-`a_deleted_file_whose_create_lands_after_a_restart_does_not_come_back` and
-`a_renamed_file_whose_create_lands_late_is_there_once` in `sim::daemon::tests`. The fake Drive can now make a file after the
-daemon that sent it is gone.
-
----
-
 ### B414 — A slow start of ffmpeg turns video thumbnails off
 
 **Status:** Fixed (unverified)
@@ -659,57 +632,6 @@ uploads it.
 
 ---
 
-### B424 — A file moved into a folder and back out is deleted with the folder
-
-**Status:** Fixed (unverified)
-**Found:** 2026-12-26, `a_killed_daemon_loses_nothing_on_a_slow_link` seed 302852. No kill is needed
-**Where:** `drop_doomed_ops` and `MOVES_ACROSS_FOLDER` in `crates/pdfs-store/src/db/ops.rs`
-
-**Repro:** Move a file into a folder, edit it, move it back out and delete the folder, all before Drive has answered the
-first move. The file is in the trash on Drive, inside the folder, and without the edit. Its row here stays, so the
-mount lists a file it cannot read.
-
-**Cause.** Three gaps.
-
-- The first move is on the wire, so the second one is queued behind it. Deleting the folder drops what is queued for the
-  files in it, and took the first move for a sign that the file is there. The second move and the edit went.
-- The folder's trash waits for the moves out of it. The second move says it starts where Drive had the file, which is not
-  the folder as long as the first move is unanswered. Nothing held the trash back.
-- When the first move's answer is lost, the second takes its place, and nothing said that Drive may have made the first.
-
-The first gap also dropped the move of a file deleted with its new folder. The file stayed where it was on Drive.
-
-**Fix.** A move into the folder no longer decides that the file is in it. The trash also waits for the moves into the folder. A
-move notes where it is sent, as a create does, and the one that takes its place keeps the note until one of them lands.
-
-**Test:** `sim::daemon::tests::a_file_moved_back_out_of_a_folder_is_not_deleted_with_it`, with a late and a lost answer, and
-the db tests `deleting_a_folder_keeps_what_is_queued_for_a_file_moved_back_out`,
-`a_move_out_that_replaces_an_unanswered_move_in_holds_the_folder` and
-`a_move_into_a_deleted_folder_lands_before_the_folder_goes`.
-
----
-
-### B423 — A file deleted and made again around a restart gets a conflict copy
-
-**Status:** Fixed (unverified)
-**Found:** 2026-12-26, `a_killed_daemon_loses_nothing_on_a_slow_link` seed 1, once in several runs on a busy machine
-**Where:** `Drain::create_local_node` and `Drain::adoptable_twin` in `crates/pdfs-vfs/src/drain/create.rs`
-
-**Repro:** Delete a file and save a new one under its name. Lose the answer to the new one's upload, and start the daemon
-again within a moment. Drive ends with the new file and a conflict copy with the same content. Nothing is lost.
-
-**Cause.** The retry finds the name taken and looks in the folder's listing for the file its first attempt made. Drive's
-listing is a moment behind, and still shows the deleted file under the name. A daemon that runs on knows that it
-deleted that one, but one just started does not, and took it for another device's.
-
-**Fix.** Drive's refusal says which file has the name (`ConflictLinkID`), and the retry looks at that one. If Drive cannot
-show it yet, the retry waits, for a minute at most. The listing is used only when the refusal names nothing.
-
-**Test:** `sim::daemon::tests::a_create_retried_while_the_file_before_it_is_still_listed_is_not_a_conflict`. The fake Drive
-now names the file too, as Drive does.
-
----
-
 ### B422 — A new revision whose size was not read back cannot be opened for writing offline
 
 **Status:** Fixed (unverified)
@@ -778,6 +700,84 @@ and the delete. The first step also dropped a queued rename, so the trash no lon
 as for any other file on Drive.
 
 **Test:** `db::tests::a_delete_of_a_create_that_landed_drops_its_ops_with_its_trash`.
+
+---
+
+### B426 — A deleted file comes back when Drive finishes its upload late
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, acceptance run on `main` at `914f80c1`, case "a daemon killed at any moment loses nothing that was
+synced", once in five runs of it
+**Where:** `Drain::sent_create_unlisted` in `crates/pdfs-vfs/src/drain/trash.rs`
+
+**Repro:** Save a new file, then delete it or replace it, and save another under its name. Kill the daemon while it sends the
+first one, and start it again at once. Now and then Drive ends with the deleted file under the name and the new one
+as a conflict copy. No bytes are lost, but the name shows the old ones. A file renamed instead of deleted can end up
+on Drive twice, under the old and the new name.
+
+**Cause.** Drive goes on with a request whose sender is gone. In the run, the new daemon looked for the file a second after
+the kill. It was not listed and its name was free, so the daemon took it for never made and was done with it. Then
+Drive made it. A link that drops during an upload can do the same without a kill.
+
+**Fix.** For ten seconds after an upload went unanswered, or after a start with one still queued, a free name no longer
+means that the file was never made. The trash, or the retry under the new name, looks again every two seconds until
+then. Only a new file of the same name waits with it. Small uploads took 5.6 s at most in the run.
+
+**Test:** `a_deleted_file_whose_create_lands_late_does_not_come_back`,
+`a_deleted_file_whose_create_lands_after_a_restart_does_not_come_back` and
+`a_renamed_file_whose_create_lands_late_is_there_once` in `sim::daemon::tests`. The fake Drive can now make a file after the
+daemon that sent it is gone.
+
+---
+
+### B424 — A file moved into a folder and back out is deleted with the folder
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, `a_killed_daemon_loses_nothing_on_a_slow_link` seed 302852. No kill is needed
+**Where:** `drop_doomed_ops` and `MOVES_ACROSS_FOLDER` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** Move a file into a folder, edit it, move it back out and delete the folder, all before Drive has answered the
+first move. The file is in the trash on Drive, inside the folder, and without the edit. Its row here stays, so the
+mount lists a file it cannot read.
+
+**Cause.** Three gaps.
+
+- The first move is on the wire, so the second one is queued behind it. Deleting the folder drops what is queued for the
+  files in it, and took the first move for a sign that the file is there. The second move and the edit went.
+- The folder's trash waits for the moves out of it. The second move says it starts where Drive had the file, which is not
+  the folder as long as the first move is unanswered. Nothing held the trash back.
+- When the first move's answer is lost, the second takes its place, and nothing said that Drive may have made the first.
+
+The first gap also dropped the move of a file deleted with its new folder. The file stayed where it was on Drive.
+
+**Fix.** A move into the folder no longer decides that the file is in it. The trash also waits for the moves into the folder. A
+move notes where it is sent, as a create does, and the one that takes its place keeps the note until one of them lands.
+
+**Test:** `sim::daemon::tests::a_file_moved_back_out_of_a_folder_is_not_deleted_with_it`, with a late and a lost answer, and
+the db tests `deleting_a_folder_keeps_what_is_queued_for_a_file_moved_back_out`,
+`a_move_out_that_replaces_an_unanswered_move_in_holds_the_folder` and
+`a_move_into_a_deleted_folder_lands_before_the_folder_goes`.
+
+---
+
+### B423 — A file deleted and made again around a restart gets a conflict copy
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, `a_killed_daemon_loses_nothing_on_a_slow_link` seed 1, once in several runs on a busy machine
+**Where:** `Drain::create_local_node` and `Drain::adoptable_twin` in `crates/pdfs-vfs/src/drain/create.rs`
+
+**Repro:** Delete a file and save a new one under its name. Lose the answer to the new one's upload, and start the daemon
+again within a moment. Drive ends with the new file and a conflict copy with the same content. Nothing is lost.
+
+**Cause.** The retry finds the name taken and looks in the folder's listing for the file its first attempt made. Drive's
+listing is a moment behind, and still shows the deleted file under the name. A daemon that runs on knows that it
+deleted that one, but one just started does not, and took it for another device's.
+
+**Fix.** Drive's refusal says which file has the name (`ConflictLinkID`), and the retry looks at that one. If Drive cannot
+show it yet, the retry waits, for a minute at most. The listing is used only when the refusal names nothing.
+
+**Test:** `sim::daemon::tests::a_create_retried_while_the_file_before_it_is_still_listed_is_not_a_conflict`. The fake Drive
+now names the file too, as Drive does.
 
 ---
 
