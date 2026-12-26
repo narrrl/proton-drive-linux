@@ -370,12 +370,12 @@ mod tests {
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse --lib sim::mirror -- --ignored`"]
     fn a_mirror_and_another_device_agree() {
-        super::super::run::run_each_seed(3, |seed| run(seed, &GOOD_LINK));
+        super::super::run::run_each_seed(3, 1, |seed| run(seed, &GOOD_LINK));
     }
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse --lib sim::mirror -- --ignored`"]
     fn a_mirror_catches_up_after_an_outage() {
-        super::super::run::run_each_seed(3, |seed| run(seed, &OUTAGES));
+        super::super::run::run_each_seed(3, 1, |seed| run(seed, &OUTAGES));
     }
 }

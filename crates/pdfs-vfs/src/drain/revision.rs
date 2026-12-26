@@ -157,7 +157,7 @@ impl<H: DrainHost> Drain<'_, H> {
         let Some(ref base) = meta.based_on else {
             return Ok(Checked::Clear(None));
         };
-        let Some(node) = self.fetch_node_remote(uid)? else {
+        let Some(node) = self.fetch_settled(uid)? else {
             return Ok(Checked::Conflict(
                 "the file no longer exists remotely".into(),
             ));
@@ -256,7 +256,7 @@ impl<H: DrainHost> Drain<'_, H> {
         // whose folder went with it: an upload into a folder Drive no longer
         // has fails on every retry (B150).
         let folder = match place.map(|(p, _)| p) {
-            Some(p) if self.fetch_node_remote(&p)?.is_some_and(|n| !n.trashed) => Some(p),
+            Some(p) if self.fetch_settled(&p)?.is_some_and(|n| !n.trashed) => Some(p),
             _ => None,
         };
         let Some(parent) = folder.or_else(|| self.host.root_uid()) else {

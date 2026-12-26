@@ -74,6 +74,11 @@ end the queue must drain, Drive must hold the model with no conflict copy, and n
 |---|---|---|
 | `a_killed_daemon_loses_nothing_on_a_good_link` | 4 | 4 |
 | `a_killed_daemon_loses_nothing_on_a_slow_link` | 2 | 3 |
+| `a_daemon_killed_as_drive_makes_a_change_loses_nothing` | 40 | 1 |
+
+The last one runs eight seeds side by side, on a slow link, and kills only on a change of Drive's. Most faults
+of this kind need a lost answer and a kill close together, and a slower machine makes both more likely. For a
+search, give it hundreds of seeds: 360 of them take about six minutes and found B403 to B407.
 
 A kill can also leave the mount hung, with the interrupted call waiting on it (B393). The run then does what
 the next start does about it, and notes `the mount hung until it was cleared` in its steps.

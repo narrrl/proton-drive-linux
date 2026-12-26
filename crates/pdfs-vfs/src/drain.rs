@@ -357,13 +357,13 @@ impl<H: DrainHost> Drain<'_, H> {
     /// (`Db::finish_create`). The op that wants the name waits for it rather
     /// than land under a conflict name.
     ///
-    /// A trash is waited for as long as it takes. The rest only for
-    /// [`NAME_HOLD_ATTEMPTS`]: two files swapping names each hold the name the
-    /// other wants. Past that, a queued rename away from the name is still
-    /// waited for while it is not itself waiting for a name, up to
-    /// [`NAME_HOLD_PATIENCE`]: on a slow link it may be queued behind an upload
-    /// that lost an answer, and the create landed as a conflict copy a moment
-    /// before the rename freed the name (#298).
+    /// A trash is waited for as long as it takes, the rest for
+    /// [`NAME_HOLD_PATIENCE`]: on a slow link a rename may be queued behind an
+    /// upload that lost an answer, and the create landed as a conflict copy a
+    /// moment before the rename freed the name (#298). The change may itself
+    /// wait for a name. Such a chain comes to an end: files that wait for each
+    /// other step aside, and a create takes over what an earlier attempt made
+    /// without waiting (`docs/BUGS.md` B404, B410).
     pub fn name_is_held(
         &self,
         op: &PendingOp,
@@ -380,16 +380,20 @@ impl<H: DrainHost> Drain<'_, H> {
         if op.attempts >= NAME_HOLD_PATIENCE {
             return Ok(false);
         }
-        if op.attempts >= NAME_HOLD_ATTEMPTS {
-            return Ok(self.db.has_pending_move_from_not_waiting(name)?);
-        }
         let creating = self
             .state
             .creating
             .lock()
             .iter()
             .any(|(id, (p, n))| *id != op.id && Some(p) == parent && n == name);
-        Ok(creating || self.db.has_pending_move_from(name)?)
+        // A create sent with the name in an earlier run, and renamed since, is
+        // not on the wire, and nothing is queued behind it until its next try
+        // finds what it made (`docs/BUGS.md` B403).
+        let sent = match &parent_uid {
+            Some(parent) => self.db.has_create_sent_as(parent, name, op.id)?,
+            None => false,
+        };
+        Ok(creating || sent || self.db.has_pending_move_from(name, op.id)?)
     }
 
     /// Whether a create other than `op` is on the wire, sent as `name` in
@@ -446,15 +450,15 @@ pub fn is_access_refused(e: &(dyn std::error::Error + 'static)) -> bool {
     )
 }
 
-/// How many attempts an op waits for a rename or a create on the wire to free
-/// the name it wants. Two files swapping names each wait for the other, so the
-/// wait has to end; a conflict name ends it.
+/// How many attempts an op waits for a name before it does something about it:
+/// a rename steps aside, for the other of two files that swap names, and a
+/// create is sent though another one may have made a file under the name.
 pub const NAME_HOLD_ATTEMPTS: i64 = 4;
 
-/// How many attempts an op waits for a queued rename that is not in a cycle
-/// to free the name it wants ([`Drain::name_is_held`]). A held name retries
-/// every [`DRAIN_BACKOFF_MIN`], so this is about a minute, and the rename's
-/// landing wakes the op at once.
+/// How many attempts an op waits for a queued change to free the name it wants
+/// ([`Drain::name_is_held`]), before it takes a conflict name. A held name
+/// retries every [`DRAIN_BACKOFF_MIN`], so this is about a minute, and the
+/// change's landing wakes the op at once.
 pub const NAME_HOLD_PATIENCE: i64 = 30;
 
 /// The retryable error for an op whose name a change of ours has yet to free

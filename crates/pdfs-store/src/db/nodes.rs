@@ -1100,6 +1100,35 @@ fn adopt_children_tx(tx: &Transaction<'_>, uid: &str, lid: i64) -> Result<()> {
     Ok(())
 }
 
+/// Give the row of node `uid` the name and folder a change just queued for it
+/// has, in the same transaction.
+///
+/// Written after the op, the row kept the old name when the daemon was killed
+/// in between, and nothing gave it the new one: the queue renamed the file on
+/// Drive, and the mount showed the old name from then on (`docs/BUGS.md`
+/// B411).
+pub(super) fn move_row_tx(
+    tx: &Transaction<'_>,
+    uid: &str,
+    parent_uid: &str,
+    name: &str,
+) -> Result<()> {
+    let json: Option<String> = tx
+        .query_row(
+            "SELECT node_json FROM nodes WHERE uid = ?1 AND node_json IS NOT NULL",
+            params![uid],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let (Some(json), Some(parent)) = (json, parse_node_uid(parent_uid)) else {
+        return Ok(());
+    };
+    let mut node: Node = serde_json::from_str(&json)?;
+    node.name = name.to_string();
+    node.parent_uid = Some(parent);
+    upsert_node_tx(tx, &node)
+}
+
 pub(super) fn upsert_node_tx(tx: &Transaction<'_>, node: &Node) -> Result<()> {
     let uid = node.uid.to_string();
     // A node written under its stand-in after it landed is its row, which has
@@ -1348,7 +1377,7 @@ fn node_is_indexable_tx(tx: &Transaction<'_>, uid: &str) -> Result<bool> {
     Ok(indexable == 1)
 }
 
-fn tombstone_subtree_tx(tx: &Transaction<'_>, root_uid: &str) -> Result<()> {
+pub(super) fn tombstone_subtree_tx(tx: &Transaction<'_>, root_uid: &str) -> Result<()> {
     let rows = {
         let mut stmt = tx.prepare(
             "WITH RECURSIVE subtree(rowid, uid, node_json) AS (

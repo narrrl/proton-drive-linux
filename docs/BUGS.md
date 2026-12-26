@@ -108,6 +108,16 @@ a live account since.
 | [B400](#b400--a-kill-as-a-save-is-queued-leaves-a-small-file-in-the-cache) | A kill as a save is queued leaves a small file in the cache |
 | [B401](#b401--windows-a-kill-as-a-folder-is-made-later-takes-files-off-the-pc) | Windows: a kill as a folder is made later takes files off the PC |
 | [B402](#b402--a-mirror-pass-fails-on-a-folder-that-became-a-file) | A mirror pass fails on a folder that became a file |
+| [B403](#b403--a-file-whose-upload-was-not-answered-gets-a-conflict-copy-after-a-restart) | A file whose upload was not answered gets a conflict copy after a restart |
+| [B404](#b404--two-files-that-swap-names-offline-end-with-a-conflict-name) | Two files that swap names offline end with a conflict name |
+| [B405](#b405--a-file-moved-out-of-a-folder-that-is-then-deleted-is-stuck-in-the-trash) | A file moved out of a folder that is then deleted is stuck in the trash |
+| [B406](#b406--a-save-is-lost-when-the-daemon-is-killed-as-the-new-files-upload-is-confirmed) | A save is lost when the daemon is killed as the new file's upload is confirmed |
+| [B407](#b407--a-new-file-deleted-just-before-a-kill-comes-back-empty) | A new file deleted just before a kill comes back empty |
+| [B408](#b408--a-file-drive-made-moments-ago-is-taken-for-deleted-after-a-restart) | A file Drive made moments ago is taken for deleted after a restart |
+| [B409](#b409--a-file-moved-during-an-upload-shows-in-two-folders) | A file moved during an upload shows in two folders |
+| [B410](#b410--files-that-took-each-others-names-after-lost-answers-leave-conflict-copies) | Files that took each other's names after lost answers leave conflict copies |
+| [B411](#b411--a-file-renamed-just-before-a-kill-keeps-its-old-name-in-the-mount) | A file renamed just before a kill keeps its old name in the mount |
+| [B412](#b412--a-folder-moved-offline-into-a-new-one-of-its-name-forks-it) | A folder moved offline into a new one of its name forks it |
 | [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
 | [B380](#b380--a-file-renamed-as-its-upload-finishes-stays-under-its-old-name-too) | A file renamed as its upload finishes stays under its old name too |
 | [B381](#b381--a-settings-change-can-give-up-while-another-process-saves-several) | A settings change can give up while another process saves several |
@@ -504,6 +514,196 @@ a live account since.
 
 Newest first.
 
+### B412 — A folder moved offline into a new one of its name forks it
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, kill runs with a single kill, slow link seed 5175
+**Where:** `Drain::free_name` in `crates/pdfs-vfs/src/drain/rename.rs`
+
+**Repro:** Offline, rename the folder `y` to `tmp`, make a new `y`, move `tmp` into it as `y/old`, and go online. The
+new folder is on Drive as `y (sync-conflict …)`.
+
+**Cause.** The new folder waits for the old one to free the name, and the old one's move waits for the new folder to
+be there. The wait ends after some tries, and the new folder took a conflict name.
+
+**Fix.** The new folder then moves the old one to a conflict name for a moment, takes its name, and the old one's move
+goes on from there.
+
+**Test:** `sim::daemon::tests::a_folder_moves_into_a_new_one_of_its_name`.
+
+---
+
+### B411 — A file renamed just before a kill keeps its old name in the mount
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, kill runs with a single kill, slow link seed 4206
+**Where:** `Db::enqueue_op` and `Db::rewrite_op_target` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** Rename a file and kill the daemon at that moment. After the next start Drive gets the new name, and the mount shows
+the old one until the folder is read from Drive again.
+
+**Cause.** The rename was queued in one transaction and the file's new name written in a later one.
+
+**Fix.** Both are written in one transaction.
+
+**Test:** `db::tests::a_queued_rename_moves_the_row_with_it`.
+
+---
+
+### B410 — Files that took each other's names after lost answers leave conflict copies
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, kill runs with a single kill, slow link seed 4097
+**Where:** `Drain::drain_local_node` in `crates/pdfs-vfs/src/drain/create.rs`
+
+**Repro:** Save several new files and lose Drive's answers. Rename each to the name another one was sent with, and let the
+queue run on a slow link.
+
+**Cause.** Each upload waited for its new name before it looked for the file an earlier try had made. That held up whoever
+wanted the name of that file. The wait ends after four tries, and the first in the chain then took a conflict name.
+The one it met on the way did not recognise its own file and uploaded a second one.
+
+**Fix.** An upload takes over what an earlier try made at once, and the rename behind it waits for the name. A change that
+waits for a name is itself waited for, up to about a minute.
+
+**Test:** `sim::daemon::tests::a_chain_of_files_sent_under_each_other_s_names_lands`.
+
+---
+
+### B409 — A file moved during an upload shows in two folders
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, kill runs with a single kill, slow link seed 2294
+**Where:** `Core::ensure_children` in `crates/pdfs-fuse/src/listing.rs`
+
+**Repro:** Save a new file and lose the connection before Drive's answer arrives. Move the file to another folder, and list
+the first folder while the upload is made up for. The file stays in both.
+
+**Cause.** The listing was read before Drive's file was known to be this one, and put in the tree after it. The check for that
+looked only for files without an answer.
+
+**Fix.** Such a listing is read again if it has a file that is in another folder by now.
+
+**Test:** None of its own: it takes a listing to overlap the upload. The kill runs cover it.
+
+---
+
+### B408 — A file Drive made moments ago is taken for deleted after a restart
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, kill runs with a single kill, slow link seed 2171
+**Where:** `Drain::fetch_settled` in `crates/pdfs-vfs/src/drain/create.rs`
+
+**Repro:** Save a new file, rename it, and kill the daemon as the upload is confirmed. Start it at once.
+
+**Cause.** Drive confirms an upload a moment before it lists the file. The daemon knows and waits, but the next one asked for
+the file, was told that there is none, and dropped the rename. A queued save became a conflict copy the same way.
+
+**Fix.** A file made less than 20 seconds ago that Drive does not know is asked for again.
+
+**Test:** `sim::daemon::tests::a_file_drive_does_not_list_yet_is_not_taken_for_deleted`.
+
+---
+
+### B407 — A new file deleted just before a kill comes back empty
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, kill runs with a single kill, slow link seed 2202
+**Where:** `Db::delete_ops_for_uid` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** Make a file, delete it before it is uploaded, and kill the daemon at that moment. The file is back, empty, and is
+never uploaded.
+
+**Cause.** Its upload was dropped in one transaction and the file itself in a later one.
+
+**Fix.** Both go in one transaction.
+
+**Test:** `db::tests::a_queued_create_is_known_with_its_op`.
+
+---
+
+### B406 — A save is lost when the daemon is killed as the new file's upload is confirmed
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, kill runs with a single kill, slow link seeds 2292 and 3163
+**Where:** `Recovery` in `crates/pdfs-fuse/src/recovery.rs`
+
+**Repro:** Write a new file, and save or sync it again while its first upload is under way. Kill the daemon just after Drive
+confirmed the upload, before the second save is queued.
+
+**Cause.** The saved bytes are on the disk under the name the file had until Drive gave it one. The next start looked for a
+file of that name, found none and only kept the bytes in the cache, with a warning in the log. The file had its
+first content, here and on Drive.
+
+**Fix.** The start looks up what the file became and queues the bytes for it. For bytes in `staging/` it has to tell a newer
+save from the one that was just uploaded, so a landing upload now records which one it was.
+
+**Test:** `sim::daemon::tests::a_synced_write_to_a_file_that_landed_is_uploaded_after_a_kill`,
+`a_save_staged_as_its_file_landed_is_uploaded_after_a_kill`.
+
+---
+
+### B405 — A file moved out of a folder that is then deleted is stuck in the trash
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, kill runs with a single kill, slow link seed 2016
+**Where:** `MOVES_OUT_OF_FOLDER` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** Save a new file into a folder and lose the connection before Drive's answer arrives. Move the file out and delete
+the folder.
+
+**Cause.** The trash of a folder waits for the queued moves out of it. A file whose upload is not answered has no move queued,
+only its upload, which now names the new place. Drive had the file in the folder, trashed it with the folder, and
+refused to move it from then on.
+
+**Fix.** The trash also waits for uploads that were sent into the folder and belong elsewhere by now.
+
+**Test:** `sim::daemon::tests::a_folder_is_not_trashed_while_a_file_sent_into_it_is_unanswered`.
+
+---
+
+### B404 — Two files that swap names offline end with a conflict name
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, kill runs with a single kill, slow link seed 2326
+**Where:** `Drain::step_aside` in `crates/pdfs-vfs/src/drain/rename.rs`
+
+**Repro:** Offline, swap the names of two files through a third name, and go online. Or move the last file out of a folder,
+delete the folder, and give the file the folder's name.
+
+**Cause.** The queue holds only the end state of each file, so each rename waits for the other to free its name. After four
+tries one took a conflict name. In the second case the folder's trash waits for the file to leave, and the file for
+the folder's name, for ever.
+
+**Fix.** The rename that is waited for itself moves its file to a conflict name for a moment, and takes the wanted name once
+it is free.
+
+**Test:** `sim::daemon::tests::changes_that_wait_for_each_other_s_names_all_land`.
+
+---
+
+### B403 — A file whose upload was not answered gets a conflict copy after a restart
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, kill runs with a single kill, slow link seeds 2116 and 2284
+**Where:** `State::new` in `crates/pdfs-vfs/src/tree.rs`, `Drain::name_is_held` in `crates/pdfs-vfs/src/drain.rs`
+
+**Repro:** Save a new file and lose the connection after Drive made it and before its answer arrives. Then either list the
+folder, rename the file and kill the daemon; or rename the file and give another one its first name.
+
+**Cause.** In the first case the daemon forgot at its end which files it knew only from a listing (the limit B388 left), took
+the file for another's and uploaded it again. In the second the rename of the other file found its name taken on
+Drive by a file nothing was queued for, and took a conflict name.
+
+**Fix.** A start works out again which listed files a waiting create may have made: those in the folder and under the name it
+was sent with that were first heard of after the file was made here. And a rename waits for a create that was sent
+under the name it wants, as a create already did.
+
+**Test:** `sim::daemon::tests::a_listing_ahead_of_a_lost_answer_is_remembered_over_a_restart`,
+`a_rename_waits_for_a_file_sent_under_the_name`.
+
+---
+
 ### B402 — A mirror pass fails on a folder that became a file
 
 **Status:** Fixed (unverified)
@@ -817,8 +1017,7 @@ deleted here meanwhile, it stayed on Drive.
 
 **Fix.** The tree remembers which files it knows only from a listing, until something here renames or writes
 them. Such a file may still be the one a create made, and the checks of its bytes and age decide as before.
-This is not kept over a restart: a file listed just before the daemon is killed is still taken for another's,
-which at worst leaves a second copy.
+A restart works it out again (B403).
 
 **Test:** `sim::daemon::tests::a_listing_ahead_of_a_lost_answer_does_not_make_the_file_another_s`.
 

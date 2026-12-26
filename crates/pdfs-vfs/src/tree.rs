@@ -124,6 +124,8 @@ pub struct State {
     /// The inodes of nodes this run first heard of from a listing, and that
     /// nothing here has answered for, renamed or written since. One may be what
     /// a create of ours made whose answer was lost ([`State::known_as_other`]).
+    /// A start takes over what an earlier run heard of like this
+    /// ([`Db::maybe_made_unanswered`]).
     only_listed: HashSet<u64>,
     /// The next inode for a node the database could not give a local id, from
     /// a range lids never reach ([`FALLBACK_INO`]).
@@ -377,7 +379,13 @@ impl State {
             children: HashMap::new(),
             listings_asked: HashMap::new(),
             roots: HashSet::new(),
-            only_listed: HashSet::new(),
+            only_listed: match db.maybe_made_unanswered() {
+                Ok(lids) => lids.into_iter().map(lid_ino).collect(),
+                Err(e) => {
+                    warn!(error = %e, "db maybe_made_unanswered failed");
+                    HashSet::new()
+                }
+            },
             next_ino: FALLBACK_INO,
             open: OpenFiles::default(),
             access_changes: HashSet::new(),
@@ -1165,7 +1173,7 @@ impl State {
 
     /// Whether the tree has `uid` as a node that no create of ours still
     /// waiting for its answer can have made: one a create here was answered
-    /// with, one known before this run, or one renamed or written here.
+    /// with, one known before the file was made, or one renamed or written here.
     ///
     /// A node only a listing brought is not. Drive lists a new node whether or
     /// not its create was answered, so the listing can be the first to tell of

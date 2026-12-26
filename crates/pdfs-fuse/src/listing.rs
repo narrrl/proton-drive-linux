@@ -437,7 +437,12 @@ impl Core {
         // knew, and what was made in the folder by its path afterwards was
         // sent to a parent Drive never had. Taken again, the listing has the
         // node as it landed (B330).
-        if self.writes.landings() != landings && lists_a_landed_stand_in(&self.db, &filtered_nodes)
+        //
+        // The same for a file that Drive lists where a lost answer had left it,
+        // and that was moved here meanwhile: it showed in both folders (B409).
+        if self.writes.landings() != landings
+            && (lists_a_landed_stand_in(&self.db, &filtered_nodes)
+                || lists_what_is_elsewhere(&st, ino, &filtered_nodes))
         {
             return Err(Errno::EAGAIN);
         }
@@ -528,5 +533,14 @@ impl Drop for ListingAsked<'_> {
 fn lists_a_landed_stand_in(db: &Db, nodes: &[Node]) -> bool {
     nodes.iter().any(|node| {
         is_local_uid(&node.uid) && matches!(db.node_by_uid(&node.uid.to_string()), Ok(None))
+    })
+}
+
+/// Whether the tree has one of `nodes`, a listing of folder `ino`, in another
+/// folder.
+fn lists_what_is_elsewhere(st: &State, ino: u64, nodes: &[Node]) -> bool {
+    nodes.iter().any(|node| {
+        let known = st.by_uid.get(&node.uid).and_then(|at| st.entries.get(at));
+        known.is_some_and(|entry| entry.parent != ino)
     })
 }

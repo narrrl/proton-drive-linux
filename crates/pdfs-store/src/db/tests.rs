@@ -896,6 +896,11 @@ fn a_queued_create_is_known_with_its_op() {
     assert_eq!(known.len(), 1);
     assert_eq!(known[0].uid.to_string(), stand_in);
     assert_eq!(db.pending_ops().unwrap().len(), 1);
+
+    // Deleted before it was sent, it goes with its op (B407).
+    db.delete_ops_for_uid(&stand_in).unwrap();
+    assert!(db.known_children(&root.uid).unwrap().is_empty());
+    assert!(db.pending_ops().unwrap().is_empty());
 }
 
 /// A folder made here has nothing in it that Drive knows of. A daemon killed
@@ -3175,7 +3180,7 @@ fn a_rename_behind_one_that_landed_starts_where_that_one_put_the_node() {
         .expect("the drain takes the rename");
     queue_rename(&db, &node, &root, "c.bin", &docs, "e.md");
     assert_eq!(db.pending_ops().unwrap().len(), 2);
-    assert!(!db.has_pending_move_from("e.md").unwrap());
+    assert!(!db.has_pending_move_from("e.md", 0).unwrap());
 
     db.finish_rename(sent.id, &root, "e.md").unwrap();
 
@@ -3184,7 +3189,7 @@ fn a_rename_behind_one_that_landed_starts_where_that_one_put_the_node() {
     let meta: RenameMeta = serde_json::from_str(ops[0].meta_json.as_deref().unwrap()).unwrap();
     assert_eq!(meta.original_parent_uid, root);
     assert_eq!(meta.original_name.as_deref(), Some("e.md"));
-    assert!(db.has_pending_move_from("e.md").unwrap());
+    assert!(db.has_pending_move_from("e.md", 0).unwrap());
 }
 
 /// A file renamed and then deleted before the rename went out is still under
@@ -3384,10 +3389,10 @@ fn a_queued_rename_away_from_a_name_holds_it_until_it_lands() {
     db.record_op_failure(waiting, "c.bin is still held", 9_000)
         .unwrap();
 
-    assert!(db.has_pending_move_from("c.bin").unwrap());
-    assert!(!db.has_pending_move_from("d").unwrap());
+    assert!(db.has_pending_move_from("c.bin", 0).unwrap());
+    assert!(!db.has_pending_move_from("d", 0).unwrap());
     assert!(
-        !db.has_pending_move_from("e.md").unwrap(),
+        !db.has_pending_move_from("e.md", 0).unwrap(),
         "a rename that keeps the name in its folder frees nothing"
     );
     db.wake_ops_waiting_for("c.bin").unwrap();
@@ -3406,11 +3411,41 @@ fn a_queued_rename_away_from_a_name_holds_it_until_it_lands() {
     assert_eq!(due(), 0);
 }
 
+/// The row was written after the op, and a kill in between left the old name in
+/// it for good (B411).
 #[test]
-fn a_rename_waiting_for_a_name_itself_does_not_hold_one_past_the_short_wait() {
-    // Two renames that swap names each wait for the other; only that cycle
-    // ends in a conflict name. A rename queued behind a slow upload is not
-    // waiting for a name, and still holds the one it leaves (#298).
+fn a_queued_rename_moves_the_row_with_it() {
+    let db = Db::open_in_memory().unwrap();
+    db.upsert_node(&folder("a", None, "A")).unwrap();
+    db.upsert_node(&folder("b", None, "B")).unwrap();
+    db.upsert_node(&folder("dir", Some("a"), "old")).unwrap();
+    db.upsert_node(&file("in-dir", "dir", "inner.txt", 1))
+        .unwrap();
+    let place = |uid: &str| {
+        let node = db.node_by_uid(uid).unwrap().unwrap();
+        (node.parent_uid.unwrap(), node.name)
+    };
+    let (dir, b) = (uid("dir").to_string(), uid("b").to_string());
+    db.enqueue_op(&PendingOp {
+        name: Some("new".to_string()),
+        ..op_on(OP_RENAME, &dir, Some(&b))
+    })
+    .unwrap();
+    assert_eq!(place(&dir), (uid("b"), "new".to_string()));
+
+    let a = uid("a").to_string();
+    let lid = db.add_local_row(&a, "made.txt", false, 1).unwrap();
+    let local = local_uid(lid);
+    let mut made = file("made", "a", "made.txt", 1);
+    made.uid = NodeUid::new(VolumeId::from("local"), LinkId::from(lid.to_string()));
+    db.enqueue_new_node(&op_on(OP_CREATE, &local, Some(&a)), &made)
+        .unwrap();
+    assert!(db.rewrite_op_target(&local, &b, "moved.txt").unwrap());
+    assert_eq!(place(&local), (uid("b"), "moved.txt".to_string()));
+}
+
+#[test]
+fn a_rename_holds_the_name_it_leaves_for_others_only() {
     let db = Db::open_in_memory().unwrap();
     let root = uid("root").to_string();
     let rename = |node: &str, from: &str, to: &str| {
@@ -3435,23 +3470,15 @@ fn a_rename_waiting_for_a_name_itself_does_not_hold_one_past_the_short_wait() {
         .unwrap()
         .0
     };
-    let slow = rename("slow", "c.bin", "e.md");
-    assert!(db.has_pending_move_from_not_waiting("c.bin").unwrap());
-    db.record_op_failure(slow, "request timed out", 9_000)
+    let away = rename("away", "c.bin", "e.md");
+    db.record_op_failure(away, &format!("e.md {NAME_HELD_ERROR}"), 9_000)
         .unwrap();
     assert!(
-        db.has_pending_move_from_not_waiting("c.bin").unwrap(),
-        "a rename backing off after a lost answer still lands"
+        db.has_pending_move_from("c.bin", away + 1).unwrap(),
+        "it frees the name, though it waits for one itself"
     );
-
-    let swap = rename("swap", "x", "y");
-    db.record_op_failure(swap, &format!("y {NAME_HELD_ERROR}"), 9_000)
-        .unwrap();
-    assert!(db.has_pending_move_from("x").unwrap());
-    assert!(
-        !db.has_pending_move_from_not_waiting("x").unwrap(),
-        "a rename that waits for a name may be in a cycle"
-    );
+    assert!(!db.has_pending_move_from("c.bin", away).unwrap());
+    assert!(!db.has_pending_move_from("e.md", away + 1).unwrap());
 }
 
 #[test]
