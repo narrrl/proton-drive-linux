@@ -683,6 +683,76 @@ pub(super) fn unsynced_local(
     None
 }
 
+/// Delete the local copy of a mirror folder, keeping the folder itself, and
+/// return what had to stay and why.
+///
+/// Only what `baseline` says is on Drive goes, and each file is looked at
+/// right before it is deleted. [`mirror_tree_unsynced`] has checked the whole
+/// folder by then, but a file saved after it looked would be lost (B415).
+pub fn evict_mirror_tree(root: &Path, baseline: &HashMap<String, StoredSyncEntry>) -> Vec<String> {
+    let mut stayed = Vec::new();
+    evict_below(root, "", baseline, &mut stayed);
+    stayed
+}
+
+fn evict_below(
+    root: &Path,
+    rel: &str,
+    baseline: &HashMap<String, StoredSyncEntry>,
+    stayed: &mut Vec<String>,
+) {
+    let shown = if rel.is_empty() { "the folder" } else { rel };
+    let entries = match std::fs::read_dir(root.join(rel_to_path(rel))) {
+        Ok(entries) => entries,
+        Err(e) => return stayed.push(format!("cannot read {shown}: {e}")),
+    };
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                stayed.push(format!("cannot read {shown}: {e}"));
+                continue;
+            }
+        };
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            stayed.push(format!("{shown} holds a name that is not valid UTF-8"));
+            continue;
+        };
+        let child = join_rel(rel, name);
+        let path = entry.path();
+        // A download the engine left half done.
+        let half_done = name.contains(".pdfs-tmp-");
+        let removed = match (std::fs::symlink_metadata(&path), baseline.get(&child)) {
+            (Ok(meta), _) if half_done && meta.is_file() => std::fs::remove_file(&path),
+            (Ok(meta), Some(_)) if meta.is_dir() => {
+                let before = stayed.len();
+                evict_below(root, &child, baseline, stayed);
+                if stayed.len() > before {
+                    continue;
+                }
+                std::fs::remove_dir(&path)
+            }
+            (Ok(meta), Some(base))
+                if meta.is_file() && LocalSig::from(&meta).same_content(&LocalSig::from(base)) =>
+            {
+                std::fs::remove_file(&path)
+            }
+            (Ok(_), _) => {
+                stayed.push(format!("{child} is not on Proton Drive yet"));
+                continue;
+            }
+            (Err(e), _) => Err(e),
+        };
+        match removed {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                stayed.push(format!("cannot delete {child}: {e}"));
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Publish a conflict copy without overwriting an earlier conflict bearing the
 /// same timestamp. The original is removed only after the new copy is durable.
 pub(super) fn preserve_conflict_copy(path: &Path, stamp: i64) -> std::io::Result<PathBuf> {

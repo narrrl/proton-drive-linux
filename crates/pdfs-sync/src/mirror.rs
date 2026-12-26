@@ -73,7 +73,9 @@ use engine::{Running, burst_order, keep_wanted, smallest_first};
 use engine::{classify, event_target, settle_with};
 pub use host::{SyncHost, SyncParts, Syncer};
 use local::*;
-pub use local::{mirror_subtree_unsynced, mirror_tree_gone, mirror_tree_unsynced};
+pub use local::{
+    evict_mirror_tree, mirror_subtree_unsynced, mirror_tree_gone, mirror_tree_unsynced,
+};
 #[cfg(test)]
 use local_scan::is_write_mode;
 use local_scan::open_for_write_set;
@@ -2271,6 +2273,41 @@ mod tests {
         let reason = mirror_tree_unsynced(&root, &baseline, &rules_for(&[]));
         std::fs::remove_dir_all(&root).unwrap();
         assert!(reason.unwrap().contains("dir/sub/b.txt"));
+    }
+
+    /// What was saved after the check stays, with the folders it is in, and
+    /// all else goes (B415).
+    #[test]
+    fn an_eviction_deletes_only_what_is_on_drive() {
+        let (root, baseline) = synced_subtree("evict-late");
+        std::fs::write(root.join("dir/sub/b.txt"), b"edited since").unwrap();
+        std::fs::create_dir(root.join("made-since")).unwrap();
+        let stayed = evict_mirror_tree(&root, &baseline);
+        let edited = std::fs::read(root.join("dir/sub/b.txt"));
+        let made = root.join("made-since").is_dir();
+        let mut left = HashMap::new();
+        for rel in baseline.keys() {
+            left.insert(rel.clone(), root.join(rel).exists());
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(edited.unwrap(), b"edited since");
+        assert!(made);
+        assert_eq!(stayed.len(), 2, "{stayed:?}");
+        for (rel, exists) in left {
+            let kept = "dir/sub/b.txt".starts_with(&rel);
+            assert_eq!(exists, kept, "{rel}");
+        }
+    }
+
+    #[test]
+    fn an_eviction_empties_a_folder_that_is_all_on_drive() {
+        let (root, baseline) = synced_subtree("evict-all");
+        std::fs::write(root.join("dir/x.pdfs-tmp-1"), b"half").unwrap();
+        let stayed = evict_mirror_tree(&root, &baseline);
+        let empty = std::fs::read_dir(&root).unwrap().next().is_none();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(stayed, Vec::<String>::new());
+        assert!(empty);
     }
 
     #[test]
