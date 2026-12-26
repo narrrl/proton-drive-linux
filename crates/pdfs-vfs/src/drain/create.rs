@@ -473,10 +473,9 @@ impl<H: DrainHost> Drain<'_, H> {
             .as_deref()
             .is_some_and(|sha| holds_bytes(&twin, sha));
         let sent = self.create_sent_digests(op.id, current);
-        Ok(
-            adoptable(op.kind == OP_MKDIR, &twin, self.first_sent(op), &sent)
-                .then_some((twin.uid, holds_blob)),
-        )
+        let ours = adoptable(op.kind == OP_MKDIR, &twin, self.first_sent(op), &sent)
+            && self.claim_twin(op, &twin.uid);
+        Ok(ours.then_some((twin.uid, holds_blob)))
     }
 
     /// Make one queued `create`/`mkdir` real under a given name, and hand back
