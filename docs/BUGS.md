@@ -118,6 +118,7 @@ a live account since.
 | [B410](#b410--files-that-took-each-others-names-after-lost-answers-leave-conflict-copies) | Files that took each other's names after lost answers leave conflict copies |
 | [B411](#b411--a-file-renamed-just-before-a-kill-keeps-its-old-name-in-the-mount) | A file renamed just before a kill keeps its old name in the mount |
 | [B412](#b412--a-folder-moved-offline-into-a-new-one-of-its-name-forks-it) | A folder moved offline into a new one of its name forks it |
+| [B383](#b383--two-stores-of-one-file-at-once-can-fail-or-cache-the-wrong-revision) | Two stores of one file at once can fail, or cache the wrong revision |
 | [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
 | [B380](#b380--a-file-renamed-as-its-upload-finishes-stays-under-its-old-name-too) | A file renamed as its upload finishes stays under its old name too |
 | [B381](#b381--a-settings-change-can-give-up-while-another-process-saves-several) | A settings change can give up while another process saves several |
@@ -1115,6 +1116,31 @@ The next start tells from the staged names which of two saves is later: it queue
 and drops one that was replaced.
 
 **Test:** The test above, `a_synced_write_is_described_wherever_staging_it_stopped`, and the kill runs.
+
+---
+
+### B383 — Two stores of one file at once can fail, or cache the wrong revision
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-25, `pinning_a_file_in_an_on_demand_folder_keeps_that_folders_copy` failed once in a full
+simulation run on a busy computer: "cache store: io: No such file or directory".
+**Where:** `store`, `store_file`, `store_block` and `store_thumbnail` in `crates/pdfs-store/src/cache.rs`.
+
+**Repro:** `cache::tests::stores_of_one_file_at_once_keep_content_and_tag_together` and
+`cache::tests::stores_of_one_block_at_once_keep_content_and_tag_together`.
+
+**Cause.** A store writes a temp file, renames it over the cached one and then writes the tag that says which
+revision it is. The temp name was made from the node alone. A pin that downloads a file while its upload
+lands stores the same node twice at once, and one store took the other's temp file away: the pin failed.
+Under names of their own, two stores could still take turns between content and tag. The content of one
+revision then stayed under the tag of the other, and with the same size nothing told the reads. A crash between
+the two steps left the same mix.
+
+**Fix.** Each store has a temp file of its own, and content and tag are put in place under a lock. The tag of
+another revision is removed before the content is replaced.
+
+**Verified:** with the shared name the file test fails in 3 of 3 runs. Without the lock the block test fails in
+4 of 10, with it in none of 10.
 
 ---
 
