@@ -409,6 +409,14 @@ impl<H: DrainHost> Drain<'_, H> {
                     return Err(QueueError::Io);
                 }
             }
+            // Deleted while its bytes were staged. Its trash may have landed
+            // already, and then nothing would take this op away again
+            // (`docs/BUGS.md` B398).
+            if self.writes.is_hidden(&uid) {
+                debug!(%uid, "file was deleted while a write was being queued; dropping it");
+                self.cache.discard_staged(&path);
+                return Ok(());
+            }
             let op = PendingOp {
                 id: 0,
                 kind: OP_REVISION.to_string(),

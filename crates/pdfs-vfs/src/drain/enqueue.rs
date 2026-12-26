@@ -111,6 +111,12 @@ impl<H: DrainHost> Drain<'_, H> {
         // listing then took the row's name over Drive's (`docs/BUGS.md` B337).
         {
             let mut st = self.tree();
+            // Deleted since the caller found it. Its trash may have landed
+            // already, and then nothing would take this op away again
+            // (`docs/BUGS.md` B398).
+            if self.writes.is_hidden(uid) {
+                return Err(format!("{uid} was deleted while it was being renamed").into());
+            }
             let original_name = st.entries.get(&ino).map(|entry| entry.node.name.clone());
             self.enqueue_rename_from(uid, old_parent_uid, new_parent_uid, new_name, original_name)?;
             st.rename_in_place(ino, new_parent_ino, new_parent_uid, new_name);

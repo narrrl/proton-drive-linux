@@ -512,7 +512,8 @@ queues saves while Windows announces deletes. The queue never becomes empty.
 **Cause.** Deleting a file drops what is queued for it. A rename or an edit queued just after that stayed. Once the
 trash had landed, the rename found the file in the trash and the edit found its staged bytes gone, at every try.
 
-**Fix.** A trash that lands takes with it what was queued for the file after it.
+**Fix.** A trash that lands takes with it what was queued for the file after it, and nothing is queued any more
+for a file that was deleted here.
 
 **Test:** `db::tests::a_landed_trash_takes_what_was_queued_after_it`.
 
