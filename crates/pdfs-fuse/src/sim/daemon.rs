@@ -5583,7 +5583,15 @@ mod tests {
             "{:?}",
             on_drive()
         );
-        assert_eq!(std::fs::read_dir(&staging).unwrap().count(), 0);
+        // Drive has the bytes a moment before the daemon has its answer and
+        // lets go of its copy.
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                std::fs::read_dir(&staging).unwrap().count() == 0
+            }),
+            "{:?}",
+            std::fs::read_dir(&staging).unwrap().collect::<Vec<_>>()
+        );
 
         assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
         for dir in [first, second] {
