@@ -3638,6 +3638,103 @@ fn trashing_a_folder_drops_the_queued_revisions_of_files_below_it() {
     );
 }
 
+/// `rm -r` queues a trash for every file and then for the folder, which takes
+/// them along on Drive.
+#[test]
+fn a_trashed_folder_takes_the_queued_trashes_in_it() {
+    let db = Db::open_in_memory().unwrap();
+    db.upsert_nodes(&[
+        folder("root", None, "My Files"),
+        folder("doomed", Some("root"), "doomed"),
+        folder("sub", Some("doomed"), "sub"),
+        file("deep", "sub", "deep", 1),
+        file("a", "doomed", "a", 1),
+        file("held", "doomed", "held", 1),
+        file("beside", "root", "beside", 1),
+    ])
+    .unwrap();
+    let trash = |node: &str| {
+        let uid = uid(node).to_string();
+        db.replace_ops_with_trash(&uid, node, 1).unwrap();
+        db.fold_trashes_into(&uid).unwrap()
+    };
+    let queued = || -> Vec<String> {
+        let ops = db.pending_ops().unwrap();
+        ops.into_iter().map(|op| op.uid).collect()
+    };
+    trash("held");
+    assert_eq!(
+        db.claim_next_due_op(1).unwrap().unwrap().uid,
+        uid("held").to_string()
+    );
+    trash("beside");
+    trash("deep");
+    assert_eq!(trash("sub"), [uid("deep").to_string()]);
+    trash("a");
+    let mut folded = trash("doomed");
+    folded.sort();
+    assert_eq!(folded, [uid("a").to_string(), uid("sub").to_string()]);
+    assert_eq!(
+        queued(),
+        ["held", "beside", "doomed"].map(|node| uid(node).to_string())
+    );
+}
+
+/// What a queued move brought into the folder is still elsewhere on Drive, and
+/// a folder something is being moved out of has to be found by its trash.
+#[test]
+fn a_trashed_folder_leaves_the_trashes_a_queued_move_is_part_of() {
+    let db = Db::open_in_memory().unwrap();
+    db.upsert_nodes(&[
+        folder("root", None, "My Files"),
+        folder("doomed", Some("root"), "doomed"),
+        folder("sub", Some("doomed"), "sub"),
+        // Shown where the queued moves put them.
+        file("in", "doomed", "in", 1),
+        file("out", "root", "out", 1),
+    ])
+    .unwrap();
+    let rename = |node: &str, from: &str, to: &str| {
+        db.enqueue_op(&PendingOp {
+            id: 0,
+            kind: OP_RENAME.to_string(),
+            uid: uid(node).to_string(),
+            parent_uid: Some(uid(to).to_string()),
+            name: Some(node.to_string()),
+            blob_path: None,
+            meta_json: Some(
+                serde_json::to_string(&RenameMeta {
+                    original_parent_uid: uid(from).to_string(),
+                    original_name: Some(node.to_string()),
+                })
+                .unwrap(),
+            ),
+            created_at: 1,
+            attempts: 0,
+            last_error: None,
+            next_attempt_at: 0,
+        })
+        .unwrap()
+        .0
+    };
+    let trash = |node: &str| {
+        let uid = uid(node).to_string();
+        db.replace_ops_with_trash(&uid, node, 1).unwrap();
+        db.fold_trashes_into(&uid).unwrap()
+    };
+    rename("in", "root", "doomed");
+    trash("in");
+    let out = rename("out", "sub", "root");
+    trash("sub");
+    assert_eq!(trash("doomed"), Vec::<String>::new());
+    // Once the move out has landed, only the one that came in is left alone.
+    db.delete_op(out).unwrap();
+    assert_eq!(
+        db.fold_trashes_into(&uid("doomed").to_string()).unwrap(),
+        [uid("sub").to_string()]
+    );
+}
+
 /// A create in a subfolder that already exists on Drive names that subfolder,
 /// not the folder being trashed, as its parent. It has to go with the folder
 /// all the same, along with whatever is queued inside it, or a parked one

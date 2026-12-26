@@ -479,6 +479,7 @@ mod tests {
     use super::*;
     use crate::sim::fake_drive::{Entry, FakeDrive, Faults};
     use pdfs_core::control::{RefreshScope, SyncIssue};
+    use pdfs_drive::DriveApi as _;
     use proton_drive_rs::proton_sdk::ids::NodeUid;
     use std::collections::BTreeMap;
 
@@ -6584,6 +6585,80 @@ mod tests {
         let (wifi_syscalls, wifi_drain) = time_a_thousand_files(Faults::wifi());
         eprintln!("lan:  syscalls {lan_syscalls:?}, drain {lan_drain:?}");
         eprintln!("wifi: syscalls {wifi_syscalls:?}, drain {wifi_drain:?}");
+    }
+
+    /// Every file of a folder removed while sync was paused was sent to the trash on
+    /// its own, and the folder last, empty.
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_folder_removed_while_paused_is_trashed_with_what_is_in_it() {
+        let drive = FakeDrive::new();
+        let device = drive.device();
+        for folder in ["big", "big/deep"] {
+            device.mkdir(folder);
+        }
+        for file in ["big/a", "big/b", "big/deep/c", "stays"] {
+            device.write(file, file.as_bytes());
+        }
+        let big = drive.lookup("big").unwrap();
+        let dir = scratch("remove-folder-paused");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = daemon.mountpoint.join("big");
+        assert!(path.join("deep/c").is_file() && path.join("a").is_file());
+        let paused = |paused| Request::SetSyncPaused {
+            paused,
+            until: None,
+        };
+        daemon.request(&paused(true)).unwrap();
+        std::fs::remove_dir_all(&path).unwrap();
+        daemon.request(&paused(false)).unwrap();
+        assert!(wait_until(Duration::from_secs(60), || {
+            daemon.pending().is_ok_and(|ops| ops.is_empty())
+        }));
+        assert_eq!(drive.tree().keys().collect::<Vec<_>>(), ["stays"]);
+        let trash = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(daemon.client.enumerate_trash_node_uids())
+            .unwrap();
+        assert_eq!(trash, [big]);
+        assert!(!path.exists());
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `rm -r` of a folder of a thousand files, until the queue is empty: the
+    /// number of requests, not the link, decides how long it takes. Measures,
+    /// so it runs when `PDFS_SIM_MEASURE` is set.
+    #[test]
+    #[ignore = "mounts FUSE: run with `PDFS_SIM_MEASURE=1 cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn removing_a_folder_of_a_thousand_files() {
+        if std::env::var_os("PDFS_SIM_MEASURE").is_none() {
+            eprintln!("skipped: set PDFS_SIM_MEASURE to measure the drain");
+            return;
+        }
+        for (link, faults) in [("lan", Faults::lan()), ("wifi", Faults::wifi())] {
+            let drive = FakeDrive::new();
+            let dir = scratch("remove-thousand");
+            drive.device().mkdir("big");
+            for file in 0..1000 {
+                drive.device().write(&format!("big/f{file:04}"), b"x");
+            }
+            let daemon = Daemon::start(&dir, drive.client(1, faults)).unwrap();
+            let big = daemon.mountpoint.join("big");
+            assert!(wait_until(Duration::from_secs(120), || {
+                std::fs::read_dir(&big).is_ok_and(|entries| entries.count() == 1000)
+            }));
+            let start = Instant::now();
+            std::fs::remove_dir_all(&big).unwrap();
+            let syscalls = start.elapsed();
+            let start = Instant::now();
+            assert!(wait_until(Duration::from_secs(1800), || {
+                drive.tree().is_empty() && daemon.pending().is_ok_and(|ops| ops.is_empty())
+            }));
+            eprintln!("{link}: syscalls {syscalls:?}, drain {:?}", start.elapsed());
+            assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     /// `copy_file_range` inside the mount is answered from the bytes the daemon

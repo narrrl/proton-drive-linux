@@ -11,6 +11,11 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Changed
+
+- **Deleting a large folder in the mount** reaches Drive much sooner. Files whose deletion is still waiting when the
+  folder itself is deleted go to the trash with it, in one request, and come back with it when it is restored.
+
 ### Fixed
 
 - **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its
