@@ -15,9 +15,23 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 - **Deleting a large folder in the mount** reaches Drive much sooner. Files whose deletion is still waiting when the
   folder itself is deleted go to the trash with it, in one request, and come back with it when it is restored.
+- **Deleting from a large folder just opened** is several times faster, and so is a listing of it with sizes. Each
+  batch of file sizes that came in from Drive wrote every file of the folder to the database again.
+- **Looking through a synced folder on Drive** takes a fraction of the time on a slow connection: four folders are
+  listed at once, where it was one after the other.
 
 ### Fixed
 
+- **Video thumbnails** no longer download a video twice when the app asks again just as one is made (B413), and
+  no longer stay off until a restart when ffmpeg was slow to start (B414).
+- **A deleted folder comes back whole.** A folder deleted from a synced folder is one item in Drive's trash,
+  with its files in it. It was a folder without them, and a request per file (B416).
+- **A conflict copy keeps what is still being written.** A program that had the file open when the copy was made
+  wrote into a file that was then gone (B417).
+- **Going online-only keeps what is not on Drive.** A file saved in the folder while it switched was deleted
+  with the local copy (B415).
+- **Making a file available offline while its upload finishes** no longer fails now and then, and cannot leave the
+  content of an older revision in the cache (B383).
 - **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its
   ignore patterns too, and a change of the patterns alone is backed up (B382).
 - **A crash no longer loses a save that was synced to disk.** Killed at the wrong moment, the daemon went
@@ -47,6 +61,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A file moved out of a folder before the folder is deleted no longer gets stuck in the trash** when its upload was
   not confirmed yet (B405), and a file moved during its upload no longer shows in both folders (B409).
 - **A change to a file that is being deleted no longer stays in the queue for good** (B398).
+- **A file deleted just as its upload is confirmed stays deleted** when the daemon is killed at that moment (B420).
+- **A new file under the name of one deleted before its upload was confirmed** no longer lands as a conflict copy, with
+  the deleted one left on Drive. While it waited it was also tried about a thousand times a second (B421).
 
 ### Changed
 

@@ -347,12 +347,9 @@ pub(super) fn walk_local_entry(
             out.retain(|k, _| k != rel && !k.starts_with(&prefix));
         }
     } else if meta.is_file() {
-        // Check whether any process holds this file open for writing.
-        // The canonical path is used because /proc/*/fd links resolve
-        // to canonical targets.
-        let ofw = std::fs::canonicalize(path)
-            .map(|canon| writing.contains(&canon))
-            .unwrap_or(false);
+        // The walk follows no link below the root, so the path relative to
+        // it is the one the open files are listed under.
+        let ofw = writing.contains(stripped);
         out.insert(
             rel.to_string(),
             LocalItem {
@@ -683,33 +680,97 @@ pub(super) fn unsynced_local(
     None
 }
 
-/// Publish a conflict copy without overwriting an earlier conflict bearing the
-/// same timestamp. The original is removed only after the new copy is durable.
+/// Delete the local copy of a mirror folder, keeping the folder itself, and
+/// return what had to stay and why.
+///
+/// Only what `baseline` says is on Drive goes, and each file is looked at
+/// right before it is deleted. [`mirror_tree_unsynced`] has checked the whole
+/// folder by then, but a file saved after it looked would be lost (B415).
+pub fn evict_mirror_tree(root: &Path, baseline: &HashMap<String, StoredSyncEntry>) -> Vec<String> {
+    let mut stayed = Vec::new();
+    evict_below(root, "", baseline, &mut stayed);
+    stayed
+}
+
+fn evict_below(
+    root: &Path,
+    rel: &str,
+    baseline: &HashMap<String, StoredSyncEntry>,
+    stayed: &mut Vec<String>,
+) {
+    let shown = if rel.is_empty() { "the folder" } else { rel };
+    let entries = match std::fs::read_dir(root.join(rel_to_path(rel))) {
+        Ok(entries) => entries,
+        Err(e) => return stayed.push(format!("cannot read {shown}: {e}")),
+    };
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                stayed.push(format!("cannot read {shown}: {e}"));
+                continue;
+            }
+        };
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            stayed.push(format!("{shown} holds a name that is not valid UTF-8"));
+            continue;
+        };
+        let child = join_rel(rel, name);
+        let path = entry.path();
+        // A download the engine left half done.
+        let half_done = name.contains(".pdfs-tmp-");
+        let removed = match (std::fs::symlink_metadata(&path), baseline.get(&child)) {
+            (Ok(meta), _) if half_done && meta.is_file() => std::fs::remove_file(&path),
+            (Ok(meta), Some(_)) if meta.is_dir() => {
+                let before = stayed.len();
+                evict_below(root, &child, baseline, stayed);
+                if stayed.len() > before {
+                    continue;
+                }
+                std::fs::remove_dir(&path)
+            }
+            (Ok(meta), Some(base))
+                if meta.is_file() && LocalSig::from(&meta).same_content(&LocalSig::from(base)) =>
+            {
+                std::fs::remove_file(&path)
+            }
+            (Ok(_), _) => {
+                stayed.push(format!("{child} is not on Proton Drive yet"));
+                continue;
+            }
+            (Err(e), _) => Err(e),
+        };
+        match removed {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                stayed.push(format!("cannot delete {child}: {e}"));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Move the file at `path` aside as a conflict copy, never over an earlier one
+/// with the same timestamp.
+///
+/// The file itself moves. It used to be copied and then removed, and what a
+/// program wrote to it in between, or through a handle it still held, was lost
+/// (`docs/BUGS.md` B417).
 pub(super) fn preserve_conflict_copy(path: &Path, stamp: i64) -> std::io::Result<PathBuf> {
-    let metadata = std::fs::metadata(path)?;
+    // Its bytes first, so what follows is only a change of name.
+    std::fs::File::open(path)?.sync_all()?;
     for suffix in 0..=u32::MAX {
         let conflict = conflict_path_with_suffix(path, stamp, suffix);
-        let mut source = std::fs::File::open(path)?;
-        let mut target = match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&conflict)
-        {
-            Ok(file) => file,
+        // Takes the name, so the rename below replaces nothing but this.
+        match std::fs::File::create_new(&conflict) {
+            Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
-        };
-        if let Err(e) = std::io::copy(&mut source, &mut target).and_then(|_| target.sync_all()) {
+        }
+        if let Err(e) = std::fs::rename(path, &conflict) {
             let _ = std::fs::remove_file(&conflict);
             return Err(e);
         }
-        target.set_permissions(metadata.permissions())?;
-        if let Ok(modified) = metadata.modified() {
-            target.set_modified(modified)?;
-        }
-        target.sync_all()?;
-        sync_parent_dir(&conflict)?;
-        std::fs::remove_file(path)?;
         sync_parent_dir(&conflict)?;
         return Ok(conflict);
     }

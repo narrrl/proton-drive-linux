@@ -386,44 +386,12 @@ impl Core {
                     return;
                 }
             };
-            let mut changed: Vec<u64> = Vec::new();
-            let mut st = core.state();
-            for node in nodes {
-                // Only adopt the size. Re-interning wholesale would also adopt a
-                // name or parent that a rename/move may have changed locally
-                // while this was in flight, undoing it.
-                let Some(&ino) = st.by_uid.get(&node.uid) else {
-                    continue;
-                };
-                changed.push(ino);
-                // An open write handle is ahead of the server too (B109).
-                if st.open.is_writing(ino) {
-                    continue;
-                }
-                let NodeKind::File { claimed_size, .. } = &node.kind else {
-                    continue;
-                };
-                let (Some(size), Some(entry)) = (*claimed_size, st.entries.get_mut(&ino)) else {
-                    continue;
-                };
-                if let NodeKind::File { claimed_size, .. } = &mut entry.node.kind {
-                    *claimed_size = Some(size);
-                }
-            }
-            let updated: Vec<Node> = st
-                .children
-                .get(&folder_ino)
-                .map(|kids| {
-                    kids.iter()
-                        .filter_map(|k| st.entries.get(k).map(|e| e.node.clone()))
-                        .collect()
-                })
-                .unwrap_or_default();
             // Through the outbox, in turn with the tree's other writes. Written
             // after the lock went, these rows could land after a rename's and
             // take its name back (#320).
-            let files = updated.len();
-            st.write_through_all(updated);
+            let files = nodes.len();
+            let mut st = core.state();
+            let changed = st.adopt_sizes(&nodes);
             drop(st);
             // Without this the corrected size is invisible for the length of the
             // attr TTL: the kernel answers `stat` from the provisional attrs it

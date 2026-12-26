@@ -129,6 +129,12 @@ impl<H: DrainHost> Drain<'_, H> {
             {
                 return Err(held_by_queued_change(name));
             }
+            // Before it counts as on the wire: the trash this waits for looks
+            // for the withdrawn create's node, and leaves one alone that a
+            // create on the wire may be making (docs/BUGS.md B421).
+            if self.db.has_withdrawn_create(parent_str, name)? {
+                return Err(held_by_queued_change(name));
+            }
             self.state
                 .creating
                 .lock()
@@ -151,9 +157,6 @@ impl<H: DrainHost> Drain<'_, H> {
         }
         let parent = parse_uid(parent_str).ok_or("create op has an unparseable parent")?;
         let wanted = op.name.clone().ok_or("create op has no name")?;
-        if earlier.is_none() && self.db.has_withdrawn_create(parent_str, &wanted)? {
-            return Err(held_by_queued_change(&wanted));
-        }
 
         // Someone else may have taken the name while this sat in the queue —
         // reachable only because the op waited, which is the whole point of the

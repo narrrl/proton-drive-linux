@@ -196,6 +196,12 @@ pub(super) fn wake_ops_waiting_for_tx(tx: &rusqlite::Transaction<'_>, name: &str
              WHERE name = ?2 AND kind IN (?3, ?4, ?1) AND attempts > 0
                AND next_attempt_at < ?5
                AND NOT EXISTS (SELECT 1 FROM pending_op WHERE kind = ?6 AND name = ?2)
+               AND NOT EXISTS (
+                   SELECT 1 FROM pending_op AS trash
+                   WHERE trash.kind = ?6 AND json_valid(trash.sent_to)
+                     AND EXISTS(
+                       SELECT 1 FROM json_each(trash.sent_to) AS sent
+                       WHERE json_extract(sent.value, '$[1]') = ?2))
                AND NOT EXISTS (SELECT 1 FROM pending_op WHERE {MOVES_FROM})
                AND NOT EXISTS (
                    SELECT 1 FROM pending_op AS other
@@ -915,6 +921,12 @@ impl Db {
     /// what held it let go. Nothing changes while another queued trash or
     /// rename still holds it, or another queued create was sent with it
     /// ([`Db::has_create_sent_as`]), or for a parked op.
+    ///
+    /// A trash holds every name its node may have on Drive, as in
+    /// [`Db::has_pending_trash_named`]. Looked at for its own name only, it
+    /// left a create of a name it was sent under due at once, and that one was
+    /// tried a thousand times a second until the trash landed
+    /// (`docs/BUGS.md` B421).
     pub fn wake_ops_waiting_for(&self, name: &str) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
@@ -1636,9 +1648,28 @@ impl Db {
     /// Only `create`/`mkdir` ops carry a `parent_uid`, so for a file this
     /// recursion finds nothing and costs one query. Revisions of files the
     /// node tree places beneath `uid` go too; see [`drop_doomed_ops`].
+    ///
+    /// Nothing is dropped for a stand-in whose create has landed. Drive has
+    /// the node, so what deletes it is a trash, and that one drops the ops in
+    /// its own transaction ([`Db::replace_ops_with_trash`]). Dropped here
+    /// first, the user's edits were gone and nothing deleted the node when the
+    /// daemon was killed in between (`docs/BUGS.md` B420).
     pub fn delete_ops_for_uid(&self, uid: &str) -> Result<Vec<String>> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
+        if let Some(lid) = local_lid(uid) {
+            let landed: bool = tx.query_row(
+                &format!(
+                    "SELECT EXISTS (SELECT 1 FROM nodes
+                                    WHERE lid = ?1 AND uid NOT LIKE '{LOCAL_VOLUME}~%')"
+                ),
+                params![lid],
+                |r| r.get(0),
+            )?;
+            if landed {
+                return Ok(Vec::new());
+            }
+        }
         let blobs = drop_doomed_ops(&tx, uid)?;
         // The row of a node that was only here goes with its create. It went a
         // moment later, and a kill in between left a file in its folder that

@@ -61,6 +61,7 @@ mod local;
 mod local_scan;
 mod push;
 mod reconcile;
+mod trash;
 mod walk;
 use crate::model;
 use crate::planner;
@@ -73,7 +74,9 @@ use engine::{Running, burst_order, keep_wanted, smallest_first};
 use engine::{classify, event_target, settle_with};
 pub use host::{SyncHost, SyncParts, Syncer};
 use local::*;
-pub use local::{mirror_subtree_unsynced, mirror_tree_gone, mirror_tree_unsynced};
+pub use local::{
+    evict_mirror_tree, mirror_subtree_unsynced, mirror_tree_gone, mirror_tree_unsynced,
+};
 #[cfg(test)]
 use local_scan::is_write_mode;
 use local_scan::open_for_write_set;
@@ -93,6 +96,7 @@ use planner::{
     revision_moved, tracked_baseline, unchanged_remote_size,
 };
 use trace::{Call, Count, Phase};
+use trash::{Deletion, trash_targets};
 
 /// A pass that took at least this long is logged at info even when it changed
 /// nothing, so the journal says where a slow engine spends its time.
@@ -883,6 +887,13 @@ struct RemoteWalk<'a> {
     dirs: &'a mut HashMap<String, NodeUid>,
     /// What it saw but could not read.
     gaps: &'a mut RemoteGaps,
+}
+
+impl RemoteWalk<'_> {
+    /// Whether the folder in `next` is still where it was found.
+    fn still_there(&self, next: &WalkNext) -> bool {
+        self.dirs.get(&next.prefix) == Some(&next.uid)
+    }
 }
 
 /// A listing call's result in [`Core::walk_remote`]. A failure below the root
@@ -1873,6 +1884,23 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// A program that has the file open goes on writing to the copy (B417).
+    #[test]
+    fn a_write_after_the_conflict_copy_is_made_lands_in_it() {
+        let dir = sync_test_dir("conflict-late-write");
+        let source = dir.join("notes.txt");
+        std::fs::write(&source, b"first line\n").unwrap();
+        let mut open = std::fs::File::options().append(true).open(&source).unwrap();
+        let preserved = preserve_conflict_copy(&source, 1700).unwrap();
+        open.write_all(b"second line\n").unwrap();
+        assert_eq!(
+            std::fs::read(&preserved).unwrap(),
+            b"first line\nsecond line\n"
+        );
+        assert!(!source.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     // ---- B55: an incomplete local scan is never a set of deletions ---------
 
     fn no_progress() -> impl FnMut(&str) {
@@ -2271,6 +2299,41 @@ mod tests {
         let reason = mirror_tree_unsynced(&root, &baseline, &rules_for(&[]));
         std::fs::remove_dir_all(&root).unwrap();
         assert!(reason.unwrap().contains("dir/sub/b.txt"));
+    }
+
+    /// What was saved after the check stays, with the folders it is in, and
+    /// all else goes (B415).
+    #[test]
+    fn an_eviction_deletes_only_what_is_on_drive() {
+        let (root, baseline) = synced_subtree("evict-late");
+        std::fs::write(root.join("dir/sub/b.txt"), b"edited since").unwrap();
+        std::fs::create_dir(root.join("made-since")).unwrap();
+        let stayed = evict_mirror_tree(&root, &baseline);
+        let edited = std::fs::read(root.join("dir/sub/b.txt"));
+        let made = root.join("made-since").is_dir();
+        let mut left = HashMap::new();
+        for rel in baseline.keys() {
+            left.insert(rel.clone(), root.join(rel).exists());
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(edited.unwrap(), b"edited since");
+        assert!(made);
+        assert_eq!(stayed.len(), 2, "{stayed:?}");
+        for (rel, exists) in left {
+            let kept = "dir/sub/b.txt".starts_with(&rel);
+            assert_eq!(exists, kept, "{rel}");
+        }
+    }
+
+    #[test]
+    fn an_eviction_empties_a_folder_that_is_all_on_drive() {
+        let (root, baseline) = synced_subtree("evict-all");
+        std::fs::write(root.join("dir/x.pdfs-tmp-1"), b"half").unwrap();
+        let stayed = evict_mirror_tree(&root, &baseline);
+        let empty = std::fs::read_dir(&root).unwrap().next().is_none();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(stayed, Vec::<String>::new());
+        assert!(empty);
     }
 
     #[test]

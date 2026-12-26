@@ -498,7 +498,7 @@ impl FakeDrive {
             unrevised_reads: Mutex::new(None),
             behind_reads: Mutex::new(None),
             hold_listing: Mutex::new(None),
-            hold_children: Mutex::new(None),
+            hold_children: Mutex::new(Vec::new()),
             hold_listed: Mutex::new(None),
             hold_mkdir: Mutex::new(None),
         }))
@@ -845,7 +845,7 @@ struct ClientInner {
     hold_listing: Mutex<Option<(Arc<HoldState>, NodeUid)>>,
     /// The folder whose next listing [`FakeClient::hold_next_children_of`]
     /// is waiting for.
-    hold_children: Mutex<Option<Arc<HoldState>>>,
+    hold_children: Mutex<Vec<Arc<HoldState>>>,
     /// The folder whose next listing [`FakeClient::hold_next_listed`] is
     /// waiting for.
     hold_listed: Mutex<Option<Arc<HoldState>>>,
@@ -995,14 +995,14 @@ impl FakeClient {
     }
 
     /// Hold the next listing of the children of `folder`, before it reaches
-    /// Drive, until the answer is dropped.
+    /// Drive, until the answer is dropped. Several folders can be held at once.
     pub fn hold_next_children_of(&self, folder: &NodeUid) -> Held {
         let state = Arc::new(HoldState {
             uid: folder.clone(),
             reached: AtomicBool::new(false),
             released: AtomicBool::new(false),
         });
-        *self.0.hold_children.lock() = Some(state.clone());
+        self.0.hold_children.lock().push(state.clone());
         Held(state)
     }
 
@@ -1611,8 +1611,15 @@ impl DriveApi for FakeClient {
         &self,
         folder_uid: &NodeUid,
     ) -> Result<Vec<NodeUid>> {
-        self.wait_if_held(&self.0.hold_children, std::slice::from_ref(folder_uid))
-            .await;
+        let held = {
+            let mut holds = self.0.hold_children.lock();
+            holds.retain(|state| !state.released.load(Ordering::SeqCst));
+            let at = holds.iter().position(|state| state.uid == *folder_uid);
+            at.map(|at| holds.remove(at))
+        };
+        if let Some(state) = held {
+            wait_until_released(&state).await;
+        }
         let lag = self.lag();
         self.request(false, |server| {
             let now = Instant::now();

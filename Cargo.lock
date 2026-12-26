@@ -3944,6 +3944,7 @@ dependencies = [
 name = "pdfs-sync"
 version = "4.5.0"
 dependencies = [
+ "futures",
  "notify",
  "parking_lot 0.13.0",
  "pdfs-core",
