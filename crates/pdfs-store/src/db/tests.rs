@@ -898,6 +898,39 @@ fn a_queued_create_is_known_with_its_op() {
     assert_eq!(db.pending_ops().unwrap().len(), 1);
 }
 
+/// A folder made here has nothing in it that Drive knows of. A daemon killed
+/// before it had noted that did not know the folder as listed (B401).
+#[test]
+fn a_folder_queued_for_creation_is_listed_and_empty() {
+    let db = Db::open_in_memory().unwrap();
+    let root = folder("root", None, "My files");
+    db.upsert_nodes(std::slice::from_ref(&root)).unwrap();
+    let lid = db
+        .add_local_row(&root.uid.to_string(), "new", true, 1)
+        .unwrap();
+    let mut node = folder("new", Some("root"), "new");
+    node.uid = NodeUid::new(
+        VolumeId::from(LOCAL_VOLUME),
+        LinkId::from(lid.to_string().as_str()),
+    );
+    let op = PendingOp {
+        id: 0,
+        kind: OP_MKDIR.into(),
+        uid: local_uid(lid),
+        parent_uid: Some(root.uid.to_string()),
+        name: Some("new".into()),
+        blob_path: None,
+        meta_json: None,
+        created_at: 1,
+        attempts: 0,
+        last_error: None,
+        next_attempt_at: 0,
+    };
+    db.enqueue_new_node(&op, &node).unwrap();
+    let children = db.children_if_listed(&node.uid).unwrap();
+    assert!(children.is_some_and(|children| children.is_empty()));
+}
+
 /// A rename and an edit queued for a file after its trash have nothing to
 /// change once it is in the trash. They were tried again for ever (B398).
 #[test]

@@ -2547,6 +2547,25 @@ mod tests {
         unscanned
     }
 
+    /// The mark of a folder can outlive it. The pass failed on one that was a
+    /// file by then, and the synced folder stayed as it was (B402).
+    #[test]
+    fn a_rewalk_follows_a_marked_folder_that_became_a_file() {
+        let root = sync_test_dir("rewalk-kind");
+        std::fs::create_dir(root.join("d")).unwrap();
+        std::fs::write(root.join("d/in.txt"), b"in").unwrap();
+        let (mut kept, _) = scan(&root).unwrap();
+        let dirty = crate::local_dirty::LocalDirty::default();
+        std::fs::remove_dir_all(root.join("d")).unwrap();
+        std::fs::write(root.join("d"), b"a file now").unwrap();
+        dirty.mark(1, "d/in.txt");
+        dirty.mark(1, "d");
+        let unscanned = rewalk(&root, &IgnoreRules::load(&root, &[]), &dirty, &mut kept);
+        assert!(unscanned.is_empty());
+        assert_eq!(shape(&kept), shape(&scan(&root).unwrap().0));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn a_rewalk_of_the_marked_paths_finds_what_a_full_walk_finds() {
         let root = sync_test_dir("rewalk");

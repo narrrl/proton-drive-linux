@@ -27,7 +27,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A synced folder keeps what another device just changed.** Deleting a file or folder here no longer takes a
   newer version with it that this computer had not seen yet (B389).
 - **A synced folder follows a file that became a folder**, and a folder that became a file. The two sides used
-  to stay different without a word (B391).
+  to stay different without a word (B391), or to stop for two minutes with a sync error (B402).
 - **A program no longer hangs for good after the daemon was killed** while it deleted, renamed or made a file.
   The next start ends what still waits on the old mount (B393).
 - **On-demand folders come back after the daemon was killed.** One could stay unreachable until the next

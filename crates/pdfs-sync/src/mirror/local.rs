@@ -249,7 +249,8 @@ pub(super) fn leave_out(
             unscanned.unreadable(rel.to_string(), &error.to_string());
             Ok(())
         }
-        std::io::ErrorKind::NotFound => {
+        // A folder replaced by a file is gone just the same (B402).
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => {
             debug!(%what, "sync: gone mid-scan; leaving it out of the pass");
             unscanned.vanished(rel.to_string());
             Ok(())
@@ -451,7 +452,14 @@ pub(super) fn rewalk_local_tree(
             }
             Err(error) => {
                 dropped.insert(dir.to_string());
-                if error.kind() != std::io::ErrorKind::NotFound {
+                // What took its place is in the listing of the folder above.
+                // Failing the pass for a folder that is a file by now left the
+                // synced folder as it was until the next poll (B402).
+                let gone = matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                );
+                if !gone {
                     let what = format!("read {}", path.display());
                     leave_out(dir, ScanError::Io { what, error }, unscanned)
                         .map_err(|e| e.to_string())?;

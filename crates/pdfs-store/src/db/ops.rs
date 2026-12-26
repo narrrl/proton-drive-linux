@@ -8,7 +8,7 @@ use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use super::Db;
-use super::nodes::{adopt_placeholder_row_tx, node_lid, upsert_node_tx};
+use super::nodes::{adopt_placeholder_row_tx, node_lid, row_key, upsert_node_tx};
 use pdfs_core::Result;
 use proton_drive_rs::Node;
 
@@ -874,10 +874,20 @@ impl Db {
     /// killed in between. The queue then made a file the next start did not
     /// know, and saving the file again made a second one under a conflict
     /// name (`docs/BUGS.md` B399).
+    ///
+    /// A new folder is listed and empty from the start, and the row says so
+    /// for the same reason (B401).
     pub fn enqueue_new_node(&self, op: &PendingOp, node: &Node) -> Result<i64> {
         let mut conn = self.durable()?;
         let tx = conn.transaction()?;
         upsert_node_tx(&tx, node)?;
+        if op.kind == OP_MKDIR {
+            let (key, uid) = row_key(&op.uid);
+            tx.execute(
+                &format!("UPDATE nodes SET listed = 1 WHERE {key} = ?1"),
+                params![uid],
+            )?;
+        }
         let (id, _) = enqueue_op_tx(&tx, op)?;
         tx.commit()?;
         Ok(id)

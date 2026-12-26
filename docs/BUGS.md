@@ -106,6 +106,8 @@ a live account since.
 | [B398](#b398--a-change-queued-as-its-file-is-deleted-is-tried-for-ever) | A change queued as its file is deleted is tried for ever |
 | [B399](#b399--a-kill-as-a-file-is-made-leaves-an-empty-conflict-copy) | A kill as a file is made leaves an empty conflict copy |
 | [B400](#b400--a-kill-as-a-save-is-queued-leaves-a-small-file-in-the-cache) | A kill as a save is queued leaves a small file in the cache |
+| [B401](#b401--windows-a-kill-as-a-folder-is-made-later-takes-files-off-the-pc) | Windows: a kill as a folder is made later takes files off the PC |
+| [B402](#b402--a-mirror-pass-fails-on-a-folder-that-became-a-file) | A mirror pass fails on a folder that became a file |
 | [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
 | [B380](#b380--a-file-renamed-as-its-upload-finishes-stays-under-its-old-name-too) | A file renamed as its upload finishes stays under its old name too |
 | [B381](#b381--a-settings-change-can-give-up-while-another-process-saves-several) | A settings change can give up while another process saves several |
@@ -501,6 +503,47 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B402 — A mirror pass fails on a folder that became a file
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, `a_mirror_follows_a_path_that_changes_between_file_and_folder` in CI; three of
+twelve runs on a busy machine
+**Where:** `rewalk_local_tree` and `leave_out` in `crates/pdfs-sync/src/mirror/local.rs`
+
+**Repro:** Change something in a synced folder's subfolder, then replace the subfolder with a file of its name before
+the next pass. The pass ends with "Not a directory", the folder shows a sync error, and nothing is synced until the
+next poll, two minutes later.
+
+**Cause.** The watcher had marked the subfolder, and the pass read it again. A marked folder that is gone was passed
+over, but one that is a file by now failed the pass.
+
+**Fix.** Both are passed over. The listing of the folder above says what is there now.
+
+**Test:** `mirror::tests::a_rewalk_follows_a_marked_folder_that_became_a_file`, and the simulation above.
+
+---
+
+### B401 — Windows: a kill as a folder is made later takes files off the PC
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, a kill run of the Windows client (`proton-drive-windows`)
+**Where:** `Db::enqueue_new_node` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** Make a folder and kill the host at once. Put a file into the folder after the next start. Once the file is
+uploaded it disappears from the folder on the PC. It is still on Drive. Files other devices put into the folder do not
+appear either.
+
+**Cause.** A new folder counts as listed, since there is nothing in it. That was written after the operation that
+makes the folder on Drive, so a kill in between lost it. Windows never lists such a folder again. A file in a folder
+that is not listed counts as moved out of what Windows shows, and was removed. The daemon on Linux lists the folder
+when it is opened.
+
+**Fix.** Both are written in one transaction.
+
+**Test:** `db::tests::a_folder_queued_for_creation_is_listed_and_empty`.
+
+---
 
 ### B400 — A kill as a save is queued leaves a small file in the cache
 

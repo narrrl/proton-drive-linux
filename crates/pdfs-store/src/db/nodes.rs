@@ -960,7 +960,7 @@ pub(super) fn node_lid(conn: &rusqlite::Connection, uid: &str) -> Result<Option<
 /// local id: a create that lands gives the row the uid Drive made before the
 /// tree has it, and the tree asks by the stand-in until then (`docs/BUGS.md`
 /// B177).
-fn row_key(uid: &str) -> (&'static str, Value) {
+pub(super) fn row_key(uid: &str) -> (&'static str, Value) {
     match local_lid(uid) {
         Some(lid) => ("lid", Value::Integer(lid)),
         None => ("uid", Value::Text(uid.to_owned())),
