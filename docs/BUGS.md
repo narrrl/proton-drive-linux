@@ -90,6 +90,8 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B417](#b417--what-is-written-while-a-conflict-copy-is-made-is-lost) | What is written while a conflict copy is made is lost |
+| [B416](#b416--a-synced-folder-deleted-here-comes-back-from-the-trash-empty) | A synced folder deleted here comes back from the trash empty |
 | [B415](#b415--a-file-saved-while-a-folder-goes-online-only-is-deleted) | A file saved while a folder goes online-only is deleted |
 | [B419](#b419--a-file-renamed-and-deleted-as-it-lands-makes-the-next-one-a-conflict-copy) | A file renamed and deleted as it lands makes the next one a conflict copy |
 | [B418](#b418--two-new-files-become-one-on-drive-after-a-lost-answer) | Two new files become one on Drive after a lost answer |
@@ -519,6 +521,48 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B417 — What is written while a conflict copy is made is lost
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-25, reading the mirror engine
+**Where:** `preserve_conflict_copy` in `crates/pdfs-sync/src/mirror/local.rs`
+
+**Repro:** Edit a synced file here and on another computer, and keep it open here in a program that goes on
+writing while the conflict copy is made. What it writes from then on is in neither file.
+
+**Cause.** The conflict copy was a copy: the file was read into a new one and then removed. A write after the
+read, or through a handle still open, went to the removed file.
+
+**Fix.** The file itself is moved to the conflict name, so an open handle follows it. The name is taken first
+with an empty placeholder, so an earlier conflict copy is never replaced.
+
+**Test:** `mirror::tests::a_write_after_the_conflict_copy_is_made_lands_in_it`.
+
+---
+
+### B416 — A synced folder deleted here comes back from the trash empty
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-25, reading the mirror engine
+**Where:** `Syncer::trash_remote_dirs` in `crates/pdfs-sync/src/mirror/reconcile.rs`, now `mirror/trash.rs`
+
+**Repro:** Delete a folder with files in it from a synced folder. Drive's trash then holds each file on its
+own and the folder, empty. Restoring the folder brings nothing back.
+
+**Cause.** Every deleted path was trashed by itself, one request each, files first and folders last. A large
+folder was as many requests as it had files. And what had been moved away and back while the pass looked at
+Drive was trashed as well, and uploaded again as new.
+
+**Fix.** A folder that is gone with all that is in it is trashed as one item, and what goes to the trash is sent
+up to 100 at a time. The checks of B389 are made before that, for up to 100 files in one request. A folder that
+holds something that stays on Drive stays too, and only what was deleted in it goes. Right before the request the
+engine looks at the disk again and leaves alone what is back.
+
+**Test:** `sim::daemon::tests::a_mirror_folder_deleted_here_is_one_item_in_the_trash`,
+`a_mirror_folder_back_before_its_trash_stays_on_drive`, and the unit tests in `mirror/trash.rs`.
+
+---
 
 ### B415 — A file saved while a folder goes online-only is deleted
 

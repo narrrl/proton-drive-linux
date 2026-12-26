@@ -479,6 +479,7 @@ mod tests {
     use super::*;
     use crate::sim::fake_drive::{Entry, FakeDrive, Faults};
     use pdfs_core::control::{RefreshScope, SyncIssue};
+    use pdfs_drive::DriveApi as _;
     use proton_drive_rs::proton_sdk::ids::NodeUid;
     use std::collections::BTreeMap;
 
@@ -3672,6 +3673,116 @@ mod tests {
             "{:#?}",
             effects(&daemon)
         );
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder `sub` with two files and a folder in a mirror, next to a file
+    /// and a folder that stay, all on Drive.
+    fn start_mirror_with_folders(drive: &Arc<FakeDrive>, dir: &Path) -> (Daemon, i64) {
+        let (daemon, folder, _client) = start_mirror(drive, dir, &[("stays.txt", b"stays")]);
+        let local = dir.join("local");
+        std::fs::create_dir_all(local.join("sub/deep")).unwrap();
+        std::fs::create_dir(local.join("other")).unwrap();
+        for name in ["sub/a.txt", "sub/b.txt", "sub/deep/c.txt", "other/d.txt"] {
+            std::fs::write(local.join(name), name).unwrap();
+        }
+        assert!(wait_until(Duration::from_secs(60), || {
+            drive.lookup("mirrored/sub/deep/c.txt").is_some()
+                && drive.lookup("mirrored/other/d.txt").is_some()
+        }));
+        quiet_pass(&daemon, folder).expect("a quiet pass is traced");
+        (daemon, folder)
+    }
+
+    fn drive_trash(daemon: &Daemon) -> Vec<NodeUid> {
+        tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(daemon.client.enumerate_trash_node_uids())
+            .unwrap()
+    }
+
+    /// Every file of a folder deleted here used to be trashed on its own, and
+    /// the folder last, empty: restoring it brought nothing back (B416).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_mirror_folder_deleted_here_is_one_item_in_the_trash() {
+        let drive = FakeDrive::new();
+        let dir = scratch("trash-whole");
+        let (daemon, folder) = start_mirror_with_folders(&drive, &dir);
+        let sub = drive.lookup("mirrored/sub").unwrap();
+        std::fs::remove_dir_all(dir.join("local/sub")).unwrap();
+        assert!(wait_until(Duration::from_secs(60), || {
+            drive.lookup("mirrored/sub").is_none()
+        }));
+        quiet_pass(&daemon, folder).expect("a quiet pass is traced");
+        assert_eq!(drive_trash(&daemon), std::slice::from_ref(&sub));
+        // Restored, it comes back here with its files.
+        tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(daemon.client.restore_nodes(&[sub]))
+            .unwrap();
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                std::fs::read(dir.join("local/sub/deep/c.txt"))
+                    .is_ok_and(|b| b == b"sub/deep/c.txt")
+                    && dir.join("local/sub/a.txt").exists()
+            }),
+            "{:?}",
+            drive.tree()
+        );
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder moved out and back while the pass walked Drive was trashed, and
+    /// uploaded as new by the next pass (B416).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_mirror_folder_back_before_its_trash_stays_on_drive() {
+        let drive = FakeDrive::new();
+        let dir = scratch("trash-back");
+        let (daemon, folder) = start_mirror_with_folders(&drive, &dir);
+        let sub = drive.lookup("mirrored/sub").unwrap();
+        let other = drive.lookup("mirrored/other").unwrap();
+        daemon
+            .request(&Request::SetSyncPaused {
+                paused: true,
+                until: None,
+            })
+            .unwrap();
+        std::fs::rename(dir.join("local/sub"), dir.join("aside")).unwrap();
+        let db = rusqlite::Connection::open(dir.join("pdfs.db")).unwrap();
+        db.busy_timeout(Duration::from_secs(10)).unwrap();
+        let newest_change = || -> i64 {
+            db.query_row(
+                "SELECT COALESCE(MAX(seq), 0) FROM sync_remote_dirty WHERE dir = 'other'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        let before = newest_change();
+        drive.device().write("mirrored/other/new.txt", b"new");
+        let walk = daemon.client.hold_next_children_of(&other);
+        // Before the client has heard of the new file, the pass has nothing to
+        // list on Drive, and trashes the folder while it is still away.
+        assert!(wait_until(Duration::from_secs(60), || newest_change() > before));
+        daemon
+            .request(&Request::SetSyncPaused {
+                paused: false,
+                until: None,
+            })
+            .unwrap();
+        assert!(wait_until(Duration::from_secs(60), || walk.reached()));
+        std::fs::rename(dir.join("aside"), dir.join("local/sub")).unwrap();
+        drop(walk);
+        assert!(wait_until(Duration::from_secs(60), || {
+            dir.join("local/other/new.txt").exists()
+        }));
+        quiet_pass(&daemon, folder).expect("a quiet pass is traced");
+        assert_eq!(drive_trash(&daemon), []);
+        assert_eq!(drive.lookup("mirrored/sub"), Some(sub));
         assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
         let _ = std::fs::remove_dir_all(&dir);
     }

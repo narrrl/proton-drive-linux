@@ -13,6 +13,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A deleted folder comes back whole.** A folder deleted from a synced folder is one item in Drive's trash,
+  with its files in it. It was a folder without them, and a request per file (B416).
+- **A conflict copy keeps what is still being written.** A program that had the file open when the copy was made
+  wrote into a file that was then gone (B417).
 - **Going online-only keeps what is not on Drive.** A file saved in the folder while it switched was deleted
   with the local copy (B415).
 - **Two new files no longer become one on Drive** after a lost answer. Of a file moved into a new folder and another
