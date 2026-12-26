@@ -5210,8 +5210,8 @@ mod tests {
 
     /// Three new files each took the name the one before was sent with, and no
     /// answer had arrived. Each waited for the next one before it looked for
-    /// what it had made itself, and gave up under a conflict name if that took
-    /// long (B410).
+    /// what it had made itself. The last one waited for the trash of a fourth,
+    /// and the first ones gave up under a conflict name (B410).
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_chain_of_files_sent_under_each_other_s_names_lands() {
@@ -5223,22 +5223,27 @@ mod tests {
             drop_reply: 1.0,
             ..Faults::lan()
         });
-        for name in ["a", "b", "c"] {
+        for name in ["a", "b", "c", "d"] {
             daemon.write_new(&path(name), name.as_bytes()).unwrap();
         }
         assert!(wait_until(Duration::from_secs(30), || {
-            drive.tree().len() == 3
+            drive.tree().len() == 4
                 && daemon.pending().is_ok_and(|items| {
-                    items.len() == 3 && items.iter().all(|item| item.attempts > 0)
+                    items.len() == 4 && items.iter().all(|item| item.attempts > 0)
                 })
         }));
         daemon.client.set_online(false);
         daemon.client.set_faults(Faults::lan());
+        std::fs::remove_file(path("d")).unwrap();
         for (from, to) in [("c", "d"), ("b", "c"), ("a", "b")] {
             std::fs::rename(path(from), path(to)).unwrap();
         }
         daemon.write_new(&path("a"), b"new").unwrap();
+        let trash = daemon.client.hold_next_trash(&drive.lookup("d").unwrap());
         daemon.client.set_online(true);
+        assert!(wait_until(Duration::from_secs(60), || trash.reached()));
+        std::thread::sleep(Duration::from_secs(15));
+        drop(trash);
         assert!(
             wait_until(Duration::from_secs(90), || {
                 daemon.pending().is_ok_and(|items| items.is_empty())
@@ -5302,6 +5307,46 @@ mod tests {
             .filter(|name| name != "Shared with me")
             .collect();
         assert_eq!(shown, expected.keys().cloned().collect());
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder was moved into a new one that has its old name, without a link.
+    /// The new one waited for the name, and the move for the new one, which
+    /// ended up under a conflict name (B412).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_folder_moves_into_a_new_one_of_its_name() {
+        let drive = FakeDrive::new();
+        let device = drive.device();
+        device.mkdir("y");
+        device.write("y/inner.txt", b"inner");
+        let dir = scratch("folder-into-its-namesake");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = |name: &str| daemon.mountpoint.join(name);
+        assert_eq!(std::fs::read(path("y/inner.txt")).unwrap(), b"inner");
+        daemon.client.set_online(false);
+        std::fs::rename(path("y"), path("tmp")).unwrap();
+        std::fs::create_dir(path("y")).unwrap();
+        std::fs::create_dir(path("y/new")).unwrap();
+        std::fs::rename(path("tmp"), path("y/new/old")).unwrap();
+        daemon.client.set_online(true);
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+            }),
+            "{:?}",
+            daemon.pending()
+        );
+        let expected = [
+            ("y".to_string(), None),
+            ("y/new".to_string(), None),
+            ("y/new/old".to_string(), None),
+            ("y/new/old/inner.txt".to_string(), Some(b"inner".to_vec())),
+        ]
+        .into();
+        assert_eq!(crate::sim::run::contents(drive.tree()), expected);
 
         assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
         let _ = std::fs::remove_dir_all(&dir);

@@ -215,7 +215,8 @@ impl<H: DrainHost> Drain<'_, H> {
             blob_landed = holds_blob;
         }
         if real.as_ref().is_err_and(|e| is_already_exists(e.as_ref()))
-            && self.name_is_held(op, Some(&parent), &wanted)?
+            && (self.free_name(op, &parent, &wanted)?
+                || self.name_is_held(op, Some(&parent), &wanted)?)
         {
             return Err(held_by_queued_change(&wanted));
         }

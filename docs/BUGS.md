@@ -117,6 +117,7 @@ a live account since.
 | [B409](#b409--a-file-moved-during-an-upload-shows-in-two-folders) | A file moved during an upload shows in two folders |
 | [B410](#b410--files-that-took-each-others-names-after-lost-answers-leave-conflict-copies) | Files that took each other's names after lost answers leave conflict copies |
 | [B411](#b411--a-file-renamed-just-before-a-kill-keeps-its-old-name-in-the-mount) | A file renamed just before a kill keeps its old name in the mount |
+| [B412](#b412--a-folder-moved-offline-into-a-new-one-of-its-name-forks-it) | A folder moved offline into a new one of its name forks it |
 | [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
 | [B380](#b380--a-file-renamed-as-its-upload-finishes-stays-under-its-old-name-too) | A file renamed as its upload finishes stays under its old name too |
 | [B381](#b381--a-settings-change-can-give-up-while-another-process-saves-several) | A settings change can give up while another process saves several |
@@ -512,6 +513,25 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B412 — A folder moved offline into a new one of its name forks it
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, kill runs with a single kill, slow link seed 5175
+**Where:** `Drain::free_name` in `crates/pdfs-vfs/src/drain/rename.rs`
+
+**Repro:** Offline, rename the folder `y` to `tmp`, make a new `y`, move `tmp` into it as `y/old`, and go online. The
+new folder is on Drive as `y (sync-conflict …)`.
+
+**Cause.** The new folder waits for the old one to free the name, and the old one's move waits for the new folder to
+be there. The wait ends after some tries, and the new folder took a conflict name.
+
+**Fix.** The new folder then moves the old one to a conflict name for a moment, takes its name, and the old one's move
+goes on from there.
+
+**Test:** `sim::daemon::tests::a_folder_moves_into_a_new_one_of_its_name`.
+
+---
 
 ### B411 — A file renamed just before a kill keeps its old name in the mount
 

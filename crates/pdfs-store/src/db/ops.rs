@@ -897,6 +897,20 @@ impl Db {
         .map_err(Into::into)
     }
 
+    /// The queued renames that move a node away from `name` into a folder that
+    /// is not on Drive yet, as op id and uid of the node.
+    pub fn moves_from_waiting_for_folder(&self, name: &str) -> Result<Vec<(i64, String)>> {
+        let conn = self.read()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT id, uid FROM pending_op
+             WHERE {MOVES_FROM} AND {PARENT_NOW} LIKE '{LOCAL_VOLUME}~%'"
+        ))?;
+        let rows = stmt.query_map(params![OP_RENAME, name], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     /// Make the ops that failed because `name` was held due at once, now that
     /// what held it let go. Nothing changes while another queued trash or
     /// rename still holds it, or another queued create was sent with it

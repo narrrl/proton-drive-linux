@@ -36,8 +36,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A crash as an upload is confirmed no longer loses the next save** of the new file (B406), or its new name (B408).
 - **A crash as a file is deleted or renamed no longer undoes that here.** The deleted file came back empty (B407), and
   the renamed one kept its old name in the mount (B411).
-- **Two files can swap names offline.** One ended up under a conflict name (B404). The same goes for new files that
-  took each other's names before Drive had confirmed them, and after a crash too (B403, B410).
+- **Two files can swap names offline.** One ended up under a conflict name (B404). So did a new folder that the
+  old one of its name was moved into (B412), and new files that took each other's names before Drive had confirmed
+  them, after a crash too (B403, B410).
 - **A file moved out of a folder before the folder is deleted no longer gets stuck in the trash** when its upload was
   not confirmed yet (B405), and a file moved during its upload no longer shows in both folders (B409).
 - **A change to a file that is being deleted no longer stays in the queue for good** (B398).

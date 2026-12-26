@@ -11,8 +11,8 @@ use proton_drive_rs::proton_sdk::ids::NodeUid;
 use tracing::{info, warn};
 
 use super::{
-    Drain, DrainHost, NAME_HOLD_ATTEMPTS, TrashedMove, held_by_queued_change, is_access_refused,
-    is_already_exists, is_gone, is_local_uid_str,
+    Drain, DrainHost, NAME_HOLD_ATTEMPTS, TrashedMove, held_by_queued_change, holds_name,
+    is_access_refused, is_already_exists, is_gone, is_local_uid_str,
 };
 
 type DrainResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -95,7 +95,9 @@ impl<H: DrainHost> Drain<'_, H> {
                     {
                         return Err(held_by_queued_change(&name));
                     }
-                    if self.name_is_held(op, Some(&parent), &name)? {
+                    if self.free_name(op, &parent, &name)?
+                        || self.name_is_held(op, Some(&parent), &name)?
+                    {
                         return Err(held_by_queued_change(&name));
                     }
                     // What held it may have let go since Drive answered
@@ -184,7 +186,8 @@ impl<H: DrainHost> Drain<'_, H> {
             Ok(()) => Ok(name.to_string()),
             Err(e) if is_already_exists(&e) => {
                 if let Some(parent) = parent
-                    && self.step_aside(op, uid, (parent, current), (parent, name))?
+                    && (self.step_aside(op, uid, (parent, current), (parent, name))?
+                        || self.free_name(op, parent, name)?)
                 {
                     return Err(held_by_queued_change(name));
                 }
@@ -253,6 +256,37 @@ impl<H: DrainHost> Drain<'_, H> {
         self.db.wake_ops_waiting_for(current)?;
         self.wake();
         Ok(true)
+    }
+
+    /// Move the node that has `name` in `parent` on Drive out of the way of
+    /// `op`, if its queued rename waits for a folder that is not made yet.
+    /// Returns whether it did.
+    ///
+    /// That folder may be waiting for `op`: a folder moved into a new one that
+    /// has its old name held up the new one, which ended with a conflict name
+    /// (`docs/BUGS.md` B412).
+    pub fn free_name(&self, op: &PendingOp, parent: &NodeUid, name: &str) -> DrainResult<bool> {
+        if op.attempts < NAME_HOLD_ATTEMPTS {
+            return Ok(false);
+        }
+        for (id, uid) in self.db.moves_from_waiting_for_folder(name)? {
+            let Some(uid) = parse_uid(&uid).filter(|_| id != op.id) else {
+                continue;
+            };
+            let holds = self
+                .fetch_node_remote(&uid)?
+                .is_some_and(|node| holds_name(&node, parent, name));
+            if !holds {
+                continue;
+            }
+            let aside = self.host.conflict_name(name, now_secs());
+            self.host.rename_remote(&uid, &aside)?;
+            info!(%uid, from = name, aside, "moved a node aside; the folder it goes to is waited for");
+            self.db
+                .note_stepped_aside(id, &parent.to_string(), &aside)?;
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     /// Record the name the remote actually gave a node, after a conflict forced
