@@ -3754,7 +3754,13 @@ mod tests {
         std::fs::rename(dir.join("local/sub"), dir.join("aside")).unwrap();
         drive.device().write("mirrored/other/new.txt", b"new");
         let walk = daemon.client.hold_next_children_of(&other);
-        std::thread::sleep(Duration::from_secs(3));
+        // Before the client has heard of the new file, the pass has nothing to
+        // list on Drive, and trashes the folder while it is still away.
+        let db = Db::open(&dir.join("pdfs.db")).unwrap();
+        assert!(wait_until(Duration::from_secs(60), || {
+            !db.sync_remote_dirty(folder).unwrap().is_empty()
+        }));
+        drop(db);
         daemon
             .request(&Request::SetSyncPaused {
                 paused: false,
