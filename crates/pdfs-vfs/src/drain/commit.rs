@@ -12,10 +12,15 @@ use pdfs_store::db::{OP_REVISION, PendingOp};
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 use tracing::{debug, error, warn};
 
-use super::{Drain, DrainHost, WriteAuthority, now_millis};
+use super::{CREATE_CLOSED_GRACE, Drain, DrainHost, WriteAuthority, now_millis};
 use crate::ids::is_local_uid;
 use crate::open::{PendingRevision, WriteHandle, copy_pending_for_truncate, merge_over_pending};
 use crate::tree::ino_lid;
+
+/// When the create of a new file closed now is due.
+fn closed_create_due() -> i64 {
+    now_millis() + CREATE_CLOSED_GRACE.as_millis() as i64
+}
 
 /// Why a write could not be queued. A view maps each to its own error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,7 +142,10 @@ impl<H: DrainHost> Drain<'_, H> {
             // (`Drain::queue_local_node_authorized`). Closed empty, it attached nothing
             // that would, and sat until the idle poll (`docs/BUGS.md` B192).
             if is_local_uid(&h.uid) {
-                if let Err(error) = self.db.create_due_now(&h.uid.to_string()) {
+                if let Err(error) = self
+                    .db
+                    .create_due_at(&h.uid.to_string(), closed_create_due())
+                {
                     warn!(uid = %h.uid, %error, "making the create of a closed file due failed");
                 }
                 self.wake();
@@ -220,6 +228,7 @@ impl<H: DrainHost> Drain<'_, H> {
                 h.base_size,
                 h.base_revision_id.clone(),
             ),
+            mtime: h.mtime,
         };
         let complete = meta.complete;
         let queued = self.enqueue_staged_write(&h.uid, h.ino, &h.path, meta);
@@ -260,6 +269,7 @@ impl<H: DrainHost> Drain<'_, H> {
                 h.base_size,
                 h.base_revision_id.clone(),
             ),
+            mtime: h.mtime,
         }
     }
 
@@ -366,6 +376,7 @@ impl<H: DrainHost> Drain<'_, H> {
         self.cancel_upload(uid);
         let mut uid = uid.clone();
         let len = meta.len;
+        let set = meta.mtime;
         let superseded = 'queued: {
             if is_local_uid(&uid) {
                 // The node has no server-side identity to hang a revision on, so
@@ -378,7 +389,12 @@ impl<H: DrainHost> Drain<'_, H> {
                 let mut pending = self.writes.pending.lock();
                 let attached = self
                     .db
-                    .attach_blob_to_create(&uid.to_string(), &path.to_string_lossy(), &meta_json)
+                    .attach_blob_to_create(
+                        &uid.to_string(),
+                        &path.to_string_lossy(),
+                        &meta_json,
+                        closed_create_due(),
+                    )
                     .map_err(|e| {
                         error!(%uid, error = %e, "attaching write to queued create failed");
                         QueueError::Io
@@ -453,7 +469,7 @@ impl<H: DrainHost> Drain<'_, H> {
         // the lock goes, but in turn with the tree's other writes, so it cannot
         // land after a rename's and take the name back (#320).
         let mut st = self.tree();
-        let recorded = match st.record_pending_write(ino, len, now) {
+        let recorded = match st.record_pending_write(ino, len, now, set) {
             Some(node) => st.finish_with(&node),
             None => {
                 drop(st);
@@ -573,6 +589,7 @@ impl<H: DrainHost> Drain<'_, H> {
                 // remote revision. Never replace this with the optimistic
                 // mtime/size currently published by State.
                 based_on: pending.meta.based_on,
+                mtime: None,
             },
             None => StagedWrite {
                 uid: uid.to_string(),
@@ -582,6 +599,7 @@ impl<H: DrainHost> Drain<'_, H> {
                 authored,
                 complete,
                 based_on: self.remote_baseline(&uid, base_mtime, base_size, base_revision_id),
+                mtime: None,
             },
         };
         self.enqueue_staged_write(&uid, ino, &path, meta)?;

@@ -577,6 +577,7 @@ mod tests {
                     authored: vec![(0, 42)],
                     complete: true,
                     based_on: None,
+                    mtime: None,
                 },
             },
         );

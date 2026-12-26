@@ -301,7 +301,7 @@ impl<H: DrainHost> Drain<'_, H> {
                 reader,
                 meta.len as i64,
                 thumbnails,
-                None,
+                self.time_set(uid, blob, meta),
                 false,
             ),
         )?;
@@ -481,6 +481,7 @@ impl<H: DrainHost> Drain<'_, H> {
         let replaced = self.tree_revision(&uid);
         let started = Instant::now();
         let len = meta.len as i64;
+        let mtime = self.time_set(&uid, &blob, &meta);
         let sent = self
             .host
             .block_on_within(self.host.upload_limit(meta.len), async {
@@ -491,12 +492,12 @@ impl<H: DrainHost> Drain<'_, H> {
                     // (`docs/BUGS.md` B352).
                     Some(seen) => {
                         self.drive
-                            .upload_new_revision_over(&uid, seen, reader, len, thumbnails, None)
+                            .upload_new_revision_over(&uid, seen, reader, len, thumbnails, mtime)
                             .await
                     }
                     None => self
                         .drive
-                        .upload_new_revision_from(&uid, reader, len, thumbnails, None)
+                        .upload_new_revision_from(&uid, reader, len, thumbnails, mtime)
                         .await
                         .map(RevisionUpload::Sealed),
                 }

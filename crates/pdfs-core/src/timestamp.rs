@@ -17,6 +17,20 @@ pub fn modification_time(seconds: i64) -> Option<ModificationTime> {
     chrono::DateTime::from_timestamp(seconds, 0).map(|time| time.fixed_offset())
 }
 
+/// `seconds` as Drive keeps the time a file claims to have, or `None` when
+/// outside the SDK's supported range.
+pub fn claimed_time(seconds: i64) -> Option<String> {
+    modification_time(seconds).map(|time| time.to_rfc3339())
+}
+
+/// Epoch seconds of a time a file on Drive claims to have. `None` for text that
+/// is no such time, since any client may have written it.
+pub fn claimed_secs(claimed: &str) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(claimed)
+        .ok()
+        .map(|time| time.timestamp())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -33,6 +47,21 @@ mod tests {
             modification_time(-1).unwrap().to_rfc3339(),
             "1969-12-31T23:59:59+00:00"
         );
+    }
+
+    #[test]
+    fn a_claimed_time_reads_back_as_it_was_written() {
+        for seconds in [-1, 0, 1_600_000_000] {
+            let claimed = claimed_time(seconds).unwrap();
+            assert_eq!(claimed_secs(&claimed), Some(seconds));
+        }
+        assert_eq!(claimed_time(i64::MAX), None);
+        // As other clients write it: with a fraction, and an offset.
+        assert_eq!(
+            claimed_secs("2020-09-13T14:26:40.123+02:00"),
+            Some(1_600_000_000)
+        );
+        assert_eq!(claimed_secs("yesterday"), None);
     }
 
     #[test]

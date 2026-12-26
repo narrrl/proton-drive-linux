@@ -4086,7 +4086,7 @@ fn renaming_a_backing_off_create_makes_it_due() {
     // again at once with the new one (`docs/BUGS.md` B185).
     db.record_op_failure(sent.id, "No such file or directory", 10_000)
         .unwrap();
-    db.attach_blob_to_create("local~failed", "/staging/newer", "{}")
+    db.attach_blob_to_create("local~failed", "/staging/newer", "{}", 0)
         .unwrap()
         .expect("the create is still queued");
     db.record_op_failure(sent.id, "No such file or directory", 10_000)
@@ -4181,7 +4181,7 @@ fn a_write_folds_into_a_queued_create_instead_of_superseding_it() {
     .unwrap();
 
     let first = db
-        .attach_blob_to_create(local, "/staging/first", "{}")
+        .attach_blob_to_create(local, "/staging/first", "{}", 0)
         .unwrap()
         .expect("create is still queued");
     assert_eq!(first.superseded, None);
@@ -4190,7 +4190,7 @@ fn a_write_folds_into_a_queued_create_instead_of_superseding_it() {
     // the create itself alone: it is the only thing that will ever bring this
     // file into existence remotely.
     let second = db
-        .attach_blob_to_create(local, "/staging/second", "{}")
+        .attach_blob_to_create(local, "/staging/second", "{}", 0)
         .unwrap()
         .expect("create is still queued");
     assert_eq!(second.superseded.as_deref(), Some("/staging/first"));
@@ -4208,7 +4208,7 @@ fn attaching_to_an_already_drained_create_reports_it_is_gone() {
     // No create queued: the caller must fall back to a revision op rather
     // than silently dropping the bytes.
     let out = db
-        .attach_blob_to_create("local~gone", "/staging/x", "{}")
+        .attach_blob_to_create("local~gone", "/staging/x", "{}", 0)
         .unwrap();
     assert!(out.is_none());
 }
@@ -4235,7 +4235,7 @@ fn a_write_attached_while_its_create_uploads_becomes_a_revision() {
     let (id, _) = db.enqueue_op(&create(None)).unwrap();
     // The drain picked the create up with no blob; the file's first write
     // closes while the empty upload is on the wire.
-    db.attach_blob_to_create(local, "/staging/written", "{\"uid\":\"local~abc\"}")
+    db.attach_blob_to_create(local, "/staging/written", "{\"uid\":\"local~abc\"}", 0)
         .unwrap()
         .expect("create is still queued");
 
@@ -5414,7 +5414,7 @@ fn what_a_create_sent_outlives_a_newer_blob_its_trash_and_a_restart() {
         db.note_create_sent(id, "aaaa").unwrap();
         db.note_create_sent(id, "aaaa").unwrap();
         db.record_op_failure(id, "no answer", 0).unwrap();
-        db.attach_blob_to_create("local~sent", "/staging/second", "{}")
+        db.attach_blob_to_create("local~sent", "/staging/second", "{}", 0)
             .unwrap()
             .expect("the create is still queued");
         db.note_create_target(id, &parent, "d", 30).unwrap();
@@ -5533,7 +5533,7 @@ fn a_create_rewritten_after_it_failed_still_leaves_a_trash_when_deleted() {
     db.note_create_target(id, &parent, "a.txt", 10).unwrap();
     db.note_create_sent(id, "aaaa").unwrap();
     db.record_op_failure(id, "no answer", 0).unwrap();
-    db.attach_blob_to_create("local~sent", "/staging/second", "{}")
+    db.attach_blob_to_create("local~sent", "/staging/second", "{}", 0)
         .unwrap()
         .expect("the create is still queued");
 
@@ -7180,7 +7180,7 @@ fn a_parked_transient_create_stays_off_the_drain_until_finalized() {
 
     // A write attaches its blob to the create but must not wake it.
     let attached = db
-        .attach_blob_to_create(&node, "/staging/blob1", "{}")
+        .attach_blob_to_create(&node, "/staging/blob1", "{}", 0)
         .unwrap();
     assert!(attached.is_some(), "the blob attached to the create");
     assert!(

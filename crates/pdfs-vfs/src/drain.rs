@@ -712,12 +712,18 @@ pub fn staged_sha1(blob: &Path) -> Result<String, Box<dyn std::error::Error>> {
 
 /// How long the create of a new file waits for the file to be closed.
 ///
-/// The bytes ride on the create, and closing the file makes it due at once. A
+/// The bytes ride on the create, and closing the file makes it due. A
 /// worker that was busy used to take it as soon as it was queued, so a file
 /// written slowly was sent empty first and again with its bytes: two uploads
 /// for one (`docs/BUGS.md` B357). A file open for longer is still made on
 /// Drive before it is closed.
 pub const CREATE_OPEN_GRACE: Duration = Duration::from_secs(5);
+
+/// How long a new file waits to be sent once it is closed. `rsync`, `unzip` and
+/// file managers set a file's modification time just after they close it, and
+/// it can only go with the upload. A revision waits longer than this anyway
+/// ([`DRAIN_REVISION_DEBOUNCE`](revision::DRAIN_REVISION_DEBOUNCE)).
+pub const CREATE_CLOSED_GRACE: Duration = Duration::from_millis(500);
 
 /// Retry backoff for a queued op, doubling per attempt between these. The
 /// floor is short because the common failure is a brief network blip; the

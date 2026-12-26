@@ -13,11 +13,12 @@ use std::sync::Arc;
 use pdfs_core::lockrank::Ranked;
 use pdfs_drive::{node_revision_id, node_size};
 use pdfs_store::cache::{ContentCache, StagedWrite};
-use pdfs_store::db::Db;
+use pdfs_store::db::{Db, OP_CREATE, OP_REVISION};
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 use proton_drive_rs::{Node, NodeKind};
 use tracing::{debug, error, warn};
 
+use crate::ids::is_local_uid;
 use crate::open::{Fallocate, Intervals, Released, WriteError, WriteHandle};
 use crate::tree::{State, StateGuard};
 use crate::writes::WriteState;
@@ -356,6 +357,7 @@ impl<H: FilesHost> Files<H> {
                     base_mtime: base.mtime,
                     base_revision_id: base.revision_id.clone(),
                     dirty: false,
+                    mtime: None,
                     open_count: 0,
                     generation: 0,
                     barrier: Default::default(),
@@ -425,6 +427,46 @@ impl<H: FilesHost> Files<H> {
         aw.resize(size).map_err(FileError::Storage)?;
         st.set_size(ino, size);
         Ok(true)
+    }
+
+    /// Take the modification time a program set on the file `ino`, for the
+    /// upload that is still to come: of the handle that writes it, of a write
+    /// already queued, or of a new file that is still empty.
+    ///
+    /// Ignored for a file with nothing to upload, and for a folder: on Drive
+    /// the time belongs to a revision, and keeping it would take a new one with
+    /// the same content.
+    pub fn set_mtime(&self, ino: u64, seconds: i64) {
+        let mut st = self.state();
+        let uid = match st.entries.get(&ino) {
+            Some(e) if e.node.is_file() => e.uid.clone(),
+            _ => return,
+        };
+        let local = is_local_uid(&uid);
+        if let Some(handle) = st.open.writer_mut(ino).filter(|h| h.dirty) {
+            handle.set_mtime(seconds);
+            st.set_claimed_time(ino, seconds);
+            return;
+        }
+        let queued = self.writes.set_queued_mtime(&uid, seconds);
+        if queued.is_none() && !local {
+            return;
+        }
+        st.set_claimed_time(ino, seconds);
+        drop(st);
+        // A new file that is still empty is sent with the time its row has.
+        let Some(meta) = queued else { return };
+        let kind = if local { OP_CREATE } else { OP_REVISION };
+        let stored = serde_json::to_string(&meta)
+            .map_err(|e| e.to_string())
+            .and_then(|json| {
+                self.db
+                    .update_op_meta(&uid.to_string(), kind, &json)
+                    .map_err(|e| e.to_string())
+            });
+        if let Err(error) = stored {
+            warn!(%uid, error, "keeping the time set on a queued write failed");
+        }
     }
 
     /// Apply `fallocate(2)` with `mode` to the scratch file of `fh`, and record
@@ -557,6 +599,7 @@ impl<H: FilesHost> Files<H> {
             base_mtime: base.mtime,
             base_revision_id: base.revision_id,
             dirty: true,
+            mtime: None,
             open_count: 0,
             generation: 0,
             barrier: Default::default(),
@@ -659,6 +702,7 @@ impl<H: FilesHost> Files<H> {
                     aw.base_size,
                     aw.base_mtime,
                     aw.base_revision_id.clone(),
+                    aw.mtime,
                     aw.generation,
                 )
             })
@@ -674,6 +718,7 @@ impl<H: FilesHost> Files<H> {
             base_size,
             base_mtime,
             base_revision_id,
+            mtime,
             generation,
         )) = handle
         else {
@@ -716,6 +761,7 @@ impl<H: FilesHost> Files<H> {
             based_on: self
                 .writes
                 .baseline(&uid, base_mtime, base_size, base_revision_id),
+            mtime,
         };
         // A failed sidecar means the write is not durable, and `fsync` promising
         // otherwise is the defect this exists to fix — so it is an error, not a
@@ -1040,6 +1086,35 @@ mod tests {
         assert!(!ContentCache::scratch_sidecar(&scratch).exists());
     }
 
+    /// The time a program sets belongs to what it wrote before: a later write
+    /// drops it, and a file with nothing to upload takes none.
+    #[test]
+    fn a_set_time_stays_until_the_next_write() {
+        const THEN: i64 = 1_600_000_000;
+        let fx = Fixture::new();
+        let ino = fx.add("f", false);
+        let claimed = || crate::nodes::node_claimed_secs(&fx.state().entries[&ino].node);
+        let of_handle = || fx.state().open.writer(ino).and_then(|h| h.mtime);
+        fx.files.set_mtime(ino, THEN);
+        assert_eq!(claimed(), None);
+        let fh = fx.files.open(ino, true).unwrap();
+        fx.files.set_mtime(ino, THEN);
+        assert_eq!((claimed(), of_handle()), (None, None));
+
+        fx.files.write(ino, fh, 0, b"hello").unwrap();
+        fx.files.set_mtime(ino, THEN);
+        assert_eq!((claimed(), of_handle()), (Some(THEN), Some(THEN)));
+        fx.files.write(ino, fh, 5, b" world").unwrap();
+        assert_eq!((claimed(), of_handle()), (None, None));
+        fx.files.set_mtime(ino, THEN);
+        assert!(fx.files.resize(ino, 5).unwrap());
+        assert_eq!((claimed(), of_handle()), (None, None));
+
+        let dir = fx.add("d", true);
+        fx.files.set_mtime(dir, THEN);
+        assert!(fx.state().entries[&dir].node.is_folder());
+    }
+
     #[test]
     fn a_read_only_open_is_stateless_and_a_directory_is_not_opened() {
         let fx = Fixture::new();
@@ -1137,6 +1212,7 @@ mod tests {
                     authored: vec![(0, 8)],
                     complete: true,
                     based_on: None,
+                    mtime: None,
                 },
             },
         );
@@ -1177,6 +1253,7 @@ mod tests {
                         hash: None,
                         revision_id: None,
                     }),
+                    mtime: None,
                 },
             },
         );

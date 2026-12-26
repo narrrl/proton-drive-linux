@@ -2739,6 +2739,7 @@ mod tests {
                     hash: None,
                     revision_id: None,
                 }),
+                mtime: None,
             },
         }
     }

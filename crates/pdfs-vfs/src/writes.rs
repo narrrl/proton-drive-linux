@@ -10,7 +10,7 @@ use pdfs_drive::node_revision_id;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 use proton_drive_rs::{Node, NodeKind};
 
-use pdfs_store::cache::Baseline;
+use pdfs_store::cache::{Baseline, StagedWrite};
 
 use crate::ids::is_local_uid;
 use crate::open::PendingRevision;
@@ -113,6 +113,12 @@ impl WriteState {
         let sizes = self.queued_sizes();
         if !sizes.is_empty() {
             crate::nodes::apply_pending_sizes(nodes, &sizes);
+            let pending = self.pending.lock();
+            for node in nodes {
+                if let Some(set) = pending.get(&node.uid).and_then(|p| p.meta.mtime) {
+                    crate::nodes::set_claimed_time(node, set);
+                }
+            }
         }
     }
 
@@ -202,6 +208,16 @@ impl WriteState {
     /// to such a node is not applied over it.
     pub fn is_queued(&self, uid: &NodeUid) -> bool {
         self.pending.lock().contains_key(uid)
+    }
+
+    /// Give the write queued for `uid` the modification time a program set on
+    /// the file. Returns its sidecar as it is now, for the queue's row, or
+    /// `None` when nothing is queued.
+    pub fn set_queued_mtime(&self, uid: &NodeUid, seconds: i64) -> Option<StagedWrite> {
+        let mut pending = self.pending.lock();
+        let queued = pending.get_mut(uid)?;
+        queued.meta.mtime = Some(seconds);
+        Some(queued.meta.clone())
     }
 
     /// The size the queued write for `uid` gives the file, if one is queued.

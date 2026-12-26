@@ -1147,11 +1147,14 @@ impl Db {
     ///
     /// Returns `Ok(None)` and touches nothing if the create has already drained —
     /// the caller must then queue an ordinary revision against the real uid.
+    ///
+    /// The create is due at `due`, unless it is parked.
     pub fn attach_blob_to_create(
         &self,
         uid: &str,
         blob_path: &str,
         meta_json: &str,
+        due: i64,
     ) -> Result<Option<AttachedBlob>> {
         let conn = self.durable()?;
         let lid = node_lid(&conn, uid)?;
@@ -1177,9 +1180,9 @@ impl Db {
             "UPDATE pending_op
              SET blob_path = ?2, meta_json = ?3, attempts = 0,
                  next_attempt_at = CASE WHEN next_attempt_at >= ?4
-                                        THEN next_attempt_at ELSE 0 END
+                                        THEN next_attempt_at ELSE ?5 END
              WHERE id = ?1",
-            params![id, blob_path, meta_json, PARK_UNTIL],
+            params![id, blob_path, meta_json, PARK_UNTIL, due],
         )?;
         Ok(Some(AttachedBlob { id, superseded }))
     }
@@ -1554,19 +1557,19 @@ impl Db {
         Ok(n > 0)
     }
 
-    /// Make the queued create of `uid` due now: the file was closed, and no
-    /// bytes are to come for the create to wait for. One that failed keeps its
+    /// Make the queued create of `uid` due at `due`: the file was closed, and
+    /// no bytes are to come for the create to wait for. One that failed keeps its
     /// backoff, and a parked one its park. Returns whether a row was touched.
-    pub fn create_due_now(&self, uid: &str) -> Result<bool> {
+    pub fn create_due_at(&self, uid: &str, due: i64) -> Result<bool> {
         let conn = self.conn.lock();
         let lid = node_lid(&conn, uid)?;
         let n = conn.execute(
             &format!(
-                "UPDATE pending_op SET next_attempt_at = 0
+                "UPDATE pending_op SET next_attempt_at = ?5
                  WHERE {} AND kind = ?2 AND attempts = 0 AND next_attempt_at < ?4",
                 on_node(3)
             ),
-            params![uid, OP_CREATE, lid, PARK_UNTIL],
+            params![uid, OP_CREATE, lid, PARK_UNTIL, due],
         )?;
         Ok(n > 0)
     }
