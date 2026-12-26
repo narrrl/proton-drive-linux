@@ -1,0 +1,7 @@
+# Proton Drive for Linux (unofficial), installed by its .deb: apt brings each
+# new release from the flat repository published with the GitHub releases.
+# Delete this file, or set Enabled: no, to stop updates from it.
+Types: deb
+URIs: https://github.com/narrrl/proton-drive-linux/releases/latest/download/
+Suites: ./
+Signed-By: /usr/share/keyrings/proton-drive-linux.gpg
