@@ -4,6 +4,32 @@
 
 use super::*;
 
+/// Mark those of `uids` in flight that nobody is making a thumbnail of and that
+/// are not `settled`, and return them.
+///
+/// The caller looked for a thumbnail before it came here, and a worker may have
+/// finished since: it stores its result and then lets go of the uid. So this
+/// looks again once the uid is claimed. Without that, the file was downloaded
+/// once more for a thumbnail already made (`docs/BUGS.md` B413).
+fn claim_thumbs(
+    inflight: &Mutex<HashSet<NodeUid>>,
+    uids: Vec<NodeUid>,
+    settled: impl Fn(&NodeUid) -> bool,
+) -> Vec<NodeUid> {
+    let claimed: Vec<NodeUid> = {
+        let mut inflight = inflight.lock();
+        uids.into_iter()
+            .filter(|uid| inflight.insert(uid.clone()))
+            .collect()
+    };
+    let (done, fresh): (Vec<_>, Vec<_>) = claimed.into_iter().partition(settled);
+    let mut inflight = inflight.lock();
+    for uid in &done {
+        inflight.remove(uid);
+    }
+    fresh
+}
+
 impl Photos {
     /// [`upload_thumbnails`] for a file about to upload, staging any RAW copy
     /// under this cache. Blocking.
@@ -313,12 +339,17 @@ impl Photos {
         names: &HashMap<String, String>,
         job: ThumbJob,
     ) {
-        let fresh: Vec<NodeUid> = {
-            let mut inflight = self.jobs.thumb_gen.lock();
-            uids.into_iter()
-                .filter(|uid| inflight.insert(uid.clone()))
-                .collect()
-        };
+        let ttype = ThumbnailType::Thumbnail.as_i32();
+        let fresh = claim_thumbs(&self.jobs.thumb_gen, uids, |uid| {
+            tags.get(&uid.to_string()).is_some_and(|&tag| {
+                self.cache.cached_thumbnail_path(uid, ttype, tag).is_some()
+                    || self
+                        .jobs
+                        .thumbnail_misses
+                        .lock()
+                        .local_contains(&(uid.clone(), ttype), tag)
+            })
+        });
         if fresh.is_empty() {
             return;
         }
@@ -963,5 +994,30 @@ impl Photos {
         if let Err(e) = self.db.album_photo_set_thumb(&key, state, ratio) {
             warn!(%uid, error = %e, "recording album thumbnail state failed");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A request looks for a thumbnail, finds none, and claims the file. The
+    /// worker making it can finish in between (B413).
+    #[test]
+    fn a_thumbnail_made_since_the_caller_looked_is_not_made_again() {
+        let uid = |link: &str| parse_uid(&format!("vol~{link}")).unwrap();
+        let inflight = Mutex::new(HashSet::from([uid("busy")]));
+        let asked = vec![uid("busy"), uid("made"), uid("new")];
+        let fresh = claim_thumbs(&inflight, asked, |checked| {
+            // Looked at while claimed, or a worker could still finish unseen.
+            assert!(inflight.lock().contains(checked));
+            *checked == uid("made")
+        });
+        assert_eq!(fresh, [uid("new")]);
+        assert_eq!(
+            *inflight.lock(),
+            HashSet::from([uid("busy"), uid("new")]),
+            "a file that needs nothing is let go of"
+        );
     }
 }

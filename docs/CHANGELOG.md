@@ -13,6 +13,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **Video thumbnails** no longer download a video twice when the app asks again just as one is made (B413), and
+  no longer stay off until a restart when ffmpeg was slow to start (B414).
 - **A deleted folder comes back whole.** A folder deleted from a synced folder is one item in Drive's trash,
   with its files in it. It was a folder without them, and a request per file (B416).
 - **A conflict copy keeps what is still being written.** A program that had the file open when the copy was made
