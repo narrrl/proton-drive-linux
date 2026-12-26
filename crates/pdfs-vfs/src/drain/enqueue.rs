@@ -71,7 +71,7 @@ impl<H: DrainHost> Drain<'_, H> {
                 (false, false) => now_millis() + CREATE_OPEN_GRACE.as_millis() as i64,
             },
         };
-        self.db.enqueue_op(&op).map_err(|e| {
+        self.db.enqueue_new_node(&op, &node).map_err(|e| {
             error!(%parent_uid, name, error = %e, "queueing local node failed");
             e
         })?;

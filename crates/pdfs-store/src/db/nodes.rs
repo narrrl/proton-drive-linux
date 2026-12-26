@@ -1100,7 +1100,7 @@ fn adopt_children_tx(tx: &Transaction<'_>, uid: &str, lid: i64) -> Result<()> {
     Ok(())
 }
 
-fn upsert_node_tx(tx: &Transaction<'_>, node: &Node) -> Result<()> {
+pub(super) fn upsert_node_tx(tx: &Transaction<'_>, node: &Node) -> Result<()> {
     let uid = node.uid.to_string();
     // A node written under its stand-in after it landed is its row, which has
     // the uid Drive gave it by now: written under the stand-in, it would bring

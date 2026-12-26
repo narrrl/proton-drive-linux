@@ -8,8 +8,9 @@ use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use super::Db;
-use super::nodes::{adopt_placeholder_row_tx, node_lid};
+use super::nodes::{adopt_placeholder_row_tx, node_lid, upsert_node_tx};
 use pdfs_core::Result;
+use proton_drive_rs::Node;
 
 /// The `kind` of a [`PendingOp`] that uploads a staged file as a new revision.
 pub const OP_REVISION: &str = "revision";
@@ -321,6 +322,50 @@ pub(super) struct SentTarget {
     parent: String,
     pub(super) name: String,
     at_ms: Option<i64>,
+}
+
+/// [`Db::enqueue_op`] within a transaction.
+fn enqueue_op_tx(tx: &rusqlite::Transaction<'_>, op: &PendingOp) -> Result<(i64, Option<String>)> {
+    let superseded: Option<String> = if op_supersedes(&op.kind) {
+        let lid = node_lid(tx, &op.uid)?;
+        let same = format!(
+            "{} AND kind = ?2 AND (kind <> ?3 OR claimed_at = 0)",
+            on_node(4)
+        );
+        let blob: Option<String> = tx
+            .query_row(
+                &format!("SELECT blob_path FROM pending_op WHERE {same}"),
+                params![op.uid, op.kind, OP_RENAME, lid],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        tx.execute(
+            &format!("DELETE FROM pending_op WHERE {same}"),
+            params![op.uid, op.kind, OP_RENAME, lid],
+        )?;
+        blob
+    } else {
+        None
+    };
+    tx.execute(
+        "INSERT INTO pending_op
+           (kind, uid, parent_uid, name, blob_path, meta_json, created_at, next_attempt_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            op.kind,
+            op.uid,
+            op.parent_uid,
+            op.name,
+            op.blob_path,
+            op.meta_json,
+            op.created_at,
+            op.next_attempt_at
+        ],
+    )?;
+    let id = tx.last_insert_rowid();
+    fill_op_lids(tx, id)?;
+    Ok((id, superseded))
 }
 
 /// Drop the renames and edits queued for `uid`, and return their blobs.
@@ -817,47 +862,25 @@ impl Db {
     pub fn enqueue_op(&self, op: &PendingOp) -> Result<(i64, Option<String>)> {
         let mut conn = self.durable()?;
         let tx = conn.transaction()?;
-        let superseded: Option<String> = if op_supersedes(&op.kind) {
-            let lid = node_lid(&tx, &op.uid)?;
-            let same = format!(
-                "{} AND kind = ?2 AND (kind <> ?3 OR claimed_at = 0)",
-                on_node(4)
-            );
-            let blob: Option<String> = tx
-                .query_row(
-                    &format!("SELECT blob_path FROM pending_op WHERE {same}"),
-                    params![op.uid, op.kind, OP_RENAME, lid],
-                    |r| r.get(0),
-                )
-                .optional()?
-                .flatten();
-            tx.execute(
-                &format!("DELETE FROM pending_op WHERE {same}"),
-                params![op.uid, op.kind, OP_RENAME, lid],
-            )?;
-            blob
-        } else {
-            None
-        };
-        tx.execute(
-            "INSERT INTO pending_op
-               (kind, uid, parent_uid, name, blob_path, meta_json, created_at, next_attempt_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
-                op.kind,
-                op.uid,
-                op.parent_uid,
-                op.name,
-                op.blob_path,
-                op.meta_json,
-                op.created_at,
-                op.next_attempt_at
-            ],
-        )?;
-        let id = tx.last_insert_rowid();
-        fill_op_lids(&tx, id)?;
+        let queued = enqueue_op_tx(&tx, op)?;
         tx.commit()?;
-        Ok((id, superseded))
+        Ok(queued)
+    }
+
+    /// Queue `op`, the create or mkdir that makes `node` on Drive, and give
+    /// the node's row its content with it.
+    ///
+    /// Written after the op, the content was missing when the daemon was
+    /// killed in between. The queue then made a file the next start did not
+    /// know, and saving the file again made a second one under a conflict
+    /// name (`docs/BUGS.md` B399).
+    pub fn enqueue_new_node(&self, op: &PendingOp, node: &Node) -> Result<i64> {
+        let mut conn = self.durable()?;
+        let tx = conn.transaction()?;
+        upsert_node_tx(&tx, node)?;
+        let (id, _) = enqueue_op_tx(&tx, op)?;
+        tx.commit()?;
+        Ok(id)
     }
 
     /// Atomically replace every queued operation for `uid` and its queued

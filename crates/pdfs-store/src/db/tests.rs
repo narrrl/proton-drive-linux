@@ -860,6 +860,44 @@ fn completing_trash_atomically_removes_the_op_and_retained_node() {
     assert!(db.pending_ops().unwrap().is_empty());
 }
 
+/// A new file is in its folder as soon as its create is queued: a kill
+/// between the two left a queued file the next start did not know (B399).
+#[test]
+fn a_queued_create_is_known_with_its_op() {
+    let db = Db::open_in_memory().unwrap();
+    let root = folder("root", None, "My files");
+    db.upsert_node(&root).unwrap();
+    let lid = db
+        .add_local_row(&root.uid.to_string(), "new.txt", false, 1)
+        .unwrap();
+    assert!(db.known_children(&root.uid).unwrap().is_empty());
+    let stand_in = local_uid(lid);
+    let mut node = file("new", "root", "new.txt", 0);
+    node.uid = NodeUid::new(
+        VolumeId::from(LOCAL_VOLUME),
+        LinkId::from(lid.to_string().as_str()),
+    );
+    let op = PendingOp {
+        id: 0,
+        kind: OP_CREATE.into(),
+        uid: stand_in.clone(),
+        parent_uid: Some(root.uid.to_string()),
+        name: Some("new.txt".into()),
+        blob_path: None,
+        meta_json: None,
+        created_at: 1,
+        attempts: 0,
+        last_error: None,
+        next_attempt_at: 0,
+    };
+    db.enqueue_new_node(&op, &node).unwrap();
+
+    let known = db.known_children(&root.uid).unwrap();
+    assert_eq!(known.len(), 1);
+    assert_eq!(known[0].uid.to_string(), stand_in);
+    assert_eq!(db.pending_ops().unwrap().len(), 1);
+}
+
 /// A rename and an edit queued for a file after its trash have nothing to
 /// change once it is in the trash. They were tried again for ever (B398).
 #[test]

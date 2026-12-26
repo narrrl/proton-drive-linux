@@ -105,6 +105,7 @@ a live account since.
 | [B396](#b396--windows-a-move-under-a-new-name-is-refused-for-the-old-one) | Windows: a move under a new name is refused for the old one |
 | [B397](#b397--windows-a-file-replaced-just-before-a-restart-comes-back) | Windows: a file replaced just before a restart comes back |
 | [B398](#b398--a-change-queued-as-its-file-is-deleted-is-tried-for-ever) | A change queued as its file is deleted is tried for ever |
+| [B399](#b399--a-kill-as-a-file-is-made-leaves-an-empty-conflict-copy) | A kill as a file is made leaves an empty conflict copy |
 | [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
 | [B380](#b380--a-file-renamed-as-its-upload-finishes-stays-under-its-old-name-too) | A file renamed as its upload finishes stays under its old name too |
 | [B381](#b381--a-settings-change-can-give-up-while-another-process-saves-several) | A settings change can give up while another process saves several |
@@ -499,6 +500,26 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B399 — A kill as a file is made leaves an empty conflict copy
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, a kill run of the Windows client (`proton-drive-windows`)
+**Where:** `Drain::queue_local_node_authorized` in `crates/pdfs-vfs/src/drain/enqueue.rs`
+
+**Repro:** Make a file, kill the daemon at that moment, start it, and make the file again. Drive gets the file, and an
+empty `name (sync-conflict …)` beside it. On Windows the client itself makes the file again at the next start, so
+once is enough.
+
+**Cause.** The create was queued in one transaction, and the file's place in its folder was written in a later one.
+Killed in between, the daemon started with a queued file that no folder showed. The next one of that name was
+another file, and the two met on Drive.
+
+**Fix.** Both are written in one transaction (`Db::enqueue_new_node`).
+
+**Test:** `db::tests::a_queued_create_is_known_with_its_op`.
+
+---
 
 ### B398 — A change queued as its file is deleted is tried for ever
 
