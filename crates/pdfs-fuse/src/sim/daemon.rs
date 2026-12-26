@@ -3752,15 +3752,22 @@ mod tests {
             })
             .unwrap();
         std::fs::rename(dir.join("local/sub"), dir.join("aside")).unwrap();
+        let db = rusqlite::Connection::open(dir.join("pdfs.db")).unwrap();
+        db.busy_timeout(Duration::from_secs(10)).unwrap();
+        let newest_change = || -> i64 {
+            db.query_row(
+                "SELECT COALESCE(MAX(seq), 0) FROM sync_remote_dirty WHERE dir = 'other'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        let before = newest_change();
         drive.device().write("mirrored/other/new.txt", b"new");
         let walk = daemon.client.hold_next_children_of(&other);
         // Before the client has heard of the new file, the pass has nothing to
         // list on Drive, and trashes the folder while it is still away.
-        let db = Db::open(&dir.join("pdfs.db")).unwrap();
-        assert!(wait_until(Duration::from_secs(60), || {
-            !db.sync_remote_dirty(folder).unwrap().is_empty()
-        }));
-        drop(db);
+        assert!(wait_until(Duration::from_secs(60), || newest_change() > before));
         daemon
             .request(&Request::SetSyncPaused {
                 paused: false,
