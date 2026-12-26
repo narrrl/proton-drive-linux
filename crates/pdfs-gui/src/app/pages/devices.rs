@@ -1446,6 +1446,7 @@ mod tests {
             pending_mode: None,
             progress: None,
             paused: false,
+            held_deletions: None,
         }
     }
 

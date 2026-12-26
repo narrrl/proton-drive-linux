@@ -645,6 +645,14 @@ pub enum Request {
     ResetSyncFolder {
         id: i64,
     },
+    /// Make the large deletion a mirror folder was stopped from making
+    /// ([`SyncFolderInfo::held_deletions`]). `shown` is what the user was asked
+    /// about; when more is missing by now, nothing is confirmed and the reply
+    /// is an error. Replies with [`Response::Ok`].
+    ConfirmSyncDeletions {
+        id: i64,
+        shown: HeldDeletions,
+    },
     /// Force a reconcile pass: one folder by id, or all when `id` is `None`.
     /// Replies with [`Response::Ok`].
     SyncNow {
@@ -1244,6 +1252,16 @@ impl SyncIssue {
     }
 }
 
+/// A large deletion a synced folder stopped before, since it looks the same as
+/// a disk that is not mounted. It waits for [`Request::ConfirmSyncDeletions`].
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HeldDeletions {
+    /// Files and folders gone from this computer, to be trashed on Drive.
+    pub on_drive: u64,
+    /// Files and folders gone from Drive, to be deleted on this computer.
+    pub here: u64,
+}
+
 /// One device backup or attached My files mirror (in [`Response::SyncFolders`]).
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct SyncFolderInfo {
@@ -1275,6 +1293,10 @@ pub struct SyncFolderInfo {
     /// The folder is paused on its own (see [`Request::SetSyncFolderPaused`]).
     #[serde(default)]
     pub paused: bool,
+    /// Why the folder is in `error`, when that is a large deletion waiting to
+    /// be confirmed.
+    #[serde(default)]
+    pub held_deletions: Option<HeldDeletions>,
 }
 
 fn default_sync_folder_kind() -> String {
@@ -3977,6 +3999,13 @@ mod tests {
                 paused: true,
             },
             Request::ResetSyncFolder { id: 3 },
+            Request::ConfirmSyncDeletions {
+                id: 3,
+                shown: HeldDeletions {
+                    on_drive: 40,
+                    here: 0,
+                },
+            },
             Request::SetBandwidthLimits {
                 upload: 1_000_000,
                 download: 0,
@@ -4141,6 +4170,7 @@ mod tests {
                     mounted: true,
                     progress: None,
                     paused: false,
+                    held_deletions: None,
                 },
                 MountSpec {
                     id: 2,
@@ -4156,6 +4186,7 @@ mod tests {
                     mounted: false,
                     progress: None,
                     paused: false,
+                    held_deletions: None,
                 },
                 MountSpec {
                     id: 3,
@@ -4178,6 +4209,7 @@ mod tests {
                         current: "report.pdf".into(),
                     }),
                     paused: true,
+                    held_deletions: None,
                 },
             ],
         };

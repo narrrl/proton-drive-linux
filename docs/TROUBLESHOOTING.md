@@ -281,7 +281,11 @@ pdfs sync reset 1
 ```
 
 This downloads what Proton Drive has and uploads what only this computer has. Nothing is deleted.
-If you deleted the files on purpose, delete them on Proton Drive too, or stop syncing the folder.
+
+If you deleted the files on purpose, choose **Confirm Deletion…** in the folder's menu, or run
+`pdfs sync confirm-deletions 1`. It says how many files and folders are missing and asks before it
+moves them to the trash on Proton Drive. When the files are gone from Proton Drive instead, the same
+choice deletes them from this computer, and they do not go to a trash here.
 
 ### A synced folder takes hours, or never finishes
 

@@ -12,9 +12,9 @@ use clap_complete::engine::{ArgValueCandidates, ArgValueCompleter};
 use pdfs_core::auth;
 use pdfs_core::config::AppDirs;
 use pdfs_core::control::{
-    ConflictKeep, ErrorKind, LinkChange, MountKind, RefreshScope, Request as CtlRequest,
-    Response as CtlResponse, RestoreItem as CtlRestoreItem, ShareEntryKind, SyncFolderInfo,
-    SyncIssue, SyncPhase, daemon_outdated, pending_summary,
+    ConflictKeep, ErrorKind, HeldDeletions, LinkChange, MountKind, RefreshScope,
+    Request as CtlRequest, Response as CtlResponse, RestoreItem as CtlRestoreItem, ShareEntryKind,
+    SyncFolderInfo, SyncIssue, SyncPhase, daemon_outdated, pending_summary,
 };
 use pdfs_core::service;
 
@@ -927,6 +927,17 @@ enum SyncCmd {
         /// Synced-folder id (from `sync list`).
         #[arg(add = ArgValueCandidates::new(complete::sync_folder_id))]
         id: i64,
+    },
+    /// Make a large deletion that a synced folder stopped before. Files gone from
+    /// this computer go to the trash on Proton Drive; files gone from Proton
+    /// Drive are deleted here. Counts only for what is missing now.
+    ConfirmDeletions {
+        /// Synced-folder id (from `sync list`).
+        #[arg(add = ArgValueCandidates::new(complete::sync_folder_id))]
+        id: i64,
+        /// Skip the confirmation prompt.
+        #[arg(long)]
+        yes: bool,
     },
     /// Pause syncing: queued uploads and mirror folders wait, reads keep working.
     Pause {

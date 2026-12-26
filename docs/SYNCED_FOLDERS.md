@@ -86,6 +86,13 @@ A file on one side only is copied to the other, and a file that differs keeps bo
 Nothing is deleted. Use it when a folder's files went missing on this computer and the sync
 refuses to go on (see [Troubleshooting](TROUBLESHOOTING.md#a-synced-folder-stays-in-error-and-nothing-downloads)).
 
+## Confirm a large deletion
+
+When nearly all files of a folder are gone from one side, the sync stops before it deletes them on the
+other side, since a disk that is not mounted looks the same. If you deleted them on purpose, choose
+**Confirm Deletion…** in the folder's menu, or run `pdfs sync confirm-deletions ID`. It counts once, and
+only for the files that are missing at that moment: if more are gone at the next pass, you are asked again.
+
 ## Excluding files with `.pdfsignore`
 
 Synced folders skip build output, dependency folders and editor leftovers. Two sets of rules

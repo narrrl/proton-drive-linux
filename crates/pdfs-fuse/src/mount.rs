@@ -640,6 +640,7 @@ pub(crate) fn mount_with(
         abandon: Arc::default(),
         events_read_at: Arc::new(AtomicI64::new(0)),
         local_dirty: Arc::default(),
+        held: Arc::default(),
         roots: Arc::default(),
         admission: Arc::new(pdfs_sched::Classes::new(|class| match class {
             pdfs_sched::Class::Mirror => sync::SYNC_CONCURRENCY,

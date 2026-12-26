@@ -1603,6 +1603,12 @@ fn add_device_items(ui: &Rc<Ui>, menu: &mut ActionMenu, spec: &MountSpec, id: i6
         menu.item(&label, move || set_folder_paused(&ui_pause, id, !paused));
         let ui = ui.clone();
         let path = spec.local_path.clone();
+        if let Some(held) = spec.held_deletions {
+            let (ui, path) = (ui.clone(), path.clone());
+            menu.item(&gettext("Confirm Deletion…"), move || {
+                confirm_sync_deletions(&ui, id, &path, held)
+            });
+        }
         menu.item(&gettext("Sync From Scratch…"), move || {
             confirm_reset_sync_folder(&ui, id, &path)
         });
@@ -1649,6 +1655,78 @@ fn confirm_reset_sync_folder(ui: &Rc<Ui>, id: i64, path: &str) {
         }
     });
     dialog.present(win.as_ref());
+}
+
+/// What confirming a held deletion does, for the dialog that asks.
+fn held_deletions_text(path: &str, held: HeldDeletions) -> String {
+    let mut parts = Vec::new();
+    if held.on_drive > 0 {
+        parts.push(ngettext_f(
+            // Translators: {path} is a local folder path.
+            "{n} file or folder is gone from {path} on this computer. It will be moved to the trash in Proton Drive.",
+            "{n} files and folders are gone from {path} on this computer. They will be moved to the trash in Proton Drive.",
+            held.on_drive,
+            &[("path", path)],
+        ));
+    }
+    if held.here > 0 {
+        parts.push(ngettext_f(
+            // Translators: {path} is a local folder path.
+            "{n} file or folder in {path} is gone from Proton Drive. It will be deleted from this computer.",
+            "{n} files and folders in {path} are gone from Proton Drive. They will be deleted from this computer.",
+            held.here,
+            &[("path", path)],
+        ));
+    }
+    parts.push(gettext(
+        "If you did not delete them, check that the disk is connected, or choose Sync From Scratch to bring them back.",
+    ));
+    parts.join("\n\n")
+}
+
+/// Ask before making the large deletion a folder's sync stopped before.
+fn confirm_sync_deletions(ui: &Rc<Ui>, id: i64, path: &str, held: HeldDeletions) {
+    let dialog = adw::AlertDialog::builder()
+        .heading(gettext("Delete on the Other Side Too?"))
+        .body(held_deletions_text(path, held))
+        .build();
+    dialog.add_response("cancel", &gettext("Cancel"));
+    dialog.add_response("delete", &gettext("Delete"));
+    dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
+    let win = ui_window(ui);
+    let ui = ui.clone();
+    dialog.connect_response(None, move |_, response| {
+        if response == "delete" {
+            send_sync_deletions(&ui, id, held);
+        }
+    });
+    dialog.present(win.as_ref());
+}
+
+/// Confirm a folder's held deletion, then repaint so its row shows the pass.
+fn send_sync_deletions(ui: &Rc<Ui>, id: i64, shown: HeldDeletions) {
+    let rx = spawn_request(
+        ui.dirs.control_socket(),
+        Request::ConfirmSyncDeletions { id, shown },
+    );
+    let ui = ui.clone();
+    glib::spawn_future_local(async move {
+        let failed = gettext("Couldn't confirm the deletion");
+        match rx.recv().await {
+            Ok(Ok(Response::Ok { .. })) => toast(&ui, &gettext("Syncing folder…")),
+            Ok(Ok(Response::Error { message, kind })) => {
+                toast_failure(&ui, &failed, &message, kind)
+            }
+            _ => toast_error(
+                &ui,
+                &failed,
+                &gettext("The Proton Drive service didn't respond."),
+            ),
+        }
+        refresh_locations(&ui);
+    });
 }
 
 /// Forget a folder's sync records, then repaint so its row shows the new pass.
@@ -1835,6 +1913,9 @@ pub(crate) fn location_subtitle(spec: &MountSpec) -> String {
         parts.push(match &spec.progress {
             Some(p) => sync_progress_label(p),
             None if spec.paused => pgettext("state", "paused"),
+            // Translators: a folder's state: many files are missing, and the
+            // user has to say whether they were deleted on purpose.
+            None if spec.held_deletions.is_some() => gettext("large deletion to confirm"),
             None => sync_state_label(
                 &spec.state,
                 spec.mode == MountMode::Mirror && spec.last_sync == 0,
@@ -1919,6 +2000,7 @@ mod tests {
             mounted,
             progress: None,
             paused: false,
+            held_deletions: None,
         }
     }
 
@@ -1962,6 +2044,28 @@ mod tests {
         spec.last_sync = 0;
         spec.state = "error".into();
         assert_eq!(location_subtitle(&spec), "Synced · sync error");
+    }
+
+    #[test]
+    fn a_held_deletion_is_named_with_what_it_does_on_each_side() {
+        let mut spec = spec(
+            MountKind::Device { sync_folder_id: 7 },
+            MountMode::Mirror,
+            false,
+        );
+        spec.state = "error".into();
+        let held = HeldDeletions {
+            on_drive: 40,
+            here: 0,
+        };
+        spec.held_deletions = Some(held);
+        assert_eq!(
+            location_subtitle(&spec),
+            "Synced · large deletion to confirm"
+        );
+        let text = held_deletions_text("/home/u/Docs", held);
+        assert!(text.contains("40 files and folders are gone from /home/u/Docs"));
+        assert!(!text.contains("deleted from this computer"), "{text}");
     }
 
     #[test]

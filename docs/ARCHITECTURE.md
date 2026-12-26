@@ -412,6 +412,10 @@ Safety rules:
   tenths of what the folder tracked is refused (`guard_delete_window`). A user emptying one large
   subfolder of a healthy tree stays under it. A pass records its plan before it deletes and what
   it actually deleted once it ends. Changing or removing the folder drops the window.
+- **A confirmed deletion.** A pass that one of these guards stops keeps the paths it would have deleted
+  (`pdfs-sync/src/held.rs`), and the folder reports how many as `held_deletions`. `ConfirmSyncDeletions`
+  names the numbers the user saw and lets the next pass delete those paths and no others. It is kept in
+  memory: after a restart the pass stops and asks again. A confirmed deletion starts a new window.
 - **Open for writing.** Files that some process holds open for writing (`/proc/*/fd`,
   `open_for_write_set`) are left out of the pass and picked up after they are closed.
 - **Ignore rules.** `.pdfsignore` (or `.protonignore`) at the folder root plus `ignore_patterns`

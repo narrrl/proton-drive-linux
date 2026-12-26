@@ -57,8 +57,8 @@ use futures::StreamExt as _;
 use pdfs_core::batch;
 use pdfs_core::config::{AppDirs, SweepMode};
 use pdfs_core::control::{
-    ActivityEntry, ActivityKind, DirEntry, ErrorKind, PhotoKind, SyncFolderInfo, SyncIssue,
-    SyncProgress, Topic, TransferDirection,
+    ActivityEntry, ActivityKind, DirEntry, ErrorKind, HeldDeletions, PhotoKind, SyncFolderInfo,
+    SyncIssue, SyncProgress, Topic, TransferDirection,
 };
 use pdfs_core::localindex;
 use pdfs_core::syncignore::is_transient_name;
@@ -1740,6 +1740,7 @@ fn sync_folder_info(
     f: StoredSyncFolder,
     progress: Option<SyncProgress>,
     paused: bool,
+    held_deletions: Option<HeldDeletions>,
 ) -> SyncFolderInfo {
     SyncFolderInfo {
         id: f.id,
@@ -1752,6 +1753,7 @@ fn sync_folder_info(
         last_sync: f.last_sync,
         progress,
         paused,
+        held_deletions,
     }
 }
 

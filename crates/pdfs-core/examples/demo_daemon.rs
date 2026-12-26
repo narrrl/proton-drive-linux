@@ -918,6 +918,7 @@ impl Demo {
                 last_sync: self.now - 240 - i as i64 * 60,
                 progress: None,
                 paused: false,
+                held_deletions: None,
             })
             .collect()
     }
@@ -937,6 +938,7 @@ impl Demo {
             mounted: true,
             progress: None,
             paused: false,
+            held_deletions: None,
         }];
         items.extend(
             Self::FOLDERS
@@ -958,6 +960,7 @@ impl Demo {
                     mounted: *mode == "ondemand",
                     progress: None,
                     paused: false,
+                    held_deletions: None,
                 }),
         );
         items

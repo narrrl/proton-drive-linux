@@ -21,6 +21,7 @@ macro_rules! request {
             | ::pdfs_core::control::Request::SetSyncFolderMode { .. }
             | ::pdfs_core::control::Request::SetSyncFolderPaused { .. }
             | ::pdfs_core::control::Request::ResetSyncFolder { .. }
+            | ::pdfs_core::control::Request::ConfirmSyncDeletions { .. }
             | ::pdfs_core::control::Request::SyncNow { .. }
             | ::pdfs_core::control::Request::SetSyncPaused { .. }
             | ::pdfs_core::control::Request::ListConflicts
@@ -190,6 +191,15 @@ pub(super) fn answer(ask: &Ask<'_>, request: CtlRequest) -> CtlResponse {
             }
             Err(e) => CtlResponse::error(e),
         },
+        CtlRequest::ConfirmSyncDeletions { id, shown } => {
+            match core.confirm_sync_deletions(id, shown) {
+                Ok(message) => {
+                    core.log_activity(ActivityKind::Sync, &message, "", true);
+                    CtlResponse::Ok { message }
+                }
+                Err(e) => CtlResponse::error(e),
+            }
+        }
         CtlRequest::SyncNow { id } => {
             core.sync_now(id);
             // Asked for by the app and `pdfs` once they changed the patterns.

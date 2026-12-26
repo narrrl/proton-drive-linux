@@ -137,14 +137,14 @@ impl Syncer {
         self.trace_phase(Phase::LocalWalk, step.elapsed());
         self.trace_count(Count::LocalEntries, local.len());
         // See `push_pass`: the guard must not count excluded paths as lost.
-        guard_local_wipe(&tracked_baseline(&baseline, rules, &unscanned), &local)?;
-        self.check_local_dirty(
-            folder_id,
-            &claim,
-            walked_in_full,
-            &tracked_baseline(&baseline, rules, &unscanned),
-            &local,
-        );
+        let tracked = tracked_baseline(&baseline, rules, &unscanned);
+        self.past_guard(folder_id, guard_local_wipe(&tracked, &local), || {
+            Deletions {
+                on_drive: missing_from(&tracked, &local),
+                ..Default::default()
+            }
+        })?;
+        self.check_local_dirty(folder_id, &claim, walked_in_full, &tracked, &local);
 
         let mut remote: HashMap<String, RemoteItem> = HashMap::new();
         let mut remote_dirs: HashMap<String, NodeUid> = HashMap::new();
@@ -166,7 +166,12 @@ impl Syncer {
         // trace exists for.
         self.trace_phase(Phase::RemoteWalk, step.elapsed());
         let remote_in_full = walked?;
-        guard_remote_wipe(&tracked_baseline(&baseline, rules, &unscanned), &remote)?;
+        self.past_guard(folder_id, guard_remote_wipe(&tracked, &remote), || {
+            Deletions {
+                here: missing_from(&tracked, &remote),
+                ..Default::default()
+            }
+        })?;
 
         let kinds = self.settle_kinds(
             folder_id,
@@ -244,6 +249,11 @@ impl Syncer {
         // unsettled and this one did not send again is no longer owed.
         if outcome.unscanned.is_empty() && outcome.deferred == 0 {
             self.supersede_intents(folder_id, pass_began);
+        }
+        // A confirmation is for the deletions it was given for, and those are
+        // made now. A pass that needed none has nothing left to ask about.
+        if outcome.errors == 0 && outcome.deferred == 0 && outcome.kinds_changed == 0 {
+            self.held.forget(folder_id);
         }
         // A change the pass could not apply stays dirty for the next one.
         self.local_dirty.looked(
