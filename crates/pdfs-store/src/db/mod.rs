@@ -58,9 +58,10 @@ pub use local::LocalFileHit;
 pub use maintenance::{DbStats, VacuumOutcome};
 pub use nodes::{PublishedSharedRoot, SearchHit, StoredNode};
 pub use ops::{
-    AttachedBlob, CreateLanding, CreateRetired, FAILING_ATTEMPTS, LOCAL_VOLUME, NAME_HELD_ERROR,
-    OP_CREATE, OP_MKDIR, OP_RENAME, OP_REVISION, OP_TRASH, PARK_EXPIRY_MS, PARK_UNTIL,
-    PendingCounts, PendingOp, RenameMeta, local_lid, local_uid, op_supersedes,
+    AttachedBlob, CreateLanding, CreateRetired, FAILING_ATTEMPTS, LANDED_PLACE_TTL_MS,
+    LOCAL_VOLUME, LandedPlaces, NAME_HELD_ERROR, OP_CREATE, OP_MKDIR, OP_RENAME, OP_REVISION,
+    OP_TRASH, PARK_EXPIRY_MS, PARK_UNTIL, PendingCounts, PendingOp, Place, RenameMeta, local_lid,
+    local_uid, op_supersedes,
 };
 pub use photo_locations::{FileLocation, FileLocationCounts, StoredMapPoint, gallery_locations};
 pub use photos::{StoredPhoto, THUMB_HAVE, THUMB_NONE, THUMB_UNKNOWN, TimelineRow};

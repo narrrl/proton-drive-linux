@@ -10112,6 +10112,7 @@ const RELEASED_MIGRATIONS: &[(&str, &str)] = &[
     ("MIGRATION_V52", "16a5e3efd6b9cb29"),
     ("MIGRATION_V53", "5076ca6b8d62c4e0"),
     ("MIGRATION_V54", "7baa1e5d043ec55e"),
+    ("MIGRATION_V55", "8bd9556956d2397d"),
 ];
 
 #[test]

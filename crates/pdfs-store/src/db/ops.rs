@@ -880,10 +880,16 @@ impl Db {
             original_parent_uid: parent.to_string(),
             original_name: Some(name.to_string()),
         })?;
-        self.conn.lock().execute(
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        if let Some((uid, from)) = rename_origin(&tx, id)? {
+            note_landed_place(&tx, &uid, from.as_ref(), (parent, name), now_ms())?;
+        }
+        tx.execute(
             "UPDATE pending_op SET meta_json = ?2, attempts = 0 WHERE id = ?1 AND kind = ?3",
             params![id, meta, OP_RENAME],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -1315,6 +1321,7 @@ impl Db {
             set_own_sealed_rev_in(&tx, real, revision, now_ms())?;
         }
         note_landed_blob_tx(&tx, local, uploaded.unwrap_or_default())?;
+        note_landed_place(&tx, real, None, landing.landed, now_ms())?;
         tx.commit()?;
         Ok(match newer {
             Some((blob, meta)) => CreateRetired::Newer { blob, meta },
@@ -2073,6 +2080,9 @@ impl Db {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
+        if let Some((uid, from)) = rename_origin(&tx, id)? {
+            note_landed_place(&tx, &uid, from.as_ref(), (parent, name), now_ms())?;
+        }
         tx.execute("DELETE FROM pending_op WHERE id = ?1", params![id])?;
         if let Some((uid, lid)) = node {
             let meta = serde_json::to_string(&RenameMeta {
@@ -2380,6 +2390,45 @@ impl Db {
         Ok(())
     }
 
+    /// Where changes made here put nodes on Drive since `since_ms`, for those
+    /// that were in `folder` at some point since then: made there, renamed,
+    /// moved in or moved out.
+    pub fn landed_places(&self, folder: &str, since_ms: i64) -> Result<Vec<LandedPlaces>> {
+        let conn = self.read()?;
+        let mut stmt = conn.prepare(
+            "SELECT uid, parent_uid, name FROM landed_place
+              WHERE at >= ?2 AND uid IN (
+                    SELECT uid FROM landed_place WHERE parent_uid = ?1 AND at >= ?2)
+              ORDER BY uid, id",
+        )?;
+        let rows = stmt.query_map(params![folder, since_ms], |r| {
+            Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?)))
+        })?;
+        let mut out: Vec<LandedPlaces> = Vec::new();
+        for row in rows {
+            let (uid, place) = row?;
+            match out.last_mut() {
+                Some(last) if last.uid == uid => {
+                    last.before.push(std::mem::replace(&mut last.now, place));
+                }
+                _ => out.push(LandedPlaces {
+                    uid,
+                    now: place,
+                    before: Vec::new(),
+                }),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Forget where changes made here put `uid`: it was restored from the
+    /// trash, and Drive lists it where it was before.
+    pub fn forget_landed_places(&self, uid: &str) -> Result<()> {
+        let conn = self.conn.lock();
+        conn.execute("DELETE FROM landed_place WHERE uid = ?1", params![uid])?;
+        Ok(())
+    }
+
     /// Note that bytes with SHA-1 `sha1` are about to be uploaded to `uid`.
     ///
     /// Drive may make a revision of them that this daemon never hears of: the
@@ -2432,6 +2481,85 @@ impl Db {
 /// that pauses and continues, an editor that reopens its handle — and short
 /// enough that the table tracks recent work rather than accumulating history.
 pub const OWN_SEALED_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+/// A folder's uid and a name in it. Both are empty for the trash.
+pub type Place = (String, String);
+
+/// Where this mount's own changes put a node on Drive ([`Db::landed_places`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LandedPlaces {
+    pub uid: String,
+    /// Where the last of them put it.
+    pub now: Place,
+    /// Where it was before that, oldest first.
+    pub before: Vec<Place>,
+}
+
+/// How long [`Db::landed_places`] knows where a change put a node: how long
+/// Drive may answer a listing as it was before the change.
+pub const LANDED_PLACE_TTL_MS: i64 = 60_000;
+
+/// Record that trash `op_id` took `uid` out of its folder on Drive.
+pub(super) fn note_trashed_place(
+    tx: &rusqlite::Transaction<'_>,
+    op_id: i64,
+    uid: &str,
+) -> Result<()> {
+    let from: Option<(Option<String>, Option<String>)> = tx
+        .query_row(
+            &format!(
+                "SELECT COALESCE({PARENT_NOW}, (SELECT p.uid FROM nodes n
+                                 JOIN nodes p ON p.lid = n.parent_lid WHERE n.uid = ?2)), name
+                   FROM pending_op WHERE id = ?1"
+            ),
+            params![op_id, uid],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let from = from.and_then(|(parent, name)| parent.zip(name));
+    note_landed_place(tx, uid, from.as_ref(), ("", ""), now_ms())
+}
+
+/// The node of queued rename `id`, and where the rename takes it from.
+fn rename_origin(
+    tx: &rusqlite::Transaction<'_>,
+    id: i64,
+) -> Result<Option<(String, Option<Place>)>> {
+    let row: Option<(String, Option<String>)> = tx
+        .query_row(
+            "SELECT uid, meta_json FROM pending_op WHERE id = ?1 AND kind = ?2",
+            params![id, OP_RENAME],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    Ok(row.map(|(uid, meta)| {
+        let from = meta
+            .and_then(|json| serde_json::from_str::<RenameMeta>(&json).ok())
+            .and_then(|meta| Some((meta.original_parent_uid, meta.original_name?)));
+        (uid, from)
+    }))
+}
+
+/// Record that a change made here put `uid` at `to` on Drive, from `from`
+/// where that is known, and drop what is older than [`LANDED_PLACE_TTL_MS`].
+fn note_landed_place(
+    tx: &rusqlite::Transaction<'_>,
+    uid: &str,
+    from: Option<&Place>,
+    to: (&str, &str),
+    now_ms: i64,
+) -> Result<()> {
+    tx.prepare_cached("DELETE FROM landed_place WHERE at < ?1")?
+        .execute(params![now_ms - LANDED_PLACE_TTL_MS])?;
+    let mut insert = tx.prepare_cached(
+        "INSERT INTO landed_place (uid, parent_uid, name, at) VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    if let Some((parent, name)) = from {
+        insert.execute(params![uid, parent, name, now_ms])?;
+    }
+    insert.execute(params![uid, to.0, to.1, now_ms])?;
+    Ok(())
+}
 
 /// How many uploads [`Db::note_sent_upload`] keeps per file.
 pub const SENT_UPLOADS_KEPT: i64 = 8;

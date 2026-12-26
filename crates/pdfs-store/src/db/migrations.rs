@@ -14,7 +14,7 @@ use super::Db;
 use pdfs_core::Result;
 
 /// Current schema version. Bump on every forward migration added below.
-pub(super) const SCHEMA_VERSION: i64 = 55;
+pub(super) const SCHEMA_VERSION: i64 = 56;
 
 pub(super) const SYNC_STATE: &str =
     "CREATE TABLE IF NOT EXISTS sync_state (key TEXT PRIMARY KEY, value TEXT);";
@@ -638,6 +638,9 @@ impl Db {
         }
         if versions.contains(&55) {
             tx.execute_batch(MIGRATION_V55)?;
+        }
+        if versions.contains(&56) {
+            tx.execute_batch(MIGRATION_V56)?;
         }
         Ok(())
     }
@@ -1972,4 +1975,19 @@ CREATE TABLE IF NOT EXISTS sent_upload (
   sent_at INTEGER NOT NULL,
   PRIMARY KEY (uid, sha1)
 );
+";
+
+/// v56: where changes made here put nodes on Drive in the last minute, a row
+/// per place, so a listing Drive answers from before them can be told.
+const MIGRATION_V56: &str = "
+CREATE TABLE IF NOT EXISTS landed_place (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid        TEXT NOT NULL,
+  parent_uid TEXT NOT NULL,
+  name       TEXT NOT NULL,
+  at         INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS landed_place_parent ON landed_place(parent_uid);
+CREATE INDEX IF NOT EXISTS landed_place_uid ON landed_place(uid);
+CREATE INDEX IF NOT EXISTS landed_place_at ON landed_place(at);
 ";
