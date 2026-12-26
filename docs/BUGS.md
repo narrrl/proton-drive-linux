@@ -101,7 +101,6 @@ a live account since.
 | [B392](#b392--a-file-moved-away-at-the-same-moment-makes-a-new-one-a-conflict-copy) | A file moved away at the same moment makes a new one a conflict copy |
 | [B393](#b393--a-killed-daemon-can-leave-a-program-hanging-for-good) | A killed daemon can leave a program hanging for good |
 | [B394](#b394--a-crash-right-after-a-new-file-landed-makes-the-next-save-a-conflict-copy) | A crash right after a new file landed makes the next save a conflict copy |
-| [B395](#b395--an-on-demand-folder-stays-dead-after-the-daemon-was-killed) | An on-demand folder stays dead after the daemon was killed |
 | [B396](#b396--windows-a-move-under-a-new-name-is-refused-for-the-old-one) | Windows: a move under a new name is refused for the old one |
 | [B397](#b397--windows-a-file-replaced-just-before-a-restart-comes-back) | Windows: a file replaced just before a restart comes back |
 | [B398](#b398--a-change-queued-as-its-file-is-deleted-is-tried-for-ever) | A change queued as its file is deleted is tried for ever |
@@ -398,6 +397,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B395](#b395--an-on-demand-folder-stays-dead-after-the-daemon-was-killed) | An on-demand folder stays dead after the daemon was killed |
 | [B379](#b379--a-lookup-compares-the-name-with-every-file-of-the-folder) | A lookup compares the name with every file of the folder |
 | [B376](#b376--read-ahead-never-grows-past-two-blocks) | Read-ahead never grows past two blocks |
 | [B375](#b375--reading-files-from-the-mount-ignores-the-download-limit) | Reading files from the mount ignores the download limit |
@@ -600,7 +600,7 @@ The daemon on Linux sends one request (B122).
 
 ### B395 — An on-demand folder stays dead after the daemon was killed
 
-**Status:** Fixed (unverified)
+**Status:** Fixed (2026-12-26)
 **Found:** 2026-12-25, acceptance suite on a real account, "a daemon killed at any moment loses nothing that was
 synced" in an on-demand folder
 **Where:** `is_stale_mount` in `crates/pdfs-fuse/src/mount.rs`
