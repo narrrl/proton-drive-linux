@@ -1583,9 +1583,24 @@ impl Db {
     /// Only `create`/`mkdir` ops carry a `parent_uid`, so for a file this
     /// recursion finds nothing and costs one query. Revisions of files the
     /// node tree places beneath `uid` go too; see [`drop_doomed_ops`].
+    ///
+    /// A stand-in whose create has landed is not one of those: Drive has the
+    /// node, and what is queued for it goes with its trash. Dropped here, a
+    /// rename not yet sent took along the name the node still has on Drive,
+    /// which the trash holds until it lands ([`Db::replace_ops_with_trash`]).
+    /// A new file of that name landed as a conflict copy (`docs/BUGS.md`
+    /// B419).
     pub fn delete_ops_for_uid(&self, uid: &str) -> Result<Vec<String>> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
+        if let Some(lid) = local_lid(uid) {
+            let now: Option<String> = tx
+                .query_row("SELECT uid FROM nodes WHERE lid = ?1", [lid], |r| r.get(0))
+                .optional()?;
+            if now.is_some_and(|now| now != uid) {
+                return Ok(Vec::new());
+            }
+        }
         let blobs = drop_doomed_ops(&tx, uid)?;
         // The row of a node that was only here goes with its create. It went a
         // moment later, and a kill in between left a file in its folder that

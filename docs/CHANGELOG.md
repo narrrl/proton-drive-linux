@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **Two new files no longer become one on Drive** after a lost answer. Of a file moved into a new folder and another
+  one made under its old name, only one reached Drive in rare cases (B418).
+- **A file made under the name of one just renamed and deleted** no longer becomes a conflict copy (B419).
 - **Making a file available offline while its upload finishes** no longer fails now and then, and cannot leave the
   content of an older revision in the cache (B383).
 - **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its

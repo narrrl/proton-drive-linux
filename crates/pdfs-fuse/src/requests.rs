@@ -601,9 +601,9 @@ impl Core {
     ///
     /// A node whose own creation is still queued has never reached the server, so
     /// dropping its queued ops is the whole removal; nothing goes to the wire and
-    /// it works offline. A create that landed before its ops were dropped left
-    /// none: Drive has the node, so it is trashed there like any other
-    /// (`docs/BUGS.md` B175).
+    /// it works offline. A create that landed before its ops were dropped keeps
+    /// them: Drive has the node, so it is trashed there like any other, and
+    /// they go with that (`docs/BUGS.md` B175, B419).
     ///
     /// A handle still open on the replaced node keeps reading its bytes, as
     /// `rename(2)` promises: the inode stays as an unlinked entry and its
