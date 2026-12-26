@@ -832,15 +832,32 @@ fn is_video_name(name: &str) -> bool {
 /// without ffmpeg every scroll past a video would fetch it whole for nothing.
 fn ffmpeg_available() -> bool {
     static AVAILABLE: OnceLock<bool> = OnceLock::new();
-    *AVAILABLE.get_or_init(|| {
-        let mut command = Command::new("ffmpeg");
-        command.arg("-version");
-        let available = run_bounded(command, Duration::from_secs(5)).is_ok();
-        if !available {
-            warn_ffmpeg_missing();
+    if let Some(&available) = AVAILABLE.get() {
+        return available;
+    }
+    match probe_ffmpeg(OsStr::new("ffmpeg"), Duration::from_secs(5)) {
+        Some(available) => {
+            if !available {
+                warn_ffmpeg_missing();
+            }
+            *AVAILABLE.get_or_init(|| available)
         }
-        available
-    })
+        None => false,
+    }
+}
+
+/// Whether `ffmpeg` is there and runs, or `None` when it did not answer within
+/// `timeout`. That says nothing about it: on a machine busy with signing in it
+/// can take longer, and it was then taken for missing until the daemon was
+/// restarted (`docs/BUGS.md` B414).
+fn probe_ffmpeg(ffmpeg: &OsStr, timeout: Duration) -> Option<bool> {
+    let mut command = Command::new(ffmpeg);
+    command.arg("-version");
+    match run_bounded(command, timeout) {
+        Ok(_) => Some(true),
+        Err(ToolError::Missing | ToolError::Failed) => Some(false),
+        Err(ToolError::Unavailable) => None,
+    }
 }
 
 fn warn_ffmpeg_missing() {
@@ -1439,7 +1456,7 @@ mod thumb_tests {
     use super::{
         RawTempFile, ScaleAttempt, THUMB_EDGE, UPLOAD_IMAGE_MAX_BYTES, UPLOAD_THUMB_MAX_BYTES,
         VIDEO_HEAD_BYTES, VIDEO_WHOLE_MAX_BYTES, VideoSample, can_make_thumbnail, exiftool_binary,
-        ffmpeg_available, is_video_name, ratio_of, sample_video, scale_thumbnail,
+        ffmpeg_available, is_video_name, probe_ffmpeg, ratio_of, sample_video, scale_thumbnail,
         scale_thumbnail_with_exiftool, similar_hashes, thumbnail_build_may_start, upload_thumb,
         upload_thumbnails_with, video_sample_thumbnail,
     };
@@ -1909,6 +1926,19 @@ mod thumb_tests {
             Duration::from_secs(10),
         );
         assert!(matches!(attempt, ScaleAttempt::Undecodable));
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn a_slow_ffmpeg_is_not_taken_for_a_missing_one() {
+        let tmp = scratch("ffmpeg-slow");
+        let ffmpeg = fake_ffmpeg(&tmp, "exec sleep 5");
+        let probe = |ffmpeg: &OsStr| probe_ffmpeg(ffmpeg, Duration::from_millis(50));
+        assert_eq!(probe(ffmpeg.as_os_str()), None);
+        assert_eq!(
+            probe(OsStr::new("pdfs-ffmpeg-deliberately-absent")),
+            Some(false)
+        );
         std::fs::remove_dir_all(&tmp).unwrap();
     }
 

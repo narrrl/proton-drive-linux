@@ -13,6 +13,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **Video thumbnails** no longer download a video twice when the app asks again just as one is made (B413), and
+  no longer stay off until a restart when ffmpeg was slow to start (B414).
 - **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its
   ignore patterns too, and a change of the patterns alone is backed up (B382).
 - **A crash no longer loses a save that was synced to disk.** Killed at the wrong moment, the daemon went

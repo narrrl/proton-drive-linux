@@ -90,6 +90,8 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B414](#b414--a-slow-start-of-ffmpeg-turns-video-thumbnails-off) | A slow start of ffmpeg turns video thumbnails off |
+| [B413](#b413--a-thumbnail-just-made-is-made-again) | A thumbnail just made is made again |
 | [B384](#b384--a-crash-between-two-steps-of-a-save-loses-a-synced-write) | A crash between two steps of a save loses a synced write |
 | [B385](#b385--a-crash-during-an-upload-makes-the-next-save-a-conflict-copy) | A crash during an upload makes the next save a conflict copy |
 | [B386](#b386--a-crash-during-a-rename-over-a-file-loses-that-file) | A crash during a rename over a file loses that file |
@@ -513,6 +515,44 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B414 — A slow start of ffmpeg turns video thumbnails off
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-25, reading the thumbnail code
+**Where:** `ffmpeg_available` in `crates/pdfs-fuse/src/photos.rs`
+
+**Repro:** Have the first `ffmpeg -version` take more than five seconds, as on a computer busy with signing in. No video
+gets a thumbnail until the daemon is restarted, and the log says that ffmpeg is not installed.
+
+**Cause.** The daemon asks once and keeps the answer, and no answer in time counted as no ffmpeg.
+
+**Fix.** Only a clear answer is kept. Without one the next video asks again.
+
+**Test:** `photos::thumb_tests::a_slow_ffmpeg_is_not_taken_for_a_missing_one`.
+
+---
+
+### B413 — A thumbnail just made is made again
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-25, simulation `a_video_thumbnail_downloads_a_small_part_of_the_video` on a busy computer: it
+downloaded 49 and 67 MiB where 33 are enough
+**Where:** `spawn_generate_thumbs` in `crates/pdfs-fuse/src/photos/thumbs.rs`
+
+**Repro:** Open a folder of videos in the app on a busy computer. Now and then 16 MiB of a video are downloaded
+twice for one thumbnail.
+
+**Cause.** The app asks for the thumbnails of a folder until all are there. Each request looked in the cache first and
+marked the missing files as being worked on after that. A thumbnail stored, and its mark removed, between the two
+steps read as missing with nobody working on it.
+
+**Fix.** The file is marked first, and the cache looked at again after that. Whoever makes a thumbnail stores it before
+the mark goes, so one of the two is always seen.
+
+**Test:** `photos::thumbs::tests::a_thumbnail_made_since_the_caller_looked_is_not_made_again`.
+
+---
 
 ### B412 — A folder moved offline into a new one of its name forks it
 
