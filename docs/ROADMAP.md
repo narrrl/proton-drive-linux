@@ -34,9 +34,9 @@ but the queue sends one node per call. It was left out of 3.0.0 on purpose:
 - One call answering for many ops has to be split back into results per op. Races in exactly that
   step were the largest class of bugs found for 3.0.0 (B15x to B17x in [BUGS.md](BUGS.md)).
 
-Before building it, measure `rm -r` of a folder with 1,000 files on Wi-Fi. If that is slow, the
-cheaper fix is to drop the queued trashes of a trashed folder's contents: trashing the folder takes
-them along.
+`rm -r` of a folder with 1,000 files no longer needs it. Its queue took 40 s to empty on the Wi-Fi
+profile. The trash of a folder now drops the queued trashes of what is in it, since trashing the
+folder takes them along, and it takes 3 s (`removing_a_folder_of_a_thousand_files`).
 
 ## Data safety and recovery
 

@@ -11,13 +11,6 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
-### Changed
-
-- **Deleting from a large folder just opened** is several times faster, and so is a listing of it with sizes. Each
-  batch of file sizes that came in from Drive wrote every file of the folder to the database again.
-- **Looking through a synced folder on Drive** takes a fraction of the time on a slow connection: four folders are
-  listed at once, where it was one after the other.
-
 ### Fixed
 
 - **Video thumbnails** no longer download a video twice when the app asks again just as one is made (B413), and
@@ -68,6 +61,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Changed
 
+- **Deleting a large folder in the mount** reaches Drive much sooner. Files whose deletion is still waiting when the
+  folder itself is deleted go to the trash with it, in one request, and come back with it when it is restored.
+- **Deleting from a large folder just opened** is several times faster, and so is a listing of it with sizes. Each
+  batch of file sizes that came in from Drive wrote every file of the folder to the database again.
+- **Looking through a synced folder on Drive** takes a fraction of the time on a slow connection: four folders are
+  listed at once, where it was one after the other.
 - **The client is tested by killing it.** New simulation runs kill the daemon at random moments and check that
   nothing is lost. The acceptance suite does the same against Drive. Others change a synced folder on both
   sides at once and check that both end up the same.

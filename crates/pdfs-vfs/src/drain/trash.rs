@@ -93,16 +93,26 @@ impl<H: DrainHost> Drain<'_, H> {
             Err(e) => return Err(e.into()),
         }
         self.retire_trash_op(op, &uid)?;
+        self.let_go_of_trashed(&uid);
+        self.invalidate_trash();
+        self.host
+            .log_activity(ActivityKind::Trash, &name, "trashed", true);
+        info!(%uid, name, "pending trash landed");
+        Ok(())
+    }
+
+    /// Forget what is kept here for a node whose trash is done.
+    pub fn let_go_of_trashed(&self, uid: &NodeUid) {
         // A file trashed while open kept the bytes its handle reads, and a
         // final close while the trash was queued left them to this
         // (`docs/BUGS.md` B186).
-        if !self.is_open_anywhere(&uid) {
-            if let Some(blob) = self.pending_blob(&uid) {
-                self.release_pending(&uid, &blob);
+        if !self.is_open_anywhere(uid) {
+            if let Some(blob) = self.pending_blob(uid) {
+                self.release_pending(uid, &blob);
                 self.cache.discard_staged(&blob);
             }
-            self.cache.evict(&uid);
-            self.reads.evict(&uid);
+            self.cache.evict(uid);
+            self.reads.evict(uid);
         }
         if let Err(e) = self.db.clear_own_sealed_rev(&uid.to_string()) {
             debug!(%uid, error = %e, "clearing the sealed-revision record failed");
@@ -110,12 +120,7 @@ impl<H: DrainHost> Drain<'_, H> {
         if let Err(e) = self.db.clear_sent_uploads(&uid.to_string()) {
             debug!(%uid, error = %e, "clearing the notes of sent uploads failed");
         }
-        self.state.placeholders.lock().remove(&uid);
-        self.invalidate_trash();
-        self.host
-            .log_activity(ActivityKind::Trash, &name, "trashed", true);
-        info!(%uid, name, "pending trash landed");
-        Ok(())
+        self.state.placeholders.lock().remove(uid);
     }
 
     /// Take a node a withdrawn create made on Drive out of every listing.

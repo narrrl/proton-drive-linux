@@ -8,7 +8,7 @@ use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use super::Db;
-use super::nodes::{adopt_placeholder_row_tx, node_lid, row_key, upsert_node_tx};
+use super::nodes::{adopt_placeholder_row_tx, drop_node_row_tx, node_lid, row_key, upsert_node_tx};
 use pdfs_core::Result;
 use proton_drive_rs::Node;
 
@@ -1085,6 +1085,59 @@ impl Db {
         Ok((id, blobs))
     }
 
+    /// Drop the queued trashes of what is directly in the folder `uid`, whose
+    /// own trash is queued: Drive takes what is in a folder along with it.
+    /// Returns the nodes they were for.
+    ///
+    /// `rm -r` deletes what is in a folder first, so a folder is trashed once
+    /// everything in it has been, and each level is dropped by the next. What
+    /// is on Drive somewhere else, or may be, keeps its trash:
+    ///
+    /// - a trash that names a folder, or where a rename was sent, is of a node
+    ///   a rename not yet sent moved here,
+    /// - a stand-in's looks for the node an unanswered create made,
+    /// - one a worker holds is on the wire.
+    ///
+    /// Nothing is dropped while a move out of the folder is queued: the trash
+    /// waits for it, and finds it through the folders in between.
+    pub fn fold_trashes_into(&self, uid: &str) -> Result<Vec<String>> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        let moves_out: bool = tx.query_row(
+            &format!("SELECT {MOVES_OUT_OF_FOLDER} FROM (SELECT ?1 AS uid) AS source"),
+            params![uid],
+            |r| r.get(0),
+        )?;
+        if moves_out {
+            return Ok(Vec::new());
+        }
+        let folded: Vec<(i64, String, Option<String>)> = {
+            let mut stmt = tx.prepare(&format!(
+                "SELECT op.id, n.uid, op.name
+                 FROM nodes folder
+                 JOIN nodes n ON n.parent_lid = folder.lid
+                 JOIN pending_op op ON op.lid = n.lid
+                 WHERE folder.uid = ?1 AND op.kind = ?2 AND op.claimed_at = 0
+                   AND op.parent_uid IS NULL AND op.sent_to IS NULL
+                   AND n.uid NOT LIKE '{LOCAL_VOLUME}~%'"
+            ))?;
+            let rows = stmt.query_map(params![uid, OP_TRASH], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        for (id, uid, _) in &folded {
+            drop_node_row_tx(&tx, uid)?;
+            tx.execute("DELETE FROM pending_op WHERE id = ?1", params![id])?;
+        }
+        // Each held its name for ops elsewhere too ([`Db::wake_ops_waiting_for`]).
+        for name in folded.iter().filter_map(|(_, _, name)| name.as_deref()) {
+            wake_ops_waiting_for_tx(&tx, name)?;
+        }
+        tx.commit()?;
+        Ok(folded.into_iter().map(|(_, uid, _)| uid).collect())
+    }
+
     /// Point a queued create at the bytes that were just written to it, returning
     /// any blob it previously held so the caller can discard it.
     ///
@@ -1294,7 +1347,7 @@ impl Db {
              WHERE id = ?1 AND kind = ?5",
             params![id, real, parent, name, OP_TRASH],
         )?;
-        super::nodes::drop_node_row_tx(&tx, local)?;
+        drop_node_row_tx(&tx, local)?;
         fill_op_lids(&tx, id)?;
         tx.commit()?;
         Ok(())

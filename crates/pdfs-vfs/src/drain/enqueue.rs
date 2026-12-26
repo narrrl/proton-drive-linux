@@ -7,10 +7,11 @@
 
 use std::path::{Path, PathBuf};
 
+use pdfs_drive::parse_uid;
 use pdfs_store::db::{OP_CREATE, OP_MKDIR, OP_RENAME, PARK_UNTIL, PendingOp, RenameMeta};
 use proton_drive_rs::Node;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
-use tracing::{debug, error};
+use tracing::{debug, error, warn};
 
 use super::{CREATE_OPEN_GRACE, Drain, DrainHost, now_millis};
 use crate::ids::local_node_uid;
@@ -267,6 +268,15 @@ impl<H: DrainHost> Drain<'_, H> {
         if !open_now {
             self.cache.evict(uid);
             self.reads.evict(uid);
+        }
+        // Only fewer requests: the trashes left queued are sent one by one.
+        match self.db.fold_trashes_into(&uid.to_string()) {
+            Ok(folded) => {
+                for below in folded.iter().filter_map(|uid| parse_uid(uid)) {
+                    self.let_go_of_trashed(&below);
+                }
+            }
+            Err(e) => warn!(%uid, error = %e, "folding the trashes in a folder failed"),
         }
         self.wake();
         debug!(%uid, name, "trashed offline; queued");
