@@ -46,9 +46,8 @@ struct Work {
     /// Folders to delete, collected here and removed deepest-first at the end
     /// so a parent is never removed before its children.
     delete_local_dirs: Vec<String>,
-    delete_remote_dirs: Vec<(String, NodeUid)>,
-    /// What this pass has trashed on Drive, whose listing may still show it.
-    trashed: HashSet<NodeUid>,
+    /// What was deleted here, collected so a folder is trashed on Drive whole.
+    delete_remote: Vec<Deletion>,
     outcome: Outcome,
 }
 
@@ -231,14 +230,13 @@ impl Syncer {
             remote_dirs,
             batch: Vec::new(),
             delete_local_dirs: Vec::new(),
-            delete_remote_dirs: Vec::new(),
-            trashed: HashSet::new(),
+            delete_remote: Vec::new(),
             outcome,
         };
         self.apply_in_order(&seen, &mut work, &order)?;
         let cleanup = Instant::now();
         self.delete_local_dirs(&seen, &mut work)?;
-        self.trash_remote_dirs(&seen, &mut work);
+        self.trash_remote(&seen, &mut work);
         let outcome = work.outcome;
         self.trace_phase(Phase::Cleanup, cleanup.elapsed());
         self.settle_deletions(folder_id, window, outcome.deleted);
@@ -572,16 +570,7 @@ impl Syncer {
             }
             (false, true) => {
                 // In baseline, gone locally → the local side deleted it.
-                if self.refuses_deletion(
-                    &seen.evidence(&work.remote_dirs),
-                    rel,
-                    Side::Remote,
-                    &mut work.outcome,
-                ) {
-                    return;
-                }
-                work.delete_remote_dirs
-                    .push((rel.clone(), seen.remote[rel].uid.clone()));
+                self.plan_trash(seen, work, rel, &seen.remote[rel]);
             }
             (false, false) => {
                 let _ = self.store.sync_entry_remove(seen.folder_id, rel);
@@ -706,7 +695,7 @@ impl Syncer {
             FilePlan::DeleteLocal => self.delete_local_file(seen, work, rel, l),
             FilePlan::DeleteRemote => {
                 let remote = r.expect("remote deletion requires a remote file");
-                self.trash_remote_file(seen, work, rel, remote);
+                self.plan_trash(seen, work, rel, remote);
             }
             FilePlan::ForgetBaseline => {
                 let _ = self.store.sync_entry_remove(seen.folder_id, rel);
@@ -756,15 +745,8 @@ impl Syncer {
         work.outcome.deleted += 1;
     }
 
-    /// A file deleted here: trash it on Drive.
-    ///
-    /// The plan comes from a walk of Drive that may be minutes old, or from an
-    /// earlier one that waits for an event to say what changed since. Another
-    /// device's revision made meanwhile is work this computer has never had, so
-    /// Drive is asked first, as before an upload, and a file that moved on is
-    /// left for the next pass, which downloads it (`docs/BUGS.md` B389).
-    fn trash_remote_file(&self, seen: &Seen<'_>, work: &mut Work, rel: &str, remote: &RemoteItem) {
-        let uid = &remote.uid;
+    /// A file or folder deleted here: note it, to trash at the end of the pass.
+    fn plan_trash(&self, seen: &Seen<'_>, work: &mut Work, rel: &str, remote: &RemoteItem) {
         if self.refuses_deletion(
             &seen.evidence(&work.remote_dirs),
             rel,
@@ -773,57 +755,11 @@ impl Syncer {
         ) {
             return;
         }
-        let step = Instant::now();
-        let current = self
-            .rt
-            .block_on(self.drive.enumerate_nodes(std::slice::from_ref(uid)));
-        self.trace_call(Call::ReadNodesFull, step.elapsed());
-        match current {
-            Ok(nodes) => {
-                if nodes.first().is_some_and(|node| {
-                    !node.trashed && !RemoteSeen::from(remote).still_current(node)
-                }) {
-                    info!(
-                        rel,
-                        "sync: deleted here, but changed on Drive since; not trashing it"
-                    );
-                    work.outcome.deferred += 1;
-                    return;
-                }
-            }
-            Err(e) => {
-                warn!(rel, error = %e, "sync: check before trashing on Drive failed");
-                work.outcome.failed(&format!("{rel}: {e}"));
-                return;
-            }
-        }
-        let intent = self.issue_effect(seen.folder_id, rel, effect::TRASH);
-        let step = Instant::now();
-        let trashed = self
-            .rt
-            .block_on(self.drive.trash_nodes(std::slice::from_ref(uid)))
-            .and_then(batch::into_unit);
-        self.trace_call(Call::Trash, step.elapsed());
-        let error = trashed.as_ref().err().map(ToString::to_string);
-        self.settle_effect(intent.as_ref(), error.as_deref());
-        if let Err(e) = trashed {
-            warn!(rel, error = %e, "sync: trash remote failed");
-            self.log_activity(ActivityKind::Trash, base_name(rel), e.to_string(), false);
-            work.outcome.failed(&format!("{rel}: {e}"));
-            return;
-        }
-        if let Some(parent) = parent_uid_of(rel, &work.remote_dirs, seen.baseline) {
-            self.invalidate_children_of(&parent);
-        }
-        work.trashed.insert(uid.clone());
-        let _ = self.store.sync_entry_remove(seen.folder_id, rel);
-        self.log_activity(
-            ActivityKind::Trash,
-            base_name(rel),
-            "removed on Drive",
-            true,
-        );
-        work.outcome.deleted += 1;
+        work.delete_remote.push(Deletion {
+            rel: rel.to_string(),
+            uid: remote.uid.clone(),
+            file: (!remote.is_dir).then(|| RemoteSeen::from(remote)),
+        });
     }
 
     /// Deferred folder deletions, deepest first. A folder that holds what
@@ -887,94 +823,42 @@ impl Syncer {
         Ok(())
     }
 
-    /// Trash the folders deleted here, deepest first.
-    fn trash_remote_dirs(&self, seen: &Seen<'_>, work: &mut Work) {
-        let mut dirs = std::mem::take(&mut work.delete_remote_dirs);
-        dirs.sort_by_key(|(p, _)| std::cmp::Reverse(p.matches('/').count()));
-        for (rel, uid) in dirs {
+    /// Trash on Drive what was deleted here, each folder with what is in it.
+    fn trash_remote(&self, seen: &Seen<'_>, work: &mut Work) {
+        let mut deletions = std::mem::take(&mut work.delete_remote);
+        let mut stays = HashSet::new();
+        deletions.retain(|deletion| {
+            let rel = &deletion.rel;
+            let is_dir = deletion.file.is_none();
             // Deleted here, but another device has put something new in it on
             // Drive. This pass downloaded that, so the folder is back here
             // with it; trashing the folder now would take it away again (B214).
-            if let Some(reason) = remote_subtree_changed(&rel, seen.remote, seen.baseline) {
+            if is_dir && let Some(reason) = remote_subtree_changed(rel, seen.remote, seen.baseline)
+            {
                 warn!(
                     rel,
                     reason, "sync: deleted here, but changed on Drive; not trashing it"
                 );
                 self.log_activity(
                     ActivityKind::Trash,
-                    base_name(&rel),
+                    base_name(rel),
                     format!("deleted here, but kept on Proton Drive: {reason}"),
                     false,
                 );
-                continue;
+            } else if self.is_back(seen.local_root, deletion) {
+                work.outcome.deferred += 1;
+            } else {
+                return true;
             }
-            // The walk may be older than what is in the folder now. Everything
-            // synced in it went to the trash above, so whatever else it holds
-            // came from another device since (`docs/BUGS.md` B389).
-            match self.holds_more_than(&uid, &work.trashed) {
-                Ok(false) => {}
-                Ok(true) => {
-                    info!(
-                        rel,
-                        "sync: deleted here, but holds something on Drive still; not trashing it"
-                    );
-                    work.outcome.deferred += 1;
-                    continue;
-                }
-                Err(e) => {
-                    warn!(rel, error = %e, "sync: check before trashing a folder on Drive failed");
-                    work.outcome.failed(&format!("{rel}: {e}"));
-                    continue;
-                }
-            }
-            let intent = self.issue_effect(seen.folder_id, &rel, effect::TRASH);
-            let step = Instant::now();
-            let trashed = self
-                .rt
-                .block_on(self.drive.trash_nodes(std::slice::from_ref(&uid)))
-                .and_then(batch::into_unit);
-            self.trace_call(Call::Trash, step.elapsed());
-            let error = trashed.as_ref().err().map(ToString::to_string);
-            self.settle_effect(intent.as_ref(), error.as_deref());
-            if let Err(e) = trashed {
-                warn!(rel, error = %e, "sync: trash remote folder failed");
-                self.log_activity(ActivityKind::Trash, base_name(&rel), e.to_string(), false);
-                work.outcome.failed(&format!("{rel}: {e}"));
-                continue;
-            }
-            if let Some(parent) = parent_uid_of(&rel, &work.remote_dirs, seen.baseline) {
-                self.invalidate_children_of(&parent);
-            }
-            work.trashed.insert(uid);
-            let _ = self.store.sync_entry_remove(seen.folder_id, &rel);
-            self.log_activity(
-                ActivityKind::Trash,
-                base_name(&rel),
-                "removed on Drive",
-                true,
-            );
-            work.outcome.deleted += 1;
-        }
-    }
-
-    /// Whether the folder `uid` holds anything live on Drive besides `trashed`.
-    fn holds_more_than(
-        &self,
-        uid: &NodeUid,
-        trashed: &HashSet<NodeUid>,
-    ) -> Result<bool, proton_drive_rs::proton_sdk::error::ProtonError> {
-        let step = Instant::now();
-        let mut left = self
-            .rt
-            .block_on(self.drive.enumerate_folder_children_node_uids(uid))?;
-        self.trace_call(Call::ListChildren, step.elapsed());
-        left.retain(|child| !trashed.contains(child));
-        if left.is_empty() {
-            return Ok(false);
-        }
-        let step = Instant::now();
-        let nodes = self.rt.block_on(self.drive.enumerate_nodes_light(&left))?;
-        self.trace_call(Call::ReadNodes, step.elapsed());
-        Ok(nodes.iter().any(|node| !node.trashed))
+            stays.insert(rel.clone());
+            false
+        });
+        stays.extend(self.changed_since(&deletions, &mut work.outcome));
+        self.trash_on_drive(
+            seen.folder_id,
+            &trash_targets(deletions, stays),
+            |rel| parent_uid_of(rel, &work.remote_dirs, seen.baseline),
+            &mut work.outcome,
+        );
     }
 }
