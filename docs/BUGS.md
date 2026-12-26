@@ -116,9 +116,12 @@ a live account since.
 | [B407](#b407--a-new-file-deleted-just-before-a-kill-comes-back-empty) | A new file deleted just before a kill comes back empty |
 | [B408](#b408--a-file-drive-made-moments-ago-is-taken-for-deleted-after-a-restart) | A file Drive made moments ago is taken for deleted after a restart |
 | [B409](#b409--a-file-moved-during-an-upload-shows-in-two-folders) | A file moved during an upload shows in two folders |
+| [B421](#b421--a-new-file-waiting-for-a-deleted-ones-name-kept-that-one-on-drive) | A new file waiting for a deleted one's name kept that one on Drive |
+| [B420](#b420--a-kill-as-a-file-is-deleted-while-it-lands-brings-its-first-content-back) | A kill as a file is deleted while it lands brings its first content back |
 | [B410](#b410--files-that-took-each-others-names-after-lost-answers-leave-conflict-copies) | Files that took each other's names after lost answers leave conflict copies |
 | [B411](#b411--a-file-renamed-just-before-a-kill-keeps-its-old-name-in-the-mount) | A file renamed just before a kill keeps its old name in the mount |
 | [B412](#b412--a-folder-moved-offline-into-a-new-one-of-its-name-forks-it) | A folder moved offline into a new one of its name forks it |
+| [B383](#b383--two-stores-of-one-file-at-once-can-fail-or-cache-the-wrong-revision) | Two stores of one file at once can fail, or cache the wrong revision |
 | [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
 | [B380](#b380--a-file-renamed-as-its-upload-finishes-stays-under-its-old-name-too) | A file renamed as its upload finishes stays under its old name too |
 | [B381](#b381--a-settings-change-can-give-up-while-another-process-saves-several) | A settings change can give up while another process saves several |
@@ -536,6 +539,54 @@ uploads it.
 **Test:** `sim::daemon::tests::a_file_saved_during_the_switch_to_on_demand_is_kept`,
 `mirror::tests::an_eviction_deletes_only_what_is_on_drive` and
 `an_eviction_empties_a_folder_that_is_all_on_drive`.
+
+---
+
+### B421 — A new file waiting for a deleted one's name kept that one on Drive
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, CI, `a_daemon_killed_as_drive_makes_a_change_loses_nothing` seed 10
+**Where:** `Drain::drain_local_node` in `crates/pdfs-vfs/src/drain/create.rs`, `Drain::withdrawn_twin_in` in
+`crates/pdfs-vfs/src/drain/trash.rs`, `Db::wake_ops_waiting_for` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** Save a new file `d` and lose Drive's answer. Rename it to `e.md`, save another `d`, and delete `e.md`. The
+deleted file stayed on Drive as `d`, and the new one landed as `d (sync-conflict …)`.
+
+**Cause.** The new `d` rightly waits for the trash of the first one. Two things went wrong meanwhile:
+
+- An upload that waits for a name is woken when nothing holds the name any more. That check looked at the trash's own
+  name, `e.md`, and not at the one the file was sent under. The upload was due again at once, and was tried about a
+  thousand times a second: 1,716 times in the CI run.
+- Each try counted as on the wire before it found that it had to wait. The trash leaves a file alone that another upload
+  on the wire may be making (B331), so it took its own file for the new one's, and the create for one that never landed.
+
+**Fix.** The wake-up looks at every name the trash holds. An upload counts as on the wire only once it does not have to
+wait. A trash that meets another upload of the name waits for its answer, where it used to be done.
+
+**Test:** `sim::daemon::tests::a_new_file_waits_for_the_deleted_one_an_unanswered_create_left_under_its_name`,
+`db::tests::a_create_is_not_woken_for_a_name_a_withdrawn_one_was_sent_under`.
+
+---
+
+### B420 — A kill as a file is deleted while it lands brings its first content back
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, by repeating `a_daemon_killed_as_drive_makes_a_change_loses_nothing` seed 10: 1 of 80 runs failed
+**Where:** `Db::delete_ops_for_uid` in `crates/pdfs-store/src/db/ops.rs`, `Namespace::trash_child` in
+`crates/pdfs-vfs/src/namespace.rs`
+
+**Repro:** Save a new file, change it, and delete it at the moment its first upload is confirmed. Kill the daemon right
+then. After the next start the file is there with the content of its first save, and nothing is queued.
+
+**Cause.** For a file not on Drive yet, a delete drops what is queued for it. When the upload had just been confirmed,
+Drive had the file after all, and the delete queued a trash in a second step. A kill between the two lost the queued saves
+and the delete. The first step also dropped a queued rename, so the trash no longer knew the name the file has on Drive
+(B318).
+
+**Fix.** Nothing is dropped for a file that has landed. Its trash is queued and everything else dropped in one transaction,
+as for any other file on Drive.
+
+**Test:** `db::tests::a_delete_of_a_create_that_landed_drops_its_ops_with_its_trash`.
 
 ---
 
@@ -1140,6 +1191,31 @@ The next start tells from the staged names which of two saves is later: it queue
 and drops one that was replaced.
 
 **Test:** The test above, `a_synced_write_is_described_wherever_staging_it_stopped`, and the kill runs.
+
+---
+
+### B383 — Two stores of one file at once can fail, or cache the wrong revision
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-25, `pinning_a_file_in_an_on_demand_folder_keeps_that_folders_copy` failed once in a full
+simulation run on a busy computer: "cache store: io: No such file or directory".
+**Where:** `store`, `store_file`, `store_block` and `store_thumbnail` in `crates/pdfs-store/src/cache.rs`.
+
+**Repro:** `cache::tests::stores_of_one_file_at_once_keep_content_and_tag_together` and
+`cache::tests::stores_of_one_block_at_once_keep_content_and_tag_together`.
+
+**Cause.** A store writes a temp file, renames it over the cached one and then writes the tag that says which
+revision it is. The temp name was made from the node alone. A pin that downloads a file while its upload
+lands stores the same node twice at once, and one store took the other's temp file away: the pin failed.
+Under names of their own, two stores could still take turns between content and tag. The content of one
+revision then stayed under the tag of the other, and with the same size nothing told the reads. A crash between
+the two steps left the same mix.
+
+**Fix.** Each store has a temp file of its own, and content and tag are put in place under a lock. The tag of
+another revision is removed before the content is replaced.
+
+**Verified:** with the shared name the file test fails in 3 of 3 runs. Without the lock the block test fails in
+4 of 10, with it in none of 10.
 
 ---
 

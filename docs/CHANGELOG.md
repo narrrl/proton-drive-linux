@@ -15,6 +15,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 - **Going online-only keeps what is not on Drive.** A file saved in the folder while it switched was deleted
   with the local copy (B415).
+- **Making a file available offline while its upload finishes** no longer fails now and then, and cannot leave the
+  content of an older revision in the cache (B383).
 - **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its
   ignore patterns too, and a change of the patterns alone is backed up (B382).
 - **A crash no longer loses a save that was synced to disk.** Killed at the wrong moment, the daemon went
@@ -44,6 +46,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A file moved out of a folder before the folder is deleted no longer gets stuck in the trash** when its upload was
   not confirmed yet (B405), and a file moved during its upload no longer shows in both folders (B409).
 - **A change to a file that is being deleted no longer stays in the queue for good** (B398).
+- **A file deleted just as its upload is confirmed stays deleted** when the daemon is killed at that moment (B420).
+- **A new file under the name of one deleted before its upload was confirmed** no longer lands as a conflict copy, with
+  the deleted one left on Drive. While it waited it was also tried about a thousand times a second (B421).
 
 ### Changed
 

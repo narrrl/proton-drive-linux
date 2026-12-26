@@ -764,10 +764,13 @@ impl NamespaceHost for DriveHost {
             drain.discard_queued_ops(uid)
         };
         dropped.map_err(|_| HostError::Io)?;
+        // Asked before the tree lets go: from then on the last close of the
+        // file removes the row that says so.
+        let landed = drain.landed_row_uid(ino);
         drain.with_tree(|st| {
             st.forget_or_unlink(uid);
         });
-        match drain.landed_row_uid(ino) {
+        match landed {
             Some(real) => self.queue_trash(&real, name, open),
             None => Ok(()),
         }
