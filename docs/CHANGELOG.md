@@ -11,6 +11,11 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Changed
+
+- **Deleting from a large folder just opened** is several times faster, and so is a listing of it with sizes. Each
+  batch of file sizes that came in from Drive wrote every file of the folder to the database again.
+
 ### Fixed
 
 - **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its

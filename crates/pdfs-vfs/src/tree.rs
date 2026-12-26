@@ -929,6 +929,44 @@ impl State {
         }
     }
 
+    /// Take the sizes of the files in `nodes`, read from Drive after a listing
+    /// that left them out, and nothing else: a name or a folder may have changed
+    /// here meanwhile. Returns the inodes of those in the tree.
+    ///
+    /// Only their rows are written. All of the folder's were, for a batch of up
+    /// to 32 files each time, and a change to a large folder waited for the
+    /// database meanwhile.
+    pub fn adopt_sizes(&mut self, nodes: &[Node]) -> Vec<u64> {
+        let mut found = Vec::with_capacity(nodes.len());
+        let mut sized = Vec::new();
+        for node in nodes {
+            let Some(&ino) = self.by_uid.get(&node.uid) else {
+                continue;
+            };
+            found.push(ino);
+            // An open write handle is ahead of the server (B109).
+            if self.open.is_writing(ino) {
+                continue;
+            }
+            let NodeKind::File {
+                claimed_size: Some(size),
+                ..
+            } = node.kind
+            else {
+                continue;
+            };
+            let Some(entry) = self.entries.get_mut(&ino) else {
+                continue;
+            };
+            if let NodeKind::File { claimed_size, .. } = &mut entry.node.kind {
+                *claimed_size = Some(size);
+                sized.push(entry.node.clone());
+            }
+        }
+        self.write_through_all(sized);
+        found
+    }
+
     pub fn intern(&mut self, parent: u64, mut node: Node) -> u64 {
         self.keep_revision_mtime(&mut node);
         self.outbox.push(DbWrite::Upsert(vec![node.clone()]));
@@ -2639,5 +2677,43 @@ mod tests {
         st.open.remove_writer(ino);
         st.intern(0, node("file", "root", "workload.db", false));
         assert_eq!(pdfs_drive::node_size(&st.entries[&ino].node), 0);
+    }
+
+    /// Every row of the folder was written for each batch of sizes. Removing
+    /// a thousand files just listed took minutes that way.
+    #[test]
+    fn sizes_that_come_in_write_only_their_own_rows() {
+        let (mut st, _dir) = state();
+        let folder = st.intern(0, node("dir", "root", "dir", true));
+        let unsized_file = |name: &str| {
+            let mut file = node(name, "dir", name, false);
+            if let NodeKind::File { claimed_size, .. } = &mut file.kind {
+                *claimed_size = None;
+            }
+            file
+        };
+        let kids: Vec<u64> = ["a", "b", "c"]
+            .map(|name| st.intern(folder, unsized_file(name)))
+            .into();
+        st.children.insert(folder, kids.clone().into());
+        st.flushed_db();
+
+        // Renamed here since it was asked for.
+        st.entries.get_mut(&kids[1]).unwrap().node.name = "b.txt".into();
+        let mut answer = unsized_file("b");
+        if let NodeKind::File { claimed_size, .. } = &mut answer.kind {
+            *claimed_size = Some(42);
+        }
+        assert_eq!(st.adopt_sizes(&[answer, unsized_file("gone")]), [kids[1]]);
+        let written: Vec<(String, u64)> = st
+            .outbox
+            .iter()
+            .flat_map(|write| match write {
+                DbWrite::Upsert(nodes) => nodes.as_slice(),
+                _ => &[],
+            })
+            .map(|node| (node.name.clone(), pdfs_drive::node_size(node)))
+            .collect();
+        assert_eq!(written, [("b.txt".to_string(), 42)]);
     }
 }
