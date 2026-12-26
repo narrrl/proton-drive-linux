@@ -13,6 +13,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Changed
 
+- **Deleting from a large folder just opened** is several times faster, and so is a listing of it with sizes. Each
+  batch of file sizes that came in from Drive wrote every file of the folder to the database again.
 - **Looking through a synced folder on Drive** takes a fraction of the time on a slow connection: four folders are
   listed at once, where it was one after the other.
 
