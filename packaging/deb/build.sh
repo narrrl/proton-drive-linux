@@ -7,6 +7,11 @@
 # build with `--features pdfs-cli/axion,pdfs-gui/axion`. Both install the
 # same files, so the Axion package conflicts with the Proton one. The Axion
 # package is released from narrrl/axion-drive-linux.
+# With APT_KEYRING set to a binary OpenPGP keyring (gpg --export), the package
+# also installs the project's apt source and that key: apt then brings every
+# release from the flat repository packaging/apt/build-repo.sh publishes with
+# the GitHub release, like any other package update, and the app's own update
+# check stays quiet. The source is a conffile, so removing it is kept.
 # Writes <output dir>/<package>_<version>_amd64.deb and prints its path.
 set -euo pipefail
 
@@ -84,6 +89,25 @@ install -Dm644 "$repo/data/basemap-v1.pmtiles" "$deb/usr/share/proton-drive-linu
 
 # Stops the running daemon before removal, so the mount stops mirroring deletes
 install -m755 "$repo/packaging/deb/prerm" "$deb/DEBIAN/prerm"
+
+# The apt source and the key its releases are signed with (see above).
+if [ -n "${APT_KEYRING:-}" ]; then
+  [ "$package" = proton-drive-linux ] || {
+    echo "error: APT_KEYRING is only for the proton-drive-linux package" >&2
+    exit 2
+  }
+  install -Dm644 "$APT_KEYRING" "$deb/usr/share/keyrings/proton-drive-linux.gpg"
+  # The releases of the repository this runs in, so a fork's packages
+  # update from the fork, as its AppImages do.
+  gh_repo="${GITHUB_REPOSITORY:-narrrl/proton-drive-linux}"
+  install -d "$deb/etc/apt/sources.list.d"
+  sed "s|github.com/narrrl/proton-drive-linux/|github.com/$gh_repo/|" \
+    "$repo/packaging/apt/proton-drive-linux.sources" \
+    > "$deb/etc/apt/sources.list.d/proton-drive-linux.sources"
+  echo /etc/apt/sources.list.d/proton-drive-linux.sources > "$deb/DEBIAN/conffiles"
+  # apt brings new releases, so the app never checks for them itself.
+  install -Dm644 /dev/null "$deb/usr/share/proton-drive-linux/managed-updates"
+fi
 
 installed_size=$(du -sk "$deb" | cut -f1)
 

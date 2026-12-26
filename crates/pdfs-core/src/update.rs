@@ -28,8 +28,9 @@ pub const RELEASES_LATEST_API: &str =
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Installed next to the binaries' `share/` by packages whose package manager
-/// brings new releases (COPR, the AUR, Nix). The release `.deb`, `.rpm` and
-/// `.tar.gz` do not ship it, since nothing updates them.
+/// brings new releases (COPR, the AUR, Nix, and the release `.deb`, which adds
+/// the project's apt source). The release `.rpm` and `.tar.gz` do not ship it,
+/// since nothing updates them.
 pub const MANAGED_MARKER: &str = "share/proton-drive-linux/managed-updates";
 
 /// The version of the release in a `/releases/latest` answer, without the

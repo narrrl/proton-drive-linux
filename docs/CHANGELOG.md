@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Added
 
+- **Debian and Ubuntu get updates through apt.** The `.deb` from the release page now adds the
+  project's apt source and signing key. Install it once, and `apt upgrade` or the system's
+  updater brings each new release. `apt purge` removes the source with the package.
 - **A release can be checked.** It has `SHA256SUMS`, a list of every crate in it, and a signed record of where each
   file was built ([Check a download](INSTALL.md#check-a-download), B65).
 

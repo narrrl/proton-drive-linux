@@ -20,7 +20,7 @@ again.
 |---|---|---|
 | [Fedora 44 or newer](#fedora-44-or-newer) | COPR repository `narl-rs/proton-drive-linux` | With `dnf upgrade` |
 | [Arch Linux](#arch-linux-aur) | `proton-drive-for-linux` in the AUR | With your AUR helper |
-| [Debian, Ubuntu 24.04 or newer](#debian-and-ubuntu-2404-or-newer) | `.deb` from the release page | Download each release |
+| [Debian, Ubuntu 24.04 or newer](#debian-and-ubuntu-2404-or-newer) (Linux Mint, Pop!_OS, Zorin, elementary) | `.deb` from the release page | With `apt upgrade` and the system's updater |
 | [NixOS](#nixos-flake) | The flake in this repository | With `nix flake update` |
 | [Fedora Atomic](#fedora-atomic-silverblue-kinoite-bazzite-bluefin) (Silverblue, Kinoite, Bazzite, Bluefin) | Home-directory tarball or COPR package layered with `rpm-ostree` | Rerun the tarball installer or use `rpm-ostree upgrade` |
 | [Anything else](#other-distributions), immutable ones included | `.tar.gz` from the release page, installed into your home folder by its `install.sh`, or [build from source](#build-from-source) | Run the new release's `install.sh` |
@@ -76,8 +76,10 @@ and install it:
 sudo apt install ./proton-drive-linux_*_amd64.deb
 ```
 
-There is no APT repository yet, so repeat this for each new release. Turn on **Check for
-updates** in **Preferences** to be told when one is out.
+You do this once. The package adds the project's apt source
+(`/etc/apt/sources.list.d/proton-drive-linux.sources`) and the key its releases are signed with,
+so `sudo apt upgrade`, and the system's own updater, bring each new release like any other
+update. Delete that file to stop them; an upgrade does not bring it back.
 
 ### NixOS (flake)
 
@@ -305,7 +307,8 @@ browser, solve it, then press Enter.
 | AUR | `paru -Syu`, or your AUR helper's equivalent |
 | Nix flake | `nix flake update proton-drive-linux`, or change the pinned tag, then rebuild |
 | Fedora Atomic | `rpm-ostree upgrade`, then reboot |
-| `.deb`, release `.rpm` | Download the new release and install it over the old one |
+| `.deb` | `sudo apt update && sudo apt upgrade`, or the system's updater |
+| Release `.rpm` | Download the new release and install it over the old one |
 | `.tar.gz` | Download the new release and run its `install.sh` |
 
 The service switches to the new version the next time it starts. To switch at once:
@@ -353,7 +356,7 @@ open in an older release, so going back to an older version means clearing the l
    |---|---|
    | COPR (Fedora) | `sudo dnf remove proton-drive-linux`, then `sudo dnf copr remove narl-rs/proton-drive-linux` |
    | Release `.rpm` | `sudo dnf remove proton-drive-linux` |
-   | `.deb` | `sudo apt remove proton-drive-linux` |
+   | `.deb` | `sudo apt purge proton-drive-linux` (`remove` keeps the apt source) |
    | AUR | `sudo pacman -R proton-drive-for-linux` (or the `-bin` or `-git` package) |
    | NixOS | Remove the module and the flake input, then rebuild |
    | Fedora Atomic | `rpm-ostree uninstall proton-drive-linux`, remove `/etc/yum.repos.d/proton-drive-linux.repo`, then reboot |
