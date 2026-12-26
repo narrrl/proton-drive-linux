@@ -613,13 +613,15 @@ impl<H: DrainHost> Drain<'_, H> {
         } else {
             op
         };
-        match op.kind.as_str() {
+        let ended = match op.kind.as_str() {
             OP_REVISION => self.drain_revision(op),
             OP_CREATE | OP_MKDIR => self.drain_local_node(op),
             OP_RENAME => self.drain_rename(op),
             OP_TRASH => self.drain_trash(op),
             other => Err(format!("unknown pending op kind {other:?}").into()),
-        }
+        };
+        self.release_twins(op);
+        ended
     }
 
     /// Retire parks that are never going to end (docs/BUGS.md B70).
