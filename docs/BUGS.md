@@ -93,6 +93,8 @@ a live account since.
 | [B417](#b417--what-is-written-while-a-conflict-copy-is-made-is-lost) | What is written while a conflict copy is made is lost |
 | [B416](#b416--a-synced-folder-deleted-here-comes-back-from-the-trash-empty) | A synced folder deleted here comes back from the trash empty |
 | [B415](#b415--a-file-saved-while-a-folder-goes-online-only-is-deleted) | A file saved while a folder goes online-only is deleted |
+| [B419](#b419--a-file-renamed-and-deleted-as-it-lands-makes-the-next-one-a-conflict-copy) | A file renamed and deleted as it lands makes the next one a conflict copy |
+| [B418](#b418--two-new-files-become-one-on-drive-after-a-lost-answer) | Two new files become one on Drive after a lost answer |
 | [B384](#b384--a-crash-between-two-steps-of-a-save-loses-a-synced-write) | A crash between two steps of a save loses a synced write |
 | [B385](#b385--a-crash-during-an-upload-makes-the-next-save-a-conflict-copy) | A crash during an upload makes the next save a conflict copy |
 | [B386](#b386--a-crash-during-a-rename-over-a-file-loses-that-file) | A crash during a rename over a file loses that file |
@@ -631,6 +633,47 @@ and the delete. The first step also dropped a queued rename, so the trash no lon
 as for any other file on Drive.
 
 **Test:** `db::tests::a_delete_of_a_create_that_landed_drops_its_ops_with_its_trash`.
+
+---
+
+### B419 — A file renamed and deleted as it lands makes the next one a conflict copy
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, 2 of 160 runs of
+`sim::daemon::tests::a_file_made_under_the_name_a_deleted_file_still_has_on_drive_is_not_a_conflict`
+**Where:** `Db::delete_ops_for_uid` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** Create `a.txt`, rename it to `b.txt` and delete it just as its upload is answered. Make a new `a.txt` before the
+delete is sent. It is on Drive as `a (sync-conflict …).txt`.
+
+**Cause.** The delete still had the uid the file was made under here, and dropped every op of the file before it queued
+the trash. The rename not yet sent was one of them, and only that knew that the file is `a.txt` on Drive. The trash held
+`b.txt`, so the new file did not wait for it.
+
+**Fix.** The ops of a file whose create has landed are left to the trash, which takes its names from them.
+
+**Test:** `sim::daemon::tests::a_file_renamed_and_deleted_as_it_lands_holds_its_name_on_drive`,
+`db::tests::a_delete_by_the_stand_in_leaves_what_is_queued_for_the_landed_node`.
+
+---
+
+### B418 — Two new files become one on Drive after a lost answer
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, kill runs with a single kill, seed 37
+**Where:** `Drain::adoptable_twin` in `crates/pdfs-vfs/src/drain/create.rs`
+
+**Repro:** Create an empty `b.txt` and lose Drive's answer. Move it into a new folder as `z/d`, and make a new `b.txt`. In
+some runs only `z/d` is on Drive, with the bytes of the new `b.txt`. The mount shows both files.
+
+**Cause.** Both creates looked for the file an unanswered attempt had made, and found the same one. Each checked that the
+other was not on the wire, and that the tree did not know the file as another's. The tree knows that only once the first
+one is done, so in between both took it.
+
+**Fix.** An op that takes over a file on Drive claims it until the attempt ends, and only one can. The trash of a deleted
+file that looks for what its create made does the same.
+
+**Test:** `sim::daemon::tests::two_new_files_do_not_take_over_the_same_node`.
 
 ---
 

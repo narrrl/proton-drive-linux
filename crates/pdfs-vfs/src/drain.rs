@@ -181,6 +181,9 @@ pub struct DrainState {
     /// Drive holds that name until the create lands and a rename or trash
     /// queued behind it frees it again.
     pub creating: Arc<Mutex<HashMap<i64, (NodeUid, String)>>>,
+    /// Nodes on Drive an op on the wire takes for what an unanswered create of
+    /// its own made, with that op's id ([`Drain::claim_twin`]).
+    pub claimed_twins: Arc<Mutex<HashMap<NodeUid, i64>>>,
     /// Creates that landed but could not be read back, by the uid Drive gave
     /// them, with the placeholder's. The drain adopts one before it sends
     /// anything else for it.
@@ -230,6 +233,7 @@ impl Default for DrainState {
         Self {
             drain_wake: Arc::new((Mutex::new(false), Condvar::new())),
             creating: Arc::new(Mutex::new(HashMap::new())),
+            claimed_twins: Arc::new(Mutex::new(HashMap::new())),
             unadopted: Arc::new(Mutex::new(HashMap::new())),
             reading_back: Arc::new(Mutex::new(HashSet::new())),
             landing_creates: LandingCreates::default(),
@@ -405,6 +409,30 @@ impl<H: DrainHost> Drain<'_, H> {
             .lock()
             .iter()
             .any(|(id, (p, n))| *id != op.id && p == parent && n == name)
+    }
+
+    /// Take the node `twin` for what an unanswered create of `op` made, until
+    /// this attempt at `op` ends ([`Drain::release_twins`]). `false` when it is
+    /// another file's: the tree has it, or another op has taken it.
+    ///
+    /// The tree has a node taken over only once its create is retired. Two new
+    /// files sent under one name one after the other both took the node there
+    /// in between. They ended as one file on Drive, under the name of the one
+    /// (`docs/BUGS.md` B418).
+    pub fn claim_twin(&self, op: &PendingOp, twin: &NodeUid) -> bool {
+        let mut claimed = self.state.claimed_twins.lock();
+        if *claimed.entry(twin.clone()).or_insert(op.id) != op.id {
+            return false;
+        }
+        // Asked with the claim held: the one before lets go of it after the
+        // tree has the node.
+        drop(claimed);
+        !self.tree().known_as_other(twin)
+    }
+
+    /// Let go of what this attempt at `op` took ([`Drain::claim_twin`]).
+    pub fn release_twins(&self, op: &PendingOp) {
+        self.state.claimed_twins.lock().retain(|_, id| *id != op.id);
     }
 
     /// When a queued create was first sent, or when it was queued if never.
