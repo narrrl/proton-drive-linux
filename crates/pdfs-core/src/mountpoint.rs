@@ -71,8 +71,35 @@ pub fn not_empty(dir: &Path) -> std::io::Result<Option<NotEmpty>> {
 /// The file system type mounted at `path`, as `/proc/self/mountinfo` names it
 /// (`ext4`, `fuse.protondrive`, …), or `None` when nothing is mounted there.
 pub fn mounted_fs_type(path: &Path) -> Option<String> {
-    let wanted = path.canonicalize().ok()?;
-    let mounts = std::fs::read_to_string("/proc/self/mountinfo").ok()?;
+    mounts_at(path)
+        .into_iter()
+        .next()
+        .map(|mount| mount.fs_type)
+}
+
+/// The FUSE connection of this client's own mount at `path`, as
+/// `/sys/fs/fuse/connections` names it, or `None` when it has none there. Read
+/// from the mount table: asking the mount itself waits for good when nobody
+/// serves it any more.
+pub fn own_connection(path: &Path) -> Option<u32> {
+    // The last one mounted is the one that answers.
+    let mount = mounts_at(path).pop()?;
+    (mount.fs_type == OWN_FS_TYPE).then_some(mount.device_minor)
+}
+
+struct Mount {
+    fs_type: String,
+    device_minor: u32,
+}
+
+/// What is mounted at `path`, in the order it was mounted.
+fn mounts_at(path: &Path) -> Vec<Mount> {
+    let (Ok(wanted), Ok(mounts)) = (
+        path.canonicalize(),
+        std::fs::read_to_string("/proc/self/mountinfo"),
+    ) else {
+        return Vec::new();
+    };
     mounts
         .lines()
         .filter_map(|line| {
@@ -80,14 +107,15 @@ pub fn mounted_fs_type(path: &Path) -> Option<String> {
             let separator = fields.iter().position(|field| *field == "-")?;
             let encoded = *fields.get(4)?;
             let decoded = encoded.replace("\\040", " ").replace("\\011", "\t");
-            let mountpoint = PathBuf::from(decoded);
-            if mountpoint.canonicalize().ok()? == wanted {
-                Some(fields.get(separator + 1)?.to_string())
-            } else {
-                None
+            if PathBuf::from(decoded).canonicalize().ok()? != wanted {
+                return None;
             }
+            Some(Mount {
+                fs_type: fields.get(separator + 1)?.to_string(),
+                device_minor: fields.get(2)?.split_once(':')?.1.parse().ok()?,
+            })
         })
-        .next()
+        .collect()
 }
 
 #[cfg(test)]
@@ -142,6 +170,7 @@ mod tests {
     fn a_plain_folder_is_not_a_mount() {
         let dir = temp_dir("plain");
         assert_eq!(mounted_fs_type(&dir), None);
+        assert_eq!(own_connection(&dir), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

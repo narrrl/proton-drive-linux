@@ -110,9 +110,20 @@ jobs:
   # daemons against an in-memory Drive, so they need /dev/fuse but no account.
   # They run on pull requests too: most data-loss fixes are only exercised
   # here, and a change that breaks one should not reach main first.
+  # Two jobs side by side: the tests of single cases, and the seeded runs with
+  # everything else. Each test mounts, so within a job they run one at a time.
   simulation:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: cases
+            filter: 'sim::daemon::'
+          - part: runs
+            filter: 'sim:: --skip sim::daemon::'
+    name: simulation (${{ matrix.part }})
 
     steps:
       - uses: actions/checkout@v7
@@ -145,7 +156,7 @@ jobs:
           save-if: false
 
       - name: Simulation runs
-        run: 'cargo test -p pdfs-fuse --lib --locked sim:: -- --ignored --test-threads=1'
+        run: 'cargo test -p pdfs-fuse --lib --locked -- --ignored --test-threads=1 ${{ matrix.filter }}'
 
       # Retain the operation trace and daemon logs for the failing seed, plus
       # every daemon thread's stack if the watchdog caught a hang.
@@ -153,9 +164,10 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: simulation-diagnostics
+          name: simulation-diagnostics-${{ matrix.part }}
           path: |
             /tmp/pdfs-sim-*/steps.log
+            /tmp/pdfs-sim-*/drive.journal
             /tmp/pdfs-sim-*/daemon.log
             /tmp/pdfs-sim-*/stacks.txt
           if-no-files-found: ignore

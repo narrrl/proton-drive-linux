@@ -22,6 +22,7 @@ use proton_drive_rs::{Node, NodeKind};
 
 pub mod effect;
 pub mod evidence;
+mod kinds;
 pub mod local_dirty;
 pub mod mirror;
 pub mod model;

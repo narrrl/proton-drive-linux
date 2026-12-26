@@ -3840,6 +3840,8 @@ dependencies = [
  "pdfs-core",
  "pdfs-store",
  "proton-drive-rs",
+ "serde",
+ "serde_json",
  "sha1",
  "tokio",
  "tracing",

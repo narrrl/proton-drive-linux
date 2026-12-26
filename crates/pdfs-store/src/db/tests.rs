@@ -1,5 +1,6 @@
 use super::activity::ACTIVITY_KEEP;
 use super::migrations::SCHEMA_VERSION;
+use super::ops::{OWN_SEALED_TTL_MS, SENT_UPLOADS_KEPT};
 use super::*;
 use pdfs_core::control::{ActivityEntry, ActivityKind};
 use pdfs_core::localindex::LocalEntry;
@@ -857,6 +858,118 @@ fn completing_trash_atomically_removes_the_op_and_retained_node() {
 
     assert!(db.node_by_uid(&uid.to_string()).unwrap().is_none());
     assert!(db.pending_ops().unwrap().is_empty());
+}
+
+/// A new file is in its folder as soon as its create is queued: a kill
+/// between the two left a queued file the next start did not know (B399).
+#[test]
+fn a_queued_create_is_known_with_its_op() {
+    let db = Db::open_in_memory().unwrap();
+    let root = folder("root", None, "My files");
+    db.upsert_node(&root).unwrap();
+    let lid = db
+        .add_local_row(&root.uid.to_string(), "new.txt", false, 1)
+        .unwrap();
+    assert!(db.known_children(&root.uid).unwrap().is_empty());
+    let stand_in = local_uid(lid);
+    let mut node = file("new", "root", "new.txt", 0);
+    node.uid = NodeUid::new(
+        VolumeId::from(LOCAL_VOLUME),
+        LinkId::from(lid.to_string().as_str()),
+    );
+    let op = PendingOp {
+        id: 0,
+        kind: OP_CREATE.into(),
+        uid: stand_in.clone(),
+        parent_uid: Some(root.uid.to_string()),
+        name: Some("new.txt".into()),
+        blob_path: None,
+        meta_json: None,
+        created_at: 1,
+        attempts: 0,
+        last_error: None,
+        next_attempt_at: 0,
+    };
+    db.enqueue_new_node(&op, &node).unwrap();
+
+    let known = db.known_children(&root.uid).unwrap();
+    assert_eq!(known.len(), 1);
+    assert_eq!(known[0].uid.to_string(), stand_in);
+    assert_eq!(db.pending_ops().unwrap().len(), 1);
+}
+
+/// A folder made here has nothing in it that Drive knows of. A daemon killed
+/// before it had noted that did not know the folder as listed (B401).
+#[test]
+fn a_folder_queued_for_creation_is_listed_and_empty() {
+    let db = Db::open_in_memory().unwrap();
+    let root = folder("root", None, "My files");
+    db.upsert_nodes(std::slice::from_ref(&root)).unwrap();
+    let lid = db
+        .add_local_row(&root.uid.to_string(), "new", true, 1)
+        .unwrap();
+    let mut node = folder("new", Some("root"), "new");
+    node.uid = NodeUid::new(
+        VolumeId::from(LOCAL_VOLUME),
+        LinkId::from(lid.to_string().as_str()),
+    );
+    let op = PendingOp {
+        id: 0,
+        kind: OP_MKDIR.into(),
+        uid: local_uid(lid),
+        parent_uid: Some(root.uid.to_string()),
+        name: Some("new".into()),
+        blob_path: None,
+        meta_json: None,
+        created_at: 1,
+        attempts: 0,
+        last_error: None,
+        next_attempt_at: 0,
+    };
+    db.enqueue_new_node(&op, &node).unwrap();
+    let children = db.children_if_listed(&node.uid).unwrap();
+    assert!(children.is_some_and(|children| children.is_empty()));
+}
+
+/// A rename and an edit queued for a file after its trash have nothing to
+/// change once it is in the trash. They were tried again for ever (B398).
+#[test]
+fn a_landed_trash_takes_what_was_queued_after_it() {
+    let db = Db::open_in_memory().unwrap();
+    let (gone, kept) = (uid("gone"), uid("kept"));
+    db.upsert_nodes(&[
+        folder("root", None, "My files"),
+        file("gone", "root", "gone.txt", 4),
+        file("kept", "root", "kept.txt", 4),
+    ])
+    .unwrap();
+    let queue = |kind: &str, uid: &NodeUid, blob: Option<&str>| {
+        let op = PendingOp {
+            id: 0,
+            kind: kind.into(),
+            uid: uid.to_string(),
+            parent_uid: (kind == OP_RENAME).then(|| self::uid("root").to_string()),
+            name: (kind != OP_REVISION).then(|| "new.txt".into()),
+            blob_path: blob.map(str::to_string),
+            meta_json: None,
+            created_at: 1,
+            attempts: 0,
+            last_error: None,
+            next_attempt_at: 0,
+        };
+        db.enqueue_op(&op).unwrap().0
+    };
+    let trash = queue(OP_TRASH, &gone, None);
+    queue(OP_RENAME, &gone, None);
+    queue(OP_REVISION, &gone, Some("/staging/late"));
+    let other = queue(OP_REVISION, &kept, Some("/staging/kept"));
+
+    assert_eq!(
+        db.complete_trash_op(trash, &gone).unwrap(),
+        ["/staging/late"]
+    );
+    let left: Vec<i64> = db.pending_ops().unwrap().iter().map(|op| op.id).collect();
+    assert_eq!(left, [other]);
 }
 
 #[test]
@@ -4026,6 +4139,7 @@ fn landing<'a>(local: &'a str, real: &'a str, parent: &'a str, name: &'a str) ->
         real,
         sent: (parent, name),
         landed: (parent, name),
+        revision: None,
     }
 }
 
@@ -4081,6 +4195,26 @@ fn an_op_queued_under_a_stand_in_after_its_create_landed_goes_to_the_landed_node
     );
     let claimed = db.claim_next_due_op(1).unwrap().unwrap();
     assert_eq!(claimed.uid, real, "the drain sends the real uid");
+}
+
+/// Nothing but the queue knew whose the file was, so its revision is recorded
+/// as ours when the op goes, not after (B394).
+#[test]
+fn a_landed_create_leaves_its_revision_as_ours() {
+    let db = Db::open_in_memory().unwrap();
+    let (local, real, parent) = ("local~abc", uid("real").to_string(), uid("p").to_string());
+    let (id, _) = db
+        .enqueue_op(&op_on(OP_CREATE, local, Some(&parent)))
+        .unwrap();
+    db.claim_next_due_op(1).unwrap().unwrap();
+    let landing = CreateLanding {
+        revision: Some("rev-1"),
+        ..landing(local, &real, &parent, "new.txt")
+    };
+    db.finish_create(id, Some("/staging/create"), &landing, |_| None)
+        .unwrap();
+    let ours = db.own_sealed_rev(&real, super::ops::now_ms()).unwrap();
+    assert_eq!(ours.as_deref(), Some("rev-1"));
 }
 
 #[test]
@@ -4831,10 +4965,7 @@ fn a_withdrawn_create_s_trash_is_pointed_at_the_node_it_made() {
         !db.has_pending_trash_named("new.txt", Some(&parent))
             .unwrap()
     );
-    assert_eq!(
-        db.complete_trash_op(id, &real).unwrap().as_deref(),
-        Some("/staging/sent")
-    );
+    assert_eq!(db.complete_trash_op(id, &real).unwrap(), ["/staging/sent"]);
     assert!(db.pending_ops().unwrap().is_empty());
 }
 
@@ -4885,8 +5016,8 @@ fn a_create_withdrawn_after_it_failed_queues_a_trash_that_keeps_its_blob() {
 
     let local = NodeUid::new(VolumeId::from("local"), LinkId::from("sent"));
     assert_eq!(
-        db.complete_trash_op(sent, &local).unwrap().as_deref(),
-        Some("/staging/sent")
+        db.complete_trash_op(sent, &local).unwrap(),
+        ["/staging/sent"]
     );
     assert!(db.pending_ops().unwrap().is_empty());
 }
@@ -9666,6 +9797,7 @@ const RELEASED_MIGRATIONS: &[(&str, &str)] = &[
     ("MIGRATION_V51", "d126d6aa227e4f3f"),
     ("MIGRATION_V52", "16a5e3efd6b9cb29"),
     ("MIGRATION_V53", "5076ca6b8d62c4e0"),
+    ("MIGRATION_V54", "7baa1e5d043ec55e"),
 ];
 
 #[test]
@@ -9707,4 +9839,38 @@ fn a_released_migration_is_never_changed() {
     for name in texts.keys() {
         assert!(name.starts_with(&newest), "list {name} as released");
     }
+}
+
+/// B320, B385: the bytes of each upload are noted once, a file keeps only the
+/// newest few, and a restart keeps them.
+#[test]
+fn uploads_are_noted_until_their_revision_is_known() {
+    let dir = std::env::temp_dir().join(format!("pdfs-sent-uploads-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("pdfs.db");
+    let db = Db::open(&path).unwrap();
+    for n in 0..SENT_UPLOADS_KEPT + 3 {
+        db.note_sent_upload("vol~file", &format!("SHA{n}"), n)
+            .unwrap();
+        db.note_sent_upload("vol~file", &format!("sha{n}"), n)
+            .unwrap();
+    }
+    db.note_sent_upload("vol~other", "sha0", 0).unwrap();
+    drop(db);
+
+    let db = Db::open(&path).unwrap();
+    let kept = |uid: &str, now| {
+        (0..SENT_UPLOADS_KEPT + 3)
+            .filter(|n| db.sent_upload(uid, &format!("Sha{n}"), now).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let newest: Vec<i64> = (3..SENT_UPLOADS_KEPT + 3).collect();
+    assert_eq!(kept("vol~file", 20), newest);
+    assert_eq!(kept("vol~other", 20), [0]);
+    assert!(kept("vol~file", OWN_SEALED_TTL_MS + 100).is_empty());
+
+    db.clear_sent_uploads("vol~file").unwrap();
+    assert!(kept("vol~file", 20).is_empty());
+    assert_eq!(kept("vol~other", 20), [0]);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

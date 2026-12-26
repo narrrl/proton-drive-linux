@@ -11,7 +11,7 @@ description = "The Proton Drive calls the Linux client makes, behind a trait"
 
 [features]
 # FakeDrive and the simulation RNG, for tests in this and other crates.
-sim = ["dep:parking_lot", "dep:tokio", "dep:pdfs-store"]
+sim = ["dep:parking_lot", "dep:serde", "dep:serde_json", "dep:tokio", "dep:pdfs-store"]
 
 [dependencies]
 pdfs-core.workspace = true
@@ -22,6 +22,8 @@ async-trait.workspace = true
 futures.workspace = true
 mime_guess.workspace = true
 parking_lot = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 sha1.workspace = true
 tokio = { workspace = true, optional = true }
 

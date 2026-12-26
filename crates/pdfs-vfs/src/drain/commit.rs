@@ -154,11 +154,6 @@ impl<H: DrainHost> Drain<'_, H> {
                 "access changed before the write could be queued",
             );
         })?;
-        // The handle is being retired either way, so any durability sidecar an
-        // `fsync` left has done its job: from here the bytes are tracked as a
-        // staged write and a queued op, and a sidecar outliving them would offer
-        // recovery a second, stale copy of the same write.
-        self.cache.clear_scratch_durable(&h.path);
         if is_local_uid(&h.uid) && !self.db.has_create_op(&h.uid.to_string()).unwrap_or(true) {
             // A create that landed since the handle last looked left no op
             // either. It moved the row to its uid in the same transaction, so
@@ -167,6 +162,7 @@ impl<H: DrainHost> Drain<'_, H> {
             if is_local_uid(&h.uid) {
                 debug!(uid = %h.uid, "local node was unlinked before creation; dropping revision");
                 let _ = std::fs::remove_file(&h.path);
+                self.cache.clear_scratch_durable(&h.path);
                 return Ok(());
             }
         }
@@ -226,7 +222,14 @@ impl<H: DrainHost> Drain<'_, H> {
             ),
         };
         let complete = meta.complete;
-        self.enqueue_staged_write(&h.uid, h.ino, &h.path, meta)?;
+        let queued = self.enqueue_staged_write(&h.uid, h.ino, &h.path, meta);
+        // The marker an `fsync` left goes once the bytes have, and not before:
+        // until they are in staging it is all that keeps them through a crash
+        // (`docs/BUGS.md` B384).
+        if !h.path.exists() {
+            self.cache.clear_scratch_durable(&h.path);
+        }
+        queued?;
         debug!(uid = %h.uid, len = h.len, complete, "queued revision upload");
         Ok(())
     }
@@ -423,6 +426,13 @@ impl<H: DrainHost> Drain<'_, H> {
                 error!(%uid, error = %e, "queueing upload failed");
                 QueueError::Io
             })?;
+            if self.take_back_deleted(&uid).map_err(|_| QueueError::Io)? {
+                debug!(%uid, "file was deleted while a write was being queued; dropped it");
+                if let Some(old) = superseded {
+                    self.cache.discard_staged(Path::new(&old));
+                }
+                return Ok(());
+            }
             self.writes
                 .pending
                 .lock()

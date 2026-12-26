@@ -587,6 +587,7 @@ const SALVAGE: &[(&str, &str)] = &[
     ("sync_entry", "1"),
     ("pins", "1"),
     ("own_sealed_rev", "1"),
+    ("sent_upload", "1"),
 ];
 
 /// Copy what only this machine has out of the damaged database at `damaged`

@@ -149,7 +149,8 @@ pub(crate) use mount::is_stale_mount;
 pub use mount::prepare_mountpoint;
 pub use mount::{MountOptions, MountOutcome, mount};
 use mount::{
-    SecondaryInsertRejection, SecondaryMount, clear_stale_mount, fuse_connection_id, spawn_session,
+    SecondaryInsertRejection, SecondaryMount, clear_stale_mount, end_hung_mount,
+    fuse_connection_id, spawn_session,
 };
 #[cfg(test)]
 use pdfs_vfs::open::copy_pending_for_truncate;

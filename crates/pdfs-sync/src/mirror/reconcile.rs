@@ -47,7 +47,38 @@ struct Work {
     /// so a parent is never removed before its children.
     delete_local_dirs: Vec<String>,
     delete_remote_dirs: Vec<(String, NodeUid)>,
+    /// What this pass has trashed on Drive, whose listing may still show it.
+    trashed: HashSet<NodeUid>,
     outcome: Outcome,
+}
+
+/// What the walks and the baseline said, before a pass plans from it.
+struct Sides<'a> {
+    rules: &'a IgnoreRules,
+    unscanned: &'a Unscanned,
+    gaps: &'a RemoteGaps,
+    local: &'a mut HashMap<String, LocalItem>,
+    remote: &'a mut HashMap<String, RemoteItem>,
+    remote_dirs: &'a mut HashMap<String, NodeUid>,
+    baseline: &'a mut HashMap<String, StoredSyncEntry>,
+}
+
+/// What [`Syncer::settle_kinds`] did.
+#[derive(Default)]
+struct KindsSettled {
+    /// Paths this pass takes apart and the next one finishes.
+    changed: usize,
+    /// Files and folders here kept as conflict copies.
+    set_aside: usize,
+    /// Paths to leave out of the pass, with everything below them.
+    busy: Vec<String>,
+    errors: Vec<String>,
+}
+
+/// Whether `rel` is `top` or lies below it.
+fn is_at_or_below(rel: &str, top: &str) -> bool {
+    rel.strip_prefix(top)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// The walk of the folder's disk side.
@@ -83,7 +114,7 @@ impl Syncer {
         // the only estimate available of how much this pass has to check — the walks
         // discover the real figure only by finishing.
         let step = Instant::now();
-        let baseline = self
+        let mut baseline = self
             .store
             .sync_entries(folder_id)
             .map_err(|e| format!("load baseline: {e:?}"))?;
@@ -99,7 +130,7 @@ impl Syncer {
         let owed = self.roots.owed(folder_id);
         let step = Instant::now();
         let LocalSide {
-            items: local,
+            items: mut local,
             unscanned,
             walked_at,
             in_full: walked_in_full,
@@ -138,6 +169,20 @@ impl Syncer {
         let remote_in_full = walked?;
         guard_remote_wipe(&tracked_baseline(&baseline, rules, &unscanned), &remote)?;
 
+        let kinds = self.settle_kinds(
+            folder_id,
+            local_root,
+            &mut Sides {
+                rules,
+                unscanned: &unscanned,
+                gaps: &gaps,
+                local: &mut local,
+                remote: &mut remote,
+                remote_dirs: &mut remote_dirs,
+                baseline: &mut baseline,
+            },
+        );
+
         let mut order = classification_order(&local, &remote, &baseline, rules);
         // A path the scan could not read is no more a local deletion than an
         // ignored one, and a remote path under it has nowhere to be written.
@@ -146,6 +191,7 @@ impl Syncer {
         // Only a path both walks know about is classified (`evidence`).
         order.retain(|rel| {
             pass_evidence(rules, &local, &unscanned, &remote, &remote_dirs, &gaps).classifiable(rel)
+                && !kinds.busy.iter().any(|busy| is_at_or_below(rel, busy))
         });
 
         // The deletions this pass plans, added to those the folder made
@@ -159,11 +205,18 @@ impl Syncer {
 
         let mut unscanned_report = unscanned.report();
         unscanned_report.extend(gaps.report());
-        let outcome = Outcome {
+        let mut outcome = Outcome {
             unscanned: unscanned_report,
             walked_in_full: (walked_in_full, remote_in_full),
+            conflicts: kinds.set_aside,
+            local_changes: kinds.set_aside,
+            deferred: kinds.busy.len(),
+            kinds_changed: kinds.changed,
             ..Default::default()
         };
+        for error in &kinds.errors {
+            outcome.failed(error);
+        }
         let seen = Seen {
             folder_id,
             local_root,
@@ -179,6 +232,7 @@ impl Syncer {
             batch: Vec::new(),
             delete_local_dirs: Vec::new(),
             delete_remote_dirs: Vec::new(),
+            trashed: HashSet::new(),
             outcome,
         };
         self.apply_in_order(&seen, &mut work, &order)?;
@@ -197,7 +251,7 @@ impl Syncer {
         self.local_dirty.looked(
             folder_id,
             &claim,
-            outcome.errors == 0 && outcome.deferred == 0,
+            outcome.errors == 0 && outcome.deferred == 0 && outcome.kinds_changed == 0,
         );
         // The walk is kept for the next pass only when the pass changed
         // nothing on disk itself and could read everything. A change of its
@@ -207,6 +261,7 @@ impl Syncer {
         if outcome.local_changes == 0
             && outcome.errors == 0
             && outcome.deferred == 0
+            && outcome.kinds_changed == 0
             && unscanned.is_empty()
         {
             self.local_dirty.keep_walk(
@@ -292,6 +347,105 @@ impl Syncer {
             walked_at,
             in_full: walked_in_full,
         })
+    }
+
+    /// Take apart the paths that are not the kind they were, or not the same
+    /// kind on both sides, so that the plan sees one kind for each
+    /// ([`crate::kinds`]). The new one is taken out of `sides`, which reads as
+    /// the old one deleted there: this pass then deletes the old one, with
+    /// every check a deletion has.
+    fn settle_kinds(
+        &self,
+        folder_id: i64,
+        local_root: &Path,
+        sides: &mut Sides<'_>,
+    ) -> KindsSettled {
+        let mut clashes: Vec<(String, KindClash)> = sides
+            .local
+            .keys()
+            .chain(
+                sides
+                    .remote
+                    .keys()
+                    .filter(|rel| !sides.local.contains_key(*rel)),
+            )
+            .filter_map(|rel| {
+                let clash = kind_clash(
+                    sides.local.get(rel),
+                    sides.remote.get(rel),
+                    sides.baseline.get(rel),
+                    || remote_subtree_changed(rel, sides.remote, sides.baseline).is_some(),
+                )?;
+                let known = pass_evidence(
+                    sides.rules,
+                    sides.local,
+                    sides.unscanned,
+                    sides.remote,
+                    sides.remote_dirs,
+                    sides.gaps,
+                )
+                .classifiable(rel);
+                known.then(|| (rel.clone(), clash))
+            })
+            .collect();
+        // Parents first: what becomes of a path decides for all below it.
+        clashes.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let mut settled = KindsSettled::default();
+        let mut done: Vec<String> = Vec::new();
+        for (rel, clash) in clashes {
+            if done.iter().any(|top| is_at_or_below(&rel, top)) {
+                continue;
+            }
+            info!(rel, ?clash, "sync: a path changed between file and folder");
+            let below = |path: &String| is_at_or_below(path, &rel);
+            match clash {
+                KindClash::ForgetRow => {
+                    let _ = self.store.sync_entry_remove(folder_id, &rel);
+                    sides.baseline.remove(&rel);
+                    continue;
+                }
+                KindClash::TakeDrive => {
+                    sides.remote.retain(|path, _| !below(path));
+                    sides.remote_dirs.retain(|path, _| !below(path));
+                    // What is new or edited in a folder here has no folder on
+                    // Drive to go to. Left out, it keeps the folder from being
+                    // removed, and the next pass finds the two side by side.
+                    let baseline = &*sides.baseline;
+                    sides.local.retain(|path, item| {
+                        !below(path)
+                            || *path == rel
+                            || baseline.get(path).is_some_and(|base| {
+                                item.is_dir
+                                    || LocalSig::from(&*item).same_content(&LocalSig::from(base))
+                            })
+                    });
+                }
+                KindClash::TakeLocal => sides.local.retain(|path, _| !below(path)),
+                KindClash::KeepBoth => {
+                    let path = local_root.join(rel_to_path(&rel));
+                    match set_aside(&path, now_secs()) {
+                        Ok(_) => {
+                            info!(rel, "sync: kept local changes as a conflict copy");
+                            settled.set_aside += 1;
+                            sides.local.retain(|path, _| !below(path));
+                            let _ = self.store.sync_entries_remove_subtree(folder_id, &rel);
+                            sides.baseline.retain(|path, _| !below(path));
+                        }
+                        Err(e) => {
+                            warn!(rel, error = %e, "sync: set aside conflict copy failed");
+                            settled
+                                .errors
+                                .push(format!("set aside conflict copy for {rel}: {e}"));
+                            settled.busy.push(rel.clone());
+                        }
+                    }
+                }
+                KindClash::Busy => settled.busy.push(rel.clone()),
+            }
+            settled.changed += 1;
+            done.push(rel);
+        }
+        settled
     }
 
     /// Plan and apply every path of `order`, parents before what is in them.
@@ -552,7 +706,7 @@ impl Syncer {
             FilePlan::DeleteLocal => self.delete_local_file(seen, work, rel, l),
             FilePlan::DeleteRemote => {
                 let remote = r.expect("remote deletion requires a remote file");
-                self.trash_remote_file(seen, work, rel, &remote.uid);
+                self.trash_remote_file(seen, work, rel, remote);
             }
             FilePlan::ForgetBaseline => {
                 let _ = self.store.sync_entry_remove(seen.folder_id, rel);
@@ -603,7 +757,14 @@ impl Syncer {
     }
 
     /// A file deleted here: trash it on Drive.
-    fn trash_remote_file(&self, seen: &Seen<'_>, work: &mut Work, rel: &str, uid: &NodeUid) {
+    ///
+    /// The plan comes from a walk of Drive that may be minutes old, or from an
+    /// earlier one that waits for an event to say what changed since. Another
+    /// device's revision made meanwhile is work this computer has never had, so
+    /// Drive is asked first, as before an upload, and a file that moved on is
+    /// left for the next pass, which downloads it (`docs/BUGS.md` B389).
+    fn trash_remote_file(&self, seen: &Seen<'_>, work: &mut Work, rel: &str, remote: &RemoteItem) {
+        let uid = &remote.uid;
         if self.refuses_deletion(
             &seen.evidence(&work.remote_dirs),
             rel,
@@ -611,6 +772,30 @@ impl Syncer {
             &mut work.outcome,
         ) {
             return;
+        }
+        let step = Instant::now();
+        let current = self
+            .rt
+            .block_on(self.drive.enumerate_nodes(std::slice::from_ref(uid)));
+        self.trace_call(Call::ReadNodesFull, step.elapsed());
+        match current {
+            Ok(nodes) => {
+                if nodes.first().is_some_and(|node| {
+                    !node.trashed && !RemoteSeen::from(remote).still_current(node)
+                }) {
+                    info!(
+                        rel,
+                        "sync: deleted here, but changed on Drive since; not trashing it"
+                    );
+                    work.outcome.deferred += 1;
+                    return;
+                }
+            }
+            Err(e) => {
+                warn!(rel, error = %e, "sync: check before trashing on Drive failed");
+                work.outcome.failed(&format!("{rel}: {e}"));
+                return;
+            }
         }
         let intent = self.issue_effect(seen.folder_id, rel, effect::TRASH);
         let step = Instant::now();
@@ -630,6 +815,7 @@ impl Syncer {
         if let Some(parent) = parent_uid_of(rel, &work.remote_dirs, seen.baseline) {
             self.invalidate_children_of(&parent);
         }
+        work.trashed.insert(uid.clone());
         let _ = self.store.sync_entry_remove(seen.folder_id, rel);
         self.log_activity(
             ActivityKind::Trash,
@@ -722,11 +908,30 @@ impl Syncer {
                 );
                 continue;
             }
+            // The walk may be older than what is in the folder now. Everything
+            // synced in it went to the trash above, so whatever else it holds
+            // came from another device since (`docs/BUGS.md` B389).
+            match self.holds_more_than(&uid, &work.trashed) {
+                Ok(false) => {}
+                Ok(true) => {
+                    info!(
+                        rel,
+                        "sync: deleted here, but holds something on Drive still; not trashing it"
+                    );
+                    work.outcome.deferred += 1;
+                    continue;
+                }
+                Err(e) => {
+                    warn!(rel, error = %e, "sync: check before trashing a folder on Drive failed");
+                    work.outcome.failed(&format!("{rel}: {e}"));
+                    continue;
+                }
+            }
             let intent = self.issue_effect(seen.folder_id, &rel, effect::TRASH);
             let step = Instant::now();
             let trashed = self
                 .rt
-                .block_on(self.drive.trash_nodes(&[uid]))
+                .block_on(self.drive.trash_nodes(std::slice::from_ref(&uid)))
                 .and_then(batch::into_unit);
             self.trace_call(Call::Trash, step.elapsed());
             let error = trashed.as_ref().err().map(ToString::to_string);
@@ -740,6 +945,7 @@ impl Syncer {
             if let Some(parent) = parent_uid_of(&rel, &work.remote_dirs, seen.baseline) {
                 self.invalidate_children_of(&parent);
             }
+            work.trashed.insert(uid);
             let _ = self.store.sync_entry_remove(seen.folder_id, &rel);
             self.log_activity(
                 ActivityKind::Trash,
@@ -749,5 +955,26 @@ impl Syncer {
             );
             work.outcome.deleted += 1;
         }
+    }
+
+    /// Whether the folder `uid` holds anything live on Drive besides `trashed`.
+    fn holds_more_than(
+        &self,
+        uid: &NodeUid,
+        trashed: &HashSet<NodeUid>,
+    ) -> Result<bool, proton_drive_rs::proton_sdk::error::ProtonError> {
+        let step = Instant::now();
+        let mut left = self
+            .rt
+            .block_on(self.drive.enumerate_folder_children_node_uids(uid))?;
+        self.trace_call(Call::ListChildren, step.elapsed());
+        left.retain(|child| !trashed.contains(child));
+        if left.is_empty() {
+            return Ok(false);
+        }
+        let step = Instant::now();
+        let nodes = self.rt.block_on(self.drive.enumerate_nodes_light(&left))?;
+        self.trace_call(Call::ReadNodes, step.elapsed());
+        Ok(nodes.iter().any(|node| !node.trashed))
     }
 }

@@ -77,7 +77,7 @@ impl Drop for Paused<'_> {
     }
 }
 
-fn str_field<'a>(item: &'a Value, key: &str) -> &'a str {
+pub(super) fn str_field<'a>(item: &'a Value, key: &str) -> &'a str {
     item[key].as_str().unwrap_or("")
 }
 

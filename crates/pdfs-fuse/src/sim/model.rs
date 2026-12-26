@@ -84,6 +84,11 @@ const FILE_NAMES: [&str; 6] = ["a.txt", "b.txt", "c.bin", "d", "e.md", "f.txt"];
 const DIR_NAMES: [&str; 3] = ["x", "y", "z"];
 
 impl Model {
+    /// A client whose folder holds `tree`.
+    pub(crate) fn holding(tree: Tree) -> Self {
+        Self { tree }
+    }
+
     pub(crate) fn tree(&self) -> &Tree {
         &self.tree
     }

@@ -2,6 +2,7 @@
 //! recovering writes that were fsynced but not queued when the daemon stopped.
 
 use super::*;
+use pdfs_store::cache::staged_after;
 use pdfs_vfs::namespace::{ReplaceOutcome, settle_from_drive, settle_from_queue};
 
 impl Core {
@@ -49,6 +50,7 @@ impl Core {
         // Pass 2: materialize entries, resolving each parent's inode by uid.
         // Track folders flagged complete so their listings rebuild in pass 3.
         let mut listed_dirs: Vec<u64> = Vec::new();
+        let mut restamped: Vec<Node> = Vec::new();
         for sn in stored {
             let StoredNode {
                 mut node, listed, ..
@@ -61,10 +63,18 @@ impl Core {
             };
             // Re-apply a queued write's optimistic size so `stat` matches what
             // reads (served from the staged blob) already return.
+            //
+            // The row gets it too. A write recovered from its blob never
+            // reached the row, and once its upload lands nothing is queued to
+            // stamp it from: a stop before Drive's copy was read back left a
+            // file with bytes on Drive and size 0 here, and the next append
+            // wrote zeros over them (`docs/BUGS.md` B387).
             if let Some(&len) = pending_sizes.get(&node.uid)
                 && let NodeKind::File { claimed_size, .. } = &mut node.kind
+                && *claimed_size != Some(len as i64)
             {
                 *claimed_size = Some(len as i64);
+                restamped.push(node.clone());
             }
             if listed && node.is_folder() {
                 listed_dirs.push(ino);
@@ -94,6 +104,7 @@ impl Core {
                 },
             );
         }
+        st.write_through_all(restamped);
         st.hydrate_access();
 
         // Pass 3: rebuild child listings for fully-enumerated folders.
@@ -113,6 +124,12 @@ impl Core {
     }
 }
 
+/// A staged write no op refers to, beside one for the same node that is queued.
+enum BesideTheQueue {
+    NeverQueued,
+    Replaced,
+}
+
 /// What recovery needs from the rest of the daemon.
 pub(crate) trait RecoveryHost: Send + Sync {
     /// Queue a write recovered from a blob fsynced before a stop, as if its
@@ -123,9 +140,17 @@ pub(crate) trait RecoveryHost: Send + Sync {
     /// `Some(None)` when it does not have the node.
     fn remote_node(&self, uid: &NodeUid) -> Option<Option<Node>>;
 
-    /// Drop the queued trash of a replaced node whose rename was never
-    /// queued, so it stays where it is.
-    fn withdraw_victim_trash(&self, uid: &NodeUid) -> Result<(), Errno>;
+    /// The uid Drive gave the node made here as `uid`, once its create landed.
+    fn landed(&self, uid: &NodeUid) -> Option<NodeUid>;
+
+    /// Queue the rename of `uid` to `name` in `parent`, in the database alone:
+    /// the tree is not read from it yet.
+    fn finish_rename(
+        &self,
+        uid: &NodeUid,
+        parent: &NodeUid,
+        name: &str,
+    ) -> Result<(), Box<dyn std::error::Error>>;
 
     /// Bring a replaced node back out of Drive's trash. Best effort; a failure
     /// is logged and recorded in the activity log.
@@ -151,9 +176,34 @@ impl RecoveryHost for Core {
         }
     }
 
-    fn withdraw_victim_trash(&self, uid: &NodeUid) -> Result<(), Errno> {
-        self.discard_queued_ops(uid)?;
-        self.writes.unhide(uid);
+    fn landed(&self, uid: &NodeUid) -> Option<NodeUid> {
+        self.landed_stand_in_uid(uid)
+    }
+
+    fn finish_rename(
+        &self,
+        uid: &NodeUid,
+        parent: &NodeUid,
+        name: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let id = uid.to_string();
+        let mut node = self.db.node_by_uid(&id)?.ok_or("the node is not known")?;
+        if is_local_uid(uid) {
+            if !self.db.rewrite_op_target(&id, &parent.to_string(), name)? {
+                return Err("its create is not queued".into());
+            }
+            if is_transient_name(&node.name) && !is_transient_name(name) {
+                self.db.set_create_hold(&id, false)?;
+            }
+        } else {
+            let old_parent = node.parent_uid.clone().ok_or("the node has no folder")?;
+            let old_name = Some(node.name.clone());
+            self.drainer()
+                .enqueue_rename_from(uid, &old_parent, parent, name, old_name)?;
+        }
+        pdfs_drive::rename_node_to(&mut node, name);
+        node.parent_uid = Some(parent.clone());
+        self.db.upsert_node(&node)?;
         Ok(())
     }
 
@@ -175,14 +225,15 @@ pub(crate) struct Recovery {
 impl Recovery {
     /// Settle the replacing renames an earlier run started and did not end
     /// (`docs/BUGS.md` B302): forget the ones that reached their end state,
-    /// and put the victim back where the rename did not happen. One that needs
-    /// Drive while Drive cannot be asked stays for a later pass.
+    /// finish the ones whose victim is gone from here, and put the victim back
+    /// where Drive alone has the first half. One that needs Drive while Drive
+    /// cannot be asked stays for a later pass.
     ///
     /// Runs at mount, after [`hydrate_pending`](Self::hydrate_pending), and on
     /// the drain's idle passes. The journal holds only this run's own renames
     /// apart from cut-off ones, and those are left alone, so the idle pass
     /// never undoes a rename in progress.
-    pub(crate) fn settle_replaces(&self) {
+    pub(crate) fn settle_replaces(&self, at_start: bool) {
         let intents = match self.db.open_replaces() {
             Ok(intents) if intents.is_empty() => return,
             Ok(intents) => intents,
@@ -208,19 +259,38 @@ impl Recovery {
                 let _ = self.db.end_replace(&intent.source_uid);
                 continue;
             };
+            // Created here, and landed since the entry was written.
+            let landed = |uid: NodeUid| match is_local_uid(&uid) {
+                true => self.host.landed(&uid).unwrap_or(uid),
+                false => uid,
+            };
+            let (source, victim) = (landed(source), landed(victim));
+            let (source_id, victim_id) = (source.to_string(), victim.to_string());
             // The source's end state is queued when one of its ops puts it at
             // the new name: a rename, or the create a queued node's rename
             // rewrote.
             let rename_queued = ops.iter().any(|op| {
-                op.uid == intent.source_uid
+                op.uid == source_id
                     && [OP_RENAME, OP_CREATE, OP_MKDIR].contains(&op.kind.as_str())
                     && op.parent_uid.as_deref() == Some(intent.new_parent_uid.as_str())
                     && op.name.as_deref() == Some(intent.new_name.as_str())
             });
-            let victim_trash_queued = ops
-                .iter()
-                .any(|op| op.uid == intent.victim_uid && op.kind == OP_TRASH);
-            let outcome = settle_from_queue(rename_queued, victim_trash_queued, is_local_uid(&victim))
+            // A create that may have been sent turns into a trash when it is
+            // taken back, and one never sent goes.
+            let victim_removed = match is_local_uid(&victim) {
+                true => !ops
+                    .iter()
+                    .any(|op| op.uid == victim_id && op.kind != OP_TRASH),
+                false => ops
+                    .iter()
+                    .any(|op| op.uid == victim_id && op.kind == OP_TRASH),
+            };
+            if victim_removed && !at_start {
+                // Someone deleted it since: the user's own last word.
+                let _ = self.db.end_replace(&intent.source_uid);
+                continue;
+            }
+            let outcome = settle_from_queue(rename_queued, victim_removed, is_local_uid(&victim))
                 .unwrap_or_else(|| {
                     if is_local_uid(&source) {
                         // A queued node whose create landed under the rename;
@@ -246,12 +316,18 @@ impl Recovery {
                 ReplaceOutcome::Done => {
                     info!(%source, name = intent.new_name, "a replacing rename cut off by a stop had finished");
                 }
-                ReplaceOutcome::WithdrawVictimTrash => {
-                    if let Err(error) = self.host.withdraw_victim_trash(&victim) {
-                        warn!(%victim, ?error, "withdrawing a replaced node's queued trash failed; trying again later");
-                        continue;
+                ReplaceOutcome::FinishRename => {
+                    if is_local_uid(&victim)
+                        && let Err(error) = self.db.delete_node(&victim)
+                    {
+                        warn!(%victim, %error, "forgetting a replaced node failed");
                     }
-                    info!(%victim, name = intent.new_name, "kept a node a cut-off rename was replacing");
+                    match self.host.finish_rename(&source, &parent, &intent.new_name) {
+                        Ok(()) => info!(%source, %victim, name = intent.new_name,
+                            "finished a replacing rename cut off by a stop"),
+                        Err(error) => warn!(%source, %victim, name = intent.new_name, %error,
+                            "cannot finish a replacing rename cut off by a stop"),
+                    }
                 }
                 ReplaceOutcome::RestoreVictim => {
                     self.host.restore_victim(&victim, &parent, &intent.new_name);
@@ -346,10 +422,16 @@ impl Recovery {
     /// the log: unexplained bytes are never evidence that user data is
     /// disposable.
     pub(crate) fn reconcile_staging(&self) {
-        let staged = self.cache.staged_writes();
+        let mut staged = self.cache.staged_writes();
         if staged.is_empty() {
             return;
         }
+        // Oldest first, so of two that were never queued the later one stays.
+        staged.sort_by(|(a, _), (b, _)| match staged_after(a, b) {
+            Some(true) => std::cmp::Ordering::Greater,
+            Some(false) if a != b => std::cmp::Ordering::Less,
+            _ => std::cmp::Ordering::Equal,
+        });
         let claimed = match self.db.op_blob_paths() {
             Ok(paths) => paths,
             Err(e) => {
@@ -367,6 +449,33 @@ impl Recovery {
                 continue;
             }
             let addressable = meta.as_ref().and_then(|m| parse_node_uid(&m.uid));
+            let beside = addressable
+                .as_ref()
+                .and_then(|uid| self.beside_the_queue(uid, &blob));
+            if let (Some(meta), Some(uid), Some(beside)) = (&meta, &addressable, beside) {
+                match beside {
+                    BesideTheQueue::Replaced => {
+                        debug!(%uid, blob = %blob.display(), "discarding a staged write a queued one replaced");
+                        self.cache.discard_staged(&blob);
+                    }
+                    BesideTheQueue::NeverQueued => {
+                        let outcome = self.host.queue_recovered(uid, &blob, meta.clone());
+                        // Queued or not, the bytes may have a new name.
+                        if !blob.exists() {
+                            self.cache.discard_staged(&blob);
+                        }
+                        match outcome {
+                            Ok(()) => queued += 1,
+                            Err(e) => {
+                                stranded += 1;
+                                error!(%uid, blob = %blob.display(), error = ?e,
+                                       "cannot queue a write staged before a crash; bytes kept");
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
             let Some((meta, uid)) = meta.zip(addressable).filter(|(_, uid)| !is_local_uid(uid))
             else {
                 if let Some(bytes) = orphan_past_retention(&blob) {
@@ -454,6 +563,29 @@ impl Recovery {
                 queued,
                 stranded, retired, retired_bytes, "reconciled orphaned staged writes"
             );
+        }
+    }
+
+    /// What `blob` is to the write queued for the same node, if one is. The
+    /// daemon stages a write, queues it, and then discards the one it replaced.
+    /// Killed before the second step it leaves the newest bytes without an op,
+    /// and before the third the older ones (`docs/BUGS.md` B384).
+    fn beside_the_queue(&self, uid: &NodeUid, blob: &Path) -> Option<BesideTheQueue> {
+        if self
+            .db
+            .has_pending_op(&uid.to_string(), OP_TRASH)
+            .unwrap_or(true)
+        {
+            return None;
+        }
+        match self.writes.queued(uid) {
+            Some(queued) => staged_after(blob, &queued.path).map(|later| match later {
+                true => BesideTheQueue::NeverQueued,
+                false => BesideTheQueue::Replaced,
+            }),
+            // The create of a new file waits for its first bytes.
+            None => (is_local_uid(uid) && self.db.has_create_op(&uid.to_string()).unwrap_or(false))
+                .then_some(BesideTheQueue::NeverQueued),
         }
     }
 

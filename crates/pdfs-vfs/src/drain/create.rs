@@ -19,7 +19,7 @@ use tracing::{debug, info, warn};
 
 use super::{
     Drain, DrainHost, EarlierTwin, LandingUpload, NAME_HOLD_ATTEMPTS, adoptable,
-    held_by_queued_change, holds_bytes, is_already_exists, is_gone, is_local_uid_str,
+    held_by_queued_change, holds_bytes, holds_name, is_already_exists, is_gone, is_local_uid_str,
     keeps_landed_upload, now_millis, placed_in, staged_sha1,
 };
 use crate::open::PendingRevision;
@@ -260,7 +260,15 @@ impl<H: DrainHost> Drain<'_, H> {
         // a create before it lists the node, and those ops sent before then
         // found no folder or dropped the rename as gone. Best effort:
         // `adopt_real_uid` reads it back again and reports the failure.
-        let _ = self.host.read_back(&real);
+        let listed = self.host.read_back(&real);
+        // An adopted node is of the revision Drive lists as long as that holds
+        // what this op sent.
+        let revision = match (revision, listed) {
+            (None, Ok(node)) if blob_landed && self.holds_what_was_sent(op, &node)? => {
+                node_revision_id(&node)
+            }
+            (revision, _) => revision,
+        };
 
         // Retire the op before touching anything else: if we crash here the node
         // exists remotely and the local placeholder is reconciled by the event
@@ -273,6 +281,7 @@ impl<H: DrainHost> Drain<'_, H> {
             real: &real.to_string(),
             sent: (&sent.0, &sent.1),
             landed: (&home.to_string(), &name),
+            revision: revision.as_deref(),
         };
         // Counted from the op's retirement until the bytes are cached and the
         // tree has the real uid, as an upload is. Uncounted, the queue read
@@ -327,6 +336,14 @@ impl<H: DrainHost> Drain<'_, H> {
             .log_activity(ActivityKind::Upload, &name, "created", true);
         info!(%local, %real, name, kind = %op.kind, "pending create landed");
         Ok(())
+    }
+
+    /// Whether `node` holds the bytes create `op` has staged.
+    fn holds_what_was_sent(&self, op: &PendingOp, node: &Node) -> DrainResult<bool> {
+        Ok(match op.blob_path.as_deref() {
+            Some(blob) => holds_bytes(node, &staged_sha1(Path::new(blob))?),
+            None => node.is_file() && node_size(node) == 0,
+        })
     }
 
     /// Whether a create other than `op` is on the wire under `name`, in any
@@ -405,14 +422,14 @@ impl<H: DrainHost> Drain<'_, H> {
         let hidden = self.writes.hidden();
         let Some(twin) = children
             .into_iter()
-            .find(|node| node.name == name && !node.trashed && !hidden.contains(&node.uid))
+            .find(|node| holds_name(node, parent, name) && !hidden.contains(&node.uid))
         else {
             return Ok(None);
         };
-        // A node in the tree was answered for, by this mount or by a listing:
-        // the same race after the first create landed. Without the adoption,
-        // an unanswered twin forks a conflict copy, which loses nothing.
-        if self.tree().by_uid.contains_key(&twin.uid) {
+        // The tree may know it as another file: the same race after the first
+        // create landed. Without the adoption, an unanswered twin forks a
+        // conflict copy, which loses nothing.
+        if self.tree().known_as_other(&twin.uid) {
             return Ok(None);
         }
         // The light listing carries no file size or digest.

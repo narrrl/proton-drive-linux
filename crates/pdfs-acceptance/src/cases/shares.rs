@@ -13,8 +13,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
+use serde_json::Value;
 
-use super::regressions::{SHARED_DIR_NAME, conflict_copies, shared_with_me};
+use super::regressions::{SHARED_DIR_NAME, conflict_copies, shared_with_me, str_field};
 use crate::case::{Case, Ctx};
 use crate::daemon::Daemon;
 use crate::janitor::Janitor;
@@ -329,6 +330,12 @@ pub fn conflicting_edits(ctx: &mut Ctx) -> Result<()> {
             write_durable(&member_dir.join(&name), &ours)?;
             std::thread::sleep(Duration::from_secs(2));
             write_durable(&owner_dir.join(&name), &theirs)?;
+            // The write reaches the queue a moment after the close. Without
+            // this the member resumed first, and the owner's edit was the one
+            // kept as a copy.
+            let revision =
+                |i: &Value| i["kind"] == "revision" && str_field(i, "path").ends_with(&name);
+            shares.owner.queued(revision, 1, 5.0)?;
             shares.owner.wait_for_queue()
         })();
         shares.member.command(&["sync", "resume"])?;

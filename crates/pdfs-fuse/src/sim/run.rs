@@ -20,7 +20,7 @@
 //!
 //! A restart here is a stop and a start: the next run finds what the last
 //! one wrote down, but in-flight work is let finish rather than cut. A kill
-//! at an arbitrary point needs the daemon in a process of its own.
+//! at an arbitrary point is what [`super::kill`] does.
 //!
 //! Any of these fails the seed. No open bug is tolerated: the matchers that
 //! counted the ones still open instead (B125 to B134) went once a run on
@@ -423,17 +423,7 @@ impl Run {
     }
 
     fn drive_tree(&self) -> Tree {
-        self.drive
-            .tree()
-            .into_iter()
-            .map(|(path, entry)| {
-                let content = match entry {
-                    Entry::Folder => None,
-                    Entry::File(content) => Some(content.as_ref().clone()),
-                };
-                (path, content)
-            })
-            .collect()
+        contents(self.drive.tree())
     }
 
     fn note(&mut self, line: String) {
@@ -522,7 +512,7 @@ fn target(op: &FsOp) -> &str {
 
 /// The tree a mount shows, read through it, without the folders it makes up
 /// that are not on Drive.
-fn read_tree(mountpoint: &Path) -> Tree {
+pub(super) fn read_tree(mountpoint: &Path) -> Tree {
     fn walk(dir: &Path, prefix: &str, tree: &mut Tree) {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return;
@@ -546,8 +536,21 @@ fn read_tree(mountpoint: &Path) -> Tree {
     tree
 }
 
+/// Drive's tree in the form the models have.
+pub(super) fn contents(tree: std::collections::BTreeMap<String, Entry>) -> Tree {
+    tree.into_iter()
+        .map(|(path, entry)| {
+            let content = match entry {
+                Entry::Folder => None,
+                Entry::File(content) => Some(content.as_ref().clone()),
+            };
+            (path, content)
+        })
+        .collect()
+}
+
 /// The part of `tree` below `folder`, relative to it.
-fn subtree(tree: &Tree, folder: &str) -> Tree {
+pub(super) fn subtree(tree: &Tree, folder: &str) -> Tree {
     let prefix = format!("{folder}/");
     tree.iter()
         .filter_map(|(path, entry)| Some((path.strip_prefix(&prefix)?.to_owned(), entry.clone())))
@@ -566,12 +569,12 @@ fn is_own_delete_kept(line: &str) -> bool {
             || line.contains(" reason=\"the file no longer exists remotely\""))
 }
 
-fn is_conflict_copy(path: &str) -> bool {
+pub(super) fn is_conflict_copy(path: &str) -> bool {
     path.split('/')
         .any(|name| name.contains("(sync-conflict") || name.starts_with("recovered-"))
 }
 
-fn diff(left: &Tree, right: &Tree, left_name: &str, right_name: &str) -> String {
+pub(super) fn diff(left: &Tree, right: &Tree, left_name: &str, right_name: &str) -> String {
     let show = |entry: &Option<Vec<u8>>| match entry {
         None => "folder".to_owned(),
         Some(content) => format!("{:?}", String::from_utf8_lossy(content)),
@@ -625,6 +628,11 @@ fn left_running(line: &str) -> bool {
 /// Run `profile` over the seeds the environment asks for: `PDFS_SIM_SEED`
 /// alone, or `PDFS_SIM_SEEDS` of them (default `default_seeds`) from 1.
 pub(crate) fn run_seeds(profile: &'static Profile, default_seeds: u64) {
+    run_each_seed(default_seeds, |seed| run(seed, profile));
+}
+
+/// The same for any kind of run.
+pub(super) fn run_each_seed(default_seeds: u64, run: impl Fn(u64) -> Result<(), String>) {
     let seeds: Vec<u64> = match std::env::var("PDFS_SIM_SEED") {
         Ok(seed) => vec![seed.parse().expect("PDFS_SIM_SEED is a number")],
         Err(_) => {
@@ -637,7 +645,7 @@ pub(crate) fn run_seeds(profile: &'static Profile, default_seeds: u64) {
     };
     let failures: Vec<String> = seeds
         .into_iter()
-        .filter_map(|seed| run(seed, profile).err())
+        .filter_map(|seed| run(seed).err())
         .collect();
     assert!(failures.is_empty(), "\n{}", failures.join("\n\n"));
 }

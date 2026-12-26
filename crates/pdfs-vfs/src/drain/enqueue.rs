@@ -71,7 +71,7 @@ impl<H: DrainHost> Drain<'_, H> {
                 (false, false) => now_millis() + CREATE_OPEN_GRACE.as_millis() as i64,
             },
         };
-        self.db.enqueue_op(&op).map_err(|e| {
+        self.db.enqueue_new_node(&op, &node).map_err(|e| {
             error!(%parent_uid, name, error = %e, "queueing local node failed");
             e
         })?;
@@ -113,11 +113,30 @@ impl<H: DrainHost> Drain<'_, H> {
             let mut st = self.tree();
             let original_name = st.entries.get(&ino).map(|entry| entry.node.name.clone());
             self.enqueue_rename_from(uid, old_parent_uid, new_parent_uid, new_name, original_name)?;
+            if self.take_back_deleted(uid)? {
+                return Err(format!("{uid} was deleted while it was being renamed").into());
+            }
             st.rename_in_place(ino, new_parent_ino, new_parent_uid, new_name);
         }
         self.wake();
         debug!(%uid, %new_parent_uid, new_name, "renamed offline; queued");
         Ok(())
+    }
+
+    /// Drop the change just queued for `uid` if the file was deleted here
+    /// meanwhile. Returns whether it was.
+    ///
+    /// A trash that lands drops such a change. It hides the file first, so a
+    /// change queued too late for that finds the file hidden here
+    /// (`docs/BUGS.md` B398).
+    pub fn take_back_deleted(&self, uid: &NodeUid) -> DrainResult<bool> {
+        if !self.writes.is_hidden(uid) {
+            return Ok(false);
+        }
+        for blob in self.db.drop_changes(&uid.to_string())? {
+            self.cache.discard_staged(Path::new(&blob));
+        }
+        Ok(true)
     }
 
     /// Record the queued rename op, and nothing else: the caller moves the node
@@ -146,7 +165,7 @@ impl<H: DrainHost> Drain<'_, H> {
     }
 
     /// [`Self::enqueue_rename`] for a node the tree has under `original_name`.
-    fn enqueue_rename_from(
+    pub fn enqueue_rename_from(
         &self,
         uid: &NodeUid,
         old_parent_uid: &NodeUid,
