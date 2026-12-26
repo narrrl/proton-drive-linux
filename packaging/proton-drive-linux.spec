@@ -41,34 +41,50 @@ Source2:        https://github.com/narrrl/proton-rs/releases/download/basemap-v1
 %endif
 %global basemap_sha256 ce9acab1b7ed7f15b23e2365b1b6a580db79f4bc4421851ee673eff4c920d280
 
+# Libraries by their pkg-config names, which Fedora and openSUSE both provide
+# under their own package names.
 BuildRequires:  cargo
 BuildRequires:  rust >= 1.99
-BuildRequires:  pkgconf-pkg-config
-BuildRequires:  fuse3-devel
-BuildRequires:  gtk4-devel
-BuildRequires:  libadwaita-devel
-BuildRequires:  libsecret-devel
-BuildRequires:  dbus-devel
-BuildRequires:  glib2-devel
-BuildRequires:  webkitgtk6.0-devel
+BuildRequires:  pkgconfig
+BuildRequires:  pkgconfig(fuse3)
+BuildRequires:  pkgconfig(gtk4)
+BuildRequires:  pkgconfig(libadwaita-1)
+BuildRequires:  pkgconfig(libsecret-1)
+BuildRequires:  pkgconfig(dbus-1)
+BuildRequires:  pkgconfig(glib-2.0)
+BuildRequires:  pkgconfig(webkitgtk-6.0)
 BuildRequires:  gettext
 
+# rpmbuild also requires each library by the soname it finds in the binaries.
+# openSUSE names its library packages by soname, so only the programs are
+# named there; Fedora's names stay as they were.
 Requires:       polkit
 Requires:       fuse3
+Requires:       xdg-utils
+%if 0%{?suse_version}
+Requires:       exiftool
+%else
 Requires:       gtk4
 Requires:       libadwaita
 Requires:       libsecret
 Requires:       webkitgtk6.0
 Requires:       perl-Image-ExifTool
-Requires:       xdg-utils
+%endif
 
 # DE-specific; do not Require a single desktop environment. dnf installs weak
 # dependencies by default, so each is conditional on its own desktop: a plain
 # `Recommends: kwallet` pulled KDE Frameworks onto GNOME installs.
+%if 0%{?suse_version}
+Recommends:     (gnome-keyring or plasma6-workspace)
+Recommends:     iso-codes
+Recommends:     (gnome-shell-extension-appindicator if gnome-shell)
+Recommends:     (kwalletd6 if plasma6-workspace)
+%else
 Recommends:     (gnome-keyring or plasma-workspace)
 Recommends:     iso-codes
 Recommends:     (gnome-shell-extension-appindicator if gnome-shell)
 Recommends:     (kwallet if plasma-workspace)
+%endif
 
 # Only for `pdfs-prompt --fzf`; every other front end works without them.
 Suggests:       fzf
