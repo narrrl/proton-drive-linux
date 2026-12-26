@@ -487,6 +487,7 @@ impl FakeDrive {
             drop_after_revision: AtomicBool::new(false),
             drop_trash: AtomicBool::new(false),
             lose_create_reply: AtomicBool::new(false),
+            late_create: Mutex::new(None),
             hold_create_reply: Mutex::new(None),
             hold_create: Mutex::new(None),
             hold_revision: Mutex::new(None),
@@ -825,6 +826,8 @@ struct ClientInner {
     lose_create_reply: AtomicBool,
     /// The create [`FakeClient::hold_reply_to_next_create`] is waiting for.
     hold_create_reply: Mutex<Option<Arc<HoldState>>>,
+    /// The create [`FakeClient::land_next_create_late`] is waiting for.
+    late_create: Mutex<Option<Arc<Mutex<LateState>>>>,
     /// The create [`FakeClient::hold_next_create`] is waiting for.
     hold_create: Mutex<Option<Arc<HoldState>>>,
     hold_revision: Mutex<Option<Arc<HoldState>>>,
@@ -905,6 +908,34 @@ impl Drop for Held {
     }
 }
 
+/// Makes the file of a create on Drive.
+type Landing = Box<dyn FnOnce(&mut Server) -> Result<NodeUid> + Send>;
+
+#[derive(Default)]
+struct LateState(Option<Landing>);
+
+/// A file create that reached Drive and went unanswered, from
+/// [`FakeClient::land_next_create_late`]. Drive makes the file only when told
+/// to, even if the daemon that sent the create is gone by then.
+pub struct LateCreate {
+    drive: Arc<FakeDrive>,
+    state: Arc<Mutex<LateState>>,
+}
+
+impl LateCreate {
+    /// Whether the create has come.
+    pub fn reached(&self) -> bool {
+        self.state.lock().0.is_some()
+    }
+
+    /// Let Drive make the file. It fails as any create does, for example when
+    /// the name is taken by now.
+    pub fn land(self) -> Result<NodeUid> {
+        let landing = self.state.lock().0.take().expect("no create has come");
+        landing(&mut self.drive.server.lock())
+    }
+}
+
 /// One daemon's connection to a [`FakeDrive`]. Cheap to clone; clones share
 /// the link, the faults and the entity cache.
 #[derive(Clone)]
@@ -945,6 +976,18 @@ impl FakeClient {
     /// drops it on the way back does.
     pub fn lose_reply_to_next_create(&self) {
         self.0.lose_create_reply.store(true, Ordering::SeqCst);
+    }
+
+    /// Lose the answer to the next file create, and have Drive make the file
+    /// only later, as one still at work on a request does whose daemon was
+    /// killed ([`LateCreate::land`]).
+    pub fn land_next_create_late(&self) -> LateCreate {
+        let state = Arc::<Mutex<LateState>>::default();
+        *self.0.late_create.lock() = Some(state.clone());
+        LateCreate {
+            drive: self.0.drive.clone(),
+            state,
+        }
     }
 
     /// Drop the next request to trash nodes before it reaches Drive.
@@ -1790,6 +1833,15 @@ impl DriveApi for FakeClient {
         _aead: bool,
     ) -> Result<SealedUpload> {
         let content = read_all(reader)?;
+        let late = self.0.late_create.lock().take();
+        if let Some(state) = late {
+            let (parent, name) = (parent_uid.clone(), name.to_string());
+            let media_type = media_type.to_string();
+            state.lock().0 = Some(Box::new(move |server| {
+                server.new_file(&parent, &name, &media_type, content, last_modification_time)
+            }));
+            return Err(no_answer());
+        }
         let held = self.0.hold_create.lock().take();
         if let Some(state) = held {
             wait_until_released(&state).await;
