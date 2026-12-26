@@ -1653,7 +1653,9 @@ impl Db {
     /// the node, so what deletes it is a trash, and that one drops the ops in
     /// its own transaction ([`Db::replace_ops_with_trash`]). Dropped here
     /// first, the user's edits were gone and nothing deleted the node when the
-    /// daemon was killed in between (`docs/BUGS.md` B420).
+    /// daemon was killed in between (`docs/BUGS.md` B420). A rename not yet
+    /// sent also took along the name the node still has on Drive, which the
+    /// trash holds until it lands (B419).
     pub fn delete_ops_for_uid(&self, uid: &str) -> Result<Vec<String>> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;

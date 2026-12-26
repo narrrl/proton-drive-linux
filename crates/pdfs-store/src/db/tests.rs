@@ -4321,6 +4321,39 @@ fn an_op_queued_under_a_stand_in_after_its_create_landed_goes_to_the_landed_node
     assert_eq!(claimed.uid, real, "the drain sends the real uid");
 }
 
+/// Renamed while its create was on the wire, the file has its first name on
+/// Drive until the rename is sent. A delete that still had the stand-in dropped
+/// that rename, and the trash held only the new name (B419).
+#[test]
+fn a_delete_by_the_stand_in_leaves_what_is_queued_for_the_landed_node() {
+    let db = Db::open_in_memory().unwrap();
+    db.upsert_node(&folder("parent", None, "My Files")).unwrap();
+    let parent = uid("parent").to_string();
+    let lid = db.add_local_row(&parent, "a.txt", false, 1).unwrap();
+    let local = local_uid(lid);
+    let real = uid("real").to_string();
+    let mut create = op_on(OP_CREATE, &local, Some(&parent));
+    create.name = Some("a.txt".to_string());
+    let (id, _) = db.enqueue_op(&create).unwrap();
+    db.claim_next_due_op(1).unwrap().unwrap();
+    assert!(db.rewrite_op_target(&local, &parent, "b.txt").unwrap());
+    db.finish_create(
+        id,
+        Some("/staging/create"),
+        &landing(&local, &real, &parent, "a.txt"),
+        |_| None,
+    )
+    .unwrap();
+
+    assert!(db.delete_ops_for_uid(&local).unwrap().is_empty());
+    assert!(db.has_pending_op(&real, OP_RENAME).unwrap());
+    db.replace_ops_with_trash(&real, "b.txt", 2).unwrap();
+    assert_eq!(db.pending_ops().unwrap().len(), 1);
+    for name in ["a.txt", "b.txt"] {
+        assert!(db.has_pending_trash_named(name, Some(&parent)).unwrap());
+    }
+}
+
 /// Nothing but the queue knew whose the file was, so its revision is recorded
 /// as ours when the op goes, not after (B394).
 #[test]
