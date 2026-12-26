@@ -1,8 +1,8 @@
 # COPR repository
 
-Fedora users install from the COPR project
+Fedora and openSUSE users install from the COPR project
 [`narl-rs/proton-drive-linux`](https://copr.fedorainfracloud.org/coprs/narl-rs/proton-drive-linux/),
-so `dnf upgrade` brings every release. COPR builds `packaging/proton-drive-linux.spec` from two
+so `dnf upgrade` and `zypper update` bring every release. COPR builds `packaging/proton-drive-linux.spec` from two
 release assets:
 
 | Source | What it is |
@@ -38,6 +38,7 @@ copr-cli build narl-rs/proton-drive-linux ~/rpmbuild/SRPMS/proton-drive-linux-*.
 
 ## Project settings
 
-- Chroots: `fedora-44-x86_64`, `fedora-45-x86_64` and `fedora-rawhide-x86_64`. The spec is
+- Chroots: `fedora-44-x86_64`, `fedora-45-x86_64`, `fedora-rawhide-x86_64`,
+  `opensuse-tumbleweed-x86_64` and `opensuse-leap-16.0-x86_64`. The spec is
   `ExclusiveArch: x86_64` and needs `rust >= 1.99`.
 - Network access in builds: off.

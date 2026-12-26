@@ -21,6 +21,7 @@ again.
 | [Fedora 44 or newer](#fedora-44-or-newer) | COPR repository `narl-rs/proton-drive-linux` | With `dnf upgrade` |
 | [Arch Linux](#arch-linux-aur) | `proton-drive-for-linux` in the AUR | With your AUR helper |
 | [Debian, Ubuntu 24.04 or newer](#debian-and-ubuntu-2404-or-newer) | `.deb` from the release page | Download each release |
+| [openSUSE Tumbleweed and Leap 16](#opensuse-tumbleweed-and-leap-16) | COPR repository `narl-rs/proton-drive-linux` | With `zypper update` |
 | [NixOS](#nixos-flake) | The flake in this repository | With `nix flake update` |
 | [Fedora Atomic](#fedora-atomic-silverblue-kinoite-bazzite-bluefin) (Silverblue, Kinoite, Bazzite, Bluefin) | Home-directory tarball or COPR package layered with `rpm-ostree` | Rerun the tarball installer or use `rpm-ostree upgrade` |
 | [Anything else](#other-distributions), immutable ones included | `.tar.gz` from the release page, installed into your home folder by its `install.sh`, or [build from source](#build-from-source) | Run the new release's `install.sh` |
@@ -140,6 +141,20 @@ The mount needs the setuid `fusermount3` from NixOS (`programs.fuse.enable`, on 
 the module) and a Secret Service such as GNOME Keyring or KWallet. To leave out ffmpeg, and with
 it video thumbnails, override the package with `withFfmpeg = false`. The recipe is in
 [`packaging/nix/`](../packaging/nix/).
+
+### openSUSE (Tumbleweed and Leap 16)
+
+Add the [COPR repository](https://copr.fedorainfracloud.org/coprs/narl-rs/proton-drive-linux/)
+once, and install the package from it. On Tumbleweed:
+
+```bash
+sudo zypper addrepo --refresh https://copr.fedorainfracloud.org/coprs/narl-rs/proton-drive-linux/repo/opensuse-tumbleweed/narl-rs-proton-drive-linux-opensuse-tumbleweed.repo
+sudo zypper install proton-drive-linux
+```
+
+On Leap 16.0, write `opensuse-leap-16.0` for both `opensuse-tumbleweed` in the address. zypper asks
+you to trust the repository's key the first time. `sudo zypper update` then brings each release, and
+on Tumbleweed `sudo zypper dup` does too.
 
 ### Fedora Atomic (Silverblue, Kinoite, Bazzite, Bluefin)
 
@@ -302,6 +317,7 @@ browser, solve it, then press Enter.
 | Installed from | Update with |
 |---|---|
 | COPR (Fedora) | `sudo dnf upgrade` |
+| COPR (openSUSE) | `sudo zypper update` |
 | AUR | `paru -Syu`, or your AUR helper's equivalent |
 | Nix flake | `nix flake update proton-drive-linux`, or change the pinned tag, then rebuild |
 | Fedora Atomic | `rpm-ostree upgrade`, then reboot |
@@ -352,6 +368,7 @@ open in an older release, so going back to an older version means clearing the l
    | Installed from | Remove with |
    |---|---|
    | COPR (Fedora) | `sudo dnf remove proton-drive-linux`, then `sudo dnf copr remove narl-rs/proton-drive-linux` |
+   | COPR (openSUSE) | `sudo zypper remove proton-drive-linux`, then `sudo zypper removerepo copr:copr.fedorainfracloud.org:narl-rs:proton-drive-linux` |
    | Release `.rpm` | `sudo dnf remove proton-drive-linux` |
    | `.deb` | `sudo apt remove proton-drive-linux` |
    | AUR | `sudo pacman -R proton-drive-for-linux` (or the `-bin` or `-git` package) |

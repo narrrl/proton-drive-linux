@@ -13,6 +13,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Added
 
+- **openSUSE packages.** Tumbleweed and Leap 16 get the client from the COPR repository, and updates with
+  `zypper update`. The RPM spec names its build dependencies by their pkg-config names, so it builds on
+  openSUSE as on Fedora.
 - **A release can be checked.** It has `SHA256SUMS`, a list of every crate in it, and a signed record of where each
   file was built ([Check a download](INSTALL.md#check-a-download), B65).
 
