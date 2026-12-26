@@ -273,6 +273,13 @@ impl<H: DrainHost> Drain<'_, H> {
         parent: &NodeUid,
         name: &str,
     ) -> DrainResult<Option<NodeUid>> {
+        // Which of the two made a node there shows once the other create is
+        // answered. Taken for the other's at once, the withdrawn create passed
+        // for one that never landed: its node stayed on Drive, and the new
+        // file became a conflict copy (`docs/BUGS.md` B421).
+        if self.another_create_sent_as(op, parent, name) {
+            return Err(super::held_by_queued_change(name));
+        }
         let uids = match self
             .host
             .block_on_bounded(self.drive.enumerate_folder_children_node_uids(parent))
@@ -295,13 +302,15 @@ impl<H: DrainHost> Drain<'_, H> {
         else {
             return Ok(None);
         };
-        if self.tree().known_as_other(&twin.uid) {
-            return Ok(None);
-        }
         // Nor is a node another create on the wire was sent to make: a new
         // file under the name, not in the tree until its answer comes. It was
         // taken for the withdrawn create's and trashed (`docs/BUGS.md` B331).
+        // Asked before the tree, which has the new file once its create no
+        // longer counts as on the wire.
         if self.another_create_sent_as(op, parent, name) {
+            return Err(super::held_by_queued_change(name));
+        }
+        if self.tree().known_as_other(&twin.uid) {
             return Ok(None);
         }
         let queued = twin.uid.to_string();
