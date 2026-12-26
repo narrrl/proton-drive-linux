@@ -422,6 +422,13 @@ impl Recovery {
     /// the log: unexplained bytes are never evidence that user data is
     /// disposable.
     pub(crate) fn reconcile_staging(&self) {
+        self.requeue_staging();
+        if let Err(error) = self.db.forget_landed_blobs() {
+            warn!(%error, "forgetting what the last run's creates landed with failed");
+        }
+    }
+
+    fn requeue_staging(&self) {
         let mut staged = self.cache.staged_writes();
         if staged.is_empty() {
             return;
@@ -449,6 +456,19 @@ impl Recovery {
                 continue;
             }
             let addressable = meta.as_ref().and_then(|m| parse_node_uid(&m.uid));
+            let (meta, addressable) = match addressable.as_ref().and_then(|u| self.landed(u, &blob))
+            {
+                Some((_, false)) => {
+                    debug!(blob = %blob.display(), "discarding what a create landed with");
+                    self.cache.discard_staged(&blob);
+                    continue;
+                }
+                Some((real, true)) => {
+                    let uid = real.to_string();
+                    (meta.map(|meta| StagedWrite { uid, ..meta }), Some(real))
+                }
+                None => (meta, addressable),
+            };
             let beside = addressable
                 .as_ref()
                 .and_then(|uid| self.beside_the_queue(uid, &blob));
@@ -566,6 +586,23 @@ impl Recovery {
         }
     }
 
+    /// The uid Drive gave the file `uid` stands in for, and whether `blob` was
+    /// staged after what its create landed with. `None` for a create that has
+    /// not landed, or not just before the last run ended.
+    ///
+    /// A write closed as the create lands is staged under the stand-in and then
+    /// queued for the real file. Killed in between, the daemon left it in
+    /// staging for good (`docs/BUGS.md` B406).
+    fn landed(&self, uid: &NodeUid, blob: &Path) -> Option<(NodeUid, bool)> {
+        if !is_local_uid(uid) {
+            return None;
+        }
+        let sent = self.db.landed_blob(&uid.to_string()).ok().flatten()?;
+        let real = self.host.landed(uid)?;
+        let later = sent.is_empty() || staged_after(blob, Path::new(&sent))?;
+        Some((real, later))
+    }
+
     /// What `blob` is to the write queued for the same node, if one is. The
     /// daemon stages a write, queues it, and then discards the one it replaced.
     /// Killed before the second step it leaves the newest bytes without an op,
@@ -619,6 +656,17 @@ impl Recovery {
             let Some(uid) = parse_node_uid(&meta.uid) else {
                 error!(uid = %meta.uid, "recovered write has an unparseable uid; keeping bytes");
                 continue;
+            };
+            // Written to a file made here whose create landed before the stop.
+            // Asked for under the stand-in the file had when it was opened, it
+            // was not found, and the write was not uploaded (`docs/BUGS.md`
+            // B406).
+            let (uid, meta) = match self.host.landed(&uid) {
+                Some(real) => {
+                    let uid = real.to_string();
+                    (real, StagedWrite { uid, ..meta })
+                }
+                None => (uid, meta),
             };
 
             // If the write is incomplete and an earlier edit is still queued, merging it

@@ -5,14 +5,14 @@ use std::collections::HashSet;
 use pdfs_core::control::ActivityKind;
 use pdfs_core::timestamp::now_secs;
 use pdfs_drive::parse_uid;
-use pdfs_store::db::{PendingOp, RenameMeta};
+use pdfs_store::db::{OP_TRASH, PendingOp, RenameMeta};
 use proton_drive_rs::Node;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 use tracing::{info, warn};
 
 use super::{
-    Drain, DrainHost, TrashedMove, held_by_queued_change, is_access_refused, is_already_exists,
-    is_gone, is_local_uid_str,
+    Drain, DrainHost, NAME_HOLD_ATTEMPTS, TrashedMove, held_by_queued_change, is_access_refused,
+    is_already_exists, is_gone, is_local_uid_str,
 };
 
 type DrainResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -36,7 +36,7 @@ impl<H: DrainHost> Drain<'_, H> {
 
         // A trashed node can be restored. Only retire the operation if the node
         // is gone entirely.
-        let node = match self.fetch_node_remote(&uid)? {
+        let node = match self.fetch_settled(&uid)? {
             Some(n) if n.trashed => return Err(TrashedMove(n.name).into()),
             Some(n) => n,
             None => {
@@ -90,6 +90,11 @@ impl<H: DrainHost> Drain<'_, H> {
                 // *different* name is the non-destructive resolution: it neither
                 // clobbers their file nor drops ours, and it is visible.
                 Err(e) if is_already_exists(e.as_ref()) => {
+                    if let Some(from) = &node.parent_uid
+                        && self.step_aside(op, &uid, (from, &node.name), (&parent, &name))?
+                    {
+                        return Err(held_by_queued_change(&name));
+                    }
                     if self.name_is_held(op, Some(&parent), &name)? {
                         return Err(held_by_queued_change(&name));
                     }
@@ -178,6 +183,11 @@ impl<H: DrainHost> Drain<'_, H> {
         match self.host.rename_remote(uid, name) {
             Ok(()) => Ok(name.to_string()),
             Err(e) if is_already_exists(&e) => {
+                if let Some(parent) = parent
+                    && self.step_aside(op, uid, (parent, current), (parent, name))?
+                {
+                    return Err(held_by_queued_change(name));
+                }
                 if self.name_is_held(op, parent, name)? {
                     return Err(held_by_queued_change(name));
                 }
@@ -202,6 +212,47 @@ impl<H: DrainHost> Drain<'_, H> {
             }
             Err(e) => Err(e.into()),
         }
+    }
+
+    /// Move the node `uid` of rename `op` out of the way, when it holds up the
+    /// very change that is to free the name `op` wants. Returns whether it did,
+    /// and `op` then waits for the name as before.
+    ///
+    /// Two files that swap names each hold the name the other wants, and a
+    /// file moved out of a folder and given its name holds up the folder's
+    /// trash. Waiting does not help either, and a conflict name used to end
+    /// it, or nothing did (`docs/BUGS.md` B404).
+    fn step_aside(
+        &self,
+        op: &PendingOp,
+        uid: &NodeUid,
+        (from, current): (&NodeUid, &str),
+        (parent, name): (&NodeUid, &str),
+    ) -> DrainResult<bool> {
+        if op.attempts < NAME_HOLD_ATTEMPTS {
+            return Ok(false);
+        }
+        let swaps = self.db.has_pending_move_from(name, op.id)?
+            && self.db.has_op_wanting(current, op.id)?;
+        let leaves_its_folder = from != parent
+            && self
+                .db
+                .has_pending_trash_named(name, Some(&parent.to_string()))?
+            && self.db.has_pending_op(&from.to_string(), OP_TRASH)?;
+        if !swaps && !leaves_its_folder {
+            return Ok(false);
+        }
+        let aside = self.host.conflict_name(name, now_secs());
+        match from == parent {
+            true => self.host.rename_remote(uid, &aside)?,
+            false => self.host.move_rename_remote(uid, parent, Some(&aside))?,
+        }
+        info!(%uid, from = current, aside, to = name, "moved a node aside; its name is wanted first");
+        self.db
+            .note_stepped_aside(op.id, &parent.to_string(), &aside)?;
+        self.db.wake_ops_waiting_for(current)?;
+        self.wake();
+        Ok(true)
     }
 
     /// Record the name the remote actually gave a node, after a conflict forced

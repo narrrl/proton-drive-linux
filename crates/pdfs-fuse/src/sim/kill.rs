@@ -38,6 +38,9 @@ pub(crate) struct Profile {
     pub(crate) name: &'static str,
     /// How often the daemon is killed.
     pub(crate) kills: usize,
+    /// Chance that a kill comes at a random time, and not on a change Drive
+    /// makes.
+    pub(crate) at_random: f64,
     pub(crate) faults: &'static str,
     /// How long the queue may take to drain at the end.
     pub(crate) drain_budget: Duration,
@@ -82,13 +85,11 @@ struct Run {
     log: Vec<String>,
     started: Instant,
     watchdog: Watchdog,
-    _turn: Turn,
 }
 
 /// Run `profile` on `seed`. It answers a report of what went wrong, if
 /// anything did.
 pub(crate) fn run(seed: u64, profile: &'static Profile) -> Result<(), String> {
-    let turn = Turn::take();
     let dir = scratch(&format!("{}-{seed}", profile.name));
     let mut run = Run {
         profile,
@@ -97,7 +98,6 @@ pub(crate) fn run(seed: u64, profile: &'static Profile) -> Result<(), String> {
         daemon: None,
         log: Vec::new(),
         started: Instant::now(),
-        _turn: turn,
     };
     let outcome = run.execute(&mut Rng::new(seed));
     run.end();
@@ -126,7 +126,7 @@ impl Run {
         std::fs::create_dir(self.root()).map_err(|e| format!("mkdir {FOLDER}: {e}"))?;
         self.drained(&model)?;
         for _ in 0..self.profile.kills {
-            let death = match rng.chance(0.5) {
+            let death = match rng.chance(self.profile.at_random) {
                 true => Death::After(Duration::from_millis(rng.between(20, 2500))),
                 false => Death::OnChange(rng.between(1, 12)),
             };
@@ -187,9 +187,13 @@ impl Run {
                 && subtree(&read_tree(&self.mountpoint()), FOLDER) == last
         });
         if !landed {
+            let mount = subtree(&read_tree(&self.mountpoint()), FOLDER);
             return Err(format!(
-                "no loss: Drive and the mount do not hold what was there before the kill\n{}",
-                diff(&allowed[0], &last, "the client", "Drive")
+                "no loss: Drive and the mount do not hold what was there before the kill\n{}{}\
+                 nothing queued: {}",
+                diff(&allowed[0], &last, "the client", "Drive"),
+                diff(&last, &mount, "Drive", "the mount"),
+                self.queue_is_empty()
             ));
         }
         *model = Model::holding(last);
@@ -504,11 +508,13 @@ fn serve(dir: &Path) -> ! {
 
 #[cfg(test)]
 mod tests {
+    use super::super::run::run_each_seed;
     use super::*;
 
     static GOOD_LINK: Profile = Profile {
         name: "kill-lan",
         kills: 4,
+        at_random: 0.5,
         faults: "lan",
         drain_budget: Duration::from_secs(40),
     };
@@ -516,6 +522,15 @@ mod tests {
     static SLOW_LINK: Profile = Profile {
         name: "kill-wifi",
         kills: 3,
+        at_random: 0.5,
+        faults: "wifi",
+        drain_budget: Duration::from_secs(120),
+    };
+
+    static ONCE_ON_A_CHANGE: Profile = Profile {
+        name: "kill-once",
+        kills: 1,
+        at_random: 0.0,
         faults: "wifi",
         drain_budget: Duration::from_secs(120),
     };
@@ -523,13 +538,24 @@ mod tests {
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse --lib sim::kill -- --ignored`"]
     fn a_killed_daemon_loses_nothing_on_a_good_link() {
-        super::super::run::run_each_seed(4, |seed| run(seed, &GOOD_LINK));
+        let _turn = Turn::take();
+        run_each_seed(4, 1, |seed| run(seed, &GOOD_LINK));
     }
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse --lib sim::kill -- --ignored`"]
     fn a_killed_daemon_loses_nothing_on_a_slow_link() {
-        super::super::run::run_each_seed(2, |seed| run(seed, &SLOW_LINK));
+        let _turn = Turn::take();
+        run_each_seed(2, 1, |seed| run(seed, &SLOW_LINK));
+    }
+
+    /// Short runs, several at a time: the slower the machine, the more of them
+    /// meet a kill with answers outstanding.
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse --lib sim::kill -- --ignored`"]
+    fn a_daemon_killed_as_drive_makes_a_change_loses_nothing() {
+        let _turn = Turn::take();
+        run_each_seed(40, 8, |seed| run(seed, &ONCE_ON_A_CHANGE));
     }
 
     /// Not a test: what [`Run::start`] starts this binary for.

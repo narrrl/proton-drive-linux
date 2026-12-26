@@ -628,11 +628,15 @@ fn left_running(line: &str) -> bool {
 /// Run `profile` over the seeds the environment asks for: `PDFS_SIM_SEED`
 /// alone, or `PDFS_SIM_SEEDS` of them (default `default_seeds`) from 1.
 pub(crate) fn run_seeds(profile: &'static Profile, default_seeds: u64) {
-    run_each_seed(default_seeds, |seed| run(seed, profile));
+    run_each_seed(default_seeds, 1, |seed| run(seed, profile));
 }
 
-/// The same for any kind of run.
-pub(super) fn run_each_seed(default_seeds: u64, run: impl Fn(u64) -> Result<(), String>) {
+/// The same for any kind of run, `at_once` of them side by side.
+pub(super) fn run_each_seed(
+    default_seeds: u64,
+    at_once: usize,
+    run: impl Fn(u64) -> Result<(), String> + Sync,
+) {
     let seeds: Vec<u64> = match std::env::var("PDFS_SIM_SEED") {
         Ok(seed) => vec![seed.parse().expect("PDFS_SIM_SEED is a number")],
         Err(_) => {
@@ -643,10 +647,21 @@ pub(super) fn run_each_seed(default_seeds: u64, run: impl Fn(u64) -> Result<(), 
             (1..=count).collect()
         }
     };
-    let failures: Vec<String> = seeds
-        .into_iter()
-        .filter_map(|seed| run(seed).err())
-        .collect();
+    let seeds = parking_lot::Mutex::new(seeds.into_iter());
+    let failures = parking_lot::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..at_once {
+            scope.spawn(|| {
+                loop {
+                    let Some(seed) = seeds.lock().next() else {
+                        return;
+                    };
+                    failures.lock().extend(run(seed).err());
+                }
+            });
+        }
+    });
+    let failures = failures.into_inner();
     assert!(failures.is_empty(), "\n{}", failures.join("\n\n"));
 }
 

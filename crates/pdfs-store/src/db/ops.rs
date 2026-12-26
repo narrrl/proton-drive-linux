@@ -268,6 +268,12 @@ const PARENT_NOW: &str =
 /// Whether any queued move takes a node out of the folder `source.uid`.
 /// A move updates the local node tree immediately, so its original parent
 /// comes from the queue, including while a worker is sending it to Drive.
+///
+/// So does a create that was sent into the folder and has another place by
+/// now. If its answer was lost, its file is in the folder and has to move out
+/// first: trashed with it, the file could never be moved again
+/// (`docs/BUGS.md` B405). A create that wants the folder's own name waits for
+/// the trash instead, and makes its file anew.
 const MOVES_OUT_OF_FOLDER: &str = "
     COALESCE((SELECT is_dir FROM nodes WHERE uid = source.uid), 1) = 1
     AND EXISTS (
@@ -286,6 +292,14 @@ const MOVES_OUT_OF_FOLDER: &str = "
           AND move.parent_uid IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM folders f
                           WHERE f.lid = move.parent_lid OR f.uid = move.parent_uid)
+        UNION ALL
+        SELECT 1 FROM pending_op AS made,
+                      json_each(CASE WHEN json_valid(made.sent_to) THEN made.sent_to END) AS sent
+        WHERE made.kind IN ('create', 'mkdir')
+          AND json_extract(sent.value, '$[0]') IN (SELECT uid FROM folders)
+          AND made.name IS NOT (SELECT name FROM nodes WHERE uid = source.uid)
+          AND NOT EXISTS (SELECT 1 FROM folders f
+                          WHERE f.lid = made.parent_lid OR f.uid = made.parent_uid)
     )";
 
 /// The `WHERE` terms for a row a drain worker may claim once it falls due: not
@@ -574,6 +588,29 @@ fn set_own_sealed_rev_in(
     Ok(())
 }
 
+/// The `sync_state` keys that say which blob a create landed with, by the
+/// stand-in the file had until then: from the first up to the second.
+const LANDED_BLOB: (&str, &str) = ("landed_blob:", "landed_blob;");
+
+/// How long that is kept. It is for a write staged as the create lands, which
+/// is queued in moments, or never if the daemon is killed.
+const LANDED_BLOB_TTL_MS: i64 = 60_000;
+
+fn note_landed_blob_tx(tx: &rusqlite::Transaction<'_>, local: &str, blob: &str) -> Result<()> {
+    let now = now_ms();
+    tx.execute(
+        "DELETE FROM sync_state
+         WHERE key >= ?1 AND key < ?2 AND CAST(value AS INTEGER) < ?3",
+        params![LANDED_BLOB.0, LANDED_BLOB.1, now - LANDED_BLOB_TTL_MS],
+    )?;
+    tx.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![format!("{}{local}", LANDED_BLOB.0), format!("{now} {blob}")],
+    )?;
+    Ok(())
+}
+
 /// What became of a queued create when it landed, from [`Db::finish_create`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CreateRetired {
@@ -774,36 +811,87 @@ impl Db {
         .map_err(Into::into)
     }
 
-    /// Whether a queued rename moves a node away from `name`.
+    /// The blob the create of the stand-in `local` landed with, if that was
+    /// just before the last run ended. Empty for a file that landed empty.
+    pub fn landed_blob(&self, local: &str) -> Result<Option<String>> {
+        let noted = self.state_str(&format!("{}{local}", LANDED_BLOB.0))?;
+        Ok(noted.and_then(|noted| noted.split_once(' ').map(|(_, blob)| blob.to_string())))
+    }
+
+    /// Forget every [`Db::landed_blob`], once a start has used them.
+    pub fn forget_landed_blobs(&self) -> Result<()> {
+        self.conn.lock().execute(
+            "DELETE FROM sync_state WHERE key >= ?1 AND key < ?2",
+            params![LANDED_BLOB.0, LANDED_BLOB.1],
+        )?;
+        Ok(())
+    }
+
+    /// The local ids of the nodes a queued create may have made without its
+    /// answer arriving: each is where the create was sent, under the name it
+    /// was sent with, and was first heard of after the file was made here.
     ///
-    /// Like a queued trash ([`Db::has_pending_trash_named`]) it frees the name
-    /// once it lands, so an op that wants the name can wait for it. A create
-    /// renamed while it was on the wire queues one (`Db::finish_create`).
-    pub fn has_pending_move_from(&self, name: &str) -> Result<bool> {
+    /// Local ids only grow, so a node known before the file has a lower one. A
+    /// node with a change queued, or with a revision made here, is known for
+    /// what it is.
+    pub fn maybe_made_unanswered(&self) -> Result<Vec<i64>> {
+        let conn = self.read()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT DISTINCT n.lid
+             FROM pending_op AS made,
+                  json_each(CASE WHEN json_valid(made.sent_to) THEN made.sent_to END) AS sent
+             JOIN nodes AS n ON n.name = json_extract(sent.value, '$[1]')
+                            AND n.parent_uid = json_extract(sent.value, '$[0]')
+             WHERE made.uid LIKE '{LOCAL_VOLUME}~%'
+               AND n.uid NOT LIKE '{LOCAL_VOLUME}~%'
+               AND n.lid > CAST(substr(made.uid, {n}) AS INTEGER)
+               AND NOT EXISTS (SELECT 1 FROM pending_op AS op
+                               WHERE op.uid = n.uid OR op.lid = n.lid)
+               AND NOT EXISTS (SELECT 1 FROM own_sealed_rev AS ours WHERE ours.uid = n.uid)",
+            n = LOCAL_VOLUME.len() + 2,
+        ))?;
+        let lids = stmt.query_map([], |row| row.get(0))?;
+        Ok(lids.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Whether a queued op other than `except` is to give a node `name`.
+    pub fn has_op_wanting(&self, name: &str, except: i64) -> Result<bool> {
         let conn = self.read()?;
         conn.query_row(
-            &format!("SELECT EXISTS(SELECT 1 FROM pending_op WHERE {MOVES_FROM})"),
-            params![OP_RENAME, name],
+            "SELECT EXISTS(SELECT 1 FROM pending_op
+                           WHERE kind IN (?1, ?2, ?3) AND name = ?4 AND id <> ?5)",
+            params![OP_RENAME, OP_CREATE, OP_MKDIR, name, except],
             |row| row.get(0),
         )
         .map_err(Into::into)
     }
 
-    /// Whether a queued rename moves a node away from `name` and is not itself
-    /// waiting for a name: its last attempt did not fail on [`NAME_HELD_ERROR`].
+    /// Record that the node of queued rename `id` was moved out of the way to
+    /// `parent` and `name`, from where the rename still has to take it. Its
+    /// wait for a name starts again.
+    pub fn note_stepped_aside(&self, id: i64, parent: &str, name: &str) -> Result<()> {
+        let meta = serde_json::to_string(&RenameMeta {
+            original_parent_uid: parent.to_string(),
+            original_name: Some(name.to_string()),
+        })?;
+        self.conn.lock().execute(
+            "UPDATE pending_op SET meta_json = ?2, attempts = 0 WHERE id = ?1 AND kind = ?3",
+            params![id, meta, OP_RENAME],
+        )?;
+        Ok(())
+    }
+
+    /// Whether a queued rename moves a node away from `name`.
     ///
-    /// Two renames that swap names each wait for the other, and only such a
-    /// cycle has to be broken with a conflict name. A rename that is only
-    /// queued, or backing off after a lost answer, lands in time
-    /// (`Drain::name_is_held`).
-    pub fn has_pending_move_from_not_waiting(&self, name: &str) -> Result<bool> {
+    /// Like a queued trash ([`Db::has_pending_trash_named`]) it frees the name
+    /// once it lands, so an op that wants the name can wait for it. A create
+    /// renamed while it was on the wire queues one (`Db::finish_create`). Not
+    /// `except`, the op that wants the name: a move to another folder keeps it.
+    pub fn has_pending_move_from(&self, name: &str, except: i64) -> Result<bool> {
         let conn = self.read()?;
         conn.query_row(
-            &format!(
-                "SELECT EXISTS(SELECT 1 FROM pending_op WHERE {MOVES_FROM}
-                   AND (last_error IS NULL OR instr(last_error, ?3) = 0))"
-            ),
-            params![OP_RENAME, name, NAME_HELD_ERROR],
+            &format!("SELECT EXISTS(SELECT 1 FROM pending_op WHERE id <> ?3 AND {MOVES_FROM})"),
+            params![OP_RENAME, name, except],
             |row| row.get(0),
         )
         .map_err(Into::into)
@@ -863,6 +951,11 @@ impl Db {
         let mut conn = self.durable()?;
         let tx = conn.transaction()?;
         let queued = enqueue_op_tx(&tx, op)?;
+        if op.kind == OP_RENAME
+            && let (Some(parent), Some(name)) = (&op.parent_uid, &op.name)
+        {
+            super::nodes::move_row_tx(&tx, &op.uid, parent, name)?;
+        }
         tx.commit()?;
         Ok(queued)
     }
@@ -1142,6 +1235,7 @@ impl Db {
         if let Some(revision) = landing.revision {
             set_own_sealed_rev_in(&tx, real, revision, now_ms())?;
         }
+        note_landed_blob_tx(&tx, local, uploaded.unwrap_or_default())?;
         tx.commit()?;
         Ok(match newer {
             Some((blob, meta)) => CreateRetired::Newer { blob, meta },
@@ -1358,10 +1452,11 @@ impl Db {
     /// name it no longer wants, such as one held by a queued change. A parked
     /// create stays parked.
     pub fn rewrite_op_target(&self, uid: &str, parent_uid: &str, name: &str) -> Result<bool> {
-        let conn = self.durable()?;
-        let lid = node_lid(&conn, uid)?;
-        let parent_lid = node_lid(&conn, parent_uid)?;
-        let n = conn.execute(
+        let mut conn = self.durable()?;
+        let tx = conn.transaction()?;
+        let lid = node_lid(&tx, uid)?;
+        let parent_lid = node_lid(&tx, parent_uid)?;
+        let n = tx.execute(
             &format!(
                 "UPDATE pending_op
                  SET parent_uid = ?2, name = ?3, parent_lid = ?7,
@@ -1373,6 +1468,10 @@ impl Db {
                 uid, parent_uid, name, OP_CREATE, OP_MKDIR, PARK_UNTIL, parent_lid, lid
             ],
         )?;
+        if n > 0 {
+            super::nodes::move_row_tx(&tx, uid, parent_uid, name)?;
+        }
+        tx.commit()?;
         Ok(n > 0)
     }
 
@@ -1474,6 +1573,12 @@ impl Db {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
         let blobs = drop_doomed_ops(&tx, uid)?;
+        // The row of a node that was only here goes with its create. It went a
+        // moment later, and a kill in between left a file in its folder that
+        // no op would ever send, without its bytes (`docs/BUGS.md` B407).
+        if local_lid(uid).is_some() {
+            super::nodes::tombstone_subtree_tx(&tx, uid)?;
+        }
         tx.commit()?;
         Ok(blobs)
     }

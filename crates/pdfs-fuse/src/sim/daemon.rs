@@ -5104,6 +5104,434 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Drive made two files whose answers were lost, a listing told of them,
+    /// and the daemon was started again. The new one took both for another
+    /// device's: one landed a second time, and the other stayed on Drive after it
+    /// was deleted here (B403).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_listing_ahead_of_a_lost_answer_is_remembered_over_a_restart() {
+        let drive = FakeDrive::new();
+        let dir = scratch("lost-create-reply-listed-restart");
+        let mut daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        for name in ["kept.txt", "deleted.txt"] {
+            let path = |daemon: &Daemon| daemon.mountpoint.join(name);
+            daemon.client.lose_reply_to_next_create();
+            daemon.write_new(&path(&daemon), name.as_bytes()).unwrap();
+            assert!(wait_until(Duration::from_secs(30), || {
+                drive.tree().contains_key(name)
+                    && daemon
+                        .pending()
+                        .is_ok_and(|items| items.iter().any(|item| item.attempts > 0))
+            }));
+            let retry = daemon.client.hold_next_create();
+            assert!(wait_until(Duration::from_secs(30), || retry.reached()));
+            let renamed = |daemon: &Daemon| daemon.mountpoint.join(format!("renamed-{name}"));
+            std::fs::rename(path(&daemon), renamed(&daemon)).unwrap();
+            let folder = daemon.mountpoint.to_string_lossy().into_owned();
+            let refresh = Request::Refresh {
+                scope: RefreshScope::Dir {
+                    path: folder.clone(),
+                },
+            };
+            assert!(matches!(daemon.request(&refresh), Ok(Response::Ok { .. })));
+            daemon.request(&Request::ListDir { path: folder }).unwrap();
+            daemon.client.set_online(false);
+            drop(retry);
+            daemon = daemon.restart().unwrap();
+            if name == "deleted.txt" {
+                std::fs::remove_file(renamed(&daemon)).unwrap();
+            }
+            daemon.client.set_online(true);
+            assert!(
+                wait_until(Duration::from_secs(60), || {
+                    daemon.pending().is_ok_and(|items| items.is_empty())
+                }),
+                "{:?}",
+                daemon.pending()
+            );
+        }
+        assert_eq!(
+            drive.tree().keys().collect::<Vec<_>>(),
+            ["renamed-kept.txt"],
+            "no second file, and nothing left behind"
+        );
+        assert_eq!(
+            std::fs::read(daemon.mountpoint.join("renamed-kept.txt")).unwrap(),
+            b"kept.txt"
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Drive has a file under the name it was sent with, but its answer was
+    /// lost, and it was renamed here. Another file given that name landed
+    /// under a conflict name before the next try made up for it (B403).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_rename_waits_for_a_file_sent_under_the_name() {
+        let drive = FakeDrive::new();
+        drive.device().write("other.txt", b"other");
+        let dir = scratch("lost-create-reply-name-taken");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = |name: &str| daemon.mountpoint.join(name);
+        assert_eq!(std::fs::read(path("other.txt")).unwrap(), b"other");
+        daemon.client.lose_reply_to_next_create();
+        daemon.write_new(&path("a.txt"), b"first").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.tree().contains_key("a.txt")
+                && daemon
+                    .pending()
+                    .is_ok_and(|items| items.iter().any(|item| item.attempts > 0))
+        }));
+        std::fs::rename(path("a.txt"), path("b.txt")).unwrap();
+        std::fs::rename(path("other.txt"), path("a.txt")).unwrap();
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+            }),
+            "{:?}",
+            daemon.pending()
+        );
+        let on_drive = crate::sim::run::contents(drive.tree());
+        assert_eq!(
+            on_drive,
+            [
+                ("a.txt".to_string(), Some(b"other".to_vec())),
+                ("b.txt".to_string(), Some(b"first".to_vec())),
+            ]
+            .into(),
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Three new files each took the name the one before was sent with, and no
+    /// answer had arrived. Each waited for the next one before it looked for
+    /// what it had made itself, and gave up under a conflict name if that took
+    /// long (B410).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_chain_of_files_sent_under_each_other_s_names_lands() {
+        let drive = FakeDrive::new();
+        let dir = scratch("lost-create-replies-in-a-chain");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = |name: &str| daemon.mountpoint.join(name);
+        daemon.client.set_faults(Faults {
+            drop_reply: 1.0,
+            ..Faults::lan()
+        });
+        for name in ["a", "b", "c"] {
+            daemon.write_new(&path(name), name.as_bytes()).unwrap();
+        }
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.tree().len() == 3
+                && daemon.pending().is_ok_and(|items| {
+                    items.len() == 3 && items.iter().all(|item| item.attempts > 0)
+                })
+        }));
+        daemon.client.set_online(false);
+        daemon.client.set_faults(Faults::lan());
+        for (from, to) in [("c", "d"), ("b", "c"), ("a", "b")] {
+            std::fs::rename(path(from), path(to)).unwrap();
+        }
+        daemon.write_new(&path("a"), b"new").unwrap();
+        daemon.client.set_online(true);
+        assert!(
+            wait_until(Duration::from_secs(90), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+            }),
+            "{:?}",
+            daemon.pending()
+        );
+        let expected = [("a", "new"), ("b", "a"), ("c", "b"), ("d", "c")]
+            .map(|(name, bytes)| (name.to_string(), Some(bytes.as_bytes().to_vec())))
+            .into();
+        assert_eq!(crate::sim::run::contents(drive.tree()), expected);
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Two files swapped names without a link, and a file took the name of the
+    /// folder it was in. Each change held up the one it waited for: the swap
+    /// ended with a conflict name, and the other never ended (B404).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn changes_that_wait_for_each_other_s_names_all_land() {
+        let drive = FakeDrive::new();
+        let device = drive.device();
+        device.write("a.txt", b"was a");
+        device.write("b.txt", b"was b");
+        device.mkdir("y");
+        device.write("y/inner.txt", b"inner");
+        let dir = scratch("names-in-a-cycle");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = |name: &str| daemon.mountpoint.join(name);
+        for name in ["a.txt", "b.txt", "y/inner.txt"] {
+            std::fs::read(path(name)).unwrap();
+        }
+        daemon.client.set_online(false);
+        for (from, to) in [("a.txt", "tmp"), ("b.txt", "a.txt"), ("tmp", "b.txt")] {
+            std::fs::rename(path(from), path(to)).unwrap();
+        }
+        std::fs::rename(path("y/inner.txt"), path("tmp")).unwrap();
+        std::fs::remove_dir(path("y")).unwrap();
+        std::fs::rename(path("tmp"), path("y")).unwrap();
+        daemon.client.set_online(true);
+        assert!(
+            wait_until(Duration::from_secs(90), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+            }),
+            "{:?}",
+            daemon.pending()
+        );
+        let expected = [
+            ("a.txt".to_string(), Some(b"was b".to_vec())),
+            ("b.txt".to_string(), Some(b"was a".to_vec())),
+            ("y".to_string(), Some(b"inner".to_vec())),
+        ]
+        .into();
+        assert_eq!(crate::sim::run::contents(drive.tree()), expected);
+        assert_eq!(std::fs::read(path("y")).unwrap(), b"inner");
+        let shown: std::collections::BTreeSet<String> = std::fs::read_dir(&daemon.mountpoint)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name != "Shared with me")
+            .collect();
+        assert_eq!(shown, expected.keys().cloned().collect());
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Drive made a file in a folder, its answer was lost, the file was moved
+    /// out and the folder deleted. The folder was trashed with the file in it,
+    /// and the file could not be moved out of the trash any more (B405).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_folder_is_not_trashed_while_a_file_sent_into_it_is_unanswered() {
+        let drive = FakeDrive::new();
+        drive.device().mkdir("y");
+        let dir = scratch("lost-create-reply-folder-trashed");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = |name: &str| daemon.mountpoint.join(name);
+        assert!(path("y").is_dir());
+        daemon.client.lose_reply_to_next_create();
+        daemon.write_new(&path("y/f.txt"), b"kept").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.tree().contains_key("y/f.txt")
+                && daemon
+                    .pending()
+                    .is_ok_and(|items| items.iter().any(|item| item.attempts > 0))
+        }));
+        std::fs::rename(path("y/f.txt"), path("f.txt")).unwrap();
+        std::fs::remove_dir(path("y")).unwrap();
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+            }),
+            "{:?}",
+            daemon.pending()
+        );
+        assert_eq!(
+            crate::sim::run::contents(drive.tree()),
+            [("f.txt".to_string(), Some(b"kept".to_vec()))].into(),
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Copy to `to` what a daemon in `from` leaves if it is killed now.
+    fn copy_state(from: &Path, to: &Path) {
+        fn copy(from: &Path, to: &Path) {
+            std::fs::create_dir_all(to).unwrap();
+            for entry in std::fs::read_dir(from).unwrap() {
+                let entry = entry.unwrap();
+                let to = to.join(entry.file_name());
+                match entry.file_type().unwrap().is_dir() {
+                    true => copy(&entry.path(), &to),
+                    false => drop(std::fs::copy(entry.path(), to).unwrap()),
+                }
+            }
+        }
+        for file in ["pdfs.db", "pdfs.db-wal"] {
+            std::fs::copy(from.join(file), to.join(file)).unwrap();
+        }
+        copy(&from.join("cache"), &to.join("cache"));
+    }
+
+    /// A daemon was killed after two files had landed, and after it had staged
+    /// a second save of one for the stand-in the file had until then. The save
+    /// stayed in staging, and what the other landed with is not sent again
+    /// (B406).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_save_staged_as_its_file_landed_is_uploaded_after_a_kill() {
+        let drive = FakeDrive::new();
+        let (first, second) = (scratch("staged-landed"), scratch("after-staged-landed"));
+        let daemon = Daemon::start(&first, drive.client(1, Faults::lan())).unwrap();
+        for name in ["a.txt", "b.txt"] {
+            daemon
+                .write_new(&daemon.mountpoint.join(name), b"first")
+                .unwrap();
+        }
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.tree().len() == 2 && daemon.pending().is_ok_and(|items| items.is_empty())
+        }));
+        copy_state(&first, &second);
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+
+        let staging = second.join("cache").join("staging");
+        let stand_in = |name: &str| {
+            let db = rusqlite::Connection::open(second.join("pdfs.db")).unwrap();
+            let lid: i64 = db
+                .query_row("SELECT lid FROM nodes WHERE name = ?1", [name], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            format!("local~{lid}")
+        };
+        let stage = |uid: &str, at_ms: i64, bytes: &[u8]| {
+            let blob = staging.join(format!("{uid}-{at_ms}-0"));
+            let meta = pdfs_store::cache::StagedWrite {
+                uid: uid.into(),
+                len: bytes.len() as u64,
+                complete: true,
+                base_size: 0,
+                base_mtime: 0,
+                authored: vec![(0, bytes.len() as u64)],
+                based_on: None,
+            };
+            std::fs::write(
+                blob.with_extension("json"),
+                serde_json::to_vec(&meta).unwrap(),
+            )
+            .unwrap();
+            std::fs::write(blob, bytes).unwrap();
+        };
+        let now = pdfs_core::timestamp::now_secs() * 1000;
+        stage(&stand_in("a.txt"), now + 1000, b"second save");
+        stage(&stand_in("b.txt"), now - 60_000, b"an older one");
+
+        let daemon = Daemon::start(&second, drive.client(2, Faults::lan())).unwrap();
+        let on_drive = || crate::sim::run::contents(drive.tree());
+        let expected = [
+            ("a.txt".to_string(), Some(b"second save".to_vec())),
+            ("b.txt".to_string(), Some(b"first".to_vec())),
+        ]
+        .into();
+        assert!(
+            wait_until(Duration::from_secs(30), || on_drive() == expected),
+            "{:?}",
+            on_drive()
+        );
+        assert_eq!(std::fs::read_dir(&staging).unwrap().count(), 0);
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        for dir in [first, second] {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// A daemon was killed as its new files landed, and the next one asked for
+    /// them before Drive listed them. It took them for deleted: a rename was
+    /// dropped, and a save became a conflict copy (B408).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_drive_does_not_list_yet_is_not_taken_for_deleted() {
+        let drive = FakeDrive::new();
+        let (first, second) = (scratch("unlisted"), scratch("after-unlisted"));
+        let daemon = Daemon::start(&first, drive.client(1, Faults::lan())).unwrap();
+        for name in ["a.txt", "b.txt"] {
+            daemon
+                .write_new(&daemon.mountpoint.join(name), b"first")
+                .unwrap();
+        }
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.tree().len() == 2 && daemon.pending().is_ok_and(|items| items.is_empty())
+        }));
+        copy_state(&first, &second);
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+
+        let late = Faults {
+            listing_lag: Duration::from_secs(8),
+            ..Faults::lan()
+        };
+        let daemon = Daemon::start(&second, drive.client(2, late)).unwrap();
+        let path = |name: &str| daemon.mountpoint.join(name);
+        std::fs::rename(path("a.txt"), path("c.txt")).unwrap();
+        std::fs::write(path("b.txt"), b"second").unwrap();
+        let on_drive = || crate::sim::run::contents(drive.tree());
+        let expected = [
+            ("b.txt".to_string(), Some(b"second".to_vec())),
+            ("c.txt".to_string(), Some(b"first".to_vec())),
+        ]
+        .into();
+        assert!(
+            wait_until(Duration::from_secs(40), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+            }),
+            "{:?}",
+            daemon.pending()
+        );
+        assert_eq!(on_drive(), expected);
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        for dir in [first, second] {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// A new file was written and synced while it was open, and landed empty
+    /// before it was closed. The bytes were noted under the file's stand-in, so
+    /// after a kill they were not uploaded (B406).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_synced_write_to_a_file_that_landed_is_uploaded_after_a_kill() {
+        let drive = FakeDrive::new();
+        let (first, second) = (scratch("synced-landed"), scratch("after-synced-landed"));
+        let daemon = Daemon::start(&first, drive.client(1, Faults::lan())).unwrap();
+        let mut file = std::fs::File::create(daemon.mountpoint.join("f.txt")).unwrap();
+        std::io::Write::write_all(&mut file, b"synced").unwrap();
+        file.sync_all().unwrap();
+        // The queue looks at a file that stays open every half a minute.
+        assert!(
+            wait_until(Duration::from_secs(90), || {
+                drive.tree().contains_key("f.txt")
+                    && daemon.pending().is_ok_and(|items| items.is_empty())
+            }),
+            "{:?} {:?}",
+            drive.tree(),
+            daemon.pending()
+        );
+        copy_state(&first, &second);
+        drop(file);
+        daemon.client.set_online(false);
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+
+        let daemon = Daemon::start(&second, drive.client(2, Faults::lan())).unwrap();
+        let on_drive = || crate::sim::run::contents(drive.tree());
+        let expected = [("f.txt".to_string(), Some(b"synced".to_vec()))].into();
+        assert!(
+            wait_until(Duration::from_secs(30), || on_drive() == expected),
+            "{:?}",
+            on_drive()
+        );
+        assert_eq!(
+            std::fs::read(daemon.mountpoint.join("f.txt")).unwrap(),
+            b"synced"
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        for dir in [first, second] {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     /// A file was sent under one name, renamed, and deleted before the lost
     /// answer was made up for. Its trash looked under the new name first, where
     /// it was never sent, and took another device's new and empty file there

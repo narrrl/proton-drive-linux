@@ -33,6 +33,13 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **On-demand folders come back after the daemon was killed.** One could stay unreachable until the next
   restart (B395).
 - **A crash as a file is made no longer leaves an empty conflict copy** beside it when it is made again (B399).
+- **A crash as an upload is confirmed no longer loses the next save** of the new file (B406), or its new name (B408).
+- **A crash as a file is deleted or renamed no longer undoes that here.** The deleted file came back empty (B407), and
+  the renamed one kept its old name in the mount (B411).
+- **Two files can swap names offline.** One ended up under a conflict name (B404). The same goes for new files that
+  took each other's names before Drive had confirmed them, and after a crash too (B403, B410).
+- **A file moved out of a folder before the folder is deleted no longer gets stuck in the trash** when its upload was
+  not confirmed yet (B405), and a file moved during its upload no longer shows in both folders (B409).
 - **A change to a file that is being deleted no longer stays in the queue for good** (B398).
 
 ### Changed
