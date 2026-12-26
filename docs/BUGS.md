@@ -106,6 +106,7 @@ a live account since.
 | [B397](#b397--windows-a-file-replaced-just-before-a-restart-comes-back) | Windows: a file replaced just before a restart comes back |
 | [B398](#b398--a-change-queued-as-its-file-is-deleted-is-tried-for-ever) | A change queued as its file is deleted is tried for ever |
 | [B399](#b399--a-kill-as-a-file-is-made-leaves-an-empty-conflict-copy) | A kill as a file is made leaves an empty conflict copy |
+| [B400](#b400--a-kill-as-a-save-is-queued-leaves-a-small-file-in-the-cache) | A kill as a save is queued leaves a small file in the cache |
 | [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
 | [B380](#b380--a-file-renamed-as-its-upload-finishes-stays-under-its-old-name-too) | A file renamed as its upload finishes stays under its old name too |
 | [B381](#b381--a-settings-change-can-give-up-while-another-process-saves-several) | A settings change can give up while another process saves several |
@@ -500,6 +501,24 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B400 — A kill as a save is queued leaves a small file in the cache
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, a kill run in CI
+**Where:** `ContentCache::discard_unfinished` in `crates/pdfs-store/src/cache.rs`
+
+**Repro:** Kill the daemon as it writes the description of a save it is about to queue. `staging/….json.tmp` stays in
+the cache folder for good. No content is lost: the save is still where it was before.
+
+**Cause.** The next start removes unfinished copies and descriptions without bytes, but not a description that was
+not finished itself.
+
+**Fix.** It removes that too.
+
+**Test:** `cache::tests::an_unaccompanied_staged_blob_survives_a_restart`.
+
+---
 
 ### B399 — A kill as a file is made leaves an empty conflict copy
 

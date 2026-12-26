@@ -1606,7 +1606,8 @@ impl ContentCache {
     }
 
     /// Remove what a daemon killed in the middle of staging a write leaves: a
-    /// copy that was not finished, and a sidecar whose bytes are elsewhere.
+    /// copy or a sidecar that was not finished, and a sidecar whose bytes are
+    /// elsewhere.
     fn discard_unfinished(dir: &Path) {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return;
@@ -1614,7 +1615,9 @@ impl ContentCache {
         for entry in entries.flatten() {
             let path = entry.path();
             let ext = path.extension().and_then(|ext| ext.to_str());
+            let is_side_tmp = path.to_string_lossy().ends_with(".json.tmp");
             if ext == Some(PARTIAL_EXT)
+                || is_side_tmp
                 || (ext == Some("json") && !path.with_extension("").exists())
             {
                 let _ = std::fs::remove_file(path);
@@ -4046,7 +4049,7 @@ mod tests {
             b"nobody describes me",
             "staging is never cleared on startup"
         );
-        assert!(leftover.exists());
+        assert!(!leftover.exists(), "it describes no bytes (B400)");
     }
 
     #[test]
