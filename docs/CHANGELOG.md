@@ -13,6 +13,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **Going online-only keeps what is not on Drive.** A file saved in the folder while it switched was deleted
+  with the local copy (B415).
 - **Two new files no longer become one on Drive** after a lost answer. Of a file moved into a new folder and another
   one made under its old name, only one reached Drive in rare cases (B418).
 - **A file made under the name of one just renamed and deleted** no longer becomes a conflict copy (B419).

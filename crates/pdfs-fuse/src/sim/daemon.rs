@@ -8556,6 +8556,51 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The switch checked the folder, waited on Drive and then deleted all of
+    /// it, a file saved during the wait too (B415).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_saved_during_the_switch_to_on_demand_is_kept() {
+        let drive = FakeDrive::new();
+        let dir = scratch("ondemand-late-save");
+        let client = drive.client(1, Faults::lan());
+        let daemon = Daemon::start(&dir, client.clone()).unwrap();
+        let local = dir.join("docs");
+        let id = sync_folder(&daemon, &local, "mirror");
+        std::fs::write(local.join("a.txt"), b"alpha").unwrap();
+        daemon.request(&Request::SyncNow { id: Some(id) }).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.tree().keys().any(|path| path.ends_with("a.txt"))
+                && listed_folder(&daemon, id).is_some_and(|f| f.state == "idle")
+        }));
+        assert!(wait_for_pass(&daemon, id, 0));
+
+        let root = pdfs_drive::parse_uid(&listed_folder(&daemon, id).unwrap().remote_uid).unwrap();
+        let asking = client.hold_next_read(&root);
+        std::thread::scope(|scope| {
+            let switch = scope.spawn(|| {
+                daemon.request(&Request::SetSyncFolderMode {
+                    id,
+                    mode: "ondemand".into(),
+                })
+            });
+            assert!(wait_until(Duration::from_secs(30), || asking.reached()));
+            std::fs::write(local.join("late.txt"), b"saved meanwhile").unwrap();
+            drop(asking);
+            let _ = switch.join().unwrap();
+        });
+        // It is still here, or went up and shows in the mount.
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                std::fs::read(local.join("late.txt")).is_ok_and(|b| b == b"saved meanwhile")
+            }),
+            "the file is gone: {:?}",
+            listed_folder(&daemon, id)
+        );
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A song with no picture in its tags shows the cover image in its folder,
     /// and the daemon tells a following front-end that a thumbnail landed, so
     /// a folder on screen fills in without being opened again.
