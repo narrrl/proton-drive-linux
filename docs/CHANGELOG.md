@@ -44,6 +44,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A file moved out of a folder before the folder is deleted no longer gets stuck in the trash** when its upload was
   not confirmed yet (B405), and a file moved during its upload no longer shows in both folders (B409).
 - **A change to a file that is being deleted no longer stays in the queue for good** (B398).
+- **A file deleted just as its upload is confirmed stays deleted** when the daemon is killed at that moment (B420).
+- **A new file under the name of one deleted before its upload was confirmed** no longer lands as a conflict copy, with
+  the deleted one left on Drive. While it waited it was also tried about a thousand times a second (B421).
 
 ### Changed
 

@@ -115,6 +115,8 @@ a live account since.
 | [B407](#b407--a-new-file-deleted-just-before-a-kill-comes-back-empty) | A new file deleted just before a kill comes back empty |
 | [B408](#b408--a-file-drive-made-moments-ago-is-taken-for-deleted-after-a-restart) | A file Drive made moments ago is taken for deleted after a restart |
 | [B409](#b409--a-file-moved-during-an-upload-shows-in-two-folders) | A file moved during an upload shows in two folders |
+| [B421](#b421--a-new-file-waiting-for-a-deleted-ones-name-kept-that-one-on-drive) | A new file waiting for a deleted one's name kept that one on Drive |
+| [B420](#b420--a-kill-as-a-file-is-deleted-while-it-lands-brings-its-first-content-back) | A kill as a file is deleted while it lands brings its first content back |
 | [B410](#b410--files-that-took-each-others-names-after-lost-answers-leave-conflict-copies) | Files that took each other's names after lost answers leave conflict copies |
 | [B411](#b411--a-file-renamed-just-before-a-kill-keeps-its-old-name-in-the-mount) | A file renamed just before a kill keeps its old name in the mount |
 | [B412](#b412--a-folder-moved-offline-into-a-new-one-of-its-name-forks-it) | A folder moved offline into a new one of its name forks it |
@@ -514,6 +516,54 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B421 — A new file waiting for a deleted one's name kept that one on Drive
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, CI, `a_daemon_killed_as_drive_makes_a_change_loses_nothing` seed 10
+**Where:** `Drain::drain_local_node` in `crates/pdfs-vfs/src/drain/create.rs`, `Drain::withdrawn_twin_in` in
+`crates/pdfs-vfs/src/drain/trash.rs`, `Db::wake_ops_waiting_for` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** Save a new file `d` and lose Drive's answer. Rename it to `e.md`, save another `d`, and delete `e.md`. The
+deleted file stayed on Drive as `d`, and the new one landed as `d (sync-conflict …)`.
+
+**Cause.** The new `d` rightly waits for the trash of the first one. Two things went wrong meanwhile:
+
+- An upload that waits for a name is woken when nothing holds the name any more. That check looked at the trash's own
+  name, `e.md`, and not at the one the file was sent under. The upload was due again at once, and was tried about a
+  thousand times a second: 1,716 times in the CI run.
+- Each try counted as on the wire before it found that it had to wait. The trash leaves a file alone that another upload
+  on the wire may be making (B331), so it took its own file for the new one's, and the create for one that never landed.
+
+**Fix.** The wake-up looks at every name the trash holds. An upload counts as on the wire only once it does not have to
+wait. A trash that meets another upload of the name waits for its answer, where it used to be done.
+
+**Test:** `sim::daemon::tests::a_new_file_waits_for_the_deleted_one_an_unanswered_create_left_under_its_name`,
+`db::tests::a_create_is_not_woken_for_a_name_a_withdrawn_one_was_sent_under`.
+
+---
+
+### B420 — A kill as a file is deleted while it lands brings its first content back
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, by repeating `a_daemon_killed_as_drive_makes_a_change_loses_nothing` seed 10: 1 of 80 runs failed
+**Where:** `Db::delete_ops_for_uid` in `crates/pdfs-store/src/db/ops.rs`, `Namespace::trash_child` in
+`crates/pdfs-vfs/src/namespace.rs`
+
+**Repro:** Save a new file, change it, and delete it at the moment its first upload is confirmed. Kill the daemon right
+then. After the next start the file is there with the content of its first save, and nothing is queued.
+
+**Cause.** For a file not on Drive yet, a delete drops what is queued for it. When the upload had just been confirmed,
+Drive had the file after all, and the delete queued a trash in a second step. A kill between the two lost the queued saves
+and the delete. The first step also dropped a queued rename, so the trash no longer knew the name the file has on Drive
+(B318).
+
+**Fix.** Nothing is dropped for a file that has landed. Its trash is queued and everything else dropped in one transaction,
+as for any other file on Drive.
+
+**Test:** `db::tests::a_delete_of_a_create_that_landed_drops_its_ops_with_its_trash`.
+
+---
 
 ### B412 — A folder moved offline into a new one of its name forks it
 
