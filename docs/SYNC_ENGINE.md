@@ -142,7 +142,8 @@ What is built:
 
 - **Schema 48:** `sync_walk` (root, start time), `sync_walk_dir` (each folder found:
   listed or not, short listing) and `sync_walk_item` (each path read).
-- **Saving:** `walk_remote` is a queue of folders, not a recursion. Each listing is saved in
+- **Saving:** `walk_remote` is a queue of folders, not a recursion. It lists four at a time and takes the
+  answers in the order it asked. Each listing is saved in
   one transaction together with the subfolders it found. A failed listing is not saved, so
   the next walk asks for it again.
 - **Resuming:** a pass resumes a saved walk when its root is the same and it is less than

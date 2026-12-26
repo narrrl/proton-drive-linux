@@ -889,6 +889,13 @@ struct RemoteWalk<'a> {
     gaps: &'a mut RemoteGaps,
 }
 
+impl RemoteWalk<'_> {
+    /// Whether the folder in `next` is still where it was found.
+    fn still_there(&self, next: &WalkNext) -> bool {
+        self.dirs.get(&next.prefix) == Some(&next.uid)
+    }
+}
+
 /// A listing call's result in [`Core::walk_remote`]. A failure below the root
 /// records `prefix` as unlisted and returns `None`, so the walk goes on
 /// without that folder. A failure at the root still fails the pass, since

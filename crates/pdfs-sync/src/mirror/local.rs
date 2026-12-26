@@ -347,12 +347,9 @@ pub(super) fn walk_local_entry(
             out.retain(|k, _| k != rel && !k.starts_with(&prefix));
         }
     } else if meta.is_file() {
-        // Check whether any process holds this file open for writing.
-        // The canonical path is used because /proc/*/fd links resolve
-        // to canonical targets.
-        let ofw = std::fs::canonicalize(path)
-            .map(|canon| writing.contains(&canon))
-            .unwrap_or(false);
+        // The walk follows no link below the root, so the path relative to
+        // it is the one the open files are listed under.
+        let ofw = writing.contains(stripped);
         out.insert(
             rel.to_string(),
             LocalItem {

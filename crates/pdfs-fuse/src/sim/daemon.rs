@@ -3964,6 +3964,43 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A walk of Drive listed one folder at a time, and spent nearly all its
+    /// time waiting on the link.
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_walk_of_drive_lists_several_folders_at_once() {
+        let drive = FakeDrive::new();
+        let dir = scratch("mirror-walk-wide");
+        let (daemon, folder, _client) = start_mirror(&drive, &dir, &[]);
+        for sub in ["a", "b"] {
+            drive.device().mkdir(&format!("mirrored/{sub}"));
+            drive
+                .device()
+                .write(&format!("mirrored/{sub}/f.txt"), sub.as_bytes());
+        }
+        let local = dir.join("local");
+        assert!(wait_until(Duration::from_secs(60), || {
+            local.join("a/f.txt").exists() && local.join("b/f.txt").exists()
+        }));
+        assert!(wait_for_pass(&daemon, folder, 0));
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        // The next pass walks all of Drive again.
+        reopen(&dir).sync_walks_clear_all().unwrap();
+
+        let client = drive.client(1, Faults::lan());
+        let a = client.hold_next_children_of(&drive.lookup("mirrored/a").unwrap());
+        let b = client.hold_next_children_of(&drive.lookup("mirrored/b").unwrap());
+        let daemon = Daemon::start(&dir, client).unwrap();
+        assert!(
+            wait_until(Duration::from_secs(30), || a.reached() && b.reached()),
+            "one folder waited for the other"
+        );
+        drop((a, b));
+        assert!(wait_for_pass(&daemon, folder, 0));
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_pass_lists_only_the_folders_changed_on_drive() {
