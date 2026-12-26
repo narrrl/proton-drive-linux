@@ -4,8 +4,8 @@ use super::*;
 
 // ---- open-for-write detection ---------------------------------------------
 
-/// Scan `/proc/*/fd` once and return the set of **canonical** paths under
-/// `root` that any process currently holds open for writing (`O_WRONLY` or
+/// Scan `/proc/*/fd` once and return the paths under `root`, relative to it,
+/// that any process currently holds open for writing (`O_WRONLY` or
 /// `O_RDWR`). The scan is best-effort: unreadable `/proc/*/fd` directories
 /// (other users' processes, or kernel threads) are silently skipped.
 ///
@@ -55,8 +55,9 @@ pub(super) fn open_for_write_set(root: &Path) -> HashSet<PathBuf> {
                 .join(fd_entry.file_name());
             if let Ok(contents) = std::fs::read_to_string(&fdinfo_path)
                 && is_write_mode(&contents)
+                && let Ok(rel) = target.strip_prefix(&root_canonical)
             {
-                result.insert(target);
+                result.insert(rel.to_path_buf());
             }
         }
     }

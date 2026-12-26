@@ -11,6 +11,11 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Changed
+
+- **Looking through a synced folder on Drive** takes a fraction of the time on a slow connection: four folders are
+  listed at once, where it was one after the other.
+
 ### Fixed
 
 - **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its
