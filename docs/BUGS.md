@@ -70,7 +70,6 @@ original wording.
 |---|---|---|
 | [B307](#b307--a-write-in-the-echoes-simulation-can-wait-20-s-for-a-drive-call-that-never-answers) | A write in the echoes simulation can wait 20 s for a Drive call that never answers | Cause not found; seen once in CI |
 | [B91](#b91--the-daemon-hung-overnight-and-nothing-could-say-what-it-was-waiting-on) | The daemon hung overnight, and nothing could say what it was waiting on | The cause is not diagnosed; the daemon now reports where it is stuck and is restarted |
-| [B65](#b65--release-artifacts-lack-supply-chain-verification-med-11) | Release artifacts lack supply-chain verification (MED-11) | No SBOM, provenance or checksums |
 
 ### Partly fixed
 
@@ -219,6 +218,7 @@ a live account since.
 | [B71](#b71--conflict-sweep-is-not-production-ready-auto-trash-loop-crit-13) | Conflict sweep is not production-ready (auto-trash loop, CRIT-13) |
 | [B67](#b67--fresh-state-restore-can-silently-select-a-new-device-high-22) | Fresh-state restore can silently select a new device (HIGH-22) |
 | [B66](#b66--local-only-pending-data-is-not-protected-at-shutdown-high-21) | Local-only pending data is not protected at shutdown (HIGH-21) |
+| [B65](#b65--release-artifacts-lack-supply-chain-verification-med-11) | Release artifacts lack supply-chain verification (MED-11) |
 | [B291](#b291--on-fedora-45s-oo7-every-saved-sign-in-is-lost-at-the-next-reboot) | On Fedora 45's oo7, every saved sign-in is lost at the next reboot |
 | [B289](#b289--the-takeout-import-mixes-in-other-services-and-drops-location-and-live-photos) | The Takeout import mixes in other services and drops location and live photos |
 | [B288](#b288--an-interrupted-takeout-import-reads-as-finished-and-one-error-ends-it) | An interrupted Takeout import reads as finished, and one error ends it |
@@ -11268,7 +11268,7 @@ upload is still owed.
 
 ### B65 — Release artifacts lack supply-chain verification (MED-11)
 
-**Status:** Open — 1.0 release/security blocker
+**Status:** Fixed (unverified). No release has gone through it yet
 **Found:** 2026-07-22, 1.0 supply-chain audit
 **Where:** CI and release workflows
 
@@ -11278,6 +11278,17 @@ provenance, SBOMs, and verifiable checksums for exact distributed artifacts.
 **Required fix/test:** Add locked audit/license gates, SBOM and provenance,
 checksums and signatures, documented verification, and an independent clean-job
 verification/install test.
+
+**Fix:** The release workflow checks `deny.toml` before it publishes. It adds a CycloneDX SBOM of
+`Cargo.lock` and `SHA256SUMS` to the release and attests every file with GitHub's build provenance,
+which needs no key of our own. A job of its own then downloads the published release, verifies each
+file and installs the `.deb` in a clean Ubuntu, before the AUR and COPR packages are built.
+Third-party actions are pinned to a commit. The steps are shared by the apps and live in
+[proton-rs](https://github.com/narrrl/proton-rs/tree/main/.github/actions).
+[INSTALL.md](INSTALL.md#check-a-download) says how to check a download.
+
+**Test:** `release-actions.yml` in proton-rs attests and verifies a small file. The `.deb` of 4.5.0
+passes the install step.
 
 ---
 

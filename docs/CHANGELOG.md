@@ -11,6 +11,11 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ## [Unreleased]
 
+### Added
+
+- **A release can be checked.** It has `SHA256SUMS`, a list of every crate in it, and a signed record of where each
+  file was built ([Check a download](INSTALL.md#check-a-download), B65).
+
 ### Fixed
 
 - **Video thumbnails** no longer download a video twice when the app asks again just as one is made (B413), and

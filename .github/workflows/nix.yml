@@ -36,11 +36,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: cachix/install-nix-action@v32
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
 
       # Pulls from the project's binary cache, and pushes what this run built
       # when the token is there; a fork's pull request has none and only pulls.
-      - uses: cachix/cachix-action@v18
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
         with:
           name: proton-drive-linux
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}

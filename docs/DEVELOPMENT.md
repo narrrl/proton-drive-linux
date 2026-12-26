@@ -192,18 +192,24 @@ Releases are cut from `main` by pushing a `v*` tag. `.github/workflows/release.y
 
 1. checks that the tag, the workspace version in `Cargo.toml`, `pkgver` in
    `packaging/PKGBUILD` and the default version in `packaging/proton-drive-linux.spec` agree;
-2. runs the quality gates;
+2. runs the quality gates, with the check of `deny.toml` for known vulnerabilities and licenses;
 3. builds the release binaries and packages a `.tar.gz`, a `.deb`, a GPG-signed `.rpm` and a
    `.tar.xz` of the vendored crates, and builds the Nix flake at the tag, which is what a flake
    input pinned to `vX.Y.Z` gets, and pushes it to the `proton-drive-linux` Cachix cache (secret
    `CACHIX_AUTH_TOKEN`);
-4. publishes them as a GitHub release, with the version's section of `docs/CHANGELOG.md` as the
-   notes;
-5. calls `.github/workflows/aur.yml`, which updates and pushes the AUR recipes and commits them
+4. adds an SBOM and `SHA256SUMS`, attests where the files were built, and publishes them as a GitHub
+   release, with the version's section of `docs/CHANGELOG.md` as the notes;
+5. downloads the published release, verifies every file and installs the `.deb` in a clean Ubuntu.
+   The AUR and COPR packages wait for this;
+6. calls `.github/workflows/aur.yml`, which updates and pushes the AUR recipes and commits them
    back to `main`;
-6. calls `.github/workflows/copr.yml`, which builds the release in the
+7. calls `.github/workflows/copr.yml`, which builds the release in the
    [COPR repository](../packaging/copr/README.md) (secret `COPR_CONFIG`);
-7. calls `.github/workflows/wiki.yml`, which publishes `docs/` at the tag to the wiki.
+8. calls `.github/workflows/wiki.yml`, which publishes `docs/` at the tag to the wiki.
+
+Steps 4 and 5 are shared by the apps of the suite and live in
+[proton-rs](https://github.com/narrrl/proton-rs/tree/main/.github/actions). `release.yml` pins a commit
+of them, and every other third-party action too. Dependabot proposes newer actions once a month.
 
 To prepare a release:
 

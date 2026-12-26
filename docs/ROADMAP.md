@@ -100,4 +100,4 @@ been driven against a live account. The larger runs still owed:
 | Tag, workspace and PKGBUILD version agree | Enforced by the release workflow |
 | Clean-install test of the `.deb` and `.rpm` in a VM | Pending (B62) |
 | The version sent to Proton, the tag and the packages agree | Enforced by a test and the release workflow (B63) |
-| SBOM, provenance and checksums for release artifacts | Open (B65). The RPM is GPG-signed |
+| SBOM, provenance and checksums for release artifacts | Made and checked by the release workflow, from the first release after 4.5.0 (B65). The RPM is GPG-signed |

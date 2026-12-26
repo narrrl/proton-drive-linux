@@ -34,7 +34,7 @@ jobs:
             libdbus-1-dev
 
       - name: Set up Rust
-        uses: actions-rust-lang/setup-rust-toolchain@v2
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           toolchain: '1.99'
           components: rustfmt, clippy
@@ -43,7 +43,7 @@ jobs:
       # A tag can read the caches of main but its own caches are useless to the next
       # tag, so this only restores what CI saved on main.
       - name: Cache Cargo target
-        uses: swatinem/rust-cache@v2
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: debug
           save-if: false
@@ -59,6 +59,10 @@ jobs:
           test "$tag_version" = "$manifest_version"
           test "$tag_version" = "$pkgbuild_version"
           test "$tag_version" = "$spec_version"
+
+      # Known vulnerabilities, licenses and sources, as in deny.yml.
+      - name: Check the dependencies
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
 
       - name: Release quality gates
         run: |
@@ -97,14 +101,14 @@ jobs:
             rpm
 
       - name: Set up Rust
-        uses: actions-rust-lang/setup-rust-toolchain@v2
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           toolchain: '1.99'
           cache: false
 
       # Restores the release-profile dependencies that CI builds on main.
       - name: Cache Cargo target
-        uses: swatinem/rust-cache@v2
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: release
           save-if: false
@@ -294,11 +298,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: cachix/install-nix-action@v32
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
 
       # Pulls from the project's binary cache, and pushes what this run built
       # when the token is there; a fork's pull request has none and only pulls.
-      - uses: cachix/cachix-action@v18
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
         with:
           name: proton-drive-linux
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
@@ -319,6 +323,10 @@ jobs:
     needs: [checks, build-release, appimage, nix]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
 
     steps:
       - name: Checkout
@@ -328,6 +336,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           pattern: proton-drive-linux-*
+          path: dist
           merge-multiple: true
 
       # The release notes are this version's section of the changelog, from its
@@ -345,26 +354,45 @@ jobs:
             exit 1
           fi
 
+      # Adds the list of crates and SHA256SUMS, and attests that this workflow
+      # built the files, so that `gh attestation verify` can tell.
+      - name: Checksums, SBOM and provenance
+        uses: narrrl/proton-rs/.github/actions/release-files@f6936ef67a779218de728ba3ee92800e4e53abf9
+        with:
+          directory: dist
+          name: proton-drive-linux
+          version: ${{ github.ref_name }}
+
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           body_path: release-notes.md
           generate_release_notes: true
-          files: |
-            *.deb
-            *.tar.gz
-            *.tar.xz
-            *.rpm
-            *.AppImage
-            *.AppImage.zsync
+          files: dist/*
+          fail_on_unmatched_files: true
           draft: false
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # Downloads the published release as a user would, checks every file against
+  # its checksum and attestation, and installs the .deb in a clean Ubuntu.
+  verify-release:
+    name: Check the published release
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: narrrl/proton-rs/.github/actions/release-check@f6936ef67a779218de728ba3ee92800e4e53abf9
+        with:
+          tag: ${{ github.ref_name }}
+
   aur:
     name: Publish AUR packages
-    needs: publish
+    needs: verify-release
     if: startsWith(github.ref, 'refs/tags/')
     uses: ./.github/workflows/aur.yml
     with:
@@ -374,7 +402,7 @@ jobs:
 
   copr:
     name: Build COPR packages
-    needs: publish
+    needs: verify-release
     if: startsWith(github.ref, 'refs/tags/')
     uses: ./.github/workflows/copr.yml
     with:
