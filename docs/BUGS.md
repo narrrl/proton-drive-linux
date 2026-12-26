@@ -1133,9 +1133,11 @@ simulation run on a busy computer: "cache store: io: No such file or directory".
 revision it is. The temp name was made from the node alone. A pin that downloads a file while its upload
 lands stores the same node twice at once, and one store took the other's temp file away: the pin failed.
 Under names of their own, two stores could still take turns between content and tag. The content of one
-revision then stayed under the tag of the other, and with the same size nothing told the reads.
+revision then stayed under the tag of the other, and with the same size nothing told the reads. A crash between
+the two steps left the same mix.
 
-**Fix.** Each store has a temp file of its own, and content and tag are put in place under a lock.
+**Fix.** Each store has a temp file of its own, and content and tag are put in place under a lock. The tag of
+another revision is removed before the content is replaced.
 
 **Verified:** with the shared name the file test fails in 3 of 3 runs. Without the lock the block test fails in
 4 of 10, with it in none of 10.

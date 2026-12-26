@@ -951,10 +951,18 @@ impl ContentCache {
     }
 
     /// Put the finished `tmp` in place as `blob`, tagged by `tag` in
-    /// `tag_path`. The tag is written last, so a crash in between fails
-    /// validation rather than serving content of another revision.
+    /// `tag_path`. The tag of another revision goes first and the new one is
+    /// written last, so a crash in between leaves content without a tag, which
+    /// is fetched again. Under the old tag, new content of the same size was
+    /// served as the old revision.
     fn publish(&self, tmp: TempFile, blob: &Path, tag_path: &Path, tag: &[u8]) -> Result<()> {
         let _turn = self.publishing.lock();
+        if std::fs::read(tag_path).is_ok_and(|old| old != tag)
+            && let Err(e) = std::fs::remove_file(tag_path)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(e.into());
+        }
         std::fs::rename(&tmp.0, blob)?;
         std::fs::write(tag_path, tag)?;
         Ok(())
@@ -2612,7 +2620,26 @@ mod tests {
         assert!(!has_temp_file(&c));
     }
 
-    /// The same for a block, whose store does not wait for the disk. That makes
+    /// A crash between content and tag must not leave the new content under the
+    /// tag of the revision before. A folder in the content's place stops the
+    /// store at that point.
+    #[test]
+    fn the_old_tag_is_gone_before_the_content_is_replaced() {
+        let (c, _d) = cache();
+        let u = uid("a");
+        c.store(&u, 100, 5, b"first").unwrap();
+        let blob = c.blob_path(&u);
+        std::fs::remove_file(&blob).unwrap();
+        std::fs::create_dir(&blob).unwrap();
+
+        assert!(c.store(&u, 100, 5, b"first").is_err());
+        assert!(c.meta_path(&u).exists(), "the same revision keeps its tag");
+        assert!(c.store(&u, 200, 5, b"other").is_err());
+        assert!(!c.meta_path(&u).exists());
+        assert!(!has_temp_file(&c));
+    }
+
+    /// Two stores at once for a block, whose store does not wait for the disk. That makes
     /// the moment between the content and its tag easy to hit.
     #[test]
     fn stores_of_one_block_at_once_keep_content_and_tag_together() {
