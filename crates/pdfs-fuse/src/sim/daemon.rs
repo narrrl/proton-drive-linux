@@ -6138,6 +6138,55 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A file was sent as d without an answer, renamed to e.md and deleted, and
+    /// a new d made. The new one was tried again and again while it waited for
+    /// the trash, counted as on the wire each time, and the trash took the node
+    /// under d for the one it was making. The deleted file stayed on Drive as d,
+    /// and the new one landed as a conflict copy (B421). Seen in
+    /// `a_daemon_killed_as_drive_makes_a_change_loses_nothing` seed 10.
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_new_file_waits_for_the_deleted_one_an_unanswered_create_left_under_its_name() {
+        let drive = FakeDrive::new();
+        let dir = scratch("withdrawn-create-new-file");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = |name: &str| daemon.mountpoint.join(name);
+        daemon.client.lose_reply_to_next_create();
+        daemon.write_new(&path("d"), b"deleted").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.tree().contains_key("d")
+                && daemon
+                    .pending()
+                    .is_ok_and(|items| items.iter().any(|item| item.attempts > 0))
+        }));
+        daemon.client.set_online(false);
+        std::fs::rename(path("d"), path("e.md")).unwrap();
+        daemon.write_new(&path("d"), b"new").unwrap();
+        std::fs::remove_file(path("e.md")).unwrap();
+        // The trash looks for what the create made while the new file waits.
+        let listing = daemon.client.hold_next_children_of(&drive.root());
+        daemon.client.set_online(true);
+        assert!(wait_until(Duration::from_secs(30), || listing.reached()));
+        std::thread::sleep(Duration::from_secs(1));
+        let pending = daemon.pending().unwrap();
+        assert!(pending.iter().all(|item| item.attempts < 10), "{pending:?}");
+        drop(listing);
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+            }),
+            "{:?}",
+            daemon.pending()
+        );
+        assert_eq!(
+            crate::sim::run::contents(drive.tree()),
+            [("d".to_string(), Some(b"new".to_vec()))].into()
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_withdrawn_create_leaves_a_new_file_whose_create_is_on_the_wire() {
@@ -6169,13 +6218,15 @@ mod tests {
         // Past the lag with which the fake lists a new node.
         std::thread::sleep(Duration::from_millis(500));
         std::fs::remove_file(mnt.join("q")).unwrap();
-        // The trash goes once the create's backoff is over, and looks for what
-        // the create made while the new file's answer is still held.
+        // The trash goes once the create's backoff is over, looks for what the
+        // create made while the new file's answer is still held, and waits.
         assert!(
             wait_until(Duration::from_secs(60), || {
-                daemon
-                    .pending()
-                    .is_ok_and(|items| !items.iter().any(|item| item.kind == "trash"))
+                daemon.pending().is_ok_and(|items| {
+                    items
+                        .iter()
+                        .any(|item| item.kind == "trash" && item.attempts > 0)
+                })
             }),
             "{:?}",
             daemon.pending()

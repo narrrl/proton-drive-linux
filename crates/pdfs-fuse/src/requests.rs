@@ -601,9 +601,9 @@ impl Core {
     ///
     /// A node whose own creation is still queued has never reached the server, so
     /// dropping its queued ops is the whole removal; nothing goes to the wire and
-    /// it works offline. A create that landed before its ops were dropped keeps
-    /// them: Drive has the node, so it is trashed there like any other, and
-    /// they go with that (`docs/BUGS.md` B175, B419).
+    /// it works offline. Nothing is dropped for a create that had landed: Drive
+    /// has the node, so it is trashed there like any other
+    /// (`docs/BUGS.md` B175).
     ///
     /// A handle still open on the replaced node keeps reading its bytes, as
     /// `rename(2)` promises: the inode stays as an unlinked entry and its
@@ -621,10 +621,13 @@ impl Core {
             } else {
                 self.discard_queued_ops(uid)?;
             }
+            // Asked before the tree lets go: from then on the last close of the
+            // file removes the row that says so.
+            let real = self.landed_row_uid(ino);
             self.for_each_state(|st| {
                 st.forget_or_unlink(uid);
             });
-            match self.landed_row_uid(ino) {
+            match real {
                 Some(real) => {
                     debug!(local = %uid, %real, name, "create landed under a replace");
                     landed = real;

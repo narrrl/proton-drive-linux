@@ -5123,6 +5123,105 @@ fn a_withdrawn_create_holds_the_name_it_was_sent_under() {
     );
 }
 
+/// A create of a name another one was sent under before it was renamed and
+/// deleted waits for that one's trash. It was woken as soon as it had failed,
+/// over and over, as the trash has the newer name (`docs/BUGS.md` B421).
+#[test]
+fn a_create_is_not_woken_for_a_name_a_withdrawn_one_was_sent_under() {
+    let db = Db::open_in_memory().unwrap();
+    let parent = uid("parent").to_string();
+    let create = |uid: &str| PendingOp {
+        id: 0,
+        kind: OP_CREATE.to_string(),
+        uid: uid.to_string(),
+        parent_uid: Some(parent.clone()),
+        name: Some("d".to_string()),
+        blob_path: Some(format!("/staging/{uid}")),
+        meta_json: Some("{}".to_string()),
+        created_at: 1,
+        attempts: 0,
+        last_error: None,
+        next_attempt_at: 0,
+    };
+    let (sent, _) = db.enqueue_op(&create("local~sent")).unwrap();
+    db.note_create_target(sent, &parent, "d", 5).unwrap();
+    db.rewrite_op_target("local~sent", &parent, "e.md").unwrap();
+    db.delete_ops_for_uid("local~sent").unwrap();
+    let (waiting, _) = db.enqueue_op(&create("local~new")).unwrap();
+    db.record_op_failure(waiting, "d is still held", 1_000_000)
+        .unwrap();
+
+    let due = || {
+        let ops = db.pending_ops().unwrap();
+        let op = ops.iter().find(|op| op.id == waiting).unwrap();
+        op.next_attempt_at
+    };
+    db.wake_ops_waiting_for("d").unwrap();
+    assert_eq!(due(), 1_000_000);
+    db.delete_op(sent).unwrap();
+    db.wake_ops_waiting_for("d").unwrap();
+    assert_eq!(due(), 0);
+}
+
+/// A file deleted by its stand-in just after its create landed keeps what is
+/// queued for it until its trash is queued, which drops all of it at once. A
+/// daemon killed between the two had neither the edits nor the trash, and the
+/// deleted file came back as it was first sent (`docs/BUGS.md` B420).
+#[test]
+fn a_delete_of_a_create_that_landed_drops_its_ops_with_its_trash() {
+    let db = Db::open_in_memory().unwrap();
+    let root = folder("root", None, "My files");
+    db.upsert_node(&root).unwrap();
+    let lid = db
+        .add_local_row(&root.uid.to_string(), "d", false, 1)
+        .unwrap();
+    let stand_in = local_uid(lid);
+    let real = uid("real").to_string();
+    let parent = root.uid.to_string();
+    let op = |kind: &str, uid: &str, blob: Option<&str>| PendingOp {
+        id: 0,
+        kind: kind.to_string(),
+        uid: uid.to_string(),
+        parent_uid: (kind != OP_REVISION).then(|| parent.clone()),
+        name: (kind != OP_REVISION).then(|| "d".to_string()),
+        blob_path: blob.map(str::to_string),
+        meta_json: Some("{}".to_string()),
+        created_at: 1,
+        attempts: 0,
+        last_error: None,
+        next_attempt_at: 0,
+    };
+    let (id, _) = db
+        .enqueue_op(&op(OP_CREATE, &stand_in, Some("/staging/first")))
+        .unwrap();
+    db.claim_next_due_op(10).unwrap().unwrap();
+    // Renamed while the create was on the wire.
+    db.rewrite_op_target(&stand_in, &parent, "e.md").unwrap();
+    db.finish_create(
+        id,
+        Some("/staging/first"),
+        &landing(&stand_in, &real, &parent, "d"),
+        |_| None,
+    )
+    .unwrap();
+    db.enqueue_op(&op(OP_REVISION, &real, Some("/staging/edit")))
+        .unwrap();
+    let kinds = || -> Vec<String> {
+        let ops = db.pending_ops().unwrap();
+        ops.into_iter().map(|op| op.kind).collect()
+    };
+    assert_eq!(kinds(), [OP_RENAME, OP_REVISION]);
+
+    assert!(db.delete_ops_for_uid(&stand_in).unwrap().is_empty());
+    assert_eq!(kinds(), [OP_RENAME, OP_REVISION]);
+
+    let (_, blobs) = db.replace_ops_with_trash(&real, "e.md", 2).unwrap();
+    assert_eq!(blobs, ["/staging/edit"]);
+    assert_eq!(kinds(), [OP_TRASH]);
+    // Where it is on Drive, as the rename was not sent.
+    assert!(db.has_pending_trash_named("d", Some(&parent)).unwrap());
+}
+
 /// What a queued create sent, and where, stays on its row: through a newer
 /// blob, through the turn into a trash a delete makes of it, and across a
 /// reopen. The trash finds the file the create made by those bytes, after a

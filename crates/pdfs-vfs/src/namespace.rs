@@ -677,12 +677,14 @@ impl<H: NamespaceHost> Namespace<H> {
         // deleting it just means its queued creation is no longer wanted.
         if is_local_uid(&uid) {
             self.host.drop_queued(&uid, open_now)?;
+            // Asked before the tree lets go: from then on the last close of the
+            // file removes the row that says so.
+            let landed = self.host.landed_uid(ino);
             self.state().forget_or_unlink(&uid);
-            // A create that landed before the operations were dropped kept
-            // them: Drive has the node, and the tree had not taken its uid
-            // yet. It is trashed there like any other, and what is queued for
-            // it goes with that (`docs/BUGS.md` B173, B419).
-            match self.host.landed_uid(ino) {
+            // Nothing was dropped for a create that had landed: Drive has the
+            // node, and the tree had not taken its uid yet. It is trashed
+            // there like any other (`docs/BUGS.md` B173).
+            match landed {
                 Some(real) => {
                     debug!(local = %uid, %real, name, "create landed under a delete");
                     uid = real;
