@@ -6163,15 +6163,17 @@ mod tests {
         std::fs::rename(path("d"), path("e.md")).unwrap();
         daemon.write_new(&path("d"), b"new").unwrap();
         std::fs::remove_file(path("e.md")).unwrap();
+        // The trash looks for what the create made while the new file waits.
+        let listing = daemon.client.hold_next_children_of(&drive.root());
         daemon.client.set_online(true);
-        let mut attempts = 0;
+        assert!(wait_until(Duration::from_secs(30), || listing.reached()));
+        std::thread::sleep(Duration::from_secs(1));
+        let pending = daemon.pending().unwrap();
+        assert!(pending.iter().all(|item| item.attempts < 10), "{pending:?}");
+        drop(listing);
         assert!(
             wait_until(Duration::from_secs(60), || {
-                daemon.pending().is_ok_and(|items| {
-                    let most = items.iter().map(|item| item.attempts).max();
-                    attempts = attempts.max(most.unwrap_or_default());
-                    items.is_empty()
-                })
+                daemon.pending().is_ok_and(|items| items.is_empty())
             }),
             "{:?}",
             daemon.pending()
@@ -6180,7 +6182,6 @@ mod tests {
             crate::sim::run::contents(drive.tree()),
             [("d".to_string(), Some(b"new".to_vec()))].into()
         );
-        assert!(attempts < 30, "tried {attempts} times");
 
         assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
         let _ = std::fs::remove_dir_all(&dir);
