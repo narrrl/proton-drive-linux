@@ -1,0 +1,15 @@
+# Actions of others are pinned to a commit, so that a moved tag cannot change
+# what runs here. This proposes newer ones, all in one pull request a month.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
+    # The shared steps get the keys and the right to publish, so their commit
+    # is reviewed and changed by hand.
+    ignore:
+      - dependency-name: 'narrrl/proton-rs*'

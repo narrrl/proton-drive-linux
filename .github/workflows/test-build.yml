@@ -46,13 +46,13 @@ jobs:
 
       # Fedora's packaged Rust can trail the workspace's minimum (1.99).
       - name: Set up Rust
-        uses: actions-rust-lang/setup-rust-toolchain@v2
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           toolchain: '1.99'
           cache: false
 
       - name: Cache Cargo target
-        uses: swatinem/rust-cache@v2
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: fedora-test-build
           save-if: false

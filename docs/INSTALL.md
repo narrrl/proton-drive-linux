@@ -5,6 +5,7 @@ This page also covers building from source, running without a desktop, and remov
 again.
 
 - [Install a package](#install-a-package)
+- [Check a download](#check-a-download)
 - [Optional extras](#optional-extras)
 - [First run](#first-run)
 - [Updating](#updating)
@@ -209,6 +210,20 @@ WebKitGTK's sandbox is turned off inside the AppImage (`WEBKIT_DISABLE_SANDBOX_T
 because its bubblewrap cannot reach WebKit's helper programs inside the AppImage's mount. The only
 page WebKit shows is Proton's human verification (CAPTCHA) during sign-in; the packages keep the
 sandbox on.
+
+## Check a download
+
+Each release after 4.5.0 comes with `SHA256SUMS`, and GitHub keeps a signed record of the workflow run
+that built each file. To check a file, download `SHA256SUMS` into the same folder and run there:
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify proton-drive-linux_*_amd64.deb --repo narrrl/proton-drive-linux
+```
+
+The first command finds a damaged download. The second one, with the
+[GitHub CLI](https://cli.github.com/), shows that the file was built by this repository and not
+replaced later. `proton-drive-linux-<version>-sbom.cdx.json` lists every crate in the build, as a CycloneDX SBOM.
 
 ## Optional extras
 
