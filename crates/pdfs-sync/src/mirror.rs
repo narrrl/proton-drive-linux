@@ -61,6 +61,7 @@ mod local;
 mod local_scan;
 mod push;
 mod reconcile;
+mod trash;
 mod walk;
 use crate::model;
 use crate::planner;
@@ -93,6 +94,7 @@ use planner::{
     revision_moved, tracked_baseline, unchanged_remote_size,
 };
 use trace::{Call, Count, Phase};
+use trash::{Deletion, trash_targets};
 
 /// A pass that took at least this long is logged at info even when it changed
 /// nothing, so the journal says where a slow engine spends its time.
@@ -1870,6 +1872,23 @@ mod tests {
         assert_eq!(after.len(), before.len());
         assert_eq!(after.modified().unwrap(), before.modified().unwrap());
         assert_eq!(after.permissions().mode(), before.permissions().mode());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A program that has the file open goes on writing to the copy (B417).
+    #[test]
+    fn a_write_after_the_conflict_copy_is_made_lands_in_it() {
+        let dir = sync_test_dir("conflict-late-write");
+        let source = dir.join("notes.txt");
+        std::fs::write(&source, b"first line\n").unwrap();
+        let mut open = std::fs::File::options().append(true).open(&source).unwrap();
+        let preserved = preserve_conflict_copy(&source, 1700).unwrap();
+        open.write_all(b"second line\n").unwrap();
+        assert_eq!(
+            std::fs::read(&preserved).unwrap(),
+            b"first line\nsecond line\n"
+        );
+        assert!(!source.exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

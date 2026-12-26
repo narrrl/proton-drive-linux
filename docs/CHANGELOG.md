@@ -13,6 +13,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A deleted folder comes back whole.** A folder deleted from a synced folder is one item in Drive's trash,
+  with its files in it. It was a folder without them, and a request per file (B416).
+- **A conflict copy keeps what is still being written.** A program that had the file open when the copy was made
+  wrote into a file that was then gone (B417).
 - **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its
   ignore patterns too, and a change of the patterns alone is backed up (B382).
 - **A crash no longer loses a save that was synced to disk.** Killed at the wrong moment, the daemon went

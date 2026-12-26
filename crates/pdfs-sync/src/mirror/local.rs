@@ -683,33 +683,27 @@ pub(super) fn unsynced_local(
     None
 }
 
-/// Publish a conflict copy without overwriting an earlier conflict bearing the
-/// same timestamp. The original is removed only after the new copy is durable.
+/// Move the file at `path` aside as a conflict copy, never over an earlier one
+/// with the same timestamp.
+///
+/// The file itself moves. It used to be copied and then removed, and what a
+/// program wrote to it in between, or through a handle it still held, was lost
+/// (`docs/BUGS.md` B417).
 pub(super) fn preserve_conflict_copy(path: &Path, stamp: i64) -> std::io::Result<PathBuf> {
-    let metadata = std::fs::metadata(path)?;
+    // Its bytes first, so what follows is only a change of name.
+    std::fs::File::open(path)?.sync_all()?;
     for suffix in 0..=u32::MAX {
         let conflict = conflict_path_with_suffix(path, stamp, suffix);
-        let mut source = std::fs::File::open(path)?;
-        let mut target = match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&conflict)
-        {
-            Ok(file) => file,
+        // Takes the name, so the rename below replaces nothing but this.
+        match std::fs::File::create_new(&conflict) {
+            Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
-        };
-        if let Err(e) = std::io::copy(&mut source, &mut target).and_then(|_| target.sync_all()) {
+        }
+        if let Err(e) = std::fs::rename(path, &conflict) {
             let _ = std::fs::remove_file(&conflict);
             return Err(e);
         }
-        target.set_permissions(metadata.permissions())?;
-        if let Ok(modified) = metadata.modified() {
-            target.set_modified(modified)?;
-        }
-        target.sync_all()?;
-        sync_parent_dir(&conflict)?;
-        std::fs::remove_file(path)?;
         sync_parent_dir(&conflict)?;
         return Ok(conflict);
     }
