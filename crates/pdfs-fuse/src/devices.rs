@@ -28,8 +28,8 @@ use tracing::{info, warn};
 use super::sync::{self, base_name};
 use super::{
     Core, SecondaryInsertRejection, SecondaryMount, SwitchBlocked, clear_stale_mount,
-    device_type_str, dir_is_empty, end_hung_mount, evict_dir_contents, fuse_connection_id,
-    is_stale_mount, now_secs, parse_uid, spawn_session, sync_folder_info, this_hostname,
+    device_type_str, dir_is_empty, end_hung_mount, fuse_connection_id, is_stale_mount, now_secs,
+    parse_uid, spawn_session, sync_folder_info, this_hostname,
 };
 
 /// How long a removal waits for a running pass to reach a checkpoint and let
@@ -1196,6 +1196,18 @@ impl Core {
                 if folder.state != "idle" {
                     return Err(SwitchBlocked::NotNow);
                 }
+                // Asked for before the folder is checked, so that no wait on the
+                // link comes between the check and the eviction (B415).
+                let root_uid = parse_uid(&folder.remote_uid).ok_or_else(|| {
+                    SwitchBlocked::Failed(format!("bad remote uid: {}", folder.remote_uid))
+                })?;
+                let root = self
+                    .rt
+                    .block_on(self.drive.enumerate_nodes(std::slice::from_ref(&root_uid)))
+                    .map_err(|e| SwitchBlocked::Failed(format!("fetch remote root: {e}")))?
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| SwitchBlocked::Failed("remote folder not found".to_string()))?;
                 // `idle` only says the last pass applied everything it tried.
                 // It never tries an ignored path, a symlink or a folder it
                 // cannot read, it defers a file open for writing, and a file can
@@ -1219,17 +1231,6 @@ impl Core {
                         "going online-only would delete what is only on this computer: {reason}"
                     )));
                 }
-                let root_uid = parse_uid(&folder.remote_uid).ok_or_else(|| {
-                    SwitchBlocked::Failed(format!("bad remote uid: {}", folder.remote_uid))
-                })?;
-                let root = self
-                    .rt
-                    .block_on(self.drive.enumerate_nodes(std::slice::from_ref(&root_uid)))
-                    .map_err(|e| SwitchBlocked::Failed(format!("fetch remote root: {e}")))?
-                    .into_iter()
-                    .next()
-                    .ok_or_else(|| SwitchBlocked::Failed("remote folder not found".to_string()))?;
-
                 // Persist the mode *before* touching the local tree, and never roll it
                 // back on failure.
                 //
@@ -1255,8 +1256,15 @@ impl Core {
                 // directory walk addresses the remote namespace, so evicting at
                 // that point sends unlink/rmdir requests to Drive and leaves the
                 // underlying mirror hidden and untouched.
-                if let Err(e) = evict_dir_contents(&local) {
-                    warn!(id, path = %local.display(), error = %e, "evict local dir contents failed");
+                let stayed = sync::evict_mirror_tree(&local, &baseline);
+                if let Some(first) = stayed.first() {
+                    // A mount would hide it. Switching back to mirror uploads it.
+                    warn!(id, path = %local.display(), stayed = stayed.len(), first, "local copy not deleted in full");
+                    let _ = self.db.sync_folder_set_state(id, "error", now_secs());
+                    let _ = self.sync.tx.send(sync::SyncMsg::Rewatch);
+                    return Err(SwitchBlocked::Failed(format!(
+                        "part of the local copy was kept: {first}; switch back to mirror to sync it"
+                    )));
                 }
                 let mount = self.spawn_ondemand_mount(&local, root).map_err(|e| {
                     SwitchBlocked::Failed(format!(

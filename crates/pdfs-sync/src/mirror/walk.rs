@@ -2,6 +2,12 @@
 //! the changed ones when the event feed can be trusted), and listing one.
 
 use super::*;
+use futures::future::join_all;
+
+/// How many folders of Drive a walk lists at once. Listing one is two or more
+/// requests in a row, so a walk that listed them one at a time spent nearly all
+/// its time waiting on the link.
+const LIST_CONCURRENCY: usize = 4;
 
 impl Syncer {
     /// Recursively walk a local tree into `out`, keyed by `/`-joined relative
@@ -102,13 +108,13 @@ impl Syncer {
         // short this time.
         let mut again: Vec<String> = Vec::new();
         let mut listed: HashSet<String> = HashSet::new();
-        while let Some(next) = todo.pop_front() {
-            // Checked per folder, not per pass: this walk is the long pole on a
-            // large tree, and a user who asks for on-demand three minutes into
-            // it should not wait out the rest of a survey of files they want
-            // deleted. Bailing out here is safe precisely because the walk has
-            // applied nothing — a *partial* remote map, on the other hand,
-            // would be read as "the remote deleted everything we haven't
+        while !todo.is_empty() {
+            // Checked per batch of folders, not per pass: this walk is the long
+            // pole on a large tree, and a user who asks for on-demand three
+            // minutes into it should not wait out the rest of a survey of files
+            // they want deleted. Bailing out here is safe precisely because the
+            // walk has applied nothing — a *partial* remote map, on the other
+            // hand, would be read as "the remote deleted everything we haven't
             // reached yet", so it must never reach the diff.
             if self.shutdown.is_stopping() {
                 return Err(PassAbort::Stopped);
@@ -119,109 +125,127 @@ impl Syncer {
             if self.ondemand_queued(folder_id) {
                 return Err(PassAbort::Interrupted);
             }
-            // Gone with a folder listed again before it, or listed already.
-            if walk.dirs.get(&next.prefix) != Some(&next.uid) || !listed.insert(next.prefix.clone())
+            let mut batch: Vec<WalkNext> = Vec::new();
+            while batch.len() < LIST_CONCURRENCY
+                && let Some(next) = todo.pop_front()
             {
-                continue;
+                if walk.still_there(&next) && listed.insert(next.prefix.clone()) {
+                    batch.push(next);
+                }
             }
-            let prefix = next.prefix;
-            // What an earlier listing could not read is read again now.
-            walk.gaps.forget(&prefix);
-            let Some(listing) = self.list_remote(folder_id, &next.uid, &prefix, walk, baseline)?
-            else {
-                // What the saved walk holds of it is older than the change
-                // that marked it: its files are left out of this pass, as a
-                // folder a full walk could not list is.
-                if let Some(children) = &children {
-                    for rel in children.of(&prefix) {
-                        if !walk.dirs.contains_key(rel) {
-                            walk.out.remove(rel);
+            let listings = self.rt.block_on(join_all(
+                batch
+                    .iter()
+                    .map(|next| self.list_remote(folder_id, next, baseline)),
+            ));
+            for (next, listing) in batch.into_iter().zip(listings) {
+                // Gone with a folder listed again in this batch. If it is
+                // elsewhere now, it is found there.
+                if !walk.still_there(&next) {
+                    listed.remove(&next.prefix);
+                    continue;
+                }
+                let prefix = next.prefix;
+                // What an earlier listing could not read is read again now.
+                walk.gaps.forget(&prefix);
+                let Some(listing) = unlisted_gap(walk, &prefix, listing)? else {
+                    // What the saved walk holds of it is older than the change
+                    // that marked it: its files are left out of this pass, as a
+                    // folder a full walk could not list is.
+                    if let Some(children) = &children {
+                        for rel in children.of(&prefix) {
+                            if !walk.dirs.contains_key(rel) {
+                                walk.out.remove(rel);
+                            }
                         }
                     }
+                    again.push(prefix);
+                    continue;
+                };
+                if listing.short {
+                    walk.gaps.short_listing(&prefix);
                 }
-                again.push(prefix);
-                continue;
-            };
-            if listing.short || !listing.unread.is_empty() {
-                again.push(prefix.clone());
-            }
-            let mut removed = Vec::new();
-            let mut kept: HashSet<String> = HashSet::new();
-            if let Some(children) = &mut children {
-                // Listed again: what it held before and no longer holds goes,
-                // with all under it. A folder still there under the same uid
-                // keeps what was saved under it.
-                let fresh: HashMap<&str, &RemoteItem> = listing
-                    .items
-                    .iter()
-                    .map(|(rel, item)| (rel.as_str(), item))
-                    .collect();
-                for old in children.take(&prefix) {
-                    let same_folder = walk.dirs.get(&old).is_some_and(|uid| {
-                        fresh
-                            .get(old.as_str())
-                            .is_some_and(|item| item.is_dir && &item.uid == uid)
-                    });
-                    if same_folder {
-                        kept.insert(old);
-                    } else {
-                        children.remove_subtree(&old, walk, &mut removed);
-                    }
+                if listing.short || !listing.unread.is_empty() {
+                    again.push(prefix.clone());
                 }
-                children.add(
-                    &prefix,
-                    listing
+                let mut removed = Vec::new();
+                let mut kept: HashSet<String> = HashSet::new();
+                if let Some(children) = &mut children {
+                    // Listed again: what it held before and no longer holds goes,
+                    // with all under it. A folder still there under the same uid
+                    // keeps what was saved under it.
+                    let fresh: HashMap<&str, &RemoteItem> = listing
                         .items
                         .iter()
-                        .map(|(rel, _)| rel)
-                        .chain(&listing.unread),
-                );
-            }
-            let mut saved = Vec::with_capacity(listing.items.len() + listing.unread.len());
-            for (rel, item) in listing.items {
-                self.progress_scanned(folder_id, base_name(&rel));
-                saved.push(SavedWalkItem {
-                    rel_path: rel.clone(),
-                    uid: Some(item.uid.to_string()),
-                    is_dir: item.is_dir,
-                    mtime: item.mtime,
-                    size: item.size,
-                    revision: item.revision.clone(),
-                    sha1: item.sha1.clone(),
-                    document: item.document,
-                });
-                if item.is_dir {
-                    walk.dirs.insert(rel.clone(), item.uid.clone());
-                    if !kept.contains(&rel) {
-                        todo.push_back(WalkNext {
-                            prefix: rel.clone(),
-                            uid: item.uid.clone(),
+                        .map(|(rel, item)| (rel.as_str(), item))
+                        .collect();
+                    for old in children.take(&prefix) {
+                        let same_folder = walk.dirs.get(&old).is_some_and(|uid| {
+                            fresh
+                                .get(old.as_str())
+                                .is_some_and(|item| item.is_dir && &item.uid == uid)
                         });
+                        if same_folder {
+                            kept.insert(old);
+                        } else {
+                            children.remove_subtree(&old, walk, &mut removed);
+                        }
                     }
+                    children.add(
+                        &prefix,
+                        listing
+                            .items
+                            .iter()
+                            .map(|(rel, _)| rel)
+                            .chain(&listing.unread),
+                    );
                 }
-                walk.out.insert(rel, item);
-            }
-            for rel in listing.unread {
-                self.progress_scanned(folder_id, base_name(&rel));
-                saved.push(SavedWalkItem {
-                    rel_path: rel.clone(),
-                    uid: None,
-                    is_dir: false,
-                    mtime: 0,
-                    size: 0,
-                    revision: None,
-                    sha1: None,
-                    document: false,
-                });
-                walk.gaps.unread(rel);
-            }
-            // A walk that cannot be saved still runs; it just starts over if
-            // it is cut short.
-            if let Err(e) =
-                self.store
-                    .sync_walk_record(folder_id, &prefix, listing.short, &saved, &removed)
-            {
-                debug!(folder = prefix, error = ?e, "sync: cannot save the walk's progress");
+                let mut saved = Vec::with_capacity(listing.items.len() + listing.unread.len());
+                for (rel, item) in listing.items {
+                    self.progress_scanned(folder_id, base_name(&rel));
+                    saved.push(SavedWalkItem {
+                        rel_path: rel.clone(),
+                        uid: Some(item.uid.to_string()),
+                        is_dir: item.is_dir,
+                        mtime: item.mtime,
+                        size: item.size,
+                        revision: item.revision.clone(),
+                        sha1: item.sha1.clone(),
+                        document: item.document,
+                    });
+                    if item.is_dir {
+                        walk.dirs.insert(rel.clone(), item.uid.clone());
+                        if !kept.contains(&rel) {
+                            todo.push_back(WalkNext {
+                                prefix: rel.clone(),
+                                uid: item.uid.clone(),
+                            });
+                        }
+                    }
+                    walk.out.insert(rel, item);
+                }
+                for rel in listing.unread {
+                    self.progress_scanned(folder_id, base_name(&rel));
+                    saved.push(SavedWalkItem {
+                        rel_path: rel.clone(),
+                        uid: None,
+                        is_dir: false,
+                        mtime: 0,
+                        size: 0,
+                        revision: None,
+                        sha1: None,
+                        document: false,
+                    });
+                    walk.gaps.unread(rel);
+                }
+                // A walk that cannot be saved still runs; it just starts over if
+                // it is cut short.
+                if let Err(e) =
+                    self.store
+                        .sync_walk_record(folder_id, &prefix, listing.short, &saved, &removed)
+                {
+                    debug!(folder = prefix, error = ?e, "sync: cannot save the walk's progress");
+                }
             }
         }
         // A stop that came during the last listing still ends the pass here,
@@ -410,41 +434,40 @@ impl Syncer {
         read_at > 0 && now_secs().saturating_sub(read_at) < EVENTS_FRESH.as_secs() as i64
     }
 
-    /// List one folder on Drive. `None` when the listing failed: that is
-    /// noted in `walk.gaps`, and the folder is not saved as listed, so a
-    /// resumed walk asks again. A failure at the root fails the pass.
-    pub(super) fn list_remote(
+    /// List one folder on Drive. What it could not read is in the listing;
+    /// an error is a listing that failed ([`unlisted_gap`]).
+    async fn list_remote(
         &self,
         folder_id: i64,
-        folder: &NodeUid,
-        prefix: &str,
-        walk: &mut RemoteWalk<'_>,
+        next: &WalkNext,
         baseline: &HashMap<String, StoredSyncEntry>,
-    ) -> Result<Option<Listing>, PassAbort> {
+    ) -> Result<Listing, String> {
+        let WalkNext {
+            prefix,
+            uid: folder,
+        } = next;
         let listing = Instant::now();
         let step = Instant::now();
         let uids = self
-            .rt
-            .block_on(self.drive.enumerate_folder_children_node_uids(folder))
+            .drive
+            .enumerate_folder_children_node_uids(folder)
+            .await
             .map_err(|e| format!("enumerate {folder}: {e}"));
         self.trace_call(Call::ListChildren, step.elapsed());
         self.trace_count(Count::RemoteFolders, 1);
-        let Some(uids) = unlisted_gap(walk, prefix, uids)? else {
-            return Ok(None);
-        };
+        let uids = uids?;
         let mut out = Listing::default();
         if uids.is_empty() {
-            return Ok(Some(out));
+            return Ok(out);
         }
         let step = Instant::now();
         let nodes = self
-            .rt
-            .block_on(self.drive.enumerate_nodes_light(&uids))
+            .drive
+            .enumerate_nodes_light(&uids)
+            .await
             .map_err(|e| format!("resolve nodes: {e}"));
         self.trace_call(Call::ReadNodes, step.elapsed());
-        let Some(nodes) = unlisted_gap(walk, prefix, nodes)? else {
-            return Ok(None);
-        };
+        let nodes = nodes?;
         // The SDK leaves out a node it cannot decrypt, and says so only in its
         // log. Its name went with it, so all this can record is the folder.
         if nodes.len() < uids.len() {
@@ -454,7 +477,6 @@ impl Syncer {
                 read = nodes.len(),
                 "sync: some nodes on Drive cannot be read; leaving them out"
             );
-            walk.gaps.short_listing(prefix);
             out.short = true;
         }
         let nodes: Vec<Node> = nodes
@@ -491,15 +513,14 @@ impl Syncer {
         } else {
             let step = Instant::now();
             let full = self
-                .rt
-                .block_on(self.drive.enumerate_nodes(&stale))
+                .drive
+                .enumerate_nodes(&stale)
+                .await
                 .map_err(|e| format!("resolve nodes: {e}"));
             self.trace_call(Call::ReadNodesFull, step.elapsed());
             self.trace_count(Count::NodesFull, stale.len());
-            let Some(full) = unlisted_gap(walk, prefix, full)? else {
-                return Ok(None);
-            };
-            full.iter()
+            full?
+                .iter()
                 .map(|n| {
                     (
                         n.uid.to_string(),
@@ -569,6 +590,6 @@ impl Syncer {
                 },
             ));
         }
-        Ok(Some(out))
+        Ok(out)
     }
 }
