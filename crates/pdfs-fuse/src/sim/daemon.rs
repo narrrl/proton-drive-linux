@@ -1280,6 +1280,73 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The queued edit of a file never read here has gaps only Drive can fill.
+    /// Offline, the next write, truncate or replacement of it failed with EIO
+    /// (B428).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_partial_write_over_bytes_never_read_takes_more_changes_offline() {
+        let drive = FakeDrive::new();
+        let names = ["write", "shrink", "grow", "replace", "both"];
+        for name in names {
+            drive.device().write(name, b"0123456789");
+        }
+        let dir = scratch("partial-write-offline");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        // Listed, with their sizes, and never read.
+        for name in names {
+            assert_eq!(std::fs::metadata(mnt.join(name)).unwrap().len(), 10);
+        }
+        daemon.client.set_online(false);
+        for name in names {
+            write_at(&mnt.join(name), 2, b"ab").unwrap();
+        }
+        let resize = |name: &str, len: u64| {
+            use std::os::unix::ffi::OsStrExt;
+            let path = std::ffi::CString::new(mnt.join(name).as_os_str().as_bytes()).unwrap();
+            // SAFETY: a NUL-terminated path that lives through the call.
+            match unsafe { libc::truncate(path.as_ptr(), len as i64) } {
+                0 => Ok(()),
+                _ => Err(io::Error::last_os_error()),
+            }
+        };
+        write_at(&mnt.join("write"), 6, b"cd").unwrap();
+        resize("shrink", 3).unwrap();
+        resize("grow", 12).unwrap();
+        std::fs::write(mnt.join("replace"), b"new").unwrap();
+        resize("both", 8).unwrap();
+        write_at(&mnt.join("both"), 7, b"zz").unwrap();
+        assert_eq!(std::fs::read(mnt.join("replace")).unwrap(), b"new");
+
+        daemon.client.set_online(true);
+        let expected: [(&str, &[u8]); 5] = [
+            ("write", b"01ab45cd89"),
+            ("shrink", b"01a"),
+            ("grow", b"01ab456789\0\0"),
+            ("replace", b"new"),
+            ("both", b"01ab456zz"),
+        ];
+        let landed = || {
+            let tree = drive.tree();
+            daemon.drained()
+                && tree.len() == expected.len()
+                && expected.iter().all(|(name, bytes)| {
+                    tree.get(*name) == Some(&Entry::File(Arc::new(bytes.to_vec())))
+                })
+        };
+        assert!(
+            wait_until(Duration::from_secs(60), landed),
+            "{:?}",
+            drive.tree()
+        );
+        for (name, bytes) in expected {
+            assert_eq!(std::fs::read(mnt.join(name)).unwrap(), bytes, "{name}");
+        }
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_file_deleted_offline_while_open_still_reads_and_takes_writes() {

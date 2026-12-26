@@ -668,7 +668,7 @@ pub fn merge_over_pending(
     Ok(())
 }
 
-/// Seed a truncate scratch file from a complete queued revision.
+/// Seed a truncate scratch file from a queued revision.
 ///
 /// `File` writes use an explicit offset so this is independent of either
 /// descriptor's cursor and remains correct when the destination came from the

@@ -36,6 +36,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   It used to open and fail later (B56).
 - **A Drive that Proton refuses to open** is tried again less and less often, up to every half hour, instead of
   every two minutes for good. Signing in or **Retry** still tries at once (B263).
+- **A file changed in part** can be changed again offline before the first change is sent. It gave `Input/output error`
+  when the rest of the file had never been read here, and `truncate` gave it online too (B428).
 - **The client builds on musl**, which Alpine Linux uses.
 - **Video thumbnails** no longer download a video twice when the app asks again just as one is made (B413), and
   no longer stay off until a restart when ffmpeg was slow to start (B414).
