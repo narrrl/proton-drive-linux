@@ -20,7 +20,7 @@ use tracing::{debug, info, warn};
 use super::{
     Drain, DrainHost, EarlierTwin, LandingUpload, NAME_HOLD_ATTEMPTS, adoptable,
     held_by_queued_change, holds_bytes, holds_name, is_already_exists, is_gone, is_local_uid_str,
-    keeps_landed_upload, name_holder, now_millis, placed_in, staged_sha1,
+    is_unanswered, keeps_landed_upload, name_holder, now_millis, placed_in, staged_sha1,
 };
 use crate::open::PendingRevision;
 
@@ -536,12 +536,18 @@ impl<H: DrainHost> Drain<'_, H> {
     ) -> DrainResult<CreatedNode> {
         self.db
             .note_send_target(op.id, &parent.to_string(), name, now_millis())?;
-        match op.kind == OP_MKDIR {
-            true => Ok(CreatedNode::known_by_uid(self.host.block_on_bounded(
-                self.drive.create_folder(parent, name, Some(now_secs())),
-            )?)),
-            false => Ok(self.upload_created_file(op, parent, name)?.into()),
+        let made = match op.kind == OP_MKDIR {
+            true => self
+                .host
+                .block_on_bounded(self.drive.create_folder(parent, name, Some(now_secs())))
+                .map(CreatedNode::known_by_uid)
+                .map_err(Into::into),
+            false => self.upload_created_file(op, parent, name).map(Into::into),
+        };
+        if made.as_ref().is_err_and(|e| is_unanswered(e.as_ref())) {
+            self.state.unanswered.note(op.id);
         }
+        made
     }
 
     /// Upload the bytes a queued create accumulated, if any. A file that was

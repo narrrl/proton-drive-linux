@@ -28,6 +28,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A deleted file no longer comes back** when Drive finishes its upload just after the connection dropped or
+  the client was killed. A new file saved under the name could become a conflict copy, and a renamed file could end
+  up on Drive twice (B426).
 - **A file moved into a folder and back out is no longer deleted with the folder.** If the folder was deleted before
   Drive had answered the first move, the file went to the trash with it and its last edit was lost (B424).
 - **A file saved just before the network went away** can be opened for writing again while offline. If the
