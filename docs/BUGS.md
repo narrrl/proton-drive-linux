@@ -124,6 +124,7 @@ a live account since.
 | [B407](#b407--a-new-file-deleted-just-before-a-kill-comes-back-empty) | A new file deleted just before a kill comes back empty |
 | [B408](#b408--a-file-drive-made-moments-ago-is-taken-for-deleted-after-a-restart) | A file Drive made moments ago is taken for deleted after a restart |
 | [B409](#b409--a-file-moved-during-an-upload-shows-in-two-folders) | A file moved during an upload shows in two folders |
+| [B433](#b433--a-crash-of-the-app-can-save-the-password-in-a-core-dump) | A crash of the app can save the password in a core dump |
 | [B421](#b421--a-new-file-waiting-for-a-deleted-ones-name-kept-that-one-on-drive) | A new file waiting for a deleted one's name kept that one on Drive |
 | [B420](#b420--a-kill-as-a-file-is-deleted-while-it-lands-brings-its-first-content-back) | A kill as a file is deleted while it lands brings its first content back |
 | [B410](#b410--files-that-took-each-others-names-after-lost-answers-leave-conflict-copies) | Files that took each other's names after lost answers leave conflict copies |
@@ -1113,6 +1114,25 @@ another file, and the two met on Drive.
 **Fix.** Both are written in one transaction (`Db::enqueue_new_node`).
 
 **Test:** `db::tests::a_queued_create_is_known_with_its_op`.
+
+---
+
+### B433 — A crash of the app can save the password in a core dump
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-22, reading how each program is started
+**Where:** `main` in `crates/pdfs-gui/src/app/main.rs`
+
+**Repro:** Start `pdfs-app` where core dumps are on, and look at `Max core file size` in its `/proc/<pid>/limits`. It is not 0,
+so a crash while someone signs in saves the password with the rest of the memory.
+
+**Cause.** The app signs in by itself, and B240 left it out: a non-dumpable process hides its `/proc` entries from the desktop
+portal, which needs them to see who is asking.
+
+**Fix.** `forbid_core_files` sets the soft limit for core files to 0. The process stays dumpable, so the portal works as before.
+systemd-coredump honours the limit and stores no core. Another process of the same user can still trace the app.
+
+**Test:** `kernelkey::tests::the_core_limit_is_off_and_can_be_raised_by_a_child`.
 
 ---
 
@@ -5748,7 +5768,7 @@ after `--`. A name with a newline still arrives split from Nautilus, whose list 
 newline-separated; `pdfs` then fails on both halves and changes nothing.
 
 The app's own login was left as it is: a non-dumpable GUI process hides its `/proc` entries from
-the desktop portal, which identifies the caller through them.
+the desktop portal, which identifies the caller through them. B433 covers it in another way.
 
 **Test:** `tests::a_path_after_a_double_dash_is_a_path_even_when_it_looks_like_a_flag` in
 `crates/pdfs-cli/src/main.rs`; `shell::tests::the_script_ends_options_before_each_path`.

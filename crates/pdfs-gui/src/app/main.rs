@@ -213,6 +213,8 @@ impl Ui {
 }
 
 fn main() -> glib::ExitCode {
+    // The sign-in form holds the password, and the daemon answers with file names.
+    pdfs_core::kernelkey::forbid_core_files();
     let verify = std::env::args().nth(1).as_deref() == Some(VERIFY_ARG);
     let logs = tracing_subscriber::fmt().with_env_filter(
         tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
