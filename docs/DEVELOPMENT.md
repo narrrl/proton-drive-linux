@@ -195,6 +195,32 @@ needs a matching answer in the demo daemon; the requests it has no answer for ar
 
 ## Releasing
 
+### When
+
+A release comes about every two weeks, not after each fix. Changes gather on `main` under
+`[Unreleased]` in the changelog, and in the milestone of the next version.
+
+1. **Plan.** The milestone holds what the next version is to have. What is not ready in time moves to the
+   next one, and the release does not wait for it.
+2. **Freeze.** Two days before the release, only fixes for what the tests find are merged.
+3. **Test.** Work through [Before a release](TESTING.md#before-a-release) on the frozen `main`.
+4. **Release.** Tag it, close the milestone and open the next one.
+
+A release has a new minor version when it adds something, and a new patch version when it only fixes.
+
+A fix is released on its own, between two releases, only when the released version
+
+- loses or damages files,
+- has a security hole that can be used,
+- does not start, sign in or mount for many users, or
+- cannot be installed or updated.
+
+Such a release holds that fix and nothing else: branch from the last tag, and merge the branch back into
+`main`. A fix for a rare case that needs several failures at once waits for the next release, also when
+files are at stake.
+
+### How
+
 Releases are cut from `main` by pushing a `v*` tag. `.github/workflows/release.yml` then:
 
 1. checks that the tag, the workspace version in `Cargo.toml`, `pkgver` in
