@@ -30,12 +30,19 @@ time when the installed library has them (`crates/pdfs-gui/src/compat.rs`).
 
 | Path | Contents |
 |---|---|
-| `crates/pdfs-core` | Shared library: authentication and keyring (`auth`), configuration (`config`), SQLite schema and queries (`db/`), content cache (`cache`), control protocol (`control`), search scoring, sync ignore rules, Google Takeout parsing, machine profile |
-| `crates/pdfs-fuse` | The daemon: FUSE handlers (`filesystem`), the tree (`state`), reads (`reads`), the queue and the drain (`queue`, `drain`, `upload`), link state (`link`), the sync engine (`sync`, `sync/`), moves between locations (`relocate`), remote events (`background`), push events (`events`), control handlers (`control`), photos, devices, the supervisor, and the simulation tests (`sim/`) |
+| `crates/pdfs-core` | Shared library: authentication and keyring (`auth`), configuration (`config`), control protocol (`control`), search scoring, sync ignore rules, machine profile |
+| `crates/pdfs-store` | SQLite schema and queries (`db/`), content cache (`cache`) |
+| `crates/pdfs-drive` | The calls to Drive behind a trait (`DriveApi`), and the in-memory Drive of the simulations (`sim/`) |
+| `crates/pdfs-vfs` | The mounted files without a kernel adapter: the tree, open files, reads, writes and the queue's rules |
+| `crates/pdfs-sync` | The engine for mirrored folders: walks, planner, passes |
+| `crates/pdfs-sched` | Admission of background work |
+| `crates/pdfs-daemon` | Puts the daemon together: session, mount and restart loop |
+| `crates/pdfs-fuse` | The daemon: FUSE handlers (`filesystem`), the tree (`state`), reads (`reads`), the queue and the drain (`queue`, `drain`, `upload`), link state (`link`), synced folders (`sync`), moves between locations (`relocate`), remote events (`background`), push events (`events`), control handlers (`control`), photos, devices, the supervisor, and the simulation tests (`sim/`) |
 | `crates/pdfs-cli` | The `pdfs` binary |
 | `crates/pdfs-gui` | `pdfs-app`, `pdfs-tray` and `pdfs-prompt`. Pages in `src/app/pages/`, shared widgets in `src/app/widgets/`, CSS and icons in `resources/` |
+| `crates/pdfs-acceptance` | The [acceptance suite](TESTING.md#acceptance-suite) |
 | `po/` | Translation template, catalogs and the scripts that maintain them |
-| `packaging/` | systemd unit, desktop files, icon, PKGBUILD, RPM spec, AUR recipes |
+| `packaging/` | systemd unit, desktop files, icon, PKGBUILD, RPM spec, and the AUR, COPR, apt, `.deb`, Nix, AppImage and tarball recipes |
 | `scripts/` | FUSE acceptance suite, map-data generators, the wiki publisher |
 | `docs/` | This documentation |
 
@@ -88,7 +95,7 @@ scripts/fuse-acceptance.sh --offline-only
 ```
 
 For changes to the FUSE layer, the queue or the sync engine, also run the
-[simulation runs](TESTING.md#simulation-runs), which CI runs only after a push to `main`, and the
+[simulation runs](TESTING.md#simulation-runs), which CI also runs for every pull request, and the
 [acceptance suite](TESTING.md#acceptance-suite) on a test account.
 
 For changes to GUI strings, check that every catalog is complete:

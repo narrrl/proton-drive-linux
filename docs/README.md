@@ -13,8 +13,8 @@ These pages are also published as the
 
 - **New here?** [Getting started](GETTING_STARTED.md) takes you from installing to your first
   synced folder.
-- **Installing or updating?** [Installation](INSTALL.md) covers Fedora (COPR), Arch (AUR),
-  Debian and Ubuntu, NixOS, and building from source.
+- **Installing or updating?** [Installation](INSTALL.md) covers Fedora and openSUSE (COPR),
+  Arch (AUR), Debian and Ubuntu, NixOS, the AppImage, and building from source.
 - **Something not working?** [Troubleshooting](TROUBLESHOOTING.md) starts with `pdfs diagnose`
   and goes through common problems.
 - **New computer, or the old one is gone?** [Recovering on a new computer](RECOVERY.md) gets your
