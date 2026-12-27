@@ -13,6 +13,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Added
 
+- **A copied file keeps its modification time.** `cp -p`, `rsync -t`, `unzip` and file managers set a file's time
+  when they copy it, and the mount ignored it, so the file showed the time of the upload and `rsync -a` sent
+  everything again on each run. The time now goes with the upload, and the mount shows the time a file has on
+  Drive, from other clients too. A new file is sent half a second after it is closed, to wait for it.
 - **Debian and Ubuntu get updates through apt.** The `.deb` from the release page now adds the
   project's apt source and signing key. Install it once, and `apt upgrade` or the system's
   updater brings each new release. `apt purge` removes the source with the package.

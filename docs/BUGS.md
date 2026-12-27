@@ -12699,8 +12699,11 @@ deliberate choice with a comment saying why:
   falls back to `rename()` on `EPERM`, which this filesystem supports.
 - `mknod` → **ENOSYS**. Devices, FIFOs and sockets have no representation at all. Regular files
   arrive through `create`, never here.
-- `chmod`/`chown`/`utimes` → accepted and ignored, so tools that chmod or restamp after writing
-  succeed rather than failing on a filesystem with no per-file mode to set.
+- `chmod`/`chown` → accepted and ignored, so tools that chmod after writing succeed rather than
+  failing on a filesystem with no per-file mode to set.
+- `utimes` → was ignored too. Since 2026-12-26 a modification time goes with the upload it was set
+  before, as Drive keeps one for each revision. One set on a file with nothing to upload is still
+  accepted and ignored.
 
 Implementing any of them would mean inventing a local-only representation that no other Proton
 client can read — a worse outcome than a clean refusal. The errno contract is asserted by the

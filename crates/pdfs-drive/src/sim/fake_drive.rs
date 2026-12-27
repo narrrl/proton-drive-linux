@@ -88,6 +88,8 @@ pub(super) struct FileData {
     pub(super) revision: String,
     pub(super) content: Arc<Vec<u8>>,
     pub(super) block_sizes: Vec<u64>,
+    /// The modification time the uploader gave the active revision.
+    pub(super) claimed_time: Option<i64>,
     /// Every revision the file has had, oldest first, the active one last.
     pub(super) revisions: Vec<(String, Arc<Vec<u8>>)>,
 }
@@ -362,6 +364,7 @@ impl Server {
             revision: revision.clone(),
             block_sizes: self.blocks_of(content.len() as u64),
             content: content.clone(),
+            claimed_time: mtime,
             revisions: vec![(revision, content)],
         };
         self.put(
@@ -579,6 +582,14 @@ impl FakeDrive {
         names
     }
 
+    /// The modification time the uploader gave the file at `path`, in epoch
+    /// seconds.
+    pub fn claimed_time(&self, path: &str) -> Option<i64> {
+        let uid = self.lookup(path)?;
+        let server = self.server.lock();
+        server.current(&uid)?.file.as_ref()?.claimed_time
+    }
+
     /// The uid at `path` below the root, as Drive has it now.
     pub fn lookup(&self, path: &str) -> Option<NodeUid> {
         let server = self.server.lock();
@@ -632,6 +643,7 @@ impl Device<'_> {
                 file.revision = revision;
                 file.content = content;
                 file.block_sizes = blocks;
+                file.claimed_time = None;
                 remote.modified = now_secs();
                 server.put(&uid, Some(remote));
                 uid
@@ -1555,6 +1567,7 @@ impl FakeClient {
                 file.revision = revision.clone();
                 file.content = content;
                 file.block_sizes = blocks;
+                file.claimed_time = last_modification_time;
                 remote.modified = last_modification_time.unwrap_or_else(now_secs);
                 server.put(file_uid, Some(remote));
                 Ok(Some(revision))
@@ -2095,6 +2108,7 @@ impl DriveApi for FakeClient {
             file.revision = revision;
             file.content = content;
             file.block_sizes = blocks;
+            file.claimed_time = None;
             remote.modified = now_secs();
             server.put(file_uid, Some(remote));
             Ok(())
@@ -2421,7 +2435,10 @@ fn to_node(uid: &NodeUid, remote: &Remote, light: bool) -> Node {
                 active_revision_state: Some(RevisionState::Active),
                 active_revision_id: Some(file.revision.clone()),
                 claimed_size: (!light).then_some(size),
-                claimed_modification_time: None,
+                claimed_modification_time: file
+                    .claimed_time
+                    .filter(|_| !light)
+                    .and_then(pdfs_core::timestamp::claimed_time),
                 content_sha1: (!light).then(|| {
                     Sha1::digest(file.content.as_slice())
                         .iter()

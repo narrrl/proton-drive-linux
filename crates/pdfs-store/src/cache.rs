@@ -338,6 +338,11 @@ pub struct StagedWrite {
     /// that has never existed remotely; both mean "do not conflict-check".
     #[serde(default)]
     pub based_on: Option<Baseline>,
+    /// The modification time a program gave the file after writing it, in epoch
+    /// seconds, as `cp -p` and `rsync -t` do. Sent with the upload. `None` when
+    /// none did, and on a sidecar written before this field existed.
+    #[serde(default)]
+    pub mtime: Option<i64>,
 }
 
 impl StagedWrite {
@@ -3584,6 +3589,7 @@ mod tests {
                 hash: None,
                 revision_id: None,
             }),
+            mtime: None,
         };
         let staged = c.stage_write(&meta, &scratch).unwrap();
         assert!(!scratch.exists(), "scratch is moved, not copied");
@@ -3616,6 +3622,7 @@ mod tests {
             authored: vec![(0, 14)],
             complete: true,
             based_on: None,
+            mtime: None,
         }
     }
 
@@ -3750,6 +3757,7 @@ mod tests {
             authored: vec![(0, 13)],
             complete: true,
             based_on: None,
+            mtime: None,
         };
         c.mark_scratch_durable(&synced_path, &meta).unwrap();
 
@@ -3812,6 +3820,7 @@ mod tests {
             authored: vec![(0, 14)],
             complete: true,
             based_on: None,
+            mtime: None,
         };
         c.mark_scratch_durable(&scratch, &meta).unwrap();
         let blocking_destination = content.join("recovery").join(scratch.file_name().unwrap());
@@ -3845,6 +3854,7 @@ mod tests {
             authored: vec![(0, 8)],
             complete: true,
             based_on: None,
+            mtime: None,
         };
         c.mark_scratch_durable(&path, &meta).unwrap();
         c.clear_scratch_durable(&path);
@@ -3870,6 +3880,7 @@ mod tests {
             authored: vec![(0, len)],
             complete: true,
             based_on: None,
+            mtime: None,
         }
     }
 
@@ -4145,6 +4156,7 @@ mod tests {
             authored: vec![(0, 9)],
             complete: true,
             based_on: None,
+            mtime: None,
         };
         c.mark_scratch_durable(&scratch, &meta).unwrap();
 
@@ -4190,6 +4202,7 @@ mod tests {
             authored: vec![(0, 5)],
             complete: true,
             based_on: None,
+            mtime: None,
         };
         c.mark_scratch_durable(&scratch, &meta).unwrap();
         meta.len = 11;

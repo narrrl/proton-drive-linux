@@ -568,7 +568,7 @@ impl<H: DrainHost> Drain<'_, H> {
                 std::io::empty(),
                 0,
                 Vec::new(),
-                None,
+                self.time_set_on_empty(op),
                 false,
             ))?);
         };
@@ -589,6 +589,7 @@ impl<H: DrainHost> Drain<'_, H> {
             .transfers
             .begin(name, op.uid.clone(), TransferDirection::Upload, meta.len);
         let reader = CountingReader::new(File::open(blob)?, &guard);
+        let mtime = parse_uid(&op.uid).and_then(|uid| self.time_set(&uid, Path::new(blob), &meta));
         let sealed = self.host.block_on_within(
             self.host.upload_limit(meta.len),
             self.drive.upload_file_from(
@@ -598,11 +599,30 @@ impl<H: DrainHost> Drain<'_, H> {
                 reader,
                 meta.len as i64,
                 thumbnails,
-                None,
+                mtime,
                 false,
             ),
         )?;
         Ok(sealed)
+    }
+
+    /// The modification time to send with `blob`, queued for `uid` with `meta`.
+    ///
+    /// Asked just before the bytes go out: a program that copies a file often
+    /// sets its time after closing it, and by then the drain may have picked up
+    /// the op.
+    pub fn time_set(&self, uid: &NodeUid, blob: &Path, meta: &StagedWrite) -> Option<i64> {
+        match self.writes.queued(uid) {
+            Some(queued) if queued.path == blob => queued.meta.mtime,
+            _ => meta.mtime,
+        }
+    }
+
+    /// The modification time set on a new file nothing was written to. It has
+    /// no sidecar, so its row says.
+    fn time_set_on_empty(&self, op: &PendingOp) -> Option<i64> {
+        let row = self.db.node_by_uid(&op.uid).ok().flatten()?;
+        crate::nodes::node_claimed_secs(&row)
     }
 
     /// Retire a landed create's op and move its queued state to the real uid,

@@ -643,6 +643,144 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_time_set_on_a_file_goes_with_its_upload() {
+        use std::io::Write as _;
+        use std::time::UNIX_EPOCH;
+
+        // `cp -p` sets the time before it closes the file, `unzip` and file
+        // managers after, and `rsync -t` on a hidden copy it then renames. All
+        // were ignored: the file showed the time of the upload, and rsync sent
+        // every file again on each run.
+        const THEN: i64 = 1_600_000_000;
+        let drive = FakeDrive::new();
+        let dir = scratch("set-times");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        let at = |secs: i64| UNIX_EPOCH + Duration::from_secs(secs as u64);
+        let by_path = |path: &Path, secs: i64| {
+            let file = std::fs::File::open(path).unwrap();
+            file.set_modified(at(secs)).unwrap();
+        };
+        let shown = |name: &str| {
+            std::fs::metadata(mnt.join(name))
+                .unwrap()
+                .modified()
+                .unwrap()
+        };
+        let landed = |name: &str, bytes: &[u8]| {
+            let bytes = Entry::File(Arc::new(bytes.to_vec()));
+            wait_until(Duration::from_secs(30), || {
+                daemon.drained() && drive.tree().get(name) == Some(&bytes)
+            })
+        };
+
+        let mut file = std::fs::File::create(mnt.join("open.txt")).unwrap();
+        file.write_all(b"open").unwrap();
+        file.set_modified(at(THEN)).unwrap();
+        drop(file);
+        std::fs::write(mnt.join("closed.txt"), b"closed").unwrap();
+        by_path(&mnt.join("closed.txt"), THEN + 1);
+        let file = std::fs::File::create(mnt.join("empty.txt")).unwrap();
+        file.set_modified(at(THEN + 2)).unwrap();
+        drop(file);
+        std::fs::write(mnt.join(".renamed.txt.x7Yz3Q"), b"renamed").unwrap();
+        by_path(&mnt.join(".renamed.txt.x7Yz3Q"), THEN + 3);
+        std::fs::rename(mnt.join(".renamed.txt.x7Yz3Q"), mnt.join("renamed.txt")).unwrap();
+        let times = [
+            ("open.txt", &b"open"[..], THEN),
+            ("closed.txt", b"closed", THEN + 1),
+            ("empty.txt", b"", THEN + 2),
+            ("renamed.txt", b"renamed", THEN + 3),
+        ];
+        for (name, _, secs) in times {
+            assert_eq!(shown(name), at(secs), "{name} before its upload");
+        }
+        for (name, bytes, secs) in times {
+            assert!(landed(name, bytes), "{name}: {:?}", daemon.pending());
+            assert_eq!(drive.claimed_time(name), Some(secs), "{name} on Drive");
+            assert_eq!(shown(name), at(secs), "{name} after its upload");
+        }
+
+        // A new revision takes a new time with it, and one without leaves the
+        // file at Drive's.
+        std::fs::write(mnt.join("open.txt"), b"again").unwrap();
+        by_path(&mnt.join("open.txt"), THEN + 4);
+        assert!(landed("open.txt", b"again"), "{:?}", daemon.pending());
+        assert_eq!(drive.claimed_time("open.txt"), Some(THEN + 4));
+        assert_eq!(shown("open.txt"), at(THEN + 4));
+        std::fs::write(mnt.join("open.txt"), b"edited").unwrap();
+        assert!(shown("open.txt") > at(THEN + 4));
+        assert!(landed("open.txt", b"edited"), "{:?}", daemon.pending());
+        assert_eq!(drive.claimed_time("open.txt"), None);
+        assert!(shown("open.txt") > at(THEN + 4));
+
+        // Nothing to upload, so nothing to send the time with.
+        by_path(&mnt.join("closed.txt"), THEN + 5);
+        assert_eq!(shown("closed.txt"), at(THEN + 1));
+        assert!(daemon.drained());
+
+        let path = mnt.to_string_lossy().into_owned();
+        let refresh = Request::Refresh {
+            scope: RefreshScope::Dir { path },
+        };
+        assert!(matches!(daemon.request(&refresh), Ok(Response::Ok { .. })));
+        assert_eq!(shown("closed.txt"), at(THEN + 1), "after a refresh");
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_time_set_offline_survives_a_restart() {
+        use std::time::UNIX_EPOCH;
+
+        const THEN: i64 = 1_600_000_000;
+        let drive = FakeDrive::new();
+        let dir = scratch("set-times-offline");
+        let client = drive.client(1, Faults::lan());
+        let daemon = Daemon::start(&dir, client.clone()).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        daemon.write_new(&mnt.join("old.txt"), b"old").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+
+        client.set_online(false);
+        let at = |secs: i64| UNIX_EPOCH + Duration::from_secs(secs as u64);
+        for (name, secs) in [
+            ("old.txt", THEN),
+            ("new.txt", THEN + 1),
+            ("none.txt", THEN + 2),
+        ] {
+            let bytes: &[u8] = if name == "none.txt" { b"" } else { b"offline" };
+            std::fs::write(mnt.join(name), bytes).unwrap();
+            let file = std::fs::File::open(mnt.join(name)).unwrap();
+            file.set_modified(at(secs)).unwrap();
+        }
+        let daemon = daemon.restart().unwrap();
+        let shown = |name: &str| {
+            std::fs::metadata(mnt.join(name))
+                .unwrap()
+                .modified()
+                .unwrap()
+        };
+        assert_eq!(shown("old.txt"), at(THEN));
+        assert_eq!(shown("new.txt"), at(THEN + 1));
+        assert_eq!(shown("none.txt"), at(THEN + 2));
+
+        client.set_online(true);
+        assert!(wait_until(Duration::from_secs(60), || {
+            daemon.drained() && drive.lookup("none.txt").is_some()
+        }));
+        assert_eq!(drive.claimed_time("old.txt"), Some(THEN));
+        assert_eq!(drive.claimed_time("new.txt"), Some(THEN + 1));
+        assert_eq!(drive.claimed_time("none.txt"), Some(THEN + 2));
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_simulation_on_another_thread_waits_for_this_ones_daemons() {
         // Side by side, the simulations missed their deadlines and could hang
         // on a mount (B297).
@@ -6297,6 +6435,7 @@ mod tests {
                 base_mtime: 0,
                 authored: vec![(0, bytes.len() as u64)],
                 based_on: None,
+                mtime: None,
             };
             std::fs::write(
                 blob.with_extension("json"),

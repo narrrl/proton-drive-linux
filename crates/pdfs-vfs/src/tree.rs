@@ -1007,12 +1007,14 @@ impl State {
             NodeKind::File {
                 active_revision_id: Some(now),
                 claimed_size,
+                claimed_modification_time,
                 content_sha1,
                 ..
             },
             NodeKind::File {
                 active_revision_id: Some(was),
                 claimed_size: size_was,
+                claimed_modification_time: time_was,
                 content_sha1: sha1_was,
                 ..
             },
@@ -1022,6 +1024,9 @@ impl State {
             node.modification_time = entry.node.modification_time;
             if claimed_size.is_none() {
                 *claimed_size = *size_was;
+            }
+            if claimed_modification_time.is_none() {
+                claimed_modification_time.clone_from(time_was);
             }
             if content_sha1.is_none() {
                 content_sha1.clone_from(sha1_was);
@@ -1154,6 +1159,9 @@ impl State {
         if let NodeKind::File { claimed_size, .. } = &mut node.kind {
             *claimed_size = Some(aw.len as i64);
             node.modification_time = entry.node.modification_time;
+            if let Some(set) = aw.mtime {
+                crate::nodes::set_claimed_time(node, set);
+            }
         }
     }
 
@@ -1553,6 +1561,16 @@ impl State {
         }
     }
 
+    /// Give a file the modification time a program set on it, and write it
+    /// through.
+    pub fn set_claimed_time(&mut self, ino: u64, seconds: i64) {
+        if let Some(e) = self.entries.get_mut(&ino) {
+            crate::nodes::set_claimed_time(&mut e.node, seconds);
+            let node = e.node.clone();
+            self.write_through(node);
+        }
+    }
+
     /// Record the size and mtime of a write that has been accepted but not yet
     /// uploaded, persisting them like any other node mutation.
     ///
@@ -1568,11 +1586,23 @@ impl State {
     /// logged. Dropping the row silently means the daemon acknowledged a write
     /// and then serves the old size for it, so the caller has to be able to turn
     /// it into a failed `release`.
-    pub fn record_pending_write(&mut self, ino: u64, size: u64, mtime: i64) -> Option<Node> {
+    ///
+    /// `set` is the modification time a program gave the file, if one did.
+    pub fn record_pending_write(
+        &mut self,
+        ino: u64,
+        size: u64,
+        mtime: i64,
+        set: Option<i64>,
+    ) -> Option<Node> {
         self.only_listed.remove(&ino);
         self.set_size(ino, size);
         self.touch_mtime(ino, mtime);
-        self.entries.get(&ino).map(|e| e.node.clone())
+        let entry = self.entries.get_mut(&ino)?;
+        if let Some(set) = set {
+            crate::nodes::set_claimed_time(&mut entry.node, set);
+        }
+        Some(entry.node.clone())
     }
 }
 
@@ -2655,6 +2685,7 @@ mod tests {
             open_count: 1,
             generation: 0,
             barrier: Default::default(),
+            mtime: None,
         }
     }
 

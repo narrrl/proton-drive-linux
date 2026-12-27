@@ -110,6 +110,10 @@ pub struct WriteHandle {
     pub base_revision_id: Option<String>,
     /// Whether anything diverged from the remote and needs an upload.
     pub dirty: bool,
+    /// The modification time a program set through this handle or on the file
+    /// while it is open, in epoch seconds. A later write drops it, as it gives
+    /// a file on a local disk a new time.
+    pub mtime: Option<i64>,
     /// Number of file handles currently sharing this scratch state.
     pub open_count: usize,
     /// Counts the changes to what this handle holds: every write, resize,
@@ -147,10 +151,18 @@ impl WriteHandle {
             base_mtime: node.modification_time,
             base_revision_id: node_revision_id(node),
             dirty: false,
+            mtime: None,
             open_count: 0,
             generation: 0,
             barrier: Arc::default(),
         }
+    }
+
+    /// Record the modification time a program set on the file, for the upload
+    /// of what this handle wrote.
+    pub fn set_mtime(&mut self, seconds: i64) {
+        self.mtime = Some(seconds);
+        self.generation += 1;
     }
 
     /// Write over `node` from now on: a revision this daemon has just put on the
@@ -183,6 +195,7 @@ impl WriteHandle {
         }
         self.len = size;
         self.dirty = true;
+        self.mtime = None;
         self.generation += 1;
         Ok(())
     }
@@ -202,6 +215,7 @@ impl WriteHandle {
             self.dirty = true;
         }
         if written.is_some() || grown.is_some() {
+            self.mtime = None;
             self.generation += 1;
         }
         grown
@@ -233,6 +247,7 @@ impl WriteHandle {
         self.written.add(offset, end);
         self.len = self.len.max(end);
         self.dirty = true;
+        self.mtime = None;
         self.generation += 1;
     }
 }
@@ -304,7 +319,7 @@ pub enum Released {
     /// The last handle: the write state, now the caller's to queue. The inode
     /// stays [releasing](OpenFiles::owed) until
     /// [`OpenFiles::finish_release`].
-    Last(WriteHandle),
+    Last(Box<WriteHandle>),
 }
 
 impl OpenFiles {
@@ -416,7 +431,7 @@ impl OpenFiles {
         }
         let writer = self.writes.remove(&ino).expect("looked up above");
         self.retiring.insert(ino, writer.read_view());
-        Released::Last(writer)
+        Released::Last(Box::new(writer))
     }
 
     /// The release of `ino` has queued what it wrote.
@@ -863,6 +878,7 @@ mod tests {
             open_count: 1,
             generation: 0,
             barrier: Default::default(),
+            mtime: None,
         }
     }
 
@@ -1167,6 +1183,7 @@ mod merge_over_pending_tests {
                 hash: None,
                 revision_id: Some("r1".into()),
             }),
+            mtime: None,
         }
     }
 
