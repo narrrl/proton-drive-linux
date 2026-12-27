@@ -145,7 +145,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **`zbus` advisory RUSTSEC-2026-0724.** Another program of the same user could cut the tray off from the desktop with one
   message, and its icon stopped working until the next start. The tray moved to `ksni` 0.4, which uses `zbus` 6.9.
 
-Schema: 55.
+Schema: 56.
 
 ## [4.5.0] — 2026-12-25
 
