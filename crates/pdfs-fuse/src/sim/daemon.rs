@@ -6723,6 +6723,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Drive refused a new file in the first seconds after a start, and the file
+    /// was renamed. Its retry waited ten seconds for the refused create to
+    /// land. Seen in `one-client-echoes` seed 2 (B426).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_renamed_file_does_not_wait_for_a_create_drive_refused() {
+        let drive = FakeDrive::new();
+        let dir = scratch("renamed-create-refused");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = |name: &str| daemon.mountpoint.join(name);
+        drive.set_quota(3);
+        take_logged();
+        daemon.write_new(&path("old.txt"), b"bytes").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon
+                .pending()
+                .is_ok_and(|items| items.iter().any(|item| item.attempts > 0))
+        }));
+        std::fs::rename(path("old.txt"), path("new.txt")).unwrap();
+        drive.set_quota(i64::MAX);
+        ends_with(&daemon, &drive, "new.txt", b"bytes");
+        let logged = take_logged();
+        assert!(
+            !logged.iter().any(|line| line.contains("went unanswered")),
+            "{logged:?}"
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_withdrawn_create_leaves_a_new_file_whose_create_is_on_the_wire() {
