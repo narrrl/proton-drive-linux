@@ -62,10 +62,10 @@ fn paused(daemon: &Daemon) -> Result<bool> {
 
 /// Pause sync for a case, timed, so a run that dies leaves it paused for
 /// minutes, not for good. Resumes on drop.
-struct Paused<'a>(&'a Daemon);
+pub(super) struct Paused<'a>(&'a Daemon);
 
 impl<'a> Paused<'a> {
-    fn new(daemon: &'a Daemon) -> Result<Self> {
+    pub(super) fn new(daemon: &'a Daemon) -> Result<Self> {
         daemon.command(&["sync", "pause", "--for", "10m"])?;
         Ok(Self(daemon))
     }
