@@ -555,13 +555,10 @@ impl Photos {
         if let Some(p) = self.cache.cached_content_path(uid, mtime, size) {
             return Ok(p);
         }
-        let bytes = self
-            .download_photo_tracked(&photos, uid, &node.name, size)
-            .map_err(|e| CoreError::from_api(&e, "download photo"))?;
-        self.cache
-            .store(uid, mtime, size, &bytes)
-            .map_err(|e| CoreError::internal(format!("cache store: {e}")))?;
-        Ok(self.cache.content_path(uid))
+        self.cache.store_written(uid, mtime, size, |file| {
+            self.download_photo_tracked(&photos, uid, &node.name, size, file)
+                .map_err(|e| CoreError::from_api(&e, "download photo"))
+        })
     }
 }
 

@@ -56,6 +56,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **The client builds on musl**, which Alpine Linux uses.
 - **The tray icon keeps answering** after a D-Bus message with a flag or header field it does not know. One such message
   from any program of the session cut it off until it was started again (RUSTSEC-2026-0724, fixed with `ksni` 0.4).
+- A crash of the app while you sign in no longer saves your password in a core dump (B433).
 - **Video thumbnails** no longer download a video twice when the app asks again just as one is made (B413), and
   no longer stay off until a restart when ffmpeg was slow to start (B414).
 - **A new folder no longer disappears for a while** when its parent is refreshed, or the service restarts, seconds
@@ -75,6 +76,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   content of an older revision in the cache (B383).
 - **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its
   ignore patterns too, and a change of the patterns alone is backed up (B382).
+- Opening a photo, a video or a file shared with you no longer takes as much memory as the file is large (B432).
 - **A crash no longer loses a save that was synced to disk.** Killed at the wrong moment, the daemon went
   back to the save before (B384).
 - **A crash during an upload no longer makes a conflict copy** of your own next save (B385, B394).

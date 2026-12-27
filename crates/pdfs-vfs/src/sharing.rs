@@ -556,15 +556,12 @@ impl Sharing {
             TransferDirection::Download,
             size,
         );
-        let mut out = CountingWriter::new(Vec::with_capacity(size as usize), &guard);
-        self.rt
-            .block_on(self.drive.download_file_to(&uid, &mut out))
-            .map_err(|e| CoreError::from_api(&e, "download"))?;
-        let bytes = out.into_inner();
-        self.cache
-            .store(&uid, mtime, size, &bytes)
-            .map_err(|e| CoreError::internal(format!("cache store: {e}")))?;
-        Ok(self.cache.content_path(&uid))
+        self.cache.store_written(&uid, mtime, size, |file| {
+            let mut out = CountingWriter::new(file, &guard);
+            self.rt
+                .block_on(self.drive.download_file_to(&uid, &mut out))
+                .map_err(|e| CoreError::from_api(&e, "download"))
+        })
     }
 
     /// Leave a shared node by its uid.

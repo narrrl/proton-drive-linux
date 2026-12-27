@@ -1043,6 +1043,29 @@ impl ContentCache {
         Ok(())
     }
 
+    /// Have `write` put `uid`'s content in a file, and cache that file. Returns
+    /// where the content now is.
+    ///
+    /// What a whole download goes through. The content is never in memory, and
+    /// the size a file claims, which its author chose, sizes no buffer
+    /// (`docs/BUGS.md` B432). Content whose `write` failed is not kept.
+    pub fn store_written<E: From<Error>>(
+        &self,
+        uid: &NodeUid,
+        mtime: i64,
+        size: u64,
+        write: impl FnOnce(&mut std::fs::File) -> std::result::Result<(), E>,
+    ) -> std::result::Result<PathBuf, E> {
+        let (mut file, path) = self.create_scratch()?;
+        // The cached blob is a hard link to the same file, so its scratch name
+        // can go whatever happens.
+        let scratch = TempFile(path);
+        write(&mut file)?;
+        file.sync_all().map_err(Error::from)?;
+        self.store_file(uid, mtime, size, &scratch.0)?;
+        Ok(self.blob_path(uid))
+    }
+
     /// Cache-index key for block `idx` of `uid` — the block file's name, which
     /// is also its `cache_entries.cache_key`.
     fn block_key(&self, uid: &NodeUid, idx: u64) -> String {
@@ -2480,6 +2503,41 @@ mod tests {
         )
         .unwrap();
         (c, dir)
+    }
+
+    /// B432: a download is written straight to the file that is cached, and one
+    /// that fails leaves nothing behind.
+    #[test]
+    fn written_content_is_cached_and_a_failed_write_is_not() {
+        use std::io::Write;
+        let (c, dir) = cache();
+        let scratch_files = || {
+            std::fs::read_dir(&c.scratch_dir)
+                .unwrap()
+                .flatten()
+                .map(|entry| entry.path())
+                .collect::<Vec<_>>()
+        };
+
+        let node = uid("written");
+        let path = c
+            .store_written(&node, 7, 5, |file| {
+                file.write_all(b"hello").map_err(Error::from)
+            })
+            .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"hello");
+        assert_eq!(c.cached_content_path(&node, 7, 5), Some(path));
+
+        let broken = uid("broken");
+        let failed = c.store_written(&broken, 7, 5, |file| {
+            file.write_all(b"hel").map_err(Error::from)?;
+            Err(Error::Other("the link went down".into()))
+        });
+        assert!(failed.is_err());
+        assert_eq!(c.cached_content_path(&broken, 7, 5), None);
+        assert!(!c.content_path(&broken).exists());
+        assert_eq!(scratch_files(), Vec::<PathBuf>::new());
+        drop(dir);
     }
 
     #[test]
