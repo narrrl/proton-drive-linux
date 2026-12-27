@@ -721,12 +721,14 @@ Drive made it. A link that drops during an upload can do the same without a kill
 
 **Fix.** For ten seconds after an upload went unanswered, or after a start with one still queued, a free name no longer
 means that the file was never made. The trash, or the retry under the new name, looks again every two seconds until
-then. Only a new file of the same name waits with it. Small uploads took 5.6 s at most in the run.
+then. Only a new file of the same name waits with it. A create
+that Drive refused does not count. Small uploads took 5.6 s at most in the run.
 
 **Test:** `a_deleted_file_whose_create_lands_late_does_not_come_back`,
 `a_deleted_file_whose_create_lands_after_a_restart_does_not_come_back` and
 `a_renamed_file_whose_create_lands_late_is_there_once` in `sim::daemon::tests`. The fake Drive can now make a file after the
-daemon that sent it is gone.
+daemon that sent it is gone. `a_renamed_file_does_not_wait_for_a_create_drive_refused` covers the refusal: at first, one in
+the first seconds of a run counted as unanswered.
 
 ---
 
