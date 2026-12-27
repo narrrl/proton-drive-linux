@@ -49,7 +49,10 @@ pub fn is_lasting(error: &proton_sdk::ProtonError) -> bool {
         ProtonError::Api(refusal) => {
             refusal.code != ResponseCode::Unknown && !refusal.is_retriable()
         }
-        ProtonError::Crypto(_) | ProtonError::KeysLocked | ProtonError::InvalidOperation(_) => true,
+        ProtonError::Crypto(_)
+        | ProtonError::KeysLocked
+        | ProtonError::Integrity(_)
+        | ProtonError::InvalidOperation(_) => true,
         ProtonError::Transport(_) | ProtonError::Serialization(_) => false,
     }
 }

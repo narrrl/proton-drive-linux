@@ -278,7 +278,7 @@ fn proton_kind(e: &proton_sdk::ProtonError) -> ErrorKind {
         // The SDK refused the call before sending it, such as an upload to a
         // photo library the account does not have.
         P::InvalidOperation(_) => ErrorKind::Invalid,
-        P::Crypto(_) | P::KeysLocked => ErrorKind::Internal,
+        P::Crypto(_) | P::KeysLocked | P::Integrity(_) => ErrorKind::Internal,
     }
 }
 
