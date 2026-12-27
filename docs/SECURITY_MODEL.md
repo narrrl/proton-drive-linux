@@ -62,8 +62,8 @@ The client connects only to:
   world you look at. The default map is drawn from data shipped with the app.
 - **GitHub**, once a day, to ask for the latest release, only if you turn on **Check for updates**
   in Preferences. It is off by default, because GitHub learns your IP address and, from the user
-  agent, which version you run. Packages updated by a package manager (COPR, the AUR, Nix) do
-  not offer the setting and never ask.
+  agent, which version you run. Packages updated by a package manager (COPR, apt, the AUR,
+  Nix) and the AppImage do not offer the setting and never ask.
 
 There is no telemetry and no analytics. The SDK can report timings of its own
 operations, and the client only writes them to its local log.
@@ -83,7 +83,8 @@ operations, and the client only writes them to its local log.
 - The COPR packages are built by Fedora's COPR service from the tagged source and the vendored
   crates of the release, and are signed with the COPR project's own key.
 - The `.deb` and the `.tar.gz` are built by GitHub Actions from the tagged source, and are not
-  signed themselves.
+  signed themselves. From the first release after 4.5.0, `SHA256SUMS` and GitHub's signed record of
+  the build let you [check a download](INSTALL.md#check-a-download).
 - The `.deb` adds an apt source for this project's releases, and the key that signs the list of
   packages there. apt installs an update only if that signature and the checksum are right. Whoever
   holds the key can publish an update, as with every apt source. Delete

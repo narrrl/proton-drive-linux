@@ -97,6 +97,7 @@ fix it.
 | `update_last_checked` | Unix seconds | none | — | Written by the update check, so a restart does not ask again within a day |
 | `update_latest` | version | none | — | The latest release the update check found |
 | `files_view` | object | grid, by name | My files view menu | `list`, `sort` (`name`, `size`, `modified`), `descending`, `folders_first` |
+| `photos_view` | object | 180, own shapes | Photos page: zoom and view menu | `row_height` (the zoom, 60 to 340 pixels), `square` (crop every photo to a square) |
 | `window` | object | 980 × 680 | Resizing the app window | `width`, `height` (the unmaximized size), `maximized` |
 | `open_with` | object | `xdg-open` | Apps → Open Files With | See [`open_with`](#open_with) |
 | `prompt` | object | built-in window | Apps → Search Launcher | See [`prompt`](#prompt) |

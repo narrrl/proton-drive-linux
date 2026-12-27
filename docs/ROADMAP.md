@@ -1,6 +1,6 @@
 # Roadmap
 
-Planned work and open verification after 3.0.0. Individual defects and their status are in
+Planned work and open verification. Individual defects and their status are in
 [BUGS.md](BUGS.md); this page groups what is left by theme. Nothing here has a date.
 
 - [Sync engine](#sync-engine)
@@ -12,7 +12,7 @@ Planned work and open verification after 3.0.0. Individual defects and their sta
 
 ## Sync engine
 
-3.0.0 records changes made through the mount locally and sends them from the queue
+Since 3.0.0 the client records changes made through the mount locally and sends them from the queue
 ([ARCHITECTURE.md §4](ARCHITECTURE.md#4-write-path)). What comes next:
 
 | Item | State | Notes |
@@ -43,10 +43,10 @@ folder takes them along, and it takes 3 s (`removing_a_folder_of_a_thousand_file
 | Item | State | Notes |
 |---|---|---|
 | Protect queued changes at shutdown | Done, live check owed | The daemon holds a logind shutdown inhibitor while the queue holds changes it can send, signing out warns with the count, and `pdfs sync flush` waits for the queue (B66) |
-| Restore pins from the machine profile | Done, live check owed | `pdfs sync restore` on a new computer keeps offline what the old one kept, and the pin keeper finds the files on Drive |
-| Profile backup health | Not started | A failed profile upload is a `WARN` in the log and nothing in the app (B68) |
+| Restore pins from the machine profile | Done | `pdfs sync restore` on a new computer keeps offline what the old one kept, and the pin keeper finds the files on Drive |
+| Profile backup health | Partly done | A failed profile upload is retried, and `pdfs diagnose` says how the backup is. The app does not show it yet (B68) |
 | Rotated credentials survive a keyring failure | Done, live check owed | A renewed login the keyring refuses is retried until it is saved, and waits in the kernel keyring until then (B61) |
-| Restore never picks a new device silently | Open | Ask when the machine's device is ambiguous after a loss of local state (B67) |
+| Restore never picks a new device silently | Done, live check owed | When several computers have this machine's name, the request fails and lists them (B67) |
 | Encrypt local state at rest | Not started | SQLCipher for `cache.db` and an AEAD for the content cache, keyed from the keyring. `sdk_cache.db` is already encrypted. See [ARCHITECTURE.md §10](ARCHITECTURE.md#10-threat-model-what-this-client-writes-to-disk-in-plaintext) |
 
 ## Features
@@ -71,7 +71,6 @@ folder takes them along, and it takes 3 s (`removing_a_folder_of_a_thousand_file
 | Item | Notes |
 |---|---|
 | Block geometry learned one read late | The first read of a file plans on 4 MiB blocks; accepted as a bounded cost (B87) |
-| Path-based commands under online-only folders | `pin`, `unpin`, opening a file, uploads, sharing and versions cannot name a path inside an online-only synced folder yet. `rm`, `rename`, `mkdir` and `move` can (B88) |
 | Unicode normalization | NFC and NFD names are distinct, on purpose (B36) |
 | Pipelined node enumeration | Faster first listings of large folders |
 
@@ -85,11 +84,11 @@ been driven against a live account. The larger runs still owed:
 - **Second-account sharing.** Shared folders on a foreign volume, accepting invitations, changing
   roles, the viewer cases of `regression B34`, and an editor writing into someone else's share.
 - **Fault injection on a real account.** Network loss mid-upload, a full disk during staging, and
-  crashes at each step of publishing a write. The simulation covers link loss and restarts against
-  the fake Drive, not a kill at an arbitrary point.
+  crashes at each step of publishing a write. The simulation covers link loss, restarts and kills
+  against the fake Drive, and the acceptance suite kills the daemon on a real account at six moments
+  ([TESTING.md](TESTING.md#kill-runs)).
 - **Acceptance runs across a network drop.** A case that spans an outage times out while the queue
   replays, instead of being reported as interrupted.
-- **CAPTCHA sign-in** against a real verification request (B8).
 - **The overnight hang** (B91) is not diagnosed. The supervisor and `pdfs diagnostics` exist to
   catch the next one.
 
@@ -98,6 +97,6 @@ been driven against a live account. The larger runs still owed:
 | Item | State |
 |---|---|
 | Tag, workspace and PKGBUILD version agree | Enforced by the release workflow |
-| Clean-install test of the `.deb` and `.rpm` in a VM | Pending (B62) |
+| Clean install of the `.deb` and `.rpm` | The release workflow installs the `.deb` on Debian and Ubuntu and upgrades it through apt. The `.rpm` is not tested yet (B62) |
 | The version sent to Proton, the tag and the packages agree | Enforced by a test and the release workflow (B63) |
 | SBOM, provenance and checksums for release artifacts | Made and checked by the release workflow, from the first release after 4.5.0 (B65). The RPM is GPG-signed |

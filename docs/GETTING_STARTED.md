@@ -12,7 +12,8 @@ From installing to your first synced folder in a few minutes.
 |---|---|
 | Fedora 44 or newer | `sudo dnf copr enable narl-rs/proton-drive-linux`<br>`sudo dnf install proton-drive-linux` |
 | Arch Linux | `paru -S proton-drive-for-linux` (or any other AUR helper) |
-| Debian, Ubuntu 24.04 or newer | Download the `.deb` from the [latest release](https://github.com/narrrl/proton-drive-linux/releases/latest), then `sudo apt install ./proton-drive-linux_*_amd64.deb` |
+| Debian, Ubuntu 24.04 or newer | Download the `.deb` from the [latest release](https://github.com/narrrl/proton-drive-linux/releases/latest), then `sudo apt install ./proton-drive-linux_*_amd64.deb` (`_arm64.deb` on ARM) |
+| openSUSE Tumbleweed and Leap 16 | See [Installation → openSUSE](INSTALL.md#opensuse-tumbleweed-and-leap-16) |
 | NixOS | See [Installation → NixOS](INSTALL.md#nixos-flake) |
 
 On GNOME, also install the

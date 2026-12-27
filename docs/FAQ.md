@@ -50,10 +50,11 @@ changes are queued and sent when the connection is back. See
 
 ## How do I get updates?
 
-Through your package manager. The Fedora COPR repository, the AUR and the Nix flake get every
-release, so `dnf upgrade`, your AUR helper or a flake update brings it. The `.deb` has to be
-downloaded again for each release. To be told about new releases, turn on **Check for updates**
-in **Preferences**. The app never updates itself. See [Installation → Updating](INSTALL.md#updating).
+Through your package manager. The COPR repository (Fedora and openSUSE), the project's apt source,
+which the `.deb` adds, the AUR and the Nix flake get every release, so `dnf upgrade`,
+`zypper update`, `apt upgrade`, your AUR helper or a flake update brings it. The release `.rpm` and
+the `.tar.gz` have to be downloaded again for each release. To be told about new ones, turn on
+**Check for updates** in **Preferences**. The app never updates itself. See [Installation → Updating](INSTALL.md#updating).
 
 ## Why is there no tray icon?
 
