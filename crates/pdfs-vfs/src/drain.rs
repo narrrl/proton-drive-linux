@@ -181,8 +181,8 @@ pub struct DrainState {
     /// Drive holds that name until the create lands and a rename or trash
     /// queued behind it frees it again.
     pub creating: Arc<Mutex<HashMap<i64, (NodeUid, String)>>>,
-    /// The creates this run sent and got no answer to, and when it last gave
-    /// up on one ([`Drain::may_land_late`]).
+    /// The creates this run sent, and when one last went unanswered
+    /// ([`Drain::may_land_late`]).
     pub unanswered: UnansweredCreates,
     /// Nodes on Drive an op on the wire takes for what an unanswered create of
     /// its own made, with that op's id ([`Drain::claim_twin`]).
@@ -264,32 +264,44 @@ pub struct UnansweredCreates {
     /// When this run began. What the run before had on the wire went
     /// unanswered at that time at the latest.
     since: Instant,
-    given_up: Arc<Mutex<HashMap<i64, Instant>>>,
+    /// `None` for one whose every attempt was answered.
+    sent: Arc<Mutex<HashMap<i64, Option<Instant>>>>,
 }
 
 impl Default for UnansweredCreates {
     fn default() -> Self {
         Self {
             since: Instant::now(),
-            given_up: Arc::default(),
+            sent: Arc::default(),
         }
     }
 }
 
 impl UnansweredCreates {
+    /// Create `id` is about to be sent. `before` says that it was sent already,
+    /// by this run or the one before.
+    ///
+    /// Without this, one Drive had refused in the first seconds of a run counted
+    /// as sent by the run before, and waited for nothing.
+    pub fn sending(&self, id: i64, before: bool) {
+        let mut sent = self.sent.lock();
+        // One that is over says no more than none does.
+        let young = self.since.elapsed() < LATE_CREATE_WAIT;
+        sent.retain(|_, at| at.map_or(young, |at| at.elapsed() < LATE_CREATE_WAIT));
+        sent.entry(id).or_insert(before.then_some(self.since));
+    }
+
     /// An attempt at create `id` ended without an answer from Drive.
     pub fn note(&self, id: i64) {
-        let mut given_up = self.given_up.lock();
-        // One that is over says no more than none does.
-        given_up.retain(|_, at| at.elapsed() < LATE_CREATE_WAIT);
-        given_up.insert(id, Instant::now());
+        self.sent.lock().insert(id, Some(Instant::now()));
     }
 
     /// Whether an attempt at create `id` went unanswered less than
     /// [`LATE_CREATE_WAIT`] ago.
     fn lately(&self, id: i64) -> bool {
-        let at = self.given_up.lock().get(&id).copied();
-        at.unwrap_or(self.since).elapsed() < LATE_CREATE_WAIT
+        let at = self.sent.lock().get(&id).copied();
+        at.unwrap_or(Some(self.since))
+            .is_some_and(|at| at.elapsed() < LATE_CREATE_WAIT)
     }
 }
 
@@ -852,15 +864,24 @@ mod tests {
 
         let creates = UnansweredCreates {
             since: Instant::now() - 2 * LATE_CREATE_WAIT,
-            given_up: Arc::default(),
+            sent: Arc::default(),
         };
         assert!(!creates.lately(1), "nothing went unanswered in this run");
         creates.note(1);
         assert!(creates.lately(1) && !creates.lately(2));
+
+        let creates = UnansweredCreates::default();
         assert!(
-            UnansweredCreates::default().lately(1),
+            creates.lately(1),
             "the run before may have been killed as it sent one"
         );
+        creates.sending(1, true);
+        assert!(creates.lately(1), "sent again, and refused");
+        creates.sending(2, false);
+        assert!(!creates.lately(2), "refused, and never sent before");
+        creates.note(2);
+        creates.sending(2, true);
+        assert!(creates.lately(2), "unanswered once, then refused");
     }
 
     #[test]

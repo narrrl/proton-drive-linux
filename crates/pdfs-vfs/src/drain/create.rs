@@ -534,8 +534,10 @@ impl<H: DrainHost> Drain<'_, H> {
         parent: &NodeUid,
         name: &str,
     ) -> DrainResult<CreatedNode> {
+        let before = !self.db.create_targets(op.id)?.is_empty();
+        self.state.unanswered.sending(op.id, before);
         self.db
-            .note_create_target(op.id, &parent.to_string(), name, now_millis())?;
+            .note_send_target(op.id, &parent.to_string(), name, now_millis())?;
         let made = match op.kind == OP_MKDIR {
             true => self
                 .host

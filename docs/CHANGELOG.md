@@ -31,6 +31,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A deleted file no longer comes back** when Drive finishes its upload just after the connection dropped or
   the client was killed. A new file saved under the name could become a conflict copy, and a renamed file could end
   up on Drive twice (B426).
+- **A file moved into a folder and back out is no longer deleted with the folder.** If the folder was deleted before
+  Drive had answered the first move, the file went to the trash with it and its last edit was lost (B424).
 - **A file saved just before the network went away** can be opened for writing again while offline. If the
   answer after the upload was lost, it could give `Input/output error` (B422).
 - **A file deleted and saved again** just before a restart no longer gets a conflict copy with the same content
@@ -90,6 +92,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Changed
 
+- **Many small files, and files written in many places, take far less time.** Reading 20,000 small files spent 17
+  seconds on finding what to keep in memory, and now a twentieth of a second. With 50,000 files in the cache, each file
+  that was saved, deleted or changed elsewhere cost 80 ms, and now a tenth of one. A file with 40,000 scattered writes
+  took 4 seconds for each read until it was uploaded, and now 3 ms.
 - **Downloads take less processor time.** Decrypting costs about a third of the time it did, and no longer
   needs seven times the size of a block in memory (proton-sdk 0.19.2).
 - **Listing a folder with many files** opens their details on all processor cores (proton-sdk 0.19.2).
