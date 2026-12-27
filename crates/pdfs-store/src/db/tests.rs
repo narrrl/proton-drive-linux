@@ -10325,3 +10325,19 @@ fn uploads_are_noted_until_their_revision_is_known() {
     assert_eq!(kept("vol~other", 20), [0]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// As many readers as there are drain workers leave their connections for the
+/// next ones, which then open none.
+#[test]
+fn a_burst_of_readers_leaves_its_connections_for_the_next() {
+    let dir = std::env::temp_dir().join(format!("pdfs-db-burst-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = Db::open(&dir.join("pdfs.db")).unwrap();
+    let idle = || db.readers.as_ref().unwrap().idle.lock().len();
+    let burst: Vec<_> = (0..16).map(|_| db.read().unwrap()).collect();
+    assert_eq!(idle(), 0);
+    drop(burst);
+    assert_eq!(idle(), 16);
+    drop(db);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

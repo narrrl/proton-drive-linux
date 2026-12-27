@@ -142,9 +142,11 @@ struct ReadPool {
     idle: Mutex<Vec<Connection>>,
 }
 
-/// How many idle read connections to keep. Enough that the steady state never
-/// reopens, small enough to be unremarkable.
-const MAX_IDLE_READERS: usize = 4;
+/// How many idle read connections to keep. As many as there are drain workers
+/// (`DRAIN_WORKERS` in `pdfs-fuse`): each change to the queue wakes them all, and
+/// they read at the same moment. With fewer, the rest opened a connection each
+/// time, and SQLite read the whole schema for it.
+const MAX_IDLE_READERS: usize = 16;
 
 impl ReadPool {
     /// An idle connection, or a new one. An error when none can be opened:
