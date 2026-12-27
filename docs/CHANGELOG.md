@@ -80,6 +80,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A crash during an upload no longer makes a conflict copy** of your own next save (B385, B394).
 - **A crash while one file is renamed over another no longer loses a file.** Many programs save that way. The
   rename is now finished at the next start (B386).
+- **A new file under the name of one just renamed and moved on** no longer lands as a conflict copy when Drive's answer to
+  the rename was lost (B440).
 - **The client is no longer killed 15 seconds after its folder was unmounted from outside.** It mounts the folder
   again, but had told systemd that it was stopping (B438).
 - **An append after two crashes no longer writes zeros** over the start of a new file (B387).
