@@ -73,7 +73,9 @@ impl Syncer {
         // folder out of `idle`, wedging the switch for good (#46). So the pass
         // forgets those paths instead of trashing them, and the mount then
         // shows everything Drive still has.
-        let local_gone = match guard_local_wipe(&tracked, &local) {
+        let local_gone = match guard_local_wipe(&tracked, &local)
+            .and_then(|()| guard_local_loss(&tracked, &local))
+        {
             Ok(()) => false,
             Err(reason) => {
                 warn!(id = folder_id, %reason, "sync: going on-demand without trashing anything on Drive");

@@ -75,7 +75,6 @@ original wording.
 
 | Entry | Title | What is left |
 |---|---|---|
-| [B270](#b270--one-file-left-in-a-mirror-folder-clears-the-wipe-guard-for-all-the-others) | One file left in a mirror folder clears the wipe guard for all the others | A loss under nine in ten still goes through; no choice offered in the app. Needs a decision on #395 |
 | [B64](#b64--stable-publishing-lacks-data-safety-and-recovery-gates-crit-12) | Stable publishing lacks data-safety and recovery gates (CRIT-12) | Recovery approval before a release. Needs the maintainer's decision |
 
 ### Fixed, not verified live
@@ -181,6 +180,7 @@ a live account since.
 | [B332](#b332--a-new-file-under-a-name-a-lost-create-was-sent-as-lands-as-a-conflict-copy) | A new file under a name a lost create was sent as lands as a conflict copy |
 | [B331](#b331--a-deleted-files-trash-took-a-new-files-node-on-its-way-to-drive-for-its-own) | A deleted file's trash took a new file's node on its way to Drive for its own |
 | [B262](#b262--watching-a-large-synced-folder-holds-up-the-sync-engine-and-a-failed-watch-is-never-retried) | Watching a large synced folder holds up the sync engine, and a failed watch is never retried |
+| [B270](#b270--one-file-left-in-a-mirror-folder-clears-the-wipe-guard-for-all-the-others) | One file left in a mirror folder clears the wipe guard for all the others |
 | [B269](#b269--a-restore-that-skipped-every-folder-reports-success) | A restore that skipped every folder reports success |
 | [B134](#b134--a-file-deleted-online-while-the-drain-checks-its-write-is-kept-as-a-conflict-copy) | A file deleted online while the drain checks its write is kept as a conflict copy |
 | [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy |
@@ -5072,7 +5072,7 @@ nothing left to apply. The progress count inside one large folder is unchanged.
 
 ### B270 — One file left in a mirror folder clears the wipe guard for all the others
 
-**Status:** Partly fixed
+**Status:** Fixed (unverified)
 **Found:** 2026-10-31, code audit after issue #46, whose reporter emptied a synced folder
 several times.
 **Where:** `guard_local_wipe` and `guard_remote_wipe` in `crates/pdfs-fuse/src/sync/planner.rs`
@@ -5096,11 +5096,15 @@ The user can also say that the deletion was meant: **Confirm Deletion…** in th
 `pdfs sync confirm-deletions ID` (`pdfs-sync/src/held.rs`). The word holds for the paths that were missing
 when it was given. If others are missing at the next pass, the pass stops and asks again.
 
-**What is left.** A loss under nine in ten, such as a disk that is half there, still goes
-through. Now that a large deletion can be confirmed, the limit can be lower. #395 suggests half of a
-folder with at least 20 files.
+With a way past the guard, half of a folder with at least 20 files is enough to stop a pass now, on either side.
+Paths that were moved do not count: on disk they are known by name, size and time, on Drive by id. At nine in ten
+every missing path still counts, moved or not. Losses over several passes in a day also stop at nine in ten as before,
+since that count has the old paths of moved files in it.
 
-**Test:** `one_survivor_of_a_large_folder_does_not_clear_the_wipe_guards`,
+**Test:** `half_a_large_folder_gone_is_refused`, `a_moved_folder_is_not_a_loss` and
+`a_new_file_answers_for_no_more_than_one_lost_path` in `planner.rs`, and the sim
+`half_a_folder_gone_waits_for_the_user_and_a_renamed_one_does_not`;
+`one_survivor_of_a_large_folder_does_not_clear_the_wipe_guards`,
 `a_small_folder_trips_the_wipe_guards_only_when_everything_is_gone` in
 `crates/pdfs-sync/src/planner.rs`; `a_confirmation_holds_for_the_paths_it_was_given_for` and
 `a_confirmation_for_another_count_or_side_is_refused` in `held.rs`; the sim

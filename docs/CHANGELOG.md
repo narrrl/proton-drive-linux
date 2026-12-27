@@ -22,7 +22,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   `zypper update`. The RPM spec names its build dependencies by their pkg-config names, so it builds on
   openSUSE as on Fedora.
 - **A large deletion can be confirmed.** A synced folder stops when nearly all of its files are gone from one
-  side. If you deleted them on purpose, choose **Confirm Deletion…** in the folder's menu, or run
+  side, and now also when half of a folder with 20 or more is. If you deleted them on purpose, choose
+  **Confirm Deletion…** in the folder's menu, or run
   `pdfs sync confirm-deletions ID`. It counts once, and only for the files that are missing then (B270, #395).
 - **A release can be checked.** It has `SHA256SUMS`, a list of every crate in it, and a signed record of where each
   file was built ([Check a download](INSTALL.md#check-a-download), B65).
