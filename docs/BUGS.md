@@ -100,6 +100,7 @@ a live account since.
 | [B429](#b429--the-takeout-import-leaves-out-a-photo-with-the-name-and-size-of-another) | The Takeout import leaves out a photo with the name and size of another |
 | [B419](#b419--a-file-renamed-and-deleted-as-it-lands-makes-the-next-one-a-conflict-copy) | A file renamed and deleted as it lands makes the next one a conflict copy |
 | [B418](#b418--two-new-files-become-one-on-drive-after-a-lost-answer) | Two new files become one on Drive after a lost answer |
+| [B430](#b430--correcting-a-photos-date-loses-its-place-its-video-and-some-of-its-albums) | Correcting a photo's date loses its place, its video and some of its albums |
 | [B384](#b384--a-crash-between-two-steps-of-a-save-loses-a-synced-write) | A crash between two steps of a save loses a synced write |
 | [B385](#b385--a-crash-during-an-upload-makes-the-next-save-a-conflict-copy) | A crash during an upload makes the next save a conflict copy |
 | [B386](#b386--a-crash-during-a-rename-over-a-file-loses-that-file) | A crash during a rename over a file loses that file |
@@ -700,6 +701,28 @@ same revision. The size was dropped, and with the link down again an open for wr
 tree's node gets that revision with the size and digest sent (`Drain::stamp_as_sent`), and the
 revision is recorded as this mount's own. The node keeps its time, which the cached content is
 under. A node that a newer write or another device's revision has changed meanwhile is left alone.
+
+---
+
+### B430 — Correcting a photo's date loses its place, its video and some of its albums
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, reading the photo code
+**Where:** `redate_one` in `crates/pdfs-fuse/src/photos/redate.rs`
+
+**Repro:** Run `pdfs redate-photos` on a photo that has a location on Drive, is the still of a live photo, or is in an album not
+opened on this computer. The new copy has no location, no live photo mark and no video, and is not in that album. The original is in the
+trash, and the video is left without its photo.
+
+**Cause.** The date of a photo cannot be changed on Drive, so the photo is uploaded again. Only the favorite mark came along, and the
+albums this computer had read. An album that refused the new copy was only logged, and the original was trashed all the same.
+
+**Fix.** Drive is asked for the photo first, and the new copy gets its location, size, tags and albums. The files that belong to it,
+such as a live photo's video, are uploaded with it. The originals go to the trash only when all of that is done. If
+a step fails, the unfinished copy does, and the photo stays as it was.
+
+**Test:** `a_re_dated_photo_keeps_all_but_its_date`, `a_photo_its_album_refuses_is_left_as_it_was` and
+`a_video_re_dated_alone_stays_with_its_photo` in `photos::redate::tests`.
 
 ---
 
