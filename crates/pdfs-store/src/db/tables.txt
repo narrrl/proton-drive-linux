@@ -3,6 +3,7 @@ album_photos album_uid capture_time kind media_type name ratio resolved seq thum
 albums cover_uid last_activity name photo_count seq shared uid
 cache_entries cache_key is_pinned kind last_accessed size_bytes
 device created name root_uid share_id uid
+landed_place at id name parent_uid uid
 local_files id is_dir mtime name path scan_gen size
 local_fts name path
 mount access id kind local_path mode root_share_id root_uid share_root_uid sync_folder_id

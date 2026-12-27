@@ -498,6 +498,149 @@ mod tests {
     use proton_drive_rs::proton_sdk::ids::NodeUid;
     use std::collections::BTreeMap;
 
+    /// Drive answers a listing as it was some seconds ago. What this mount
+    /// changed since is laid over it, after a refresh and after a restart
+    /// (B427).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_folder_read_behind_our_own_changes_shows_them() {
+        listing_behind(false);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_restart_behind_our_own_changes_shows_them() {
+        listing_behind(true);
+    }
+
+    /// What another device does to a node right after this mount made or
+    /// renamed it is shown, not taken for a listing that is behind (B427).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_change_elsewhere_right_after_our_own_is_shown() {
+        let drive = FakeDrive::new();
+        let dir = scratch("listing-theirs");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        std::fs::create_dir(mnt.join("d")).unwrap();
+        for name in ["made", "old", "moved"] {
+            daemon.write_new(&mnt.join("d").join(name), b"x").unwrap();
+        }
+        std::fs::rename(mnt.join("d/old"), mnt.join("d/new")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()
+            && ["d/made", "d/new", "d/moved"]
+                .iter()
+                .all(|path| drive.lookup(path).is_some())));
+        drive.device().trash("d/made");
+        drive.device().rename("d/new", "theirs");
+        drive.device().rename("d/moved", "old");
+        let refreshed = || {
+            let path = mnt.join("d").to_string_lossy().into_owned();
+            daemon
+                .request(&Request::Refresh {
+                    scope: RefreshScope::Dir { path },
+                })
+                .unwrap();
+            let mut names: Vec<String> = std::fs::read_dir(mnt.join("d"))
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        assert!(
+            wait_until(Duration::from_secs(30), || refreshed() == ["old", "theirs"]),
+            "{:?}",
+            refreshed()
+        );
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn listing_behind(restart: bool) {
+        const LAG: Duration = Duration::from_secs(6);
+        let faults = || Faults {
+            listing_lag: LAG,
+            update_lag: LAG,
+            ..Faults::lan()
+        };
+        let drive = FakeDrive::new();
+        let dir = scratch("listing-behind");
+        let mut daemon = Daemon::start(&dir, drive.client(1, faults())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        for folder in ["d", "e"] {
+            std::fs::create_dir(mnt.join(folder)).unwrap();
+        }
+        for name in ["d/old", "d/kept", "d/out", "d/gone", "e/in"] {
+            daemon.write_new(&mnt.join(name), b"x").unwrap();
+        }
+        let landed = |daemon: &Daemon, there: &[&str], gone: &[&str]| {
+            assert!(
+                wait_until(Duration::from_secs(60), || {
+                    let tree = drive.tree();
+                    daemon.drained()
+                        && there.iter().all(|p| tree.contains_key(*p))
+                        && !gone.iter().any(|p| tree.contains_key(*p))
+                }),
+                "{:?}",
+                drive.tree()
+            );
+        };
+        landed(
+            &daemon,
+            &["d/old", "d/kept", "d/out", "d/gone", "e/in"],
+            &[],
+        );
+        // Drive's listings have all of it.
+        std::thread::sleep(LAG + Duration::from_millis(500));
+
+        daemon.write_new(&mnt.join("d/made"), b"made").unwrap();
+        std::fs::create_dir(mnt.join("d/folder")).unwrap();
+        std::fs::rename(mnt.join("d/old"), mnt.join("d/new")).unwrap();
+        std::fs::rename(mnt.join("e/in"), mnt.join("d/in")).unwrap();
+        std::fs::rename(mnt.join("d/out"), mnt.join("e/out")).unwrap();
+        std::fs::remove_file(mnt.join("d/gone")).unwrap();
+        landed(
+            &daemon,
+            &["d/made", "d/folder", "d/new", "d/in", "e/out"],
+            &["d/old", "d/out", "d/gone", "e/in"],
+        );
+        if restart {
+            assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+            daemon = Daemon::start(&dir, drive.client(1, faults())).unwrap();
+        }
+        let names = |folder: &str| {
+            let mut names: Vec<String> = std::fs::read_dir(mnt.join(folder))
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        for folder in ["d", "e"] {
+            let path = mnt.join(folder).to_string_lossy().into_owned();
+            daemon
+                .request(&Request::Refresh {
+                    scope: RefreshScope::Dir { path },
+                })
+                .unwrap();
+        }
+        let expect = |when: &str| {
+            assert_eq!(
+                names("d"),
+                ["folder", "in", "kept", "made", "new"],
+                "{when}"
+            );
+            assert_eq!(names("e"), ["out"], "{when}");
+            assert_eq!(std::fs::read(mnt.join("d/made")).unwrap(), b"made");
+        };
+        expect("at once");
+        std::thread::sleep(LAG + Duration::from_secs(1));
+        expect("when Drive has caught up");
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_simulation_on_another_thread_waits_for_this_ones_daemons() {

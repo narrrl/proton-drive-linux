@@ -85,6 +85,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B427](#b427--a-folder-read-right-after-a-change-shows-it-as-it-was-before) | A folder read right after a change shows it as it was before |
 | [B422](#b422--a-new-revision-whose-size-was-not-read-back-cannot-be-opened-for-writing-offline) | A new revision whose size was not read back cannot be opened for writing offline |
 | [B426](#b426--a-deleted-file-comes-back-when-drive-finishes-its-upload-late) | A deleted file comes back when Drive finishes its upload late |
 | [B423](#b423--a-file-deleted-and-made-again-around-a-restart-gets-a-conflict-copy) | A file deleted and made again around a restart gets a conflict copy |
@@ -535,6 +536,33 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B427 — A folder read right after a change shows it as it was before
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, `a_daemon_killed_as_drive_makes_a_change_loses_nothing` seed 57266, once in about a thousand
+random runs
+**Where:** `Listings::fetch` in `crates/pdfs-vfs/src/listings.rs`
+
+**Repro:** Make a folder, wait until it is on Drive, and restart the daemon at once. While Drive's listing is still from before,
+the folder is missing, and saving a file into it fails with ENOENT. The same without a restart, when the folder above is refreshed:
+a file or folder just made or moved in is missing, one renamed has its old name, one moved out is still there. After
+a restart, a file just deleted is back. It stays so until the folder is read again.
+
+**Cause.** Drive can answer a listing as it was some seconds before a change it has already confirmed. What is still
+queued is laid over the listing, but a landed change is no longer queued. Only a new revision was remembered after that
+(B334), and a deleted file until the daemon stopped.
+
+**Fix.** The database remembers for a minute where each landed create, rename, move and trash put its node, and where it was
+before (table `landed_place`, schema 56). A listing that shows a node at the place before gets the new one, and a
+node that is missing from it is added from its row. A node listed at any other place, or without a row, was changed by
+someone else since, and is left as Drive lists it. A folder shared with the account is still shown as Drive lists it.
+
+**Test:** `a_folder_read_behind_our_own_changes_shows_them`, `a_restart_behind_our_own_changes_shows_them` and
+`a_change_elsewhere_right_after_our_own_is_shown` in `sim::daemon::tests`;
+`a_node_changed_elsewhere_since_is_left_as_drive_lists_it` in `listings.rs`.
+
+---
 
 ### B414 — A slow start of ffmpeg turns video thumbnails off
 

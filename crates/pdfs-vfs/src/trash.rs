@@ -491,6 +491,9 @@ impl Trash {
                         match outcome {
                             Ok(()) => {
                                 self.writes.unhide(&uid);
+                                if let Err(e) = self.db.forget_landed_places(&uid.to_string()) {
+                                    warn!(%uid, error = %e, "db forget_landed_places failed");
+                                }
                                 restored.push(uid);
                             }
                             Err(e) => {
