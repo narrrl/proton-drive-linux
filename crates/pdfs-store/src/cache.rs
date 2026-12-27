@@ -27,7 +27,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tracing::debug;
+use tracing::{debug, info};
 
 use parking_lot::Mutex;
 
@@ -231,6 +231,10 @@ impl BlockGeometry {
 /// in one query, small enough that a badly-over-budget cache does not read its
 /// whole index to drop the oldest few.
 const EVICT_BATCH: usize = 64;
+
+/// How much [`ContentCache::emergency_evict`] frees on a full disk. More than
+/// the file at hand: the next writes land on the same disk.
+const EMERGENCY_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Validity tag stored alongside a cached blob. A blob is fresh only if both
 /// fields still match the node's current metadata.
@@ -1367,14 +1371,28 @@ impl ContentCache {
             return; // the common case: one atomic load, no query
         }
 
-        // Over budget by the running count — now do the accurate work. The
-        // buffered hits are what say which entries are cold, so they have to
+        // Over budget by the running count — now do the accurate work.
+        self.shrink_pool(kind, dir, exempt, |_| cap);
+    }
+
+    /// Evict least-recently-used entries of one pool until it holds what `keep`
+    /// answers for its size. Returns how much it freed. See
+    /// [`enforce_pool`](Self::enforce_pool) for `exempt`.
+    fn shrink_pool(
+        &self,
+        kind: &str,
+        dir: &Path,
+        exempt: Option<&HashSet<String>>,
+        keep: impl FnOnce(u64) -> u64,
+    ) -> u64 {
+        // The buffered hits are what say which entries are cold, so they have to
         // reach the index before it is asked.
         self.flush_touches();
-        let mut running = match self.db.cache_total_bytes(kind) {
-            Ok(n) => n,
-            Err(_) => return,
+        let Ok(before) = self.db.cache_total_bytes(kind) else {
+            return 0;
         };
+        let cap = keep(before);
+        let mut running = before;
         let mut skipped = 0usize;
         while running > cap {
             // A whole batch can be pinned. Keep looking until the index has
@@ -1415,6 +1433,7 @@ impl ContentCache {
         }
         // The index is the truth; realign the fast path with it.
         self.reseed_totals();
+        before.saturating_sub(running)
     }
 
     /// Duplicate `src` onto `dst`, preferring a reflink.
@@ -1663,33 +1682,27 @@ impl ContentCache {
         }
     }
 
-    /// Emergency eviction of unpinned blobs when local disk runs out of space (ENOSPC).
+    /// Free [`EMERGENCY_BYTES`] of the cache, because the disk is full. Blocks go
+    /// first: they are parts of files, and no pin needs them. Then the
+    /// least-recently-used whole files that are not pinned.
     pub fn emergency_evict(&self) {
-        let pinned: HashSet<String> = self
-            .db
-            .pinned_uids()
-            .unwrap_or_default()
-            .iter()
-            .map(|uid| Self::key_str(uid))
-            .collect();
-        let content_dir = self.content_dir.clone();
-        // Force pool enforcement ignoring current cap check to free disk space immediately
-        let Ok(list) = self.db.cache_eviction_candidates(KIND_BLOB, 10, 0) else {
-            return;
-        };
-        for (key, bytes) in list {
-            if pinned.contains(&key) {
-                continue;
-            }
-            let p = content_dir.join(&key);
-            let m = content_dir.join(format!("{key}.meta"));
-            let _ = std::fs::remove_file(&p);
-            let _ = std::fs::remove_file(&m);
-            self.forget_open_copy(&key);
-            let _ = self.db.cache_remove(&key);
-            self.blob_bytes.fetch_sub(bytes, Ordering::Relaxed);
-            break; // Evict one item at a time until space is freed
+        self.free_space(EMERGENCY_BYTES);
+    }
+
+    fn free_space(&self, want: u64) {
+        let mut freed = self.shrink_pool(KIND_BLOCK, &self.block_dir, None, |total| {
+            total.saturating_sub(want)
+        });
+        // Without the pins, nothing says which files may go.
+        if freed < want
+            && let Some(pinned) = self.pinned_keys()
+        {
+            let rest = want - freed;
+            freed += self.shrink_pool(KIND_BLOB, &self.content_dir, Some(&pinned), |total| {
+                total.saturating_sub(rest)
+            });
         }
+        info!(freed, "the disk is full; freed space in the cache");
     }
 
     /// Writes rescued from an unclean shutdown, as `(blob, meta)` pairs for the
@@ -2142,18 +2155,22 @@ impl ContentCache {
             // single store.
             return;
         }
-        // Pinned blobs (by cache key) are exempt from eviction. Resolves direct
-        // pins plus every descendant of a recursively-pinned folder, hashed into
-        // cache keys to match on-disk filenames.
-        let pinned = match self.db.pinned_uids() {
-            Ok(uids) => uids.iter().map(|uid| Self::key_str(uid)).collect(),
+        if let Some(pinned) = self.pinned_keys() {
+            self.enforce_pool(KIND_BLOB, &self.content_dir, Some(&pinned));
+        }
+    }
+
+    /// The cache keys of every pinned file, which eviction leaves alone: direct
+    /// pins plus every descendant of a recursively-pinned folder, hashed to match
+    /// on-disk filenames. `None` when they cannot be read.
+    fn pinned_keys(&self) -> Option<HashSet<String>> {
+        match self.db.pinned_uids() {
+            Ok(uids) => Some(uids.iter().map(|uid| Self::key_str(uid)).collect()),
             Err(error) => {
                 tracing::warn!(%error, "reading pins for cache eviction failed");
-                return;
+                None
             }
-        };
-        let content_dir = self.content_dir.clone();
-        self.enforce_pool(KIND_BLOB, &content_dir, Some(&pinned));
+        }
     }
 
     /// Whether `uid` is pinned — directly, or because an ancestor folder is
@@ -2930,6 +2947,47 @@ mod tests {
         assert!(c.is_cached(&a, 1, 4), "pinned blob never evicted");
         assert!(!c.is_cached(&b, 1, 4), "unpinned LRU blob evicted");
         assert!(c.is_cached(&d, 1, 4));
+    }
+
+    /// B437: a full disk freed nothing when the ten oldest files were pinned.
+    #[test]
+    fn a_full_disk_frees_what_is_not_pinned() {
+        let (c, _d) = cache();
+        let old: Vec<_> = (0..70).map(|i| uid(&format!("pinned{i}"))).collect();
+        for u in &old {
+            c.store(u, 1, 4, b"aaaa").unwrap();
+            c.add_pin(u, Path::new("pinned"), false).unwrap();
+        }
+        let (b, d) = (uid("b"), uid("d"));
+        c.store(&b, 1, 4, b"bbbb").unwrap();
+        c.store_block(&d, 1, 4, blk(4, 0), b"dddd").unwrap();
+        c.emergency_evict();
+        assert!(
+            !c.is_cached(&b, 1, 4),
+            "the file that is not pinned is gone"
+        );
+        assert!(c.cached_block(&d, 1, 4, blk(4, 0)).is_none());
+        assert!(old.iter().all(|u| c.is_cached(u, 1, 4)), "pins stay");
+        assert_eq!(c.blob_bytes.load(Ordering::Relaxed), 70 * 4);
+    }
+
+    #[test]
+    fn a_full_disk_frees_blocks_first_and_no_more_than_asked() {
+        let (c, _d) = cache();
+        let (a, b, d) = (uid("a"), uid("b"), uid("d"));
+        c.store(&a, 1, 4, b"aaaa").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        c.store(&b, 1, 4, b"bbbb").unwrap();
+        c.store_block(&d, 1, 4, blk(4, 0), b"dddd").unwrap();
+        c.free_space(4);
+        assert!(c.cached_block(&d, 1, 4, blk(4, 0)).is_none());
+        assert!(c.is_cached(&a, 1, 4) && c.is_cached(&b, 1, 4));
+        // A read that is only buffered counts as well: `b` is the older one now.
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        assert!(c.read_range(&a, 1, 4, 0, 4).is_some());
+        c.free_space(4);
+        assert!(c.is_cached(&a, 1, 4), "just read");
+        assert!(!c.is_cached(&b, 1, 4));
     }
 
     #[test]

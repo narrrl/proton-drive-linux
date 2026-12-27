@@ -74,6 +74,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   to stay different without a word (B391), or to stop for two minutes with a sync error (B402).
 - **A program no longer hangs for good after the daemon was killed** while it deleted, renamed or made a file.
   The next start ends what still waits on the old mount (B393).
+- **A full disk gets room from the cache again.** With ten or more files available offline, the cache could keep
+  everything it held, and each save failed (B437).
 - **On-demand folders come back after the daemon was killed.** One could stay unreachable until the next
   restart (B395).
 - **A crash as a file is made no longer leaves an empty conflict copy** beside it when it is made again (B399).
