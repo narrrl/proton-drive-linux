@@ -229,13 +229,13 @@ impl Photos {
         uid: &NodeUid,
         name: &str,
         total: u64,
-    ) -> std::result::Result<Vec<u8>, ProtonError> {
+        out: impl std::io::Write,
+    ) -> std::result::Result<(), ProtonError> {
         let guard = self
             .transfers
             .begin(name, uid.to_string(), TransferDirection::Download, total);
-        let mut out = CountingWriter::new(Vec::with_capacity(total as usize), &guard);
-        self.rt.block_on(photos.download_photo_to(uid, &mut out))?;
-        Ok(out.into_inner())
+        let mut out = CountingWriter::new(out, &guard);
+        self.rt.block_on(photos.download_photo_to(uid, &mut out))
     }
 }
 

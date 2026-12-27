@@ -59,6 +59,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   content of an older revision in the cache (B383).
 - **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its
   ignore patterns too, and a change of the patterns alone is backed up (B382).
+- Opening a photo, a video or a file shared with you no longer takes as much memory as the file is large (B432).
 - **A crash no longer loses a save that was synced to disk.** Killed at the wrong moment, the daemon went
   back to the save before (B384).
 - **A crash during an upload no longer makes a conflict copy** of your own next save (B385, B394).

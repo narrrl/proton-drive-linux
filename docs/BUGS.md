@@ -92,6 +92,7 @@ a live account since.
 | [B56](#b56--database-schema-version-parsing-fails-open-high-13) | Database schema version parsing fails open (HIGH-13) |
 | [B263](#b263--a-mount-that-can-never-succeed-retries-every-5-s-and-tells-only-the-journal) | A mount that can never succeed retries every 5 s and tells only the journal |
 | [B414](#b414--a-slow-start-of-ffmpeg-turns-video-thumbnails-off) | A slow start of ffmpeg turns video thumbnails off |
+| [B432](#b432--opening-a-photo-or-a-shared-file-holds-all-of-it-in-memory) | Opening a photo or a shared file holds all of it in memory |
 | [B413](#b413--a-thumbnail-just-made-is-made-again) | A thumbnail just made is made again |
 | [B425](#b425--a-file-deleted-while-it-uploads-is-read-back-from-drive-before-it-is-trashed) | A file deleted while it uploads is read back from Drive before it is trashed |
 | [B417](#b417--what-is-written-while-a-conflict-copy-is-made-is-lost) | What is written while a conflict copy is made is lost |
@@ -992,6 +993,26 @@ refused to move it from then on.
 **Fix.** The trash also waits for uploads that were sent into the folder and belong elsewhere by now.
 
 **Test:** `sim::daemon::tests::a_folder_is_not_trashed_while_a_file_sent_into_it_is_unanswered`.
+
+---
+
+### B432 — Opening a photo or a shared file holds all of it in memory
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, reading the code that opens a photo
+**Where:** `Photos::open_photo` in `crates/pdfs-fuse/src/photos/timeline.rs` and `Sharing::open_shared_file` in
+`crates/pdfs-vfs/src/sharing.rs`
+
+**Repro:** Open a long video in Photos, or a large file under Shared with me. The daemon grows by the size of the file until the
+download is done.
+
+**Cause.** Both downloaded into a buffer and stored that in the cache. The buffer was made as large as the file claims to be,
+so a file that claims more than there is memory ended the daemon. Opening a file in My files has always gone to disk.
+
+**Fix.** `ContentCache::store_written` lets the download write to a file on disk, and caches that file. All three go through it.
+
+**Test:** `sim::daemon::tests::a_file_opens_whatever_size_it_claims`,
+`cache::tests::written_content_is_cached_and_a_failed_write_is_not`.
 
 ---
 
