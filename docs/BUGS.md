@@ -444,6 +444,7 @@ a live account since.
 | [B309](#b309--a-file-renamed-while-its-create-was-read-back-went-back-to-its-old-name) | A file renamed while its create was read back went back to its old name |
 | [B308](#b308--a-write-opened-over-a-queued-edit-took-the-trees-older-size) | A write opened over a queued edit took the tree's older size |
 | [B295](#b295--a-resize-the-scratch-file-refused-still-succeeded) | A resize the scratch file refused still succeeded |
+| [B441](#b441--the-shutdown-block-of-a-killed-daemon-stays) | The shutdown block of a killed daemon stays |
 | [B438](#b438--systemd-kills-the-client-after-its-folder-was-unmounted-from-outside) | systemd kills the client after its folder was unmounted from outside |
 | [B293](#b293--a-large-trash-never-lists-and-empty-trash-never-empties-it) | A large trash never lists, and Empty Trash never empties it |
 | [B292](#b292--two-programs-changing-settings-at-once-lose-one-of-the-changes) | Two programs changing settings at once lose one of the changes |
@@ -5283,6 +5284,25 @@ none is at hand; issue #40's reporter can confirm.
 **Test:** `an_address_key_whose_token_is_for_an_inactive_account_key_opens`,
 `an_address_whose_keys_do_not_open_leaves_the_others_working` and
 `an_account_whose_addresses_all_fail_to_open_is_an_error` in `proton-sdk`.
+
+---
+
+### B441 — The shutdown block of a killed daemon stays
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, 165 of them were left on a machine after acceptance runs that kill the daemon
+**Where:** `take` in `crates/pdfs-fuse/src/inhibit.rs`
+
+**Repro:** Copy large files into the mount, and `kill -9` the daemon while they upload. `systemd-inhibit --list` still shows
+"Proton Drive … Sending 3 changes to Proton Drive", also once a new daemon has sent them all. It holds up every shutdown until
+the user logs out.
+
+**Cause.** While changes wait, the daemon runs `systemd-inhibit … sleep infinity` (B66), and ends it when the queue is empty. A
+daemon that is killed, or crashes, does not end it.
+
+**Fix.** The command is a `cat` that reads from a pipe of the daemon. The pipe closes when the daemon ends, in whatever way.
+
+**Test:** `inhibit::tests::the_lock_ends_with_the_daemon`, which fails without the fix.
 
 ---
 

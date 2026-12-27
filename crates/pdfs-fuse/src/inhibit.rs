@@ -11,6 +11,11 @@
 //! name, or a change Drive refused or that keeps failing — never holds the
 //! lock, or a shutdown would be held up for something that is not coming.
 //! Without `systemd-inhibit` nothing happens.
+//!
+//! The lock lasts as long as the command it is for: a `cat` that reads from a
+//! pipe only the daemon has open. However the daemon ends, the pipe closes with
+//! it. The lock of a daemon that was killed held up every shutdown until the
+//! user logged out (`docs/BUGS.md` B441).
 
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -83,10 +88,9 @@ fn take(waiting: i64) -> Option<Child> {
             "--who=Proton Drive",
             &format!("--why={why}"),
             "--mode=block",
-            "sleep",
-            "infinity",
+            "cat",
         ])
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -120,6 +124,24 @@ mod tests {
             parked,
             failing,
             last_error: None,
+        }
+    }
+
+    /// A daemon that is killed does not let go of the lock itself (B441).
+    #[test]
+    fn the_lock_ends_with_the_daemon() {
+        let Some(mut child) = take(1) else {
+            return; // No `systemd-inhibit` here.
+        };
+        // What the end of the process does.
+        drop(child.stdin.take().expect("a pipe from the daemon"));
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        while child.try_wait().unwrap().is_none() {
+            if std::time::Instant::now() > until {
+                release(&mut child);
+                panic!("the lock is still held");
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 
