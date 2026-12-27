@@ -535,7 +535,7 @@ impl<H: DrainHost> Drain<'_, H> {
         name: &str,
     ) -> DrainResult<CreatedNode> {
         self.db
-            .note_create_target(op.id, &parent.to_string(), name, now_millis())?;
+            .note_send_target(op.id, &parent.to_string(), name, now_millis())?;
         let made = match op.kind == OP_MKDIR {
             true => self
                 .host
