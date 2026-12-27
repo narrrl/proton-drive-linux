@@ -84,18 +84,6 @@ pub trait FilesHost {
     /// `None` when it cannot be settled now.
     fn settle_size(&self, ino: u64, uid: &NodeUid) -> Option<u64>;
 
-    /// Fill the bytes of `file` that `written` does not cover from Drive's
-    /// revision `base_mtime`/`base_size`, after sizing it to `len`.
-    fn fill_gaps(
-        &self,
-        uid: &NodeUid,
-        file: &File,
-        len: u64,
-        base_mtime: i64,
-        base_size: u64,
-        written: &Intervals,
-    ) -> Result<(), Self::Error>;
-
     /// The node an upload of `uid` just landed, while the tree does not have it
     /// yet.
     fn landed(&self, uid: &NodeUid) -> Option<Node>;
@@ -197,14 +185,11 @@ impl<H: FilesHost> Files<H> {
     /// opens for writing and then shrinks via setattr; starting its scratch
     /// as a sparse zero file would turn the preserved prefix into zeros.
     ///
-    /// Complete pending blobs are the common case and can be copied without
-    /// any network access. An incomplete blob still has gaps referring to
-    /// the remote base, and stacking another write on it cannot be
-    /// represented by WriteHandle, so the copy's gaps are filled from that
-    /// base first, as the drain fills them before an upload. Only when that
-    /// fails (offline, or the base is gone) does the open fail: refusing
-    /// every such open failed a create over a file whose partial edit had
-    /// not drained yet (`docs/BUGS.md` B204).
+    /// The blob is copied without any network access. One with gaps gives a
+    /// handle with the same gaps, over the base the blob has them from, so
+    /// they are read from Drive when someone asks for them, or before the
+    /// upload. Filling them here failed every such open offline, and before
+    /// that such an open was refused (`docs/BUGS.md` B204, B428).
     ///
     /// Reading that blob and installing the handle cannot be done under one
     /// lock — the copy is the size of the file — so the base is re-checked at
@@ -267,26 +252,18 @@ impl<H: FilesHost> Files<H> {
                         "copy queued revision into write scratch failed");
                     return Err(FileError::Io);
                 }
-                if !pending.meta.complete {
-                    let mut authored = Intervals::default();
-                    for &(s, e) in &pending.meta.authored {
-                        authored.add(s, e);
+                if pending.meta.complete {
+                    initial_written.add(0, pending.meta.len);
+                } else {
+                    for &(start, end) in &pending.meta.authored {
+                        initial_written.add(start, end);
                     }
-                    if let Err(error) = self.host.fill_gaps(
-                        uid,
-                        &file,
-                        pending.meta.len,
-                        pending.meta.base_mtime,
-                        pending.meta.base_size,
-                        &authored,
-                    ) {
-                        let _ = std::fs::remove_file(&path);
-                        error!(%uid, "cannot complete the queued revision a write open is based on");
-                        return Err(FileError::Host(error));
-                    }
-                    debug!(%uid, "write open completed an incomplete queued revision");
+                    // What its gaps are read from. The revision the tree has
+                    // can be the queued write's own placeholder.
+                    base.mtime = pending.meta.base_mtime;
+                    base.size = pending.meta.base_size;
+                    base.provisional = false;
                 }
-                initial_written.add(0, pending.meta.len);
             }
             // Sampled *before* the state lock, never under it: no site in
             // the daemon holds `pending` and `state` at once (see
@@ -823,7 +800,7 @@ mod tests {
     /// A committed handle's base, written ranges and bytes.
     type Committed = (LocalBase, Vec<(u64, u64)>, Vec<u8>);
 
-    /// A host with no network: no size settles and no gap can be filled. It
+    /// A host with no network: no size settles. It
     /// records the revisions committed to it and the unlinked files dropped.
     #[derive(Default)]
     struct Offline {
@@ -838,18 +815,6 @@ mod tests {
 
         fn settle_size(&self, _ino: u64, _uid: &NodeUid) -> Option<u64> {
             None
-        }
-
-        fn fill_gaps(
-            &self,
-            _uid: &NodeUid,
-            _file: &File,
-            _len: u64,
-            _base_mtime: i64,
-            _base_size: u64,
-            _written: &Intervals,
-        ) -> Result<(), &'static str> {
-            Err("offline")
         }
 
         fn landed(&self, _uid: &NodeUid) -> Option<Node> {
@@ -1152,10 +1117,10 @@ mod tests {
         assert_eq!(&bytes, b"mnopqrst\0\0\0\0hijk");
     }
 
-    /// A write open over a partial queued edit has to fill its gaps from
-    /// Drive first. Offline it fails with the host's own error.
+    /// A write open over a partial queued edit needs no network: the handle
+    /// has the gaps of the edit, over the revision the edit has them from.
     #[test]
-    fn a_write_open_over_a_partial_queued_edit_reports_the_base_failure() {
+    fn a_write_open_over_a_partial_queued_edit_keeps_its_gaps() {
         let fx = Fixture::new();
         let ino = fx.add("f", false);
         let path = fx._dir.0.join("queued");
@@ -1180,11 +1145,15 @@ mod tests {
                 },
             },
         );
-        assert!(matches!(
-            fx.files.open(ino, true),
-            Err(FileError::Host("offline"))
-        ));
-        assert_eq!(fx.open_count(ino), 0);
+        let fh = fx.files.open(ino, true).unwrap();
+        fx.files.write(ino, fh, 1, b"x").unwrap();
+        let st = fx.files.state();
+        let handle = st.open.by_fh(fh).unwrap();
+        assert_eq!(
+            handle.written.segments(0, handle.len),
+            [(0, 1, false), (1, 2, true), (2, 3, false), (3, 7, true)]
+        );
+        assert_eq!((handle.base_mtime, handle.base_size), (1, 3));
     }
 
     /// A whole local file goes to the host as a handle that wrote all of it,

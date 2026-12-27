@@ -635,23 +635,6 @@ impl FilesHost for DriveHost {
         None
     }
 
-    fn fill_gaps(
-        &self,
-        uid: &NodeUid,
-        file: &File,
-        len: u64,
-        base_mtime: i64,
-        base_size: u64,
-        written: &Intervals,
-    ) -> Result<(), HostError> {
-        DrainHost::fill_gaps(self, uid, file, len, base_mtime, base_size, written).map_err(
-            |error| {
-                warn!(%uid, %error, "filling the gaps of a file failed");
-                HostError::Io
-            },
-        )
-    }
-
     fn landed(&self, uid: &NodeUid) -> Option<Node> {
         self.0.drain.landed.lock().get(uid).cloned()
     }

@@ -90,6 +90,7 @@ a live account since.
 | [B423](#b423--a-file-deleted-and-made-again-around-a-restart-gets-a-conflict-copy) | A file deleted and made again around a restart gets a conflict copy |
 | [B56](#b56--database-schema-version-parsing-fails-open-high-13) | Database schema version parsing fails open (HIGH-13) |
 | [B263](#b263--a-mount-that-can-never-succeed-retries-every-5-s-and-tells-only-the-journal) | A mount that can never succeed retries every 5 s and tells only the journal |
+| [B428](#b428--offline-a-file-with-a-partial-edit-in-the-queue-cannot-be-changed-again) | Offline, a file with a partial edit in the queue cannot be changed again |
 | [B414](#b414--a-slow-start-of-ffmpeg-turns-video-thumbnails-off) | A slow start of ffmpeg turns video thumbnails off |
 | [B413](#b413--a-thumbnail-just-made-is-made-again) | A thumbnail just made is made again |
 | [B425](#b425--a-file-deleted-while-it-uploads-is-read-back-from-drive-before-it-is-trashed) | A file deleted while it uploads is read back from Drive before it is trashed |
@@ -589,6 +590,28 @@ read, or through a handle still open, went to the removed file.
 with an empty placeholder, so an earlier conflict copy is never replaced.
 
 **Test:** `mirror::tests::a_write_after_the_conflict_copy_is_made_lands_in_it`.
+
+---
+
+### B428 — Offline, a file with a partial edit in the queue cannot be changed again
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, `three_clients_one_writer_each` seed 707887, once in about a thousand random runs
+**Where:** `Files::install_writer` in `crates/pdfs-vfs/src/files.rs`, `Drain::queue_truncate` in
+`crates/pdfs-vfs/src/drain/commit.rs`
+
+**Repro:** Write a few bytes into a file this computer has never read, and go offline before that is sent. Save the file again,
+or write into it: after half a minute it fails with `EIO`, even when the save replaces all of it. `truncate` fails at once,
+and online too.
+
+**Cause.** The queued edit has only the bytes that were written. The rest is on Drive. A write open read the rest first, which
+B204 left as the case that fails offline, and a truncate refused such an edit.
+
+**Fix.** A write handle already tells written bytes from those still on Drive. It now takes both from the queued edit, and so
+does a truncate. Neither needs the network. The rest is read when a program asks for it, or before the upload.
+
+**Test:** `a_partial_write_over_bytes_never_read_takes_more_changes_offline` in `sim::daemon::tests`;
+`a_write_open_over_a_partial_queued_edit_keeps_its_gaps` in `files.rs`.
 
 ---
 
