@@ -264,19 +264,23 @@ pub(crate) fn upload_deadline(len: u64, cap: u64) -> Duration {
 }
 
 /// Run a remote call, giving up after [`INTERACTIVE_CALL_TIMEOUT`].
-pub(crate) async fn bounded<T>(
+pub(crate) fn bounded<T>(
     call: impl Future<Output = Result<T, ProtonError>>,
-) -> Result<T, ProtonError> {
-    bounded_by(INTERACTIVE_CALL_TIMEOUT, call).await
+) -> impl Future<Output = Result<T, ProtonError>> {
+    bounded_by(INTERACTIVE_CALL_TIMEOUT, call)
 }
 
 /// Run a remote call, giving up after `limit`, or as soon as the system is
 /// going to sleep (`docs/BUGS.md` B311).
-pub(crate) async fn bounded_by<T>(
+///
+/// The call is boxed: an SDK call takes 100 kB and more, and without a box
+/// every future it is awaited through holds all of it, and moves it on its
+/// stack in a build that is not optimized (`docs/BUGS.md` B431).
+pub(crate) fn bounded_by<T>(
     limit: Duration,
     call: impl Future<Output = Result<T, ProtonError>>,
-) -> Result<T, ProtonError> {
-    bounded_by_gate(&crate::sleep::GATE, limit, call).await
+) -> impl Future<Output = Result<T, ProtonError>> {
+    bounded_by_gate(&crate::sleep::GATE, limit, Box::pin(call))
 }
 
 /// [`bounded_by`] against a given sleep gate.
@@ -600,6 +604,20 @@ mod tests {
         });
         assert!(!is_no_answer(&server));
         assert!(!is_no_answer(&going_to_sleep()));
+    }
+
+    /// An SDK call is large, and a future that awaits it must not be: with a
+    /// photos library, a debug build overflowed its stack at start (B431).
+    #[test]
+    fn a_large_call_does_not_make_what_awaits_it_large() {
+        let call = async {
+            let held = [0u8; 100_000];
+            tokio::task::yield_now().await;
+            Ok(held.len())
+        };
+        assert!(size_of_val(&call) >= 100_000);
+        let bounded = bounded(call);
+        assert!(size_of_val(&bounded) < 1000, "{}", size_of_val(&bounded));
     }
 
     fn api(code: ResponseCode) -> ProtonError {

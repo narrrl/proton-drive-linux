@@ -127,6 +127,7 @@ a live account since.
 | [B421](#b421--a-new-file-waiting-for-a-deleted-ones-name-kept-that-one-on-drive) | A new file waiting for a deleted one's name kept that one on Drive |
 | [B420](#b420--a-kill-as-a-file-is-deleted-while-it-lands-brings-its-first-content-back) | A kill as a file is deleted while it lands brings its first content back |
 | [B410](#b410--files-that-took-each-others-names-after-lost-answers-leave-conflict-copies) | Files that took each other's names after lost answers leave conflict copies |
+| [B431](#b431--a-debug-build-overflows-its-stack-at-start-with-a-photos-library) | A debug build overflows its stack at start with a photos library |
 | [B411](#b411--a-file-renamed-just-before-a-kill-keeps-its-old-name-in-the-mount) | A file renamed just before a kill keeps its old name in the mount |
 | [B412](#b412--a-folder-moved-offline-into-a-new-one-of-its-name-forks-it) | A folder moved offline into a new one of its name forks it |
 | [B383](#b383--two-stores-of-one-file-at-once-can-fail-or-cache-the-wrong-revision) | Two stores of one file at once can fail, or cache the wrong revision |
@@ -880,6 +881,26 @@ the old one until the folder is read from Drive again.
 **Fix.** Both are written in one transaction.
 
 **Test:** `db::tests::a_queued_rename_moves_the_row_with_it`.
+
+---
+
+### B431 — A debug build overflows its stack at start with a photos library
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, starting a debug build on a test account with a new profile
+**Where:** `bounded` and `bounded_by` in `crates/pdfs-fuse/src/link.rs`
+
+**Repro:** Start `pdfs daemon` from a debug build on an account with a photos library and no local state. It mounts, and
+aborts seconds later with `thread 'tokio-rt-worker' has overflowed its stack`. A release build has room: 4.5.0 needs less than
+384 KiB of the 2 MiB.
+
+**Cause.** The SDK call that reads the photos root is a future of about 165 kB. Every wrapper around it held all of it and moved
+it on the stack: 1.5 of the 2 MiB went to our seven frames above the SDK.
+
+**Fix.** The two functions that every remote call goes through put the call in a box. What awaits it is then small, in a
+release build too.
+
+**Test:** `link::tests::a_large_call_does_not_make_what_awaits_it_large`.
 
 ---
 
