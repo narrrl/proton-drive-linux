@@ -50,6 +50,9 @@ pub trait SyncStore: Send + Sync {
 
     /// The walk of Drive a pass started and did not finish, if any.
     fn sync_walk_load(&self, folder_id: i64) -> Result<Option<SavedWalk>>;
+    /// The root's uid and the start (epoch seconds) of the saved walk, if it
+    /// is complete.
+    fn sync_walk_completed(&self, folder_id: i64) -> Result<Option<(String, i64)>>;
     /// Start a new walk of Drive from the root, dropping any saved one.
     fn sync_walk_begin(&self, folder_id: i64, root_uid: &str, now: i64) -> Result<()>;
     /// Save the listing of one folder of the walk. `false` when the walk was
@@ -156,6 +159,9 @@ impl SyncStore for Db {
     }
     fn sync_walk_load(&self, folder_id: i64) -> Result<Option<SavedWalk>> {
         Db::sync_walk_load(self, folder_id)
+    }
+    fn sync_walk_completed(&self, folder_id: i64) -> Result<Option<(String, i64)>> {
+        Db::sync_walk_completed(self, folder_id)
     }
     fn sync_walk_begin(&self, folder_id: i64, root_uid: &str, now: i64) -> Result<()> {
         Db::sync_walk_begin(self, folder_id, root_uid, now)
@@ -282,6 +288,10 @@ mod tests {
         assert!(store.sync_walk_load(id).unwrap().is_none());
         store.sync_walk_begin(id, "vol~docs", 10).unwrap();
         assert!(store.sync_walk_load(id).unwrap().is_some());
+        assert_eq!(store.sync_walk_completed(id).unwrap(), None);
+        assert!(store.sync_walk_complete(id).unwrap());
+        let completed = store.sync_walk_completed(id).unwrap();
+        assert_eq!(completed, Some(("vol~docs".to_string(), 10)));
         store.sync_walk_clear(id).unwrap();
         assert!(store.sync_walk_load(id).unwrap().is_none());
         assert!(!store.sync_walk_complete(id).unwrap());
