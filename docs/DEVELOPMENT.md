@@ -220,15 +220,21 @@ new `gpg --armor --export-secret-keys <fingerprint>` in the secret.
 To prepare a release:
 
 ```bash
-# 1. Bump the version in Cargo.toml, packaging/PKGBUILD, packaging/proton-drive-linux.spec,
-#    po/pdfs.pot and the pinned flake URL in docs/INSTALL.md, then refresh the lock file.
-cargo update --workspace
-# 2. Move the [Unreleased] notes in docs/CHANGELOG.md under the new version.
-# 3. Commit, tag and push.
-git commit -am "chore(release): X.Y.Z"
-git tag vX.Y.Z
-git push origin main vX.Y.Z
+scripts/prepare-release.sh X.Y.Z
 ```
+
+It puts the version in `Cargo.toml`, the lock file, `packaging/PKGBUILD`, `packaging/proton-drive-linux.spec`, `po/pdfs.pot`
+and the pinned flake URL in `docs/INSTALL.md`, and moves the [Unreleased] notes in `docs/CHANGELOG.md` under it. Then it prints
+the commands that commit, tag and push.
+
+The rest runs by itself, given what only the owner of the project can set up:
+
+| For | Set up once |
+|---|---|
+| Fedora and openSUSE | The secret `COPR_CONFIG`, renewed every 180 days, and the chroots listed in the [COPR notes](../packaging/copr/README.md#project-settings), for `x86_64` and `aarch64` |
+| Debian and Ubuntu (apt), and the signed `.rpm` | The secrets `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE` and `GPG_KEY_NAME` in the environment `rpm signing` |
+| Arch Linux (AUR) | The secret `AUR_SSH_PRIVATE_KEY` |
+| NixOS | The secret `CACHIX_AUTH_TOKEN` |
 
 Before a release, work through [Before a release](TESTING.md#before-a-release). Open
 release-assurance items are listed in [ROADMAP.md](ROADMAP.md#release-assurance).
