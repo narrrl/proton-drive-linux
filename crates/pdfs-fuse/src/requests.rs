@@ -154,43 +154,11 @@ impl Core {
             return Ok(p);
         }
 
-        // Keep the temporary file beside the final cache blob. `store_file`
-        // can then adopt it with a hard link and atomic rename, while the SDK
-        // streams decrypted blocks to disk instead of building a file-sized
-        // `Vec<u8>`. A unique name also keeps concurrent opens of the same node
-        // from sharing a partially written staging file.
-        static OPEN_TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
-        let seq = OPEN_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let tmp = self.cache.content_path(uid).with_extension(format!(
-            "open-{}-{}-{seq}.tmp",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        let file = File::options()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)
-            .map_err(|e| CoreError::internal(format!("create download temp: {e}")))?;
-        let file = match self.download_file_tracked_to(uid, name, size, file) {
-            Ok(file) => file,
-            Err(e) => {
-                let _ = std::fs::remove_file(&tmp);
-                return Err(CoreError::from_api(&e, "download"));
-            }
-        };
-        if let Err(e) = file.sync_all() {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(CoreError::internal(format!("sync download temp: {e}")));
-        }
-        if let Err(e) = self.cache.store_file(uid, mtime, size, &tmp) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(CoreError::internal(format!("cache store: {e}")));
-        }
-        let _ = std::fs::remove_file(&tmp);
-        Ok(self.cache.content_path(uid))
+        self.cache.store_written(uid, mtime, size, |file| {
+            self.download_file_tracked_to(uid, name, size, file)
+                .map(drop)
+                .map_err(|e| CoreError::from_api(&e, "download"))
+        })
     }
 
     /// Rename a file or folder to `new_name`. `rel` is mountpoint-relative.

@@ -157,6 +157,7 @@ impl From<NodeLine> for Remote {
                     .collect();
                 let (revision, content) = revisions.last().cloned().expect("a file has a revision");
                 FileData {
+                    claimed_size: None,
                     media_type: file.media_type,
                     revision,
                     content,
