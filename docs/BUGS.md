@@ -124,7 +124,6 @@ a live account since.
 | [B410](#b410--files-that-took-each-others-names-after-lost-answers-leave-conflict-copies) | Files that took each other's names after lost answers leave conflict copies |
 | [B411](#b411--a-file-renamed-just-before-a-kill-keeps-its-old-name-in-the-mount) | A file renamed just before a kill keeps its old name in the mount |
 | [B383](#b383--two-stores-of-one-file-at-once-can-fail-or-cache-the-wrong-revision) | Two stores of one file at once can fail, or cache the wrong revision |
-| [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
 | [B380](#b380--a-file-renamed-as-its-upload-finishes-stays-under-its-old-name-too) | A file renamed as its upload finishes stays under its old name too |
 | [B381](#b381--a-settings-change-can-give-up-while-another-process-saves-several) | A settings change can give up while another process saves several |
 | [B378](#b378--a-volume-that-was-closed-to-us-is-polled-forever) | A volume that was closed to us is polled forever |
@@ -404,6 +403,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
 | [B48](#b48--successful-unlink-can-reappear-from-a-stale-remote-listing) | Successful unlink can reappear from a stale remote listing |
 | [B80](#b80--29-of-the-account-is-absent-from-the-search-index) | 29% of the account is absent from the search index |
 | [B86](#b86--an-on-demand-mount-serves-a-listing-that-predates-the-mirror-engines-own-uploads) | An on-demand mount serves a listing that predates the mirror engine's own uploads |
@@ -1482,7 +1482,7 @@ another revision is removed before the content is replaced.
 
 ### B382 — A restore on a new computer syncs what the old one left out
 
-**Status:** Fixed (unverified)
+**Status:** Fixed (verified 2026-12-27: a computer restored on a test account had the old one's ignore pattern).
 **Found:** 2026-12-25, restoring on an empty profile against a dedicated account (B68)
 **Where:** `crates/pdfs-fuse/src/profile.rs`, `restore_sync_folders` and `resume_save`
 
@@ -11401,8 +11401,10 @@ several computers have this hostname, or a restore finds none with it while the 
 request fails with `ErrorKind::ChooseDevice`: the CLI lists the computers and the command to run, and
 the app asks. `pdfs devices adopt --new` is the answer that it is none of them.
 
-**Verified:** the two simulation tests. The drill with byte-identical restoration on a live account
-([RECOVERY.md](RECOVERY.md)) has not been run.
+**Verified:** the two simulation tests. The drill of [RECOVERY.md](RECOVERY.md) ran on a live account on 2026-12-27:
+with the client's database, cache and settings gone, `pdfs devices adopt` and `pdfs sync restore --yes` brought back a
+mirror folder and an on-demand one, 32 files the same byte for byte, with an empty folder, the modes, a file kept offline and an
+ignore pattern. The sign-in was kept.
 
 ---
 
