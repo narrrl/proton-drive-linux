@@ -109,6 +109,7 @@ a live account since.
 | [B389](#b389--a-synced-folder-deletes-a-file-another-device-just-changed) | A synced folder deletes a file another device just changed |
 | [B390](#b390--deleting-a-file-can-trash-another-devices-empty-file) | Deleting a file can trash another device's empty file |
 | [B392](#b392--a-file-moved-away-at-the-same-moment-makes-a-new-one-a-conflict-copy) | A file moved away at the same moment makes a new one a conflict copy |
+| [B437](#b437--a-full-disk-can-stay-full-although-the-cache-could-give-way) | A full disk can stay full although the cache could give way |
 | [B393](#b393--a-killed-daemon-can-leave-a-program-hanging-for-good) | A killed daemon can leave a program hanging for good |
 | [B394](#b394--a-crash-right-after-a-new-file-landed-makes-the-next-save-a-conflict-copy) | A crash right after a new file landed makes the next save a conflict copy |
 | [B396](#b396--windows-a-move-under-a-new-name-is-refused-for-the-old-one) | Windows: a move under a new name is refused for the old one |
@@ -1384,6 +1385,28 @@ search ended there. The new file landed again as `(sync-conflict …)`.
 **Fix.** A file counts only when it is in the folder that was searched.
 
 **Test:** `drain::tests::a_node_read_in_another_folder_does_not_hold_the_name`.
+
+---
+
+### B437 — A full disk can stay full although the cache could give way
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, reading `cache.rs`
+**Where:** `ContentCache::emergency_evict` in `crates/pdfs-store/src/cache.rs`
+
+**Repro:** Keep ten files or more available offline, read others in the mount, and let the disk run full while a program saves
+a file. The save fails with "No space left on device", and so does every later one, while the cache holds files it could drop.
+
+**Cause.** A save that finds the disk full makes the cache free some space, so that the next one can succeed (B28). It looked at
+the ten files read longest ago only. When all ten were kept offline, it freed nothing, each time. Otherwise it freed one file,
+however small. It never looked at the cache of file parts, and if the list of offline files could not be read it took
+every file for one it may delete.
+
+**Fix.** The full disk uses the same eviction as the size limit of the cache, which goes on past the files kept offline. It frees
+256 MiB: parts of files first, then the whole files read longest ago. Without the list of offline files it deletes no file.
+
+**Test:** `a_full_disk_frees_what_is_not_pinned`, which fails without the fix, and
+`a_full_disk_frees_blocks_first_and_no_more_than_asked`.
 
 ---
 
