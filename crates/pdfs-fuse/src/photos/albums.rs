@@ -14,8 +14,10 @@
 
 use pdfs_vfs::trash::listing_stale;
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use parking_lot::Mutex;
 use pdfs_core::control::{AlbumInfo, PhotoItem, Topic};
 use pdfs_core::{CoreError, CoreResult};
 use pdfs_store::db::StoredAlbum;
@@ -25,6 +27,7 @@ use proton_drive_rs::proton_sdk::ids::NodeUid;
 use tracing::warn;
 
 use super::Photos;
+use crate::events::EventHub;
 use crate::{
     ALBUM_SYNCED_PREFIX, ALBUMS_SYNCED_MS, PHOTOS_AVAILABLE, TIMELINE_ENRICH_CHUNK, TIMELINE_TTL,
     link, now_ms, parse_uid,
@@ -51,6 +54,51 @@ where
     Err(CoreError::remote(
         "Photos changed during the album refresh. Try again shortly.",
     ))
+}
+
+/// The albums being read again behind a caller.
+#[derive(Clone, Default)]
+pub(crate) struct AlbumReads(Arc<Mutex<HashSet<NodeUid>>>);
+
+/// The claim on reading one album. Dropping it lets the next read start, also
+/// when this one was cut off.
+struct AlbumRead {
+    reads: AlbumReads,
+    album: NodeUid,
+}
+
+impl AlbumReads {
+    /// `None` while `album` is being read.
+    fn claim(&self, album: &NodeUid) -> Option<AlbumRead> {
+        let claimed = self.0.lock().insert(album.clone());
+        claimed.then(|| AlbumRead {
+            reads: self.clone(),
+            album: album.clone(),
+        })
+    }
+}
+
+impl AlbumRead {
+    /// Run `refresh`, then have the window ask again: the caller was served
+    /// what was on disk before it (`docs/BUGS.md` B435).
+    ///
+    /// The claim ends first, so an answer to that which is outdated once more
+    /// can start the next read.
+    async fn run(self, events: &EventHub, refresh: impl Future<Output = CoreResult<()>>) {
+        let refreshed = refresh.await;
+        let album = self.album.clone();
+        drop(self);
+        match refreshed {
+            Ok(()) => events.publish(&[Topic::Photos]),
+            Err(e) => warn!(%album, error = %e, "background album refresh failed"),
+        }
+    }
+}
+
+impl Drop for AlbumRead {
+    fn drop(&mut self) {
+        self.reads.0.lock().remove(&self.album);
+    }
 }
 
 impl Photos {
@@ -197,14 +245,7 @@ impl Photos {
         {
             self.rt.block_on(self.refresh_album(album))?;
         } else if listing_stale(&self.db, &stamp, TIMELINE_TTL) {
-            let this = self.clone();
-            let album = album.clone();
-            self.services
-                .spawn_task_job(&self.rt, "pdfs-album-refresh", async move {
-                    if let Err(e) = this.refresh_album(&album).await {
-                        warn!(%album, error = %e, "background album refresh failed");
-                    }
-                });
+            self.spawn_album_refresh(album);
         }
 
         let page = self
@@ -212,6 +253,19 @@ impl Photos {
             .album_photos_page_visible(&key, offset, limit, excluded)
             .map_err(CoreError::from)?;
         Ok(page.into_iter().map(|p| self.photo_item(p)).collect())
+    }
+
+    /// Read one album's photos again off the request path. The window asks for
+    /// an album page by page, so while one read runs the other requests join it.
+    fn spawn_album_refresh(&self, album: &NodeUid) {
+        let Some(read) = self.jobs.album_reads.claim(album) else {
+            return;
+        };
+        let (this, album) = (self.clone(), album.clone());
+        self.services
+            .spawn_task_job(&self.rt, "pdfs-album-refresh", async move {
+                read.run(&this.events, this.refresh_album(&album)).await;
+            });
     }
 
     /// Make sure every album of ours has its contents on disk, for a filter
@@ -420,6 +474,7 @@ fn album_info(album: StoredAlbum) -> AlbumInfo {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+    use std::time::Duration;
 
     use pdfs_store::db::Db;
 
@@ -467,6 +522,31 @@ mod tests {
         }));
         assert!(refreshed.is_err());
         assert_eq!(reads.get(), REFRESH_ATTEMPTS);
+    }
+
+    #[test]
+    fn an_album_read_behind_the_window_tells_it_and_runs_once() {
+        let (events, reads) = (EventHub::default(), AlbumReads::default());
+        let window = events.subscribe().unwrap();
+        let (album, other) = (parse_uid("v~album").unwrap(), parse_uid("v~other").unwrap());
+        let told = || {
+            let lines = window.take(Duration::ZERO);
+            lines.iter().any(|line| line.contains("photos"))
+        };
+
+        let read = reads.claim(&album).expect("nothing reads it");
+        assert!(reads.claim(&album).is_none(), "the next page joins it");
+        assert!(reads.claim(&other).is_some());
+        assert!(!told());
+        block_on(read.run(&events, async { Ok(()) }));
+        assert!(told(), "the window still shows what was there before");
+
+        let read = reads.claim(&album).expect("the read ended");
+        block_on(read.run(&events, async { Err(CoreError::remote("no answer")) }));
+        assert!(!told(), "nothing new to show");
+        // One cut off by a stop does not hold the album either.
+        drop(reads.claim(&album).expect("the failed read ended"));
+        assert!(reads.claim(&album).is_some());
     }
 
     #[test]

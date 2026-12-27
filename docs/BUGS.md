@@ -138,6 +138,7 @@ a live account since.
 | [B378](#b378--a-volume-that-was-closed-to-us-is-polled-forever) | A volume that was closed to us is polled forever |
 | [B377](#b377--an-invitee-who-joins-proton-stays-invited-as-external) | An invitee who joins Proton stays invited as external |
 | [B374](#b374--an-album-still-shows-a-photo-just-taken-out-of-it) | An album still shows a photo just taken out of it |
+| [B435](#b435--an-open-album-does-not-show-what-changed-on-another-device) | An open album does not show what changed on another device |
 | [B373](#b373--history-opens-with-its-first-heading-out-of-sight) | History opens with its first heading out of sight |
 | [B372](#b372--file-thumbnails-stay-away-after-a-folder-is-read-again) | File thumbnails stay away after a folder is read again |
 | [B371](#b371--markers-of-single-photos-on-the-places-map-stay-empty) | Markers of single photos on the Places map stay empty |
@@ -1788,6 +1789,26 @@ had the same fault: a new album could be missing from it.
 
 **Verified:** the test fails without the second attempt. The daemon's log of the acceptance run shows
 the refresh giving up between the removal and the wrong answer.
+
+---
+
+### B435 — An open album does not show what changed on another device
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, reading `photos/albums.rs`
+**Where:** `Photos::album_photos` in `crates/pdfs-fuse/src/photos/albums.rs`
+
+**Repro:** Open an album in the app and add a photo to it on another device. The album stays as it was, often until it
+is closed and opened again.
+
+**Cause.** An album is served from disk, and read again behind the answer when a photo event has made it stale. The window
+asks again at that event, gets what is on disk, and starts the read. Nothing told it when the read was done, as the timeline
+and the list of albums do. The window also asks page by page, and each page started a read of its own.
+
+**Fix.** The read tells the window when it is done. One read of an album runs at a time, and the other requests join it.
+
+**Test:** `photos::albums::tests::an_album_read_behind_the_window_tells_it_and_runs_once`. The simulated Drive has no
+photos, so the way from the event to the window is not covered.
 
 ---
 
