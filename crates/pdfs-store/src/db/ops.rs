@@ -197,6 +197,14 @@ const MOVES_FROM: &str = "kind = ?1
      AND json_extract(meta_json, '$.original_name') = ?2
      AND (name <> ?2 OR parent_uid <> json_extract(meta_json, '$.original_parent_uid'))";
 
+/// The `pending_op` rows, `?1` being [`OP_RENAME`], that take a node on from the
+/// name `?2`, which an earlier rename of it was sent with ([`Db::note_send_target`]).
+/// Its answer was lost, so the node may have the name.
+const MOVES_FROM_SENT: &str = "kind = ?1 AND json_valid(sent_to)
+     AND EXISTS(SELECT 1 FROM json_each(sent_to) AS sent
+                WHERE json_extract(sent.value, '$[1]') = ?2
+                  AND (name <> ?2 OR parent_uid <> json_extract(sent.value, '$[0]')))";
+
 /// [`Db::wake_ops_waiting_for`] within a transaction.
 pub(super) fn wake_ops_waiting_for_tx(tx: &rusqlite::Transaction<'_>, name: &str) -> Result<()> {
     tx.execute(
@@ -218,7 +226,8 @@ pub(super) fn wake_ops_waiting_for_tx(tx: &rusqlite::Transaction<'_>, name: &str
                      AND json_valid(other.sent_to)
                      AND EXISTS(
                        SELECT 1 FROM json_each(other.sent_to) AS sent
-                       WHERE json_extract(sent.value, '$[1]') = ?2))"
+                       WHERE json_extract(sent.value, '$[1]') = ?2))
+               AND NOT EXISTS (SELECT 1 FROM pending_op WHERE {MOVES_FROM_SENT})"
         ),
         params![OP_RENAME, name, OP_CREATE, OP_MKDIR, PARK_UNTIL, OP_TRASH],
     )?;
@@ -944,10 +953,17 @@ impl Db {
     /// once it lands, so an op that wants the name can wait for it. A create
     /// renamed while it was on the wire queues one (`Db::finish_create`). Not
     /// `except`, the op that wants the name: a move to another folder keeps it.
+    ///
+    /// The node may also have the name from an earlier rename whose answer was
+    /// lost. A new file of the name took it for someone else's then, and landed
+    /// as a conflict copy (`docs/BUGS.md` B440).
     pub fn has_pending_move_from(&self, name: &str, except: i64) -> Result<bool> {
         let conn = self.read()?;
         conn.query_row(
-            &format!("SELECT EXISTS(SELECT 1 FROM pending_op WHERE id <> ?3 AND {MOVES_FROM})"),
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM pending_op
+                               WHERE id <> ?3 AND (({MOVES_FROM}) OR ({MOVES_FROM_SENT})))"
+            ),
             params![OP_RENAME, name, except],
             |row| row.get(0),
         )
@@ -1476,8 +1492,7 @@ impl Db {
         Ok(())
     }
 
-    /// The parent and name queued op `id` was sent under as a create, in the
-    /// order it was ([`Db::note_send_target`]).
+    /// The parent and name queued op `id` was sent under, in the order it was ([`Db::note_send_target`]).
     pub fn create_targets(&self, id: i64) -> Result<Vec<(String, String)>> {
         Ok(self
             .sent_targets(id)?

@@ -444,6 +444,7 @@ a live account since.
 | [B309](#b309--a-file-renamed-while-its-create-was-read-back-went-back-to-its-old-name) | A file renamed while its create was read back went back to its old name |
 | [B308](#b308--a-write-opened-over-a-queued-edit-took-the-trees-older-size) | A write opened over a queued edit took the tree's older size |
 | [B295](#b295--a-resize-the-scratch-file-refused-still-succeeded) | A resize the scratch file refused still succeeded |
+| [B440](#b440--a-new-file-under-a-name-an-unanswered-rename-gave-away-lands-as-a-conflict-copy) | A new file under a name an unanswered rename gave away lands as a conflict copy |
 | [B438](#b438--systemd-kills-the-client-after-its-folder-was-unmounted-from-outside) | systemd kills the client after its folder was unmounted from outside |
 | [B293](#b293--a-large-trash-never-lists-and-empty-trash-never-empties-it) | A large trash never lists, and Empty Trash never empties it |
 | [B292](#b292--two-programs-changing-settings-at-once-lose-one-of-the-changes) | Two programs changing settings at once lose one of the changes |
@@ -5283,6 +5284,28 @@ none is at hand; issue #40's reporter can confirm.
 **Test:** `an_address_key_whose_token_is_for_an_inactive_account_key_opens`,
 `an_address_whose_keys_do_not_open_leaves_the_others_working` and
 `an_account_whose_addresses_all_fail_to_open_is_an_error` in `proton-sdk`.
+
+---
+
+### B440 — A new file under a name an unanswered rename gave away lands as a conflict copy
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, CI, `a_daemon_killed_as_drive_makes_a_change_loses_nothing` seed 6
+**Where:** `Drain::drain_rename_in_place` in `crates/pdfs-vfs/src/drain/rename.rs`, `Db::has_pending_move_from` and
+`Db::wake_ops_waiting_for` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** Rename `d` to `b.txt` and lose Drive's answer. Move `b.txt` to `x/d`, and make a new `b.txt`. The new file lands as
+`b (sync-conflict …).txt`.
+
+**Cause.** On Drive the first file is named `b.txt` until its move lands, and the new one has to wait for that. The queue knew only
+that the first file was moved away from `d`, the name it had before both renames. So it took the file that has the name for
+another device's. A move to another folder is recorded before it is sent, and a rename within a folder was not.
+
+**Fix.** A rename is recorded before it is sent as well. A name counts as held while the queued rename of a node was sent with it
+and takes the node on from there, and what waits for it is woken when that lands.
+
+**Test:** `sim::daemon::tests::a_new_file_waits_for_the_name_an_unanswered_rename_gave_away`, which fails without the fix, and
+`db::tests::a_name_an_unanswered_rename_was_sent_with_is_held_until_the_next_one_lands`.
 
 ---
 
