@@ -138,11 +138,11 @@ impl Syncer {
         self.trace_count(Count::LocalEntries, local.len());
         // See `push_pass`: the guard must not count excluded paths as lost.
         let tracked = tracked_baseline(&baseline, rules, &unscanned);
-        self.past_guard(folder_id, guard_local_wipe(&tracked, &local), || {
-            Deletions {
-                on_drive: missing_from(&tracked, &local),
-                ..Default::default()
-            }
+        let guard =
+            guard_local_wipe(&tracked, &local).and_then(|()| guard_local_loss(&tracked, &local));
+        self.past_guard(folder_id, guard, || Deletions {
+            on_drive: missing_from(&tracked, &local),
+            ..Default::default()
         })?;
         self.check_local_dirty(folder_id, &claim, walked_in_full, &tracked, &local);
 
@@ -166,11 +166,11 @@ impl Syncer {
         // trace exists for.
         self.trace_phase(Phase::RemoteWalk, step.elapsed());
         let remote_in_full = walked?;
-        self.past_guard(folder_id, guard_remote_wipe(&tracked, &remote), || {
-            Deletions {
-                here: missing_from(&tracked, &remote),
-                ..Default::default()
-            }
+        let guard = guard_remote_wipe(&tracked, &remote)
+            .and_then(|()| guard_remote_loss(&tracked, &remote));
+        self.past_guard(folder_id, guard, || Deletions {
+            here: missing_from(&tracked, &remote),
+            ..Default::default()
         })?;
 
         let kinds = self.settle_kinds(

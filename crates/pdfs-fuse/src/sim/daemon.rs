@@ -8257,6 +8257,61 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// B270: a disk that is half there does not empty half of Drive. A folder
+    /// with most of the files that is renamed, here or on Drive, is no loss.
+    #[test]
+    #[ignore = "mounts FUSE: run explicitly on an isolated fake Drive"]
+    fn half_a_folder_gone_waits_for_the_user_and_a_renamed_one_does_not() {
+        let drive = FakeDrive::new();
+        let dir = scratch("half-delete");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let local = dir.join("mirror");
+        let folder = attached_my_files(&daemon, &drive, &local);
+        for (sub, files) in [("big", 24), ("small", 10)] {
+            std::fs::create_dir(local.join(sub)).unwrap();
+            for i in 0..files {
+                std::fs::write(local.join(format!("{sub}/{i}.txt")), format!("text {i}")).unwrap();
+            }
+        }
+        let on_drive = |sub: &str| {
+            (0..24)
+                .filter(|i| drive.lookup(&format!("Work/{sub}/{i}.txt")).is_some())
+                .count()
+        };
+        let here = |sub: &str| std::fs::read_dir(local.join(sub)).map_or(0, |d| d.count());
+        let held = || listed_folder(&daemon, folder).and_then(|f| f.held_deletions);
+        let sync = || {
+            daemon
+                .request(&Request::SyncNow { id: Some(folder) })
+                .unwrap();
+        };
+        let idle = || listed_folder(&daemon, folder).is_some_and(|f| f.state == "idle");
+        let wait = Duration::from_secs(30);
+        assert!(wait_until(wait, || on_drive("big") == 24
+            && on_drive("small") == 10
+            && idle()));
+
+        std::fs::rename(local.join("big"), local.join("renamed")).unwrap();
+        sync();
+        let moved = || on_drive("renamed") == 24 && on_drive("big") == 0;
+        assert!(wait_until(wait, moved), "held: {:?}", held());
+        assert!(wait_until(wait, idle));
+
+        // More than half goes at once, and not with a rename: 25 of 36 paths,
+        // less than nine in ten.
+        std::fs::remove_dir_all(local.join("renamed")).unwrap();
+        sync();
+        assert!(wait_until(wait, || held().is_some()));
+        assert_eq!(on_drive("renamed"), 24);
+        let shown = held().unwrap();
+        assert_eq!((shown.on_drive, shown.here), (25, 0));
+        daemon
+            .request(&Request::ConfirmSyncDeletions { id: folder, shown })
+            .unwrap();
+        assert!(wait_until(wait, || on_drive("renamed") == 0));
+        assert_eq!((on_drive("small"), here("small")), (10, 10));
+    }
+
     /// A folder emptied on purpose stops at the wipe guard, and the user's
     /// word makes the deletion, on either side. Only for what was shown.
     #[test]

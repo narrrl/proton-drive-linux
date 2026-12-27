@@ -92,9 +92,10 @@ use planner::conflict_path_as;
 use planner::filter_baseline;
 use planner::{
     FilePlan, RemoteGaps, Unscanned, classification_order, delete_window, guard_delete_window,
-    guard_local_wipe, guard_remote_wipe, join_rel, local_deletions, missing_from, parent_rel,
-    plan_file, planned_deletions, rel_to_path, remote_sig, remote_subtree_changed,
-    revision_confirms_baseline, revision_moved, tracked_baseline, unchanged_remote_size,
+    guard_local_loss, guard_local_wipe, guard_remote_loss, guard_remote_wipe, join_rel,
+    local_deletions, missing_from, parent_rel, plan_file, planned_deletions, rel_to_path,
+    remote_sig, remote_subtree_changed, revision_confirms_baseline, revision_moved,
+    tracked_baseline, unchanged_remote_size,
 };
 use trace::{Call, Count, Phase};
 use trash::{Deletion, trash_targets};
