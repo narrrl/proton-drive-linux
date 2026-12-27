@@ -79,8 +79,6 @@ folder takes them along, and it takes 3 s (`removing_a_folder_of_a_thousand_file
 Fixes marked *unverified* in [BUGS.md](BUGS.md) have unit or simulation coverage but have not
 been driven against a live account. The larger runs still owed:
 
-- **Disaster-recovery drill.** Register a device, sync a folder, delete all local state, restore
-  with `pdfs sync restore`, and compare the tree byte for byte. See [RECOVERY.md](RECOVERY.md).
 - **Second-account sharing.** Shared folders on a foreign volume, accepting invitations, changing
   roles, the viewer cases of `regression B34`, and an editor writing into someone else's share.
 - **Fault injection on a real account.** Network loss mid-upload, a full disk during staging, and
