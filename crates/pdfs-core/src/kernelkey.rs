@@ -121,6 +121,29 @@ pub fn forbid_dumps() {
     }
 }
 
+/// Keep this process's memory out of core dumps, without [`forbid_dumps`]'s
+/// other effect: a non-dumpable process's `/proc` entries belong to root, so the
+/// desktop portals cannot tell which app is asking. For the app, which needs
+/// them. systemd-coredump honours the limit too and then stores no core.
+#[cfg(target_os = "linux")]
+pub fn forbid_core_files() {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // Only the soft limit, so a program the app starts can raise its own again.
+    // SAFETY: both calls only access the plain struct, which outlives them.
+    let failed = unsafe {
+        libc::getrlimit(libc::RLIMIT_CORE, &mut limit) != 0 || {
+            limit.rlim_cur = 0;
+            libc::setrlimit(libc::RLIMIT_CORE, &limit) != 0
+        }
+    };
+    if failed {
+        tracing::warn!(error = %io::Error::last_os_error(), "could not turn core dumps off");
+    }
+}
+
 #[cfg(target_os = "linux")]
 impl Key {
     /// The key's description: its name, suffixed with the instance when one
@@ -258,9 +281,31 @@ fn unsupported() -> io::Error {
 #[cfg(not(target_os = "linux"))]
 pub fn forbid_dumps() {}
 
+/// As [`forbid_dumps`].
+#[cfg(not(target_os = "linux"))]
+pub fn forbid_core_files() {}
+
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+
+    /// B433: the limit is off for this process, and a program it starts may
+    /// still raise its own.
+    #[test]
+    fn the_core_limit_is_off_and_can_be_raised_by_a_child() {
+        let limits = || {
+            let mut limit = libc::rlimit {
+                rlim_cur: 1,
+                rlim_max: 1,
+            };
+            // SAFETY: only writes to the plain struct, which outlives the call.
+            assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_CORE, &mut limit) }, 0);
+            (limit.rlim_cur, limit.rlim_max)
+        };
+        let (_, hard) = limits();
+        forbid_core_files();
+        assert_eq!(limits(), (0, hard));
+    }
 
     // The kernel keyring is process-wide state and a sandbox may not offer it,
     // so one test covers the whole round trip and skips when it is unavailable.

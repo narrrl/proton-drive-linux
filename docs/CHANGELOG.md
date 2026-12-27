@@ -54,6 +54,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A file changed in part** can be changed again offline before the first change is sent. It gave `Input/output error`
   when the rest of the file had never been read here, and `truncate` gave it online too (B428).
 - **The client builds on musl**, which Alpine Linux uses.
+- A crash of the app while you sign in no longer saves your password in a core dump (B433).
 - **Video thumbnails** no longer download a video twice when the app asks again just as one is made (B413), and
   no longer stay off until a restart when ffmpeg was slow to start (B414).
 - **A new folder no longer disappears for a while** when its parent is refreshed, or the service restarts, seconds
