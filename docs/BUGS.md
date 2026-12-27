@@ -443,6 +443,7 @@ a live account since.
 | [B309](#b309--a-file-renamed-while-its-create-was-read-back-went-back-to-its-old-name) | A file renamed while its create was read back went back to its old name |
 | [B308](#b308--a-write-opened-over-a-queued-edit-took-the-trees-older-size) | A write opened over a queued edit took the tree's older size |
 | [B295](#b295--a-resize-the-scratch-file-refused-still-succeeded) | A resize the scratch file refused still succeeded |
+| [B438](#b438--systemd-kills-the-client-after-its-folder-was-unmounted-from-outside) | systemd kills the client after its folder was unmounted from outside |
 | [B293](#b293--a-large-trash-never-lists-and-empty-trash-never-empties-it) | A large trash never lists, and Empty Trash never empties it |
 | [B292](#b292--two-programs-changing-settings-at-once-lose-one-of-the-changes) | Two programs changing settings at once lose one of the changes |
 | [B290](#b290--reopening-the-database-right-after-closing-it-can-be-refused-as-another-daemon) | Reopening the database right after closing it can be refused as another daemon |
@@ -5255,6 +5256,28 @@ none is at hand; issue #40's reporter can confirm.
 **Test:** `an_address_key_whose_token_is_for_an_inactive_account_key_opens`,
 `an_address_whose_keys_do_not_open_leaves_the_others_working` and
 `an_account_whose_addresses_all_fail_to_open_is_an_error` in `proton-sdk`.
+
+---
+
+### B438 — systemd kills the client after its folder was unmounted from outside
+
+**Status:** Fixed (verified 2026-12-27: as a systemd service on a test account, see below)
+**Found:** 2026-12-27, reading `mount.rs`
+**Where:** the end of `mount` in `crates/pdfs-fuse/src/mount.rs`
+
+**Repro:** Run the client as its systemd service, and `fusermount3 -u ~/ProtonDrive`. The folder comes back after two seconds.
+Fifteen seconds later systemd kills the client with SIGKILL and starts it again.
+
+**Cause.** Every end of a mount told systemd `STOPPING=1`, also one that the client goes on from by mounting again: an unmount
+from outside, or a newer sign-in found in the keyring. systemd holds a service to that. It refuses the next `READY=1`, and
+kills the process when `TimeoutStopSec` is over. B264 fixed the same for a mount that fails to start.
+
+**Fix.** Only a real stop says so.
+
+**Test:** `sim::kill::tests::a_mount_ended_from_outside_is_no_stop_to_the_service_manager`, which fails without the fix.
+
+**Verified:** 2026-12-27, as a service with the settings of `packaging/proton-drive.service` on a test account. Before, systemd
+logged `State 'stop-sigterm' timed out. Killing.` 15 s after the unmount. Now the same process still runs 23 s after it.
 
 ---
 
