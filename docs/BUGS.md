@@ -1489,9 +1489,11 @@ file stays in the old folder in the mount until that folder is listed again for 
 had never been listed here, nothing took the file out of the old one.
 
 **Fix.** The mount knows where it had the file. When the event names another folder, the old one is listed again too.
+It also forgets where our own change put the file (B427). For a minute after that change, the old folder took the file back
+from its row, since a listing without it looked like one from before.
 
-**Test:** `sim::daemon::tests::a_file_moved_on_another_device_leaves_the_folder_it_was_in`. The fake Drive's device can move
-a node now.
+**Test:** `sim::daemon::tests::a_file_moved_on_another_device_leaves_the_folder_it_was_in` and
+`a_file_moved_elsewhere_right_after_we_made_it_leaves_its_folder`. The fake Drive's device can move a node now.
 
 ---
 

@@ -2491,7 +2491,7 @@ impl Db {
     }
 
     /// Forget where changes made here put `uid`: it was restored from the
-    /// trash, and Drive lists it where it was before.
+    /// trash, or moved by another device, and is where Drive lists it.
     pub fn forget_landed_places(&self, uid: &str) -> Result<()> {
         let conn = self.conn.lock();
         conn.execute("DELETE FROM landed_place WHERE uid = ?1", params![uid])?;

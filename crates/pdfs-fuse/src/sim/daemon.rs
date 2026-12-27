@@ -557,6 +557,53 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The same for a file another device moves to another folder: the folder
+    /// it was made in does not take it back from its own row (B427, B434).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_moved_elsewhere_right_after_we_made_it_leaves_its_folder() {
+        let drive = FakeDrive::new();
+        let dir = scratch("listing-moved-on");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        let made: Vec<String> = (0..4).map(|n| format!("made {n}")).collect();
+        for folder in ["d", "e"] {
+            std::fs::create_dir(mnt.join(folder)).unwrap();
+        }
+        for name in &made {
+            daemon.write_new(&mnt.join("d").join(name), b"x").unwrap();
+        }
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()
+            && made
+                .iter()
+                .all(|name| drive.lookup(&format!("d/{name}")).is_some())));
+        let names = |folder: &str| {
+            let mut names: Vec<String> = std::fs::read_dir(mnt.join(folder))
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names("d"), made);
+        // Until the feed has reported our own creates. A move reported along
+        // with one is taken for ours.
+        std::thread::sleep(Duration::from_secs(5));
+        // One at a time: which of the two folders is read first differs.
+        for (n, name) in made.iter().enumerate() {
+            drive.device().move_to(&format!("d/{name}"), "e");
+            assert!(
+                wait_until(Duration::from_secs(20), || names("d") == made[n + 1..]
+                    && names("e") == made[..=n]),
+                "{name}: d has {:?}, e has {:?}",
+                names("d"),
+                names("e")
+            );
+        }
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn listing_behind(restart: bool) {
         const LAG: Duration = Duration::from_secs(6);
         let faults = || Faults {
