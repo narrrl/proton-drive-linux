@@ -22,6 +22,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   updater brings each new release. `apt purge` removes the source with the package.
 - **ARM64 packages.** Every release also has `.deb`, `.rpm`, `.tar.gz` and AppImage builds for
   aarch64, for ARM laptops, Raspberry Pi and Asahi Linux.
+- **A Flatpak.** Distributions without a package can install the client from the project's Flatpak repository,
+  on x86_64 and ARM64. `flatpak update` or the software center brings each new release (#422).
 - **openSUSE packages.** Tumbleweed and Leap 16 get the client from the COPR repository, and updates with
   `zypper update`. The RPM spec names its build dependencies by their pkg-config names, so it builds on
   openSUSE as on Fedora.

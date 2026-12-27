@@ -238,13 +238,15 @@ Releases are cut from `main` by pushing a `v*` tag. `.github/workflows/release.y
    back to `main`;
 7. calls `.github/workflows/copr.yml`, which builds the release in the
    [COPR repository](../packaging/copr/README.md) (secret `COPR_CONFIG`);
-8. calls `.github/workflows/wiki.yml`, which publishes `docs/` at the tag to the wiki.
+8. calls `.github/workflows/wiki.yml`, which publishes `docs/` at the tag to the wiki;
+9. publishes the Flatpak repository on GitHub Pages ([Flatpak](../packaging/flatpak/README.md)), once an
+   install from it has been updated in a test.
 
 Steps 4 and 5 are shared by the apps of the suite and live in
 [proton-rs](https://github.com/narrrl/proton-rs/tree/main/.github/actions). `release.yml` pins a commit
 of them, and every other third-party action too. Dependabot proposes newer actions once a month.
 
-The key in the secret `GPG_PRIVATE_KEY` signs the `.rpm` and the apt repository, which the release also
+The key in the secret `GPG_PRIVATE_KEY` signs the `.rpm`, the Flatpak and the apt repository, which the release also
 holds. The `.deb` installs its public half, so an install that gets no newer `.deb` before the key
 expires cannot update through apt any more. `packaging/apt/check-key.sh` therefore stops a release when
 the key has less than a year left. Extend it with `gpg --quick-set-expire <fingerprint> 5y`, and put the
@@ -268,6 +270,7 @@ The rest runs by itself, given what only the owner of the project can set up:
 | Debian and Ubuntu (apt), and the signed `.rpm` | The secrets `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE` and `GPG_KEY_NAME` in the environment `rpm signing` |
 | Arch Linux (AUR) | The secret `AUR_SSH_PRIVATE_KEY` |
 | NixOS | The secret `CACHIX_AUTH_TOKEN` |
+| Flatpak | GitHub Pages with GitHub Actions as its source, and the tag pattern `v*` in the environment `github-pages`. It is signed with the key of the `.rpm` |
 
 Before a release, work through [Before a release](TESTING.md#before-a-release). Open
 release-assurance items are listed in [ROADMAP.md](ROADMAP.md#release-assurance).

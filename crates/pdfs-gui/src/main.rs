@@ -659,8 +659,12 @@ fn main() -> Result<()> {
     // The tray autostarts with the session and can beat the desktop's SNI
     // watcher onto the bus. Without `assume_sni_available` that race is a hard
     // spawn error; with it the item waits and registers once the watcher shows.
+    //
+    // A Flatpak may not own a D-Bus name for the item, and asking for one ends
+    // the tray. The watcher then knows it by its connection.
     let handle = tray
         .assume_sni_available(true)
+        .disable_dbus_name(service::flatpak_id().is_some())
         .spawn()
         .context("start tray service")?;
     let _ = tray_handle.set(handle.clone());

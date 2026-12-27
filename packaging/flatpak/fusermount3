@@ -1,0 +1,9 @@
+#!/bin/sh
+# Installed as fusermount3 in the Flatpak. A mount made inside the sandbox would
+# be seen only there, so the host's own fusermount3 makes it. It hands the
+# /dev/fuse descriptor back over the socket named in _FUSE_COMMFD.
+if [ -n "${_FUSE_COMMFD:-}" ]; then
+  exec flatpak-spawn --host --forward-fd="$_FUSE_COMMFD" \
+    --env=_FUSE_COMMFD="$_FUSE_COMMFD" fusermount3 "$@"
+fi
+exec flatpak-spawn --host fusermount3 "$@"

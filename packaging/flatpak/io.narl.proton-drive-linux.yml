@@ -1,0 +1,78 @@
+# flatpak-builder manifest. Built from the checkout, with network for the crates:
+#   scripts/fetch-basemap.sh
+#   flatpak-builder --user --install --force-clean build-flatpak \
+#     packaging/flatpak/io.narl.proton-drive-linux.yml
+id: io.narl.proton-drive-linux
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: pdfs-app
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  # /dev/fuse, which Flatpak has no narrower name for, and the graphics card.
+  # Without the device, fuser stops before it asks fusermount3.
+  - --device=all
+  # The mount point, and the folders to sync, which can be anywhere in it.
+  - --filesystem=home
+  # The entries that start the service and the tray on login.
+  - --filesystem=xdg-config/autostart:create
+  # The supervisor's lock, which every run of the app has to see.
+  - --filesystem=xdg-run/proton-drive-linux:create
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.freedesktop.Notifications
+  # The host's fusermount3 (see the file fusermount3 here).
+  - --talk-name=org.freedesktop.Flatpak
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  build-args:
+    - --share=network
+modules:
+  # exiftool reads the metadata of photos. The runtime has no Perl.
+  - name: perl
+    buildsystem: simple
+    build-commands:
+      - ./Configure -des -Dprefix=/app -Duseshrplib -Dusethreads -Dman1dir=none -Dman3dir=none
+      - make -j$FLATPAK_BUILDER_N_JOBS
+      - make install.perl
+      - find /app/lib/perl5 -name '*.so' -exec chmod u+w {} +
+    cleanup:
+      - '*.a'
+      - '*.h'
+      - '*.pod'
+    sources:
+      - type: archive
+        url: https://cpan.metacpan.org/authors/id/L/LE/LEONT/perl-5.44.0.tar.gz
+        sha256: 3b855066b92491cb40e86affb1ca57d1a388aa43e51b91c7806a32c2f65f96c3
+  - name: exiftool
+    buildsystem: simple
+    build-commands:
+      - perl Makefile.PL INSTALLMAN1DIR=none INSTALLMAN3DIR=none
+      - make install
+    sources:
+      - type: archive
+        url: https://cpan.metacpan.org/authors/id/E/EX/EXIFTOOL/Image-ExifTool-13.68.tar.gz
+        sha256: 5924f8d1c12f1ac2327eaa0fc59516506d3ae14fdaf5e691b025a0946c2453ef
+  - name: proton-drive-linux
+    buildsystem: simple
+    build-commands:
+      - cargo build --release --locked --workspace --bins
+      - install -Dm755 -t /app/bin target/release/pdfs target/release/pdfs-app target/release/pdfs-tray target/release/pdfs-prompt
+      - install -Dm755 packaging/flatpak/fusermount3 /app/bin/fusermount3
+      - install -Dm644 -t /app/share/applications packaging/io.narl.proton-drive-linux.desktop
+      - install -Dm644 packaging/io.narl.proton-drive-linux.mime.xml /app/share/mime/packages/io.narl.proton-drive-linux.xml
+      - install -Dm644 -t /app/share/icons/hicolor/scalable/apps packaging/io.narl.proton-drive-linux.svg
+      - install -Dm644 -t /app/share/icons/hicolor/scalable/status crates/pdfs-gui/resources/icons/tray/*.svg
+      - install -Dm644 -t /app/share/metainfo packaging/flatpak/io.narl.proton-drive-linux.metainfo.xml
+      - install -Dm644 -t /app/share/proton-drive-linux data/basemap-v1.pmtiles
+      # Flatpak brings new releases, so the app does not look for them itself.
+      - install -Dm644 /dev/null /app/share/proton-drive-linux/managed-updates
+      - po/build.sh /app/share/locale
+    sources:
+      - type: dir
+        path: ../..

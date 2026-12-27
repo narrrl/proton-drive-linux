@@ -27,6 +27,9 @@
 //! One without the marker (a package's, `install.sh`'s, or the user's own) is
 //! left alone.
 //!
+//! A Flatpak uses the builtin supervisor whatever the host runs, since its
+//! sandbox reaches no service manager.
+//!
 //! dinit, runit, s6 and the builtin supervisor all run the same generated
 //! script ([`launch_script`]), which fills in the session environment a
 //! supervisor may lack and appends the daemon's output to [`log_path`].
@@ -123,7 +126,10 @@ impl Manager {
             Manager::Dinit => format!("dinitctl --user restart {NAME}"),
             Manager::Runit(dir) => format!("sv restart {}", dir.join(NAME).display()),
             Manager::S6(dir) => format!("s6-svc -r {}", dir.join(NAME).display()),
-            Manager::Builtin => "pdfs service restart".to_string(),
+            Manager::Builtin => match flatpak_id() {
+                Some(id) => format!("flatpak run --command=pdfs {id} service restart"),
+                None => "pdfs service restart".to_string(),
+            },
         }
     }
 }
@@ -154,6 +160,9 @@ fn detect() -> Manager {
             "builtin" | "none" | "sysvinit" => return Manager::Builtin,
             other => tracing::warn!("{MANAGER_ENV}={other} is not a service manager this knows"),
         }
+    }
+    if flatpak_id().is_some() {
+        return Manager::Builtin;
     }
     // sd_booted(): systemd is the running init.
     if Path::new("/run/systemd/system").is_dir() {
@@ -508,6 +517,32 @@ fn program_argv(name: &str) -> Vec<OsString> {
     vec![sibling.map_or_else(|| name.into(), PathBuf::into_os_string)]
 }
 
+/// The id of the Flatpak this program runs in, if it runs in one.
+pub fn flatpak_id() -> Option<String> {
+    if !Path::new("/.flatpak-info").exists() {
+        return None;
+    }
+    std::env::var("FLATPAK_ID").ok().filter(|id| !id.is_empty())
+}
+
+/// [`program_argv`] for something outside this program's sandbox to run, such
+/// as the desktop on login: it starts a Flatpak's programs through `flatpak`.
+fn host_argv(name: &str) -> Vec<OsString> {
+    host_argv_of(flatpak_id(), name)
+}
+
+fn host_argv_of(flatpak: Option<String>, name: &str) -> Vec<OsString> {
+    match flatpak {
+        Some(id) => vec![
+            "flatpak".into(),
+            "run".into(),
+            format!("--command={name}").into(),
+            id.into(),
+        ],
+        None => program_argv(name),
+    }
+}
+
 /// A command that starts the bundled program `name` (`pdfs-app`, `pdfs-tray`)
 /// as a process that may outlive this one. Inside an AppImage it goes through
 /// the AppImage, which mounts itself afresh, from `/`: the binaries and the
@@ -820,14 +855,22 @@ fn wait_supervised(manager: &Manager, service: &Path) {
     }
 }
 
+/// The user's autostart directory. A Flatpak has its own `XDG_CONFIG_HOME`,
+/// which the desktop does not look in.
+fn autostart_dir() -> PathBuf {
+    let config = match flatpak_id() {
+        Some(_) => xdg("HOST_XDG_CONFIG_HOME", ".config"),
+        None => config_home(),
+    };
+    config.join("autostart")
+}
+
 fn autostart_path() -> PathBuf {
-    config_home()
-        .join("autostart")
-        .join("io.narl.proton-drive-linux-daemon.desktop")
+    autostart_dir().join("io.narl.proton-drive-linux-daemon.desktop")
 }
 
 fn autostart_text() -> String {
-    let mut argv = pdfs_command();
+    let mut argv = host_argv("pdfs");
     argv.push("supervise".into());
     let exec = desktop_exec(&argv);
     format!(
@@ -850,15 +893,15 @@ X-GNOME-Autostart-enabled=true
 const TRAY_AUTOSTART: &str = "io.narl.proton-drive-linux-tray.desktop";
 
 /// Start the tray on login when nothing installed an entry for it. Packages and
-/// the tarball install one system-wide; an AppImage installs nothing, so inside
-/// one an entry that starts the tray through the AppImage is written to the
-/// user's autostart directory, and refreshed when the AppImage moves. Outside
-/// one, an entry written earlier is removed once an installed one exists, which
-/// it would otherwise override. The tray reads whether the user hid it from
-/// its own settings, so the entry need not.
+/// the tarball install one system-wide; an AppImage or a Flatpak cannot, so
+/// inside one an entry that starts the tray through it is written to the user's
+/// autostart directory, and refreshed when an AppImage moves. Outside both, an
+/// entry written earlier is removed once an installed one exists, which it
+/// would otherwise override. The tray reads whether the user hid it from its
+/// own settings, so the entry need not.
 fn ensure_tray_autostart() -> std::io::Result<()> {
-    let path = config_home().join("autostart").join(TRAY_AUTOSTART);
-    if appimage().is_none() {
+    let path = autostart_dir().join(TRAY_AUTOSTART);
+    if appimage().is_none() && flatpak_id().is_none() {
         let installed = config_dirs()
             .iter()
             .any(|d| d.join("autostart").join(TRAY_AUTOSTART).exists());
@@ -875,7 +918,7 @@ fn ensure_tray_autostart() -> std::io::Result<()> {
 }
 
 fn tray_autostart_text() -> String {
-    let exec = desktop_exec(&program_argv("pdfs-tray"));
+    let exec = desktop_exec(&host_argv("pdfs-tray"));
     format!(
         "{MARKER}
 [Desktop Entry]
@@ -1016,6 +1059,11 @@ fn supervisor_lock_path() -> PathBuf {
     dir.join("proton-drive-linux").join("supervise.lock")
 }
 
+/// A file that asks the running `pdfs supervise` to stop, see [`builtin_stop`].
+fn supervisor_stop_path() -> PathBuf {
+    supervisor_lock_path().with_file_name("supervise.stop")
+}
+
 /// Whether `pdfs supervise` runs: it holds an exclusive lock on its lock file
 /// for as long as it lives, which a stale process id cannot fake.
 fn builtin_running() -> bool {
@@ -1083,6 +1131,18 @@ fn builtin_stop() -> bool {
     if !builtin_running() {
         return true;
     }
+    // Every run of a Flatpak has process ids of its own, so the one in the
+    // lock file may be another process here, or this one. Its runs share the
+    // lock file's directory.
+    if flatpak_id().is_some() {
+        if !logged(
+            std::fs::write(supervisor_stop_path(), b""),
+            "ask pdfs supervise to stop",
+        ) {
+            return false;
+        }
+        return builtin_stopped();
+    }
     let pid = std::fs::read_to_string(supervisor_lock_path())
         .ok()
         .and_then(|s| s.trim().parse::<libc::pid_t>().ok());
@@ -1091,6 +1151,11 @@ fn builtin_stop() -> bool {
         return false;
     };
     unsafe { libc::kill(pid, libc::SIGTERM) };
+    builtin_stopped()
+}
+
+/// Wait for `pdfs supervise` to end after it was asked to.
+fn builtin_stopped() -> bool {
     let deadline = Instant::now() + STOP_TIMEOUT + Duration::from_secs(5);
     while Instant::now() < deadline {
         if !builtin_running() {
@@ -1098,11 +1163,17 @@ fn builtin_stop() -> bool {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    tracing::warn!(pid, "pdfs supervise did not stop");
+    tracing::warn!("pdfs supervise did not stop");
     false
 }
 
 static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+/// Whether a signal or the file of [`supervisor_stop_path`] asked the
+/// supervisor to stop.
+fn stop_requested() -> bool {
+    STOP_REQUESTED.load(Ordering::SeqCst) || supervisor_stop_path().exists()
+}
 
 extern "C" fn request_stop(_: libc::c_int) {
     STOP_REQUESTED.store(true, Ordering::SeqCst);
@@ -1131,6 +1202,8 @@ pub fn supervise() -> std::io::Result<()> {
         eprintln!("pdfs supervise already runs (process {})", pid.trim());
         return Ok(());
     }
+    // Left by a supervisor that was killed before it saw the request.
+    remove_if_exists(&supervisor_stop_path());
     lock.set_len(0)?;
     lock.rewind()?;
     writeln!(lock, "{}", std::process::id())?;
@@ -1145,7 +1218,7 @@ pub fn supervise() -> std::io::Result<()> {
     }
     ensure_launch_script()?;
     let script = launch_script_path();
-    while !STOP_REQUESTED.load(Ordering::SeqCst) {
+    while !stop_requested() {
         let mut child = match Command::new("/bin/sh")
             .arg(&script)
             .stdin(Stdio::null())
@@ -1159,7 +1232,7 @@ pub fn supervise() -> std::io::Result<()> {
             }
         };
         let status = loop {
-            if STOP_REQUESTED.load(Ordering::SeqCst) {
+            if stop_requested() {
                 unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
                 let deadline = Instant::now() + STOP_TIMEOUT;
                 while Instant::now() < deadline {
@@ -1187,7 +1260,7 @@ pub fn supervise() -> std::io::Result<()> {
 /// Sleep, returning early when a stop is requested.
 fn pause(duration: Duration) {
     let deadline = Instant::now() + duration;
-    while Instant::now() < deadline && !STOP_REQUESTED.load(Ordering::SeqCst) {
+    while Instant::now() < deadline && !stop_requested() {
         std::thread::sleep(Duration::from_millis(100));
     }
 }
@@ -1458,6 +1531,16 @@ fn desktop_quote(arg: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flatpaks_autostart_entry_runs_it_through_flatpak() {
+        let argv = host_argv_of(Some("org.example.App".to_string()), "pdfs-tray");
+        assert_eq!(
+            desktop_exec(&argv),
+            "TryExec=flatpak\nExec=\"flatpak\" \"run\" \"--command=pdfs-tray\" \"org.example.App\""
+        );
+        assert_eq!(host_argv_of(None, "pdfs-tray"), program_argv("pdfs-tray"));
+    }
 
     #[test]
     fn systemd_quoting_escapes_specifiers_and_variables() {
