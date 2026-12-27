@@ -1945,14 +1945,11 @@ impl Db {
     pub fn earliest_due_at(&self) -> Result<Option<i64>> {
         let conn = self.read()?;
         let ts: Option<i64> = conn
-            .query_row(
-                &format!(
-                    "SELECT MIN(next_attempt_at) FROM pending_op WHERE {claimable}",
-                    claimable = claimable(),
-                ),
-                [],
-                |r| r.get(0),
-            )
+            .prepare_cached(&format!(
+                "SELECT MIN(next_attempt_at) FROM pending_op WHERE {claimable}",
+                claimable = claimable(),
+            ))?
+            .query_row([], |r| r.get(0))
             .optional()?
             .flatten();
         Ok(ts)
