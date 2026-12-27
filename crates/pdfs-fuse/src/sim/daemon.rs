@@ -9876,6 +9876,48 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A file another device moves into a folder never opened here leaves the
+    /// folder it was in, and one moved out of a folder never opened arrives.
+    #[test]
+    #[ignore = "mounts FUSE: run explicitly on an isolated fake Drive"]
+    fn a_file_moved_on_another_device_leaves_the_folder_it_was_in() {
+        let drive = FakeDrive::new();
+        let device = drive.device();
+        for folder in ["open", "never opened"] {
+            device.mkdir(folder);
+        }
+        device.write("open/goes.txt", b"goes");
+        device.write("open/stays.txt", b"stays");
+        device.write("never opened/comes.txt", b"comes");
+        let dir = scratch("moved-elsewhere");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let open = daemon.mountpoint.join("open");
+        let names = || {
+            let mut names: Vec<_> = std::fs::read_dir(&open)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names(), ["goes.txt", "stays.txt"]);
+        // Past the start, so that only the event can tell.
+        std::thread::sleep(Duration::from_secs(2));
+        device.move_to("open/goes.txt", "never opened");
+        assert!(
+            wait_until(Duration::from_secs(45), || names() == ["stays.txt"]),
+            "{:?}",
+            names()
+        );
+        device.move_to("never opened/comes.txt", "open");
+        assert!(
+            wait_until(Duration::from_secs(45), || names()
+                == ["comes.txt", "stays.txt"]),
+            "{:?}",
+            names()
+        );
+    }
+
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn an_upload_does_not_replace_a_revision_made_after_its_check() {

@@ -68,6 +68,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A lost answer from Drive leaves no second copy.** A new file that was renamed, or saved as another file
   moved away, before its upload was confirmed is still known as your own (B388, B392). Deleting it no longer
   takes an empty file of another device with it (B390).
+- **A file moved on another device leaves its old folder here too.** It stayed there when it went to a folder not opened
+  on this computer yet (B434).
 - **A synced folder keeps what another device just changed.** Deleting a file or folder here no longer takes a
   newer version with it that this computer had not seen yet (B389).
 - **A synced folder follows a file that became a folder**, and a folder that became a file. The two sides used

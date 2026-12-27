@@ -104,6 +104,7 @@ a live account since.
 | [B386](#b386--a-crash-during-a-rename-over-a-file-loses-that-file) | A crash during a rename over a file loses that file |
 | [B387](#b387--an-append-after-two-crashes-writes-zeros-over-the-file) | An append after two crashes writes zeros over the file |
 | [B388](#b388--a-renamed-file-whose-upload-was-not-answered-is-uploaded-twice) | A renamed file whose upload was not answered is uploaded twice |
+| [B434](#b434--a-file-moved-on-another-device-stays-in-its-old-folder-too) | A file moved on another device stays in its old folder too |
 | [B389](#b389--a-synced-folder-deletes-a-file-another-device-just-changed) | A synced folder deletes a file another device just changed |
 | [B390](#b390--deleting-a-file-can-trash-another-devices-empty-file) | Deleting a file can trash another device's empty file |
 | [B391](#b391--a-synced-folder-never-follows-a-file-that-became-a-folder) | A synced folder never follows a file that became a folder |
@@ -1306,6 +1307,25 @@ trash, and the real one stayed on Drive.
 
 **Test:** `sim::daemon::tests::a_file_renamed_and_deleted_does_not_take_another_s_empty_file_along`, and the kill
 runs.
+
+---
+
+### B434 — A file moved on another device stays in its old folder too
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, reading `apply_update`
+**Where:** `apply_update` in `crates/pdfs-fuse/src/background.rs`
+
+**Repro:** Open a folder in the mount. On another device, move a file from it to a folder that was not opened here. The
+file stays in the old folder in the mount until that folder is listed again for another reason.
+
+**Cause.** The event for a move names the file and the folder it is in now. Only that folder was listed again. When it
+had never been listed here, nothing took the file out of the old one.
+
+**Fix.** The mount knows where it had the file. When the event names another folder, the old one is listed again too.
+
+**Test:** `sim::daemon::tests::a_file_moved_on_another_device_leaves_the_folder_it_was_in`. The fake Drive's device can move
+a node now.
 
 ---
 

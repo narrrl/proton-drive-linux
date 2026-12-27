@@ -694,6 +694,16 @@ impl Device<'_> {
         remote.modified = now_secs();
         server.put(&uid, Some(remote));
     }
+
+    /// Move the node at `path` into the folder at `folder`.
+    pub fn move_to(&self, path: &str, folder: &str) {
+        let node = |path| self.0.lookup(path).expect("device move of a missing node");
+        let (uid, parent) = (node(path), node(folder));
+        let mut server = self.0.server.lock();
+        let mut remote = server.current(&uid).cloned().expect("live node");
+        remote.parent = Some(parent);
+        server.put(&uid, Some(remote));
+    }
 }
 
 /// How far behind the present a read is, by the kind of change.
