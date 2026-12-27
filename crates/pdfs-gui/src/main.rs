@@ -461,7 +461,7 @@ impl Tray for DriveTray {
     }
 
     /// A left click opens the app, as it does for most tray icons.
-    fn activate(&mut self, _x: i32, _y: i32) {
+    fn activate(&mut self, _x: i32, _y: i32, _token: Option<String>) {
         open_manager(&[]);
     }
 
@@ -479,7 +479,7 @@ impl Tray for DriveTray {
         let item = |text: &str, run: fn(&mut Self)| -> MenuItem<Self> {
             StandardItem {
                 label: text.to_string(),
-                activate: Box::new(run),
+                activate: Box::new(move |this: &mut Self, _token| run(this)),
                 ..Default::default()
             }
             .into()
@@ -518,7 +518,7 @@ impl Tray for DriveTray {
             items.push(
                 StandardItem {
                     label: gettext("Open Folder"),
-                    activate: Box::new(move |_: &mut Self| open_folder(&open_mp)),
+                    activate: Box::new(move |_: &mut Self, _token| open_folder(&open_mp)),
                     ..Default::default()
                 }
                 .into(),
@@ -533,7 +533,7 @@ impl Tray for DriveTray {
                     } else {
                         gettext("Pause Sync")
                     },
-                    activate: Box::new(move |this: &mut Self| {
+                    activate: Box::new(move |this: &mut Self, _token| {
                         let request = Request::SetSyncPaused {
                             paused: !paused,
                             until: None,

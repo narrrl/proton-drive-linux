@@ -54,6 +54,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A file changed in part** can be changed again offline before the first change is sent. It gave `Input/output error`
   when the rest of the file had never been read here, and `truncate` gave it online too (B428).
 - **The client builds on musl**, which Alpine Linux uses.
+- **The tray icon keeps answering** after a D-Bus message with a flag or header field it does not know. One such message
+  from any program of the session cut it off until it was started again (RUSTSEC-2026-0724, fixed with `ksni` 0.4).
 - **Video thumbnails** no longer download a video twice when the app asks again just as one is made (B413), and
   no longer stay off until a restart when ffmpeg was slow to start (B414).
 - **A new folder no longer disappears for a while** when its parent is refreshed, or the service restarts, seconds
@@ -79,6 +81,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A crash while one file is renamed over another no longer loses a file.** Many programs save that way. The
   rename is now finished at the next start (B386).
 - **A daemon that was killed during an upload no longer holds up every shutdown** until you log out (B441).
+- **A new file under the name of one just renamed and moved on** no longer lands as a conflict copy when Drive's answer to
+  the rename was lost (B440).
 - **The client is no longer killed 15 seconds after its folder was unmounted from outside.** It mounts the folder
   again, but had told systemd that it was stopping (B438).
 - **An append after two crashes no longer writes zeros** over the start of a new file (B387).
@@ -141,7 +145,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   nothing is lost. The acceptance suite does the same against Drive. Others change a synced folder on both
   sides at once and check that both end up the same.
 
-Schema: 55.
+Schema: 56.
 
 ## [4.5.0] — 2026-12-25
 

@@ -7166,6 +7166,58 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A file was renamed on Drive and the answer got lost. It was moved on from
+    /// there, and a new file made under the name. The new one met the first on
+    /// Drive, took it for another device's, and landed as a conflict copy (B440).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_new_file_waits_for_the_name_an_unanswered_rename_gave_away() {
+        let drive = FakeDrive::new();
+        let dir = scratch("unanswered-rename-new-file");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = |name: &str| daemon.mountpoint.join(name);
+        let idle = || daemon.pending().is_ok_and(|items| items.is_empty());
+        std::fs::create_dir(path("x")).unwrap();
+        daemon.write_new(&path("d"), b"first").unwrap();
+        assert!(wait_until(Duration::from_secs(30), idle));
+        let uid = drive.lookup("d").unwrap();
+
+        daemon.client.lose_reply_to_next_rename();
+        std::fs::rename(path("d"), path("b.txt")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.tree().contains_key("b.txt")
+                && daemon
+                    .pending()
+                    .is_ok_and(|items| items.iter().any(|item| item.attempts > 0))
+        }));
+        daemon.client.set_online(false);
+        std::fs::rename(path("b.txt"), path("x/d")).unwrap();
+        daemon.write_new(&path("b.txt"), b"new").unwrap();
+        // The new file is sent while the first one still has the name.
+        let read = daemon.client.hold_next_read(&uid);
+        daemon.client.set_online(true);
+        assert!(wait_until(Duration::from_secs(30), || read.reached()));
+        std::thread::sleep(Duration::from_secs(1));
+        drop(read);
+        assert!(
+            wait_until(Duration::from_secs(60), idle),
+            "{:?}",
+            daemon.pending()
+        );
+        assert_eq!(
+            crate::sim::run::contents(drive.tree()),
+            [
+                ("b.txt".to_string(), Some(b"new".to_vec())),
+                ("x".to_string(), None),
+                ("x/d".to_string(), Some(b"first".to_vec())),
+            ]
+            .into()
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Wait until Drive has got the create `late` is for and the daemon knows
     /// that its answer is lost.
     fn goes_unanswered(daemon: &Daemon, late: &LateCreate) -> bool {

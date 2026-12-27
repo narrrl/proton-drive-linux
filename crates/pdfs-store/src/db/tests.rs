@@ -5318,6 +5318,54 @@ fn a_create_is_not_woken_for_a_name_a_withdrawn_one_was_sent_under() {
     assert_eq!(due(), 0);
 }
 
+/// A node keeps the name a rename without an answer may have given it, until
+/// the rename that takes it on from there lands (`docs/BUGS.md` B440).
+#[test]
+fn a_name_an_unanswered_rename_was_sent_with_is_held_until_the_next_one_lands() {
+    let db = Db::open_in_memory().unwrap();
+    let parent = uid("parent").to_string();
+    let op = |kind: &str, uid: &str, name: &str| PendingOp {
+        id: 0,
+        kind: kind.to_string(),
+        uid: uid.to_string(),
+        parent_uid: Some(parent.clone()),
+        name: Some(name.to_string()),
+        blob_path: None,
+        meta_json: Some(format!(
+            r#"{{"original_parent_uid":"{parent}","original_name":"d"}}"#
+        )),
+        created_at: 1,
+        attempts: 0,
+        last_error: None,
+        next_attempt_at: 0,
+    };
+    let node = uid("node").to_string();
+    let (rename, _) = db.enqueue_op(&op(OP_RENAME, &node, "b.txt")).unwrap();
+    db.note_send_target(rename, &parent, "b.txt", 5).unwrap();
+    assert!(
+        !db.has_pending_move_from("b.txt", -1).unwrap(),
+        "it is to have the name"
+    );
+    let (rename, _) = db.enqueue_op(&op(OP_RENAME, &node, "e.md")).unwrap();
+    assert!(db.has_pending_move_from("b.txt", -1).unwrap());
+    assert!(!db.has_pending_move_from("b.txt", rename).unwrap());
+    assert!(!db.has_pending_move_from("c.txt", -1).unwrap());
+
+    let (waiting, _) = db.enqueue_op(&op(OP_MKDIR, "local~new", "b.txt")).unwrap();
+    db.record_op_failure(waiting, "b.txt is still held", 1_000_000)
+        .unwrap();
+    let due = || {
+        let ops = db.pending_ops().unwrap();
+        let op = ops.iter().find(|op| op.id == waiting).unwrap();
+        op.next_attempt_at
+    };
+    db.wake_ops_waiting_for("b.txt").unwrap();
+    assert_eq!(due(), 1_000_000);
+    db.finish_rename(rename, &parent, "e.md").unwrap();
+    db.wake_ops_waiting_for("b.txt").unwrap();
+    assert_eq!(due(), 0);
+}
+
 /// A file deleted by its stand-in just after its create landed keeps what is
 /// queued for it until its trash is queued, which drops all of it at once. A
 /// daemon killed between the two had neither the edits nor the trash, and the
