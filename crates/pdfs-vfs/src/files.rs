@@ -13,7 +13,7 @@ use std::sync::Arc;
 use pdfs_core::lockrank::Ranked;
 use pdfs_drive::{node_revision_id, node_size};
 use pdfs_store::cache::{ContentCache, StagedWrite};
-use pdfs_store::db::{Db, OP_CREATE, OP_REVISION};
+use pdfs_store::db::Db;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 use proton_drive_rs::{Node, NodeKind};
 use tracing::{debug, error, warn};
@@ -437,35 +437,33 @@ impl<H: FilesHost> Files<H> {
     /// the time belongs to a revision, and keeping it would take a new one with
     /// the same content.
     pub fn set_mtime(&self, ino: u64, seconds: i64) {
-        let mut st = self.state();
-        let uid = match st.entries.get(&ino) {
-            Some(e) if e.node.is_file() => e.uid.clone(),
-            _ => return,
+        // The tree's lock goes before the queue's is taken: nothing holds both.
+        let uid = {
+            let mut st = self.state();
+            let uid = match st.entries.get(&ino) {
+                Some(e) if e.node.is_file() => e.uid.clone(),
+                _ => return,
+            };
+            if let Some(handle) = st.open.writer_mut(ino).filter(|h| h.dirty) {
+                handle.set_mtime(seconds);
+                st.set_claimed_time(ino, seconds);
+                return;
+            }
+            uid
         };
-        let local = is_local_uid(&uid);
-        if let Some(handle) = st.open.writer_mut(ino).filter(|h| h.dirty) {
-            handle.set_mtime(seconds);
-            st.set_claimed_time(ino, seconds);
-            return;
-        }
-        let queued = self.writes.set_queued_mtime(&uid, seconds);
-        if queued.is_none() && !local {
-            return;
-        }
-        st.set_claimed_time(ino, seconds);
-        drop(st);
+        let queued = self.writes.set_queued_mtime(&uid, seconds, |blob| {
+            let blob = blob.to_string_lossy();
+            if let Err(error) = self.db.set_op_mtime(&uid.to_string(), &blob, seconds) {
+                warn!(%uid, %error, "keeping the time set on a queued write failed");
+            }
+        });
         // A new file that is still empty is sent with the time its row has.
-        let Some(meta) = queued else { return };
-        let kind = if local { OP_CREATE } else { OP_REVISION };
-        let stored = serde_json::to_string(&meta)
-            .map_err(|e| e.to_string())
-            .and_then(|json| {
-                self.db
-                    .update_op_meta(&uid.to_string(), kind, &json)
-                    .map_err(|e| e.to_string())
-            });
-        if let Err(error) = stored {
-            warn!(%uid, error, "keeping the time set on a queued write failed");
+        if queued || is_local_uid(&uid) {
+            let mut st = self.state();
+            // Written to since, the file has a newer time than this one.
+            if !st.open.writer(ino).is_some_and(|h| h.dirty) {
+                st.set_claimed_time(ino, seconds);
+            }
         }
     }
 
@@ -1113,6 +1111,64 @@ mod tests {
         let dir = fx.add("d", true);
         fx.files.set_mtime(dir, THEN);
         assert!(fx.state().entries[&dir].node.is_folder());
+    }
+
+    /// The queue's row gets a newer write's blob before the write is known in
+    /// memory. A time set in between changed the row back to the sidecar of the
+    /// blob before, and the newer bytes went out cut to its length.
+    #[test]
+    fn a_time_set_as_a_newer_write_is_queued_leaves_its_sidecar_alone() {
+        const THEN: i64 = 1_600_000_000;
+        let fx = Fixture::new();
+        let ino = fx.add("f", false);
+        let sidecar = |len: u64| StagedWrite {
+            uid: uid("f").to_string(),
+            len,
+            base_size: 0,
+            base_mtime: 1,
+            authored: vec![(0, len)],
+            complete: true,
+            based_on: None,
+            mtime: None,
+        };
+        let enqueue = |blob: &str, len: u64| {
+            fx.db
+                .enqueue_op(&pdfs_store::db::PendingOp {
+                    id: 0,
+                    kind: pdfs_store::db::OP_REVISION.to_string(),
+                    uid: uid("f").to_string(),
+                    parent_uid: None,
+                    name: None,
+                    blob_path: Some(blob.to_string()),
+                    meta_json: Some(serde_json::to_string(&sidecar(len)).unwrap()),
+                    created_at: 1,
+                    attempts: 0,
+                    last_error: None,
+                    next_attempt_at: 0,
+                })
+                .unwrap();
+        };
+        let row = || {
+            let ops = fx.db.pending_ops().unwrap();
+            assert_eq!(ops.len(), 1);
+            let meta = ops[0].meta_json.as_deref().unwrap();
+            serde_json::from_str::<StagedWrite>(meta).unwrap()
+        };
+        enqueue("/staging/first", 5);
+        fx.writes.pending.lock().insert(
+            uid("f"),
+            PendingRevision {
+                path: "/staging/first".into(),
+                meta: sidecar(5),
+            },
+        );
+        fx.files.set_mtime(ino, THEN);
+        assert_eq!((row().len, row().mtime), (5, Some(THEN)));
+
+        enqueue("/staging/second", 9);
+        fx.files.set_mtime(ino, THEN + 1);
+        assert_eq!((row().len, row().mtime), (9, None));
+        assert_eq!(row().authored, [(0, 9)]);
     }
 
     #[test]

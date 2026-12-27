@@ -1521,6 +1521,28 @@ impl Db {
         Ok(n > 0)
     }
 
+    /// Keep the modification time a program set on `uid`, whose write is queued
+    /// with the blob at `blob_path`.
+    ///
+    /// Only that field of the sidecar changes, and only while the row still
+    /// holds that blob. A write closed meanwhile has pointed the row at a newer
+    /// blob whose sidecar says which of its bytes are real, and the older one
+    /// written over it would send the file with the wrong length. Returns false
+    /// when no row holds the blob.
+    pub fn set_op_mtime(&self, uid: &str, blob_path: &str, seconds: i64) -> Result<bool> {
+        let conn = self.conn.lock();
+        let lid = node_lid(&conn, uid)?;
+        let n = conn.execute(
+            &format!(
+                "UPDATE pending_op SET meta_json = json_set(meta_json, '$.mtime', ?3)
+                 WHERE {} AND blob_path = ?2 AND json_valid(meta_json)",
+                on_node(4)
+            ),
+            params![uid, blob_path, seconds, lid],
+        )?;
+        Ok(n > 0)
+    }
+
     /// Point a queued create at a new parent and name, for a node renamed or
     /// moved before it ever reached the server.
     ///
