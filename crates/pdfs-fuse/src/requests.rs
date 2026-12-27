@@ -569,9 +569,9 @@ impl Core {
             &parent_uid,
         )
         .map_err(|error| self.errno_error(error, "trash access"))?;
-        if self.db.has_pending_moves_out_of(&uid.to_string())? {
+        if self.db.has_pending_moves_across(&uid.to_string())? {
             return Err(CoreError::conflict(
-                "wait for pending moves out of this folder to sync before trashing it",
+                "wait for pending moves in or out of this folder to sync before trashing it",
             ));
         }
         self.rt

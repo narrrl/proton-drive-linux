@@ -492,7 +492,7 @@ pub(crate) fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sim::fake_drive::{Entry, FakeDrive, Faults};
+    use crate::sim::fake_drive::{Entry, FakeDrive, Faults, LateCreate};
     use pdfs_core::control::{RefreshScope, SyncIssue};
     use pdfs_drive::DriveApi as _;
     use proton_drive_rs::proton_sdk::ids::NodeUid;
@@ -1718,6 +1718,47 @@ mod tests {
             drive.tree()
         );
         assert!(!path.exists());
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The trash of a file deleted as it was sent is retried like any other. The
+    /// node had no row here, so the retry read it from Drive, gave the deleted
+    /// file a row and waited five seconds more (B425).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_deleted_as_it_is_sent_gets_no_row_from_its_retried_trash() {
+        let drive = FakeDrive::new();
+        let dir = scratch("withdrawn-create-retried");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = daemon.mountpoint.join("c.bin");
+
+        let create = daemon.client.hold_reply_to_next_create();
+        daemon.write_new(&path, b"abc").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || create.reached()));
+        std::fs::remove_file(&path).unwrap();
+        daemon.client.drop_next_trash();
+        take_logged();
+        drop(create);
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.lookup("c.bin").is_none()
+            }),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+        let logged = take_logged();
+        assert!(
+            logged.iter().any(|line| line.contains("queued")),
+            "the first trash was to fail: {logged:?}"
+        );
+        assert!(
+            !logged.iter().any(|line| line.contains("re-interned")),
+            "{logged:?}"
+        );
 
         assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
         let _ = std::fs::remove_dir_all(&dir);
@@ -5842,6 +5883,60 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A file is moved into a folder and back out, and the folder deleted,
+    /// before the first move is answered. What was queued for the file went
+    /// with the folder: the file ended up in the trash, without its last edit
+    /// (B424).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_moved_back_out_of_a_folder_is_not_deleted_with_it() {
+        for lost in [false, true] {
+            let drive = FakeDrive::new();
+            drive.device().mkdir("y");
+            drive.device().write("f.txt", b"first");
+            let dir = scratch(&format!("moved-back-out-{lost}"));
+            let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+            let path = |name: &str| daemon.mountpoint.join(name);
+            assert_eq!(std::fs::read(path("f.txt")).unwrap(), b"first");
+            assert!(path("y").is_dir());
+
+            let mut held = None;
+            match lost {
+                true => daemon.client.lose_reply_to_next_move(),
+                false => held = Some(daemon.client.hold_reply_to_next_move()),
+            }
+            std::fs::rename(path("f.txt"), path("y/f.txt")).unwrap();
+            assert!(wait_until(Duration::from_secs(30), || {
+                drive.tree().contains_key("y/f.txt")
+                    && (!lost
+                        || daemon
+                            .pending()
+                            .is_ok_and(|items| items.iter().any(|item| item.attempts > 0)))
+            }));
+            std::fs::write(path("y/f.txt"), b"second").unwrap();
+            std::fs::rename(path("y/f.txt"), path("f.txt")).unwrap();
+            std::fs::remove_dir(path("y")).unwrap();
+            // Time for the folder's trash to be sent, if nothing holds it back.
+            std::thread::sleep(Duration::from_millis(500));
+            drop(held);
+            assert!(
+                wait_until(Duration::from_secs(60), || {
+                    daemon.pending().is_ok_and(|items| items.is_empty())
+                }),
+                "{:?}",
+                daemon.pending()
+            );
+            assert_eq!(
+                crate::sim::run::contents(drive.tree()),
+                [("f.txt".to_string(), Some(b"second".to_vec()))].into(),
+                "the first move's answer was lost: {lost}",
+            );
+
+            assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     /// Copy to `to` what a daemon in `from` leaves if it is killed now. The
     /// daemon still runs and may write meanwhile, and a copy of two moments is
     /// what no kill leaves, so one that saw a change is made again.
@@ -6607,6 +6702,147 @@ mod tests {
         assert_eq!(
             crate::sim::run::contents(drive.tree()),
             [("d".to_string(), Some(b"new".to_vec()))].into()
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Wait until Drive has got the create `late` is for and the daemon knows
+    /// that its answer is lost.
+    fn goes_unanswered(daemon: &Daemon, late: &LateCreate) -> bool {
+        wait_until(Duration::from_secs(30), || {
+            late.reached()
+                && daemon
+                    .pending()
+                    .is_ok_and(|items| items.iter().any(|item| item.attempts > 0))
+        })
+    }
+
+    /// Wait until the queue of `daemon` is empty, and check that Drive holds
+    /// the file `name` with `bytes` and nothing else.
+    fn ends_with(daemon: &Daemon, drive: &FakeDrive, name: &str, bytes: &[u8]) {
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+            }),
+            "{:?}",
+            daemon.pending()
+        );
+        assert_eq!(
+            crate::sim::run::contents(drive.tree()),
+            [(name.to_string(), Some(bytes.to_vec()))].into()
+        );
+    }
+
+    /// A file was deleted after the answer to its create was lost, and a new one
+    /// made under its name. Drive was still at work on the lost create: the
+    /// trash found nothing under the name and was done, and then the deleted
+    /// file came, took the name, and the new one landed as a conflict copy
+    /// (B426).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_deleted_file_whose_create_lands_late_does_not_come_back() {
+        let drive = FakeDrive::new();
+        let dir = scratch("withdrawn-create-lands-late");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = daemon.mountpoint.join("f.txt");
+        let late = daemon.client.land_next_create_late();
+        daemon.write_new(&path, b"deleted").unwrap();
+        assert!(goes_unanswered(&daemon, &late));
+
+        let sending = daemon.client.hold_next_create();
+        std::fs::remove_file(&path).unwrap();
+        daemon.write_new(&path, b"new").unwrap();
+        // The new file goes out only once the trash is done looking.
+        wait_until(Duration::from_secs(4), || sending.reached());
+        late.land().unwrap();
+        drop(sending);
+        ends_with(&daemon, &drive, "f.txt", b"new");
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same with the daemon started again in between, which knows of the
+    /// lost create only from the queue (B426). Seen in the acceptance case that
+    /// kills the daemon.
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_deleted_file_whose_create_lands_after_a_restart_does_not_come_back() {
+        let drive = FakeDrive::new();
+        let dir = scratch("withdrawn-create-lands-after-restart");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = daemon.mountpoint.join("f.txt");
+        let late = daemon.client.land_next_create_late();
+        daemon.write_new(&path, b"deleted").unwrap();
+        assert!(goes_unanswered(&daemon, &late));
+
+        daemon.client.set_online(false);
+        std::fs::remove_file(&path).unwrap();
+        daemon.write_new(&path, b"new").unwrap();
+        let daemon = daemon.restart().unwrap();
+        let sending = daemon.client.hold_next_create();
+        daemon.client.set_online(true);
+        wait_until(Duration::from_secs(4), || sending.reached());
+        late.land().unwrap();
+        drop(sending);
+        ends_with(&daemon, &drive, "f.txt", b"new");
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file was renamed after the answer to its create was lost. The retry
+    /// found nothing under the old name and made the file under the new one.
+    /// Then the lost create landed, and the file was there twice (B426).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_renamed_file_whose_create_lands_late_is_there_once() {
+        let drive = FakeDrive::new();
+        let dir = scratch("renamed-create-lands-late");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = |name: &str| daemon.mountpoint.join(name);
+        let late = daemon.client.land_next_create_late();
+        daemon.write_new(&path("old.txt"), b"bytes").unwrap();
+        assert!(goes_unanswered(&daemon, &late));
+
+        std::fs::rename(path("old.txt"), path("new.txt")).unwrap();
+        wait_until(Duration::from_secs(4), || {
+            drive.tree().contains_key("new.txt")
+        });
+        late.land().unwrap();
+        ends_with(&daemon, &drive, "new.txt", b"bytes");
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Drive refused a new file in the first seconds after a start, and the file
+    /// was renamed. Its retry waited ten seconds for the refused create to
+    /// land. Seen in `one-client-echoes` seed 2 (B426).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_renamed_file_does_not_wait_for_a_create_drive_refused() {
+        let drive = FakeDrive::new();
+        let dir = scratch("renamed-create-refused");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = |name: &str| daemon.mountpoint.join(name);
+        drive.set_quota(3);
+        take_logged();
+        daemon.write_new(&path("old.txt"), b"bytes").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon
+                .pending()
+                .is_ok_and(|items| items.iter().any(|item| item.attempts > 0))
+        }));
+        std::fs::rename(path("old.txt"), path("new.txt")).unwrap();
+        drive.set_quota(i64::MAX);
+        ends_with(&daemon, &drive, "new.txt", b"bytes");
+        let logged = take_logged();
+        assert!(
+            !logged.iter().any(|line| line.contains("went unanswered")),
+            "{logged:?}"
         );
 
         assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));

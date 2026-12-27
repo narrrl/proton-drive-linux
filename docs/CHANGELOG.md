@@ -31,12 +31,19 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A deleted file no longer comes back** when Drive finishes its upload just after the connection dropped or
+  the client was killed. A new file saved under the name could become a conflict copy, and a renamed file could end
+  up on Drive twice (B426).
+- **A file moved into a folder and back out is no longer deleted with the folder.** If the folder was deleted before
+  Drive had answered the first move, the file went to the trash with it and its last edit was lost (B424).
 - **A file saved just before the network went away** can be opened for writing again while offline. If the
   answer after the upload was lost, it could give `Input/output error` (B422).
 - **A file deleted and saved again** just before a restart no longer gets a conflict copy with the same content
   when the answer to its upload was lost (B423).
 - **A damaged database is refused at start** when a table or column is missing, with an error that says which.
   It used to open and fail later (B56).
+- **A new file deleted while it uploads** no longer waits five seconds more to reach Drive's trash after a lost answer,
+  and neither does what is saved under its name next (B425).
 - **A Drive that Proton refuses to open** is tried again less and less often, up to every half hour, instead of
   every two minutes for good. Signing in or **Retry** still tries at once (B263).
 - **The client builds on musl**, which Alpine Linux uses.
@@ -88,6 +95,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Changed
 
+- **Many small files, and files written in many places, take far less time.** Reading 20,000 small files spent 17
+  seconds on finding what to keep in memory, and now a twentieth of a second. With 50,000 files in the cache, each file
+  that was saved, deleted or changed elsewhere cost 80 ms, and now a tenth of one. A file with 40,000 scattered writes
+  took 4 seconds for each read until it was uploaded, and now 3 ms.
 - **Downloads take less processor time.** Decrypting costs about a third of the time it did, and no longer
   needs seven times the size of a block in memory (proton-sdk 0.19.2).
 - **Listing a folder with many files** opens their details on all processor cores (proton-sdk 0.19.2).
