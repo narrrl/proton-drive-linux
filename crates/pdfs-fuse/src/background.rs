@@ -257,6 +257,7 @@ fn apply_update(
         false => None,
     };
     let mut had_node = false;
+    let mut moved_away = false;
     core.for_each_mount(|st, notify| {
         if is_trashed {
             // Trashing makes a node vanish from its parent listing.
@@ -276,9 +277,16 @@ fn apply_update(
                 && left.node.uid != *now_in
             {
                 dirty.foreign.insert(left.node.uid.clone());
+                moved_away = true;
             }
         }
     });
+    // Where our own change put it says nothing any more. Left in, the folder it
+    // was moved out of took it back from its row for a minute after that change,
+    // and kept it until the next time it was read (B434).
+    if moved_away && let Err(e) = core.db.forget_landed_places(&node_uid.to_string()) {
+        warn!(uid = %node_uid, error = %e, "db forget_landed_places failed");
+    }
     // Once, not once per mount: the content cache is per-daemon.
     if had_node && kept.is_none() {
         core.cache.evict(node_uid);
