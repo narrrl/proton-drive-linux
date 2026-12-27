@@ -6836,8 +6836,16 @@ fn cache_index_remove_and_remove_all() {
     db.cache_remove("abc.b0").unwrap();
     assert_eq!(db.cache_entries_by_kind("block").unwrap().len(), 1);
 
-    // remove_all drops the blob row and every remaining block of that uid.
-    db.cache_remove_all("abc").unwrap();
+    // A key that only starts the same is another file's.
+    db.cache_touch("abcd.b0", "thumb", 1, 1).unwrap();
+
+    // remove_all drops the blob row and every remaining block of that uid, and
+    // says which.
+    let mut gone = db.cache_remove_all("abc").unwrap();
+    gone.sort_by(|a, b| a.key.cmp(&b.key));
+    let gone: Vec<_> = gone.iter().map(|e| (&*e.key, &*e.kind, e.size)).collect();
+    assert_eq!(gone, [("abc", "blob", 1), ("abc.b1", "block", 1)]);
+    assert_eq!(db.cache_entries_by_kind("thumb").unwrap().len(), 1);
     assert!(db.cache_entries_by_kind("block").unwrap().is_empty());
     let blobs = db.cache_entries_by_kind("blob").unwrap();
     assert_eq!(blobs, vec![("xyz".into(), 1)]);
@@ -9073,6 +9081,23 @@ fn queue_name_checks_use_an_index() {
         let plan = plan(sql);
         assert!(plan.contains("pending_op_kind_name"), "{sql}: {plan}");
     }
+}
+
+/// Dropping one file from the cache index looks its rows up by key. It reads
+/// no other file's, however many the cache holds.
+#[test]
+fn dropping_a_file_from_the_cache_index_reads_no_other_row() {
+    let db = Db::open_in_memory().unwrap();
+    let conn = db.conn.lock();
+    let mut stmt = conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {}", super::cache::REMOVE_ALL))
+        .unwrap();
+    let plan: Vec<String> = stmt
+        .query_map(["abc", "abc.", "abc/"], |r| r.get(3))
+        .unwrap()
+        .map(|row| row.unwrap())
+        .collect();
+    assert!(!plan.iter().any(|step| step.contains("SCAN")), "{plan:?}");
 }
 
 /// A reconnect moves up the ops that failed for want of a link. One Drive
