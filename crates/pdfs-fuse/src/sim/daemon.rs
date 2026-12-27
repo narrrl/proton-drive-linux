@@ -4049,6 +4049,68 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_saved_walk_dropped_while_a_pass_waits_for_the_events_is_not_used() {
+        use std::os::unix::fs::MetadataExt;
+
+        // The first pass of a start waits until the event feed was read. It
+        // had the saved walk of Drive in memory by then, so when the feed
+        // turned out to have no place to go on from, and the walk was dropped
+        // with its dirty marks, the pass took it for up to date: what was
+        // just uploaded read as deleted on Drive (B436).
+        let drive = FakeDrive::new();
+        let dir = scratch("mirror-walk-dropped");
+        let local = dir.join("local");
+        let old: &[(&str, &[u8])] = &[("old.txt", b"old"), ("older.txt", b"older")];
+        let (daemon, folder, client) = start_mirror(&drive, &dir, old);
+        quiet_pass(&daemon, folder).expect("a quiet pass is traced");
+        // No news of the upload, so no pass lists it before the stop.
+        let news = client.hold_next_event_poll();
+        std::fs::create_dir_all(local.join("sent/empty")).unwrap();
+        std::fs::write(local.join("sent/a.txt"), b"sent").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || {
+            drive.lookup("mirrored/sent/a.txt").is_some()
+                && drive.lookup("mirrored/sent/empty").is_some()
+        }));
+        assert!(wait_for_pass(&daemon, folder, 0));
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        drop(news);
+        let db = reopen(&dir);
+        let walk = db.sync_walk_load(folder).unwrap().unwrap();
+        assert!(walk.complete);
+        let mut seen: Vec<&str> = walk.items.iter().map(|i| i.rel_path.as_str()).collect();
+        seen.sort_unstable();
+        assert_eq!(seen, ["old.txt", "older.txt"]);
+        // A file deleted here comes back with the next pass, as a new one.
+        let inode = |path: &str| std::fs::metadata(local.join(path)).map(|m| m.ino()).ok();
+        let sent = (inode("sent/a.txt"), inode("sent/empty"));
+        assert!(sent.0.is_some() && sent.1.is_some());
+        db.clear_state("event_cursor").unwrap();
+        drop(db);
+        drive.device().write("mirrored/theirs.txt", b"theirs");
+
+        let client = drive.client(1, Faults::lan());
+        let head = client.hold_next_event_poll();
+        let daemon = Daemon::start(&dir, client).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || head.reached()));
+        // Let the pass get to where it waits.
+        std::thread::sleep(Duration::from_secs(3));
+        drop(head);
+        let arrived = wait_until(Duration::from_secs(40), || {
+            local.join("theirs.txt").exists()
+        });
+        assert_eq!(
+            (inode("sent/a.txt"), inode("sent/empty")),
+            sent,
+            "what was uploaded before the start was deleted here"
+        );
+        assert!(arrived, "what another device made before is missing");
+        assert!(drive.lookup("mirrored/sent/a.txt").is_some());
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_walk_of_drive_cut_short_resumes_where_it_stopped() {
         // A pass over a large folder lists Drive folder by folder before it
         // applies anything. A stop threw all of that away, and a folder too

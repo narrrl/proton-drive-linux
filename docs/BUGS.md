@@ -139,6 +139,7 @@ a live account since.
 | [B373](#b373--history-opens-with-its-first-heading-out-of-sight) | History opens with its first heading out of sight |
 | [B372](#b372--file-thumbnails-stay-away-after-a-folder-is-read-again) | File thumbnails stay away after a folder is read again |
 | [B371](#b371--markers-of-single-photos-on-the-places-map-stay-empty) | Markers of single photos on the Places map stay empty |
+| [B436](#b436--a-synced-folder-deletes-what-it-just-uploaded-when-the-event-feed-starts-over) | A synced folder deletes what it just uploaded when the event feed starts over |
 | [B370](#b370--places-reads-the-whole-library-again-after-every-change) | Places reads the whole library again after every change |
 | [B369](#b369--most-photos-with-a-location-are-missing-from-places) | Most photos with a location are missing from Places |
 | [B368](#b368--a-new-file-can-stay-empty-when-the-database-is-busy-for-a-moment) | A new file can stay empty when the database is busy for a moment |
@@ -1796,6 +1797,29 @@ on screen, so its requests were dropped.
 
 **Fix.** The map's requests are kept in a set of their own, `GalleryState::map_covers`, which the queue
 and the decoder respect. Markers a zoom only passes ask for nothing.
+
+---
+
+### B436 — A synced folder deletes what it just uploaded when the event feed starts over
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, mirror runs (`docs/TESTING.md`), outage seed 1, once in many runs
+**Where:** `Syncer::start_walk` in `crates/pdfs-sync/src/mirror/walk.rs`
+
+**Repro:** Upload a file to a synced folder and stop the client before its next pass. Start it when it has no place in Drive's
+event feed to go on from, or when the feed has lost it. The file is deleted here, and downloaded again by the next pass. If the
+network goes away in between, it is gone until the network is back.
+
+**Cause.** A pass starts from the saved walk of Drive and lists again the folders marked dirty since. The first pass of a start
+waits up to 30 seconds for the event feed. When the feed cannot say what changed, the saved walk is dropped together with its
+marks. The pass had read the walk before it waited, and read the marks after. So it used an old walk with nothing marked, and
+what the walk did not hold read as deleted on Drive. Changes made on another device were missed until a later pass.
+
+**Fix.** The pass waits first, then reads the marks, and the walk last. Dropped at any point, the walk is missing, and the
+pass walks Drive in full.
+
+**Test:** `sim::daemon::tests::a_saved_walk_dropped_while_a_pass_waits_for_the_events_is_not_used`. Without the fix the files are
+new ones after the start.
 
 ---
 
