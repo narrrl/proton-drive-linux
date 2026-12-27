@@ -8529,6 +8529,113 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A folder emptied on purpose stops at the wipe guard, and the user's
+    /// word makes the deletion, on either side. Only for what was shown.
+    #[test]
+    #[ignore = "mounts FUSE: run explicitly on an isolated fake Drive"]
+    fn a_large_deletion_waits_for_the_user_and_then_goes_through() {
+        let drive = FakeDrive::new();
+        let dir = scratch("confirm-delete");
+        let mut daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let local = dir.join("mirror");
+        let folder = attached_my_files(&daemon, &drive, &local);
+        let fill = |from: usize| {
+            for i in from..from + 30 {
+                std::fs::write(local.join(format!("{i}.txt")), format!("text {i}")).unwrap();
+            }
+        };
+        fill(0);
+        let on_drive = || {
+            (0..60)
+                .filter(|i| drive.lookup(&format!("Work/{i}.txt")).is_some())
+                .count()
+        };
+        let files_here = || std::fs::read_dir(&local).unwrap().count();
+        let held = |daemon: &Daemon| listed_folder(daemon, folder).and_then(|f| f.held_deletions);
+        let sync = |daemon: &Daemon| {
+            daemon
+                .request(&Request::SyncNow { id: Some(folder) })
+                .unwrap();
+        };
+        let wait = Duration::from_secs(30);
+        assert!(wait_until(wait, || on_drive() == 30));
+        assert!(wait_until(wait, || listed_folder(&daemon, folder)
+            .is_some_and(|f| f.state == "idle")));
+
+        // All but one gone here: stopped, and told apart from other errors.
+        for i in 1..30 {
+            std::fs::remove_file(local.join(format!("{i}.txt"))).unwrap();
+        }
+        sync(&daemon);
+        assert!(wait_until(wait, || held(&daemon).is_some()));
+        let shown = held(&daemon).unwrap();
+        assert_eq!((shown.on_drive, shown.here), (29, 0));
+        assert_eq!(on_drive(), 30);
+
+        // The word is for what was shown, and is asked for again after a
+        // restart.
+        let wrong = control::HeldDeletions {
+            on_drive: 28,
+            here: 0,
+        };
+        assert!(
+            daemon
+                .request(&Request::ConfirmSyncDeletions {
+                    id: folder,
+                    shown: wrong,
+                })
+                .is_err()
+        );
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        sync(&daemon);
+        assert!(wait_until(wait, || held(&daemon) == Some(shown)));
+        assert_eq!(on_drive(), 30);
+
+        daemon
+            .request(&Request::ConfirmSyncDeletions { id: folder, shown })
+            .unwrap();
+        assert!(wait_until(wait, || on_drive() == 1), "{}", on_drive());
+        assert!(wait_until(wait, || listed_folder(&daemon, folder)
+            .is_some_and(|f| f.state == "idle")));
+        assert_eq!(held(&daemon), None);
+
+        // The same from the other side, within the same day.
+        fill(30);
+        sync(&daemon);
+        assert!(wait_until(wait, || on_drive() == 31));
+        assert!(wait_until(wait, || listed_folder(&daemon, folder)
+            .is_some_and(|f| f.state == "idle")));
+        for i in 30..60 {
+            drive.device().trash(&format!("Work/{i}.txt"));
+        }
+        sync(&daemon);
+        assert!(wait_until(wait, || held(&daemon).is_some_and(|h| (
+            h.on_drive, h.here
+        ) == (
+            0, 30
+        ))));
+        assert_eq!(files_here(), 31);
+        let shown = held(&daemon).unwrap();
+        daemon
+            .request(&Request::ConfirmSyncDeletions { id: folder, shown })
+            .unwrap();
+        assert!(wait_until(wait, || files_here() == 1), "{}", files_here());
+        assert!(wait_until(wait, || listed_folder(&daemon, folder)
+            .is_some_and(|f| f.state == "idle")));
+
+        // What was confirmed counts for no later pass: one more file deleted
+        // the same day goes through.
+        std::fs::write(local.join("30.txt"), "again").unwrap();
+        sync(&daemon);
+        assert!(wait_until(wait, || on_drive() == 2));
+        std::fs::remove_file(local.join("30.txt")).unwrap();
+        sync(&daemon);
+        assert!(wait_until(wait, || on_drive() == 1));
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     #[ignore = "mounts FUSE: run explicitly on an isolated fake Drive"]
     fn a_synced_folder_trashed_on_drive_does_not_block_attaching_another() {

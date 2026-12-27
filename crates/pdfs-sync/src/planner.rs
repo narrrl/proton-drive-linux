@@ -1,6 +1,7 @@
 //! Pure reconciliation ordering, safety guards, signatures, and path rules.
 
 use super::*;
+use crate::held::Deletions;
 
 /// The paths a reconcile pass will classify: the union of the local, remote,
 /// and baseline states, minus anything the ignore rules exclude, shallowest
@@ -230,8 +231,9 @@ pub fn guard_local_wipe<B, L>(
     if looks_like_a_wipe(missing, baseline.len()) {
         return Err(format!(
             "{missing} of the {} synced paths are missing locally; refusing to trash \
-             them on Drive. Check that the folder is mounted and readable; to download \
-             them again, sync the folder from scratch.",
+             them on Drive. Check that the folder is mounted and readable. To download them \
+             again, sync the folder from scratch; if you deleted them on purpose, confirm \
+             the deletion.",
             baseline.len()
         ));
     }
@@ -256,8 +258,8 @@ pub fn guard_remote_wipe<B, R>(
     if looks_like_a_wipe(missing, baseline.len()) {
         return Err(format!(
             "{missing} of the {} synced paths are missing on Proton Drive; refusing to \
-             delete them here. If they were deleted on purpose, remove the folder from sync; \
-             to upload them again, sync the folder from scratch.",
+             delete them here. If they were deleted on purpose, confirm the deletion; to \
+             upload them again, sync the folder from scratch.",
             baseline.len()
         ));
     }
@@ -307,15 +309,15 @@ pub fn guard_delete_window(window: &DeleteWindow, planned: usize) -> Result<(), 
     if planned > 0 && looks_like_a_wipe(deleted as usize, window.reference as usize) {
         return Err(format!(
             "{deleted} of {} synced paths would be deleted within a day; refusing to \
-             delete more. If deleted on purpose, remove the folder from sync; to \
-             upload them again, sync the folder from scratch.",
+             delete more. If deleted on purpose, confirm the deletion; to copy them back, \
+             sync the folder from scratch.",
             window.reference
         ));
     }
     Ok(())
 }
 
-/// How many of `order` a mirror pass will delete, on either side: the files
+/// What of `order` a mirror pass will delete, by side: the files
 /// [`plan_file`] deletes, and the folders gone from one side that the
 /// baseline still has.
 pub fn planned_deletions(
@@ -323,23 +325,41 @@ pub fn planned_deletions(
     local: &HashMap<String, LocalItem>,
     remote: &HashMap<String, RemoteItem>,
     baseline: &HashMap<String, StoredSyncEntry>,
-) -> usize {
-    order
-        .iter()
-        .filter(|rel| {
-            let (l, r) = (local.get(*rel), remote.get(*rel));
-            let in_base = baseline.get(*rel);
-            // As the pass tells a folder: a folder gone from both sides only
-            // loses its baseline row.
-            if l.map(|x| x.is_dir).or(r.map(|x| x.is_dir)).unwrap_or(false) {
-                return in_base.is_some() && l.is_some() != r.is_some();
+) -> Deletions {
+    let mut planned = Deletions::default();
+    for rel in order {
+        let (l, r) = (local.get(rel), remote.get(rel));
+        let in_base = baseline.get(rel);
+        // As the pass tells a folder: a folder gone from both sides only
+        // loses its baseline row.
+        let side = if l.map(|x| x.is_dir).or(r.map(|x| x.is_dir)).unwrap_or(false) {
+            match (in_base.is_some(), l.is_some(), r.is_some()) {
+                (true, true, false) => &mut planned.here,
+                (true, false, true) => &mut planned.on_drive,
+                _ => continue,
             }
-            matches!(
-                plan_file(l, r, in_base),
-                FilePlan::DeleteLocal | FilePlan::DeleteRemote
-            )
-        })
-        .count()
+        } else {
+            match plan_file(l, r, in_base) {
+                FilePlan::DeleteLocal => &mut planned.here,
+                FilePlan::DeleteRemote => &mut planned.on_drive,
+                _ => continue,
+            }
+        };
+        side.insert(rel.clone());
+    }
+    planned
+}
+
+/// The paths of `baseline` that `side` no longer has.
+pub fn missing_from<B, S>(
+    baseline: &HashMap<String, B>,
+    side: &HashMap<String, S>,
+) -> HashSet<String> {
+    baseline
+        .keys()
+        .filter(|rel| !side.contains_key(*rel))
+        .cloned()
+        .collect()
 }
 
 /// What a remote walk saw but could not read: a node the SDK left out because
@@ -1261,6 +1281,14 @@ mod delete_window_tests {
             .into_iter()
             .map(String::from)
             .collect();
-        assert_eq!(planned_deletions(&order, &local, &remote, &baseline), 3);
+        let planned = planned_deletions(&order, &local, &remote, &baseline);
+        let paths = |paths: &[&str]| paths.iter().map(|p| p.to_string()).collect();
+        assert_eq!(
+            planned,
+            Deletions {
+                on_drive: paths(&["b.txt"]),
+                here: paths(&["a.txt", "d"]),
+            }
+        );
     }
 }

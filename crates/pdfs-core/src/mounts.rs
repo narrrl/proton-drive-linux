@@ -8,7 +8,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::control::SyncProgress;
+use crate::control::{HeldDeletions, SyncProgress};
 
 /// How a location makes remote content available locally.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -115,6 +115,10 @@ pub struct MountSpec {
     /// A synced folder paused on its own. Live daemon state, not a stored column.
     #[serde(default)]
     pub paused: bool,
+    /// A large deletion a synced folder waits to have confirmed. Live daemon
+    /// state, not a stored column.
+    #[serde(default)]
+    pub held_deletions: Option<HeldDeletions>,
 }
 
 #[cfg(test)]

@@ -457,6 +457,7 @@ fn touched_topics(request: &CtlRequest) -> &'static [Topic] {
         | R::SetSyncFolderMode { .. }
         | R::SetSyncFolderPaused { .. }
         | R::ResetSyncFolder { .. }
+        | R::ConfirmSyncDeletions { .. }
         | R::RestoreSyncFolders { .. }
         | R::RestoreDeviceFolders { .. } => &[Topic::Locations, Topic::Devices],
         R::RetryPendingOp { .. } => &[Topic::Queue],

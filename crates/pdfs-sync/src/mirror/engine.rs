@@ -654,6 +654,7 @@ fn rewatch(
         let _ = watcher.unwatch(&path);
         if let Some((_, id)) = before.iter().find(|(p, _)| *p == path) {
             core.local_dirty.forget(*id);
+            core.held.forget(*id);
             core.roots.forget(*id);
         }
     }

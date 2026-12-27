@@ -5068,17 +5068,19 @@ the count in its reason, `pdfs diagnose` reports it, and **Sync From Scratch…*
 back. A smaller folder still stops only on a total loss, since an ordinary cleanup can delete most
 of it.
 
-**What is left.** A loss under nine in ten, such as a disk that is half there, still goes
-through. The app does not offer the choice yet: confirm the deletions on the other side, or sync
-from scratch.
+The user can also say that the deletion was meant: **Confirm Deletion…** in the folder's menu, or
+`pdfs sync confirm-deletions ID` (`pdfs-sync/src/held.rs`). The word holds for the paths that were missing
+when it was given. If others are missing at the next pass, the pass stops and asks again.
 
-**What is needed (2026-12-26).** A decision, not more investigation. A lower limit without a way to confirm a
-deletion would stop a large cleanup that was meant. #395 proposes both, and asks whether the lower limit
-should be a change of its own.
+**What is left.** A loss under nine in ten, such as a disk that is half there, still goes
+through. Now that a large deletion can be confirmed, the limit can be lower. #395 suggests half of a
+folder with at least 20 files.
 
 **Test:** `one_survivor_of_a_large_folder_does_not_clear_the_wipe_guards`,
 `a_small_folder_trips_the_wipe_guards_only_when_everything_is_gone` in
-`crates/pdfs-fuse/src/sync/planner.rs`.
+`crates/pdfs-sync/src/planner.rs`; `a_confirmation_holds_for_the_paths_it_was_given_for` and
+`a_confirmation_for_another_count_or_side_is_refused` in `held.rs`; the sim
+`a_large_deletion_waits_for_the_user_and_then_goes_through`.
 
 
 ---

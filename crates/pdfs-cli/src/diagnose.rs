@@ -537,6 +537,7 @@ mod diagnose_tests {
             pending_mode: None,
             progress: None,
             paused: false,
+            held_deletions: None,
         };
         let findings =
             folder_health(&[folder(1, "idle"), folder(2, "error"), folder(3, "syncing")]);

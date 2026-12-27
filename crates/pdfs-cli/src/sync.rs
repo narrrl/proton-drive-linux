@@ -56,6 +56,13 @@ pub(super) fn cmd_sync(action: SyncCmd) -> Result<()> {
                             "[{}]  {}  ({mode}, {}, synced: {sync})",
                             f.id, f.local_path, f.state
                         );
+                        if let Some(held) = f.held_deletions {
+                            println!(
+                                "      waiting: {} (`pdfs sync confirm-deletions {}`)",
+                                held_deletions_text(held),
+                                f.id
+                            );
+                        }
                         // A pass in flight says what it is doing, indented under it.
                         if let Some(p) = &f.progress {
                             match p.phase {
@@ -96,6 +103,7 @@ pub(super) fn cmd_sync(action: SyncCmd) -> Result<()> {
         }
         SyncCmd::Now { id } => ok_or_bail(control_request(CtlRequest::SyncNow { id })?)?,
         SyncCmd::Reset { id } => ok_or_bail(control_request(CtlRequest::ResetSyncFolder { id })?)?,
+        SyncCmd::ConfirmDeletions { id, yes } => confirm_deletions(id, yes)?,
         SyncCmd::Pause {
             folder: Some(id), ..
         } => ok_or_bail(control_request(CtlRequest::SetSyncFolderPaused {
@@ -145,6 +153,51 @@ pub(super) fn cmd_sync(action: SyncCmd) -> Result<()> {
         SyncCmd::Restore { yes, device } => return cmd_sync_restore(yes, device),
     }
     Ok(())
+}
+
+/// What a confirmed deletion does on each side, in words.
+fn held_deletions_text(held: HeldDeletions) -> String {
+    let mut parts = Vec::new();
+    if held.on_drive > 0 {
+        parts.push(format!(
+            "{} missing on this computer go to the trash on Proton Drive",
+            held.on_drive
+        ));
+    }
+    if held.here > 0 {
+        parts.push(format!(
+            "{} missing on Proton Drive are deleted on this computer",
+            held.here
+        ));
+    }
+    parts.join("; ")
+}
+
+/// `pdfs sync confirm-deletions`: show what a folder waits to delete, and make
+/// it go ahead.
+fn confirm_deletions(id: i64, yes: bool) -> Result<()> {
+    let items = match control_request(CtlRequest::ListSyncFolders)? {
+        CtlResponse::SyncFolders { items } => items,
+        CtlResponse::Error { message, kind } => bail!("{}", cli_error(kind, &message)),
+        other => bail!("unexpected response: {other:?}"),
+    };
+    let Some(folder) = items.into_iter().find(|f| f.id == id) else {
+        bail!("no synced folder with id {id}");
+    };
+    let Some(shown) = folder.held_deletions else {
+        bail!("{} has no deletion to confirm", folder.local_path);
+    };
+    if !yes {
+        confirm(&format!(
+            "{}: of its files and folders, {}. Go on?",
+            folder.local_path,
+            held_deletions_text(shown)
+        ))?;
+    }
+    ok_or_bail(control_request(CtlRequest::ConfirmSyncDeletions {
+        id,
+        shown,
+    })?)
 }
 
 /// `pdfs conflicts`: list conflict copies, or resolve one.
