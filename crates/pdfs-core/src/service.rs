@@ -895,9 +895,10 @@ const TRAY_AUTOSTART: &str = "io.narl.proton-drive-linux-tray.desktop";
 /// Start the tray on login when nothing installed an entry for it. Packages and
 /// the tarball install one system-wide; an AppImage or a Flatpak cannot, so
 /// inside one an entry that starts the tray through it is written to the user's
-/// autostart directory, and refreshed when an AppImage moves. Outside both, an entry written earlier is removed once an installed one exists, which
-/// it would otherwise override. The tray reads whether the user hid it from
-/// its own settings, so the entry need not.
+/// autostart directory, and refreshed when an AppImage moves. Outside both, an
+/// entry written earlier is removed once an installed one exists, which it
+/// would otherwise override. The tray reads whether the user hid it from its
+/// own settings, so the entry need not.
 fn ensure_tray_autostart() -> std::io::Result<()> {
     let path = autostart_dir().join(TRAY_AUTOSTART);
     if appimage().is_none() && flatpak_id().is_none() {
