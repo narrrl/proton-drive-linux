@@ -9563,6 +9563,39 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_opens_whatever_size_it_claims() {
+        // Opening a file shared with the account made a buffer of the size the
+        // file claims, and held the whole content in it (B432).
+        use crate::drive::DriveApi;
+        let drive = FakeDrive::new();
+        let dir = scratch("claimed-size");
+        let content = b"a few bytes".as_slice();
+        let uid = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(drive.client(2, Faults::none()).upload_file(
+                &drive.root(),
+                "claims.bin",
+                "application/octet-stream",
+                content,
+            ))
+            .unwrap();
+        drive.claim_size(&uid, 1 << 50);
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+
+        let shared = Request::OpenSharedFile {
+            uid: uid.to_string(),
+        };
+        match daemon.request(&shared) {
+            Ok(Response::FilePath { path }) => assert_eq!(std::fs::read(path).unwrap(), content),
+            other => panic!("open: {other:?}"),
+        }
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn uploads_copies_and_moves_take_a_path_in_an_on_demand_folder() {
         // An upload, a copy, a move given one relative path and the thumbnail
         // build took only paths under the primary mount, so each answered "is

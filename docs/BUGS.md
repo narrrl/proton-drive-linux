@@ -92,6 +92,7 @@ a live account since.
 | [B263](#b263--a-mount-that-can-never-succeed-retries-every-5-s-and-tells-only-the-journal) | A mount that can never succeed retries every 5 s and tells only the journal |
 | [B428](#b428--offline-a-file-with-a-partial-edit-in-the-queue-cannot-be-changed-again) | Offline, a file with a partial edit in the queue cannot be changed again |
 | [B414](#b414--a-slow-start-of-ffmpeg-turns-video-thumbnails-off) | A slow start of ffmpeg turns video thumbnails off |
+| [B432](#b432--opening-a-photo-or-a-shared-file-holds-all-of-it-in-memory) | Opening a photo or a shared file holds all of it in memory |
 | [B413](#b413--a-thumbnail-just-made-is-made-again) | A thumbnail just made is made again |
 | [B425](#b425--a-file-deleted-while-it-uploads-is-read-back-from-drive-before-it-is-trashed) | A file deleted while it uploads is read back from Drive before it is trashed |
 | [B417](#b417--what-is-written-while-a-conflict-copy-is-made-is-lost) | What is written while a conflict copy is made is lost |
@@ -125,6 +126,7 @@ a live account since.
 | [B407](#b407--a-new-file-deleted-just-before-a-kill-comes-back-empty) | A new file deleted just before a kill comes back empty |
 | [B408](#b408--a-file-drive-made-moments-ago-is-taken-for-deleted-after-a-restart) | A file Drive made moments ago is taken for deleted after a restart |
 | [B409](#b409--a-file-moved-during-an-upload-shows-in-two-folders) | A file moved during an upload shows in two folders |
+| [B433](#b433--a-crash-of-the-app-can-save-the-password-in-a-core-dump) | A crash of the app can save the password in a core dump |
 | [B421](#b421--a-new-file-waiting-for-a-deleted-ones-name-kept-that-one-on-drive) | A new file waiting for a deleted one's name kept that one on Drive |
 | [B420](#b420--a-kill-as-a-file-is-deleted-while-it-lands-brings-its-first-content-back) | A kill as a file is deleted while it lands brings its first content back |
 | [B410](#b410--files-that-took-each-others-names-after-lost-answers-leave-conflict-copies) | Files that took each other's names after lost answers leave conflict copies |
@@ -1121,6 +1123,26 @@ refused to move it from then on.
 
 ---
 
+### B432 — Opening a photo or a shared file holds all of it in memory
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, reading the code that opens a photo
+**Where:** `Photos::open_photo` in `crates/pdfs-fuse/src/photos/timeline.rs` and `Sharing::open_shared_file` in
+`crates/pdfs-vfs/src/sharing.rs`
+
+**Repro:** Open a long video in Photos, or a large file under Shared with me. The daemon grows by the size of the file until the
+download is done.
+
+**Cause.** Both downloaded into a buffer and stored that in the cache. The buffer was made as large as the file claims to be,
+so a file that claims more than there is memory ended the daemon. Opening a file in My files has always gone to disk.
+
+**Fix.** `ContentCache::store_written` lets the download write to a file on disk, and caches that file. All three go through it.
+
+**Test:** `sim::daemon::tests::a_file_opens_whatever_size_it_claims`,
+`cache::tests::written_content_is_cached_and_a_failed_write_is_not`.
+
+---
+
 ### B404 — Two files that swap names offline end with a conflict name
 
 **Status:** Fixed (verified 2026-12-27: "regression B404" passed in My files and in an on-demand folder on
@@ -1260,6 +1282,25 @@ alone did not.
 **Fix.** One file is downloaded the same way as those of a folder, and checked once more when it is marked.
 
 **Test:** `sim::daemon::tests::a_file_changed_while_it_is_made_available_offline_reads_offline`, which fails without the fix.
+
+---
+
+### B433 — A crash of the app can save the password in a core dump
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-22, reading how each program is started
+**Where:** `main` in `crates/pdfs-gui/src/app/main.rs`
+
+**Repro:** Start `pdfs-app` where core dumps are on, and look at `Max core file size` in its `/proc/<pid>/limits`. It is not 0,
+so a crash while someone signs in saves the password with the rest of the memory.
+
+**Cause.** The app signs in by itself, and B240 left it out: a non-dumpable process hides its `/proc` entries from the desktop
+portal, which needs them to see who is asking.
+
+**Fix.** `forbid_core_files` sets the soft limit for core files to 0. The process stays dumpable, so the portal works as before.
+systemd-coredump honours the limit and stores no core. Another process of the same user can still trace the app.
+
+**Test:** `kernelkey::tests::the_core_limit_is_off_and_can_be_raised_by_a_child`.
 
 ---
 
@@ -6052,7 +6093,7 @@ after `--`. A name with a newline still arrives split from Nautilus, whose list 
 newline-separated; `pdfs` then fails on both halves and changes nothing.
 
 The app's own login was left as it is: a non-dumpable GUI process hides its `/proc` entries from
-the desktop portal, which identifies the caller through them.
+the desktop portal, which identifies the caller through them. B433 covers it in another way.
 
 **Test:** `tests::a_path_after_a_double_dash_is_a_path_even_when_it_looks_like_a_flag` in
 `crates/pdfs-cli/src/main.rs`; `shell::tests::the_script_ends_options_before_each_path`.

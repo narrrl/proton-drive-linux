@@ -84,6 +84,8 @@ const HISTORY: Duration = Duration::from_secs(120);
 /// What a file holds on the fake Drive.
 #[derive(Clone, Debug)]
 pub(super) struct FileData {
+    /// The size its author claims, when that is not the size of the content.
+    pub(super) claimed_size: Option<i64>,
     pub(super) media_type: String,
     pub(super) revision: String,
     pub(super) content: Arc<Vec<u8>>,
@@ -360,6 +362,7 @@ impl Server {
         let content = Arc::new(content);
         let now = now_secs();
         let file = FileData {
+            claimed_size: None,
             media_type: media_type.to_owned(),
             revision: revision.clone(),
             block_sizes: self.blocks_of(content.len() as u64),
@@ -520,6 +523,15 @@ impl FakeDrive {
     /// upload until something is deleted.
     pub fn set_quota(&self, max_space: i64) {
         self.server.lock().max_space = max_space;
+    }
+
+    /// Make `uid` claim to be `size` bytes, whatever its content is. The author
+    /// of a file writes that number, and Drive cannot check it.
+    pub fn claim_size(&self, uid: &NodeUid, size: i64) {
+        let mut server = self.server.lock();
+        let mut remote = server.current(uid).cloned().expect("a live node");
+        remote.file.as_mut().expect("a file").claimed_size = Some(size);
+        server.put(uid, Some(remote));
     }
 
     pub fn root(&self) -> NodeUid {
@@ -2438,12 +2450,13 @@ fn to_node(uid: &NodeUid, remote: &Remote, light: bool) -> Node {
     let kind = match &remote.file {
         None => NodeKind::Folder,
         Some(file) => {
-            let size = file.content.len() as i64;
+            let stored = file.content.len() as i64;
+            let size = file.claimed_size.unwrap_or(stored);
             NodeKind::File {
                 media_type: file.media_type.clone(),
                 // Ciphertext is larger than the plaintext: a packet header per
                 // block, which is what B12's provisional size was off by.
-                total_size_on_storage: size + 512 * file.block_sizes.len().max(1) as i64,
+                total_size_on_storage: stored + 512 * file.block_sizes.len().max(1) as i64,
                 active_revision_state: Some(RevisionState::Active),
                 active_revision_id: Some(file.revision.clone()),
                 claimed_size: (!light).then_some(size),
