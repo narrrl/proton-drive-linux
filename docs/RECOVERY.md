@@ -200,6 +200,6 @@ This section is for the curious and for anyone debugging a restore.
 
 | Gap | Effect |
 |---|---|
-| No warning at shutdown or sign-out while changes are queued | Check `pdfs sync queue` before you retire a machine |
+| Changes still queued when a machine breaks or is lost are gone with it | The service holds off a shutdown while it can send them, and signing out asks first. Run `pdfs sync flush` before you retire a machine |
 
 Planned work is tracked in the [roadmap](ROADMAP.md).
