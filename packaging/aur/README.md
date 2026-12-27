@@ -28,7 +28,7 @@ built packages never reach the AUR.
 `.github/workflows/aur.yml` does this automatically:
 
 - **On a release tag**, `release.yml` calls it after the GitHub release is
-  published. It runs `./update.sh <version>`, pushes all four packages with
+  published. It runs `./update.sh <version>`, pushes all three packages with
   `./push.sh`, and commits the updated recipes back to `main` as
   `chore(aur): update packages to <version>`.
 - **On a push to `main` that changes `proton-drive-for-linux-git/`**, it

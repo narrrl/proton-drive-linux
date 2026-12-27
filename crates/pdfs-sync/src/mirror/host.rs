@@ -89,6 +89,9 @@ pub struct SyncParts {
     /// Where each mirror folder changed on disk since a pass last looked,
     /// as the filesystem watcher reports it.
     pub local_dirty: Arc<crate::local_dirty::LocalDirty>,
+    /// The large deletions a pass was stopped from making, until the user
+    /// confirms them.
+    pub held: Arc<crate::held::Held>,
     /// What each mirror folder's sync knows about its coverage (`root`).
     pub roots: Arc<crate::root::Roots>,
     /// When each step of a pass may start: its uploads, downloads and folder

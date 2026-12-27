@@ -9,8 +9,8 @@ use rusqlite::{OptionalExtension, Transaction, params};
 
 use super::Db;
 use super::ops::{
-    OP_CREATE, OP_MKDIR, OP_RENAME, drop_changes_tx, local_lid, local_uid, parse_sent_to,
-    wake_ops_waiting_for_tx,
+    OP_CREATE, OP_MKDIR, OP_RENAME, drop_changes_tx, local_lid, local_uid, note_trashed_place,
+    parse_sent_to, wake_ops_waiting_for_tx,
 };
 use pdfs_core::{Access, Result};
 use proton_drive_rs::proton_sdk::ids::{LinkId, NodeUid, VolumeId};
@@ -337,6 +337,7 @@ impl Db {
             )
             .optional()?
             .unwrap_or_default();
+        note_trashed_place(&tx, op_id, &uid)?;
         let mut blobs = drop_changes_tx(&tx, &uid)?;
         blobs.extend(blob);
         drop_node_row_tx(&tx, &uid)?;

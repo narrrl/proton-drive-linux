@@ -86,11 +86,11 @@ use pdfs_core::config::{
 
 use pdfs_core::control::{
     ActivityEntry, ActivityKind, AlbumInfo, BookmarkInfo, ConflictInfo, ConflictKeep, DeviceInfo,
-    DirEntry, ErrorKind, ImportPhase, ImportProgress, ImportSummary, InvitationInfo, JobItem,
-    LinkChange, MappingProgress, PendingOpInfo, PhotoItem, PhotoKind, PhotoMonth, PublicLinkInfo,
-    RefreshScope, Request, Response, RestorableFolder, RestoreItem, RevisionInfo, SearchHit,
-    ShareEntry, ShareEntryKind, SharedItem, SyncFolderInfo, SyncIssue, SyncPhase, SyncProgress,
-    ThumbnailBuildStatus, Topic, TransferDirection, TransferItem, send,
+    DirEntry, ErrorKind, HeldDeletions, ImportPhase, ImportProgress, ImportSummary, InvitationInfo,
+    JobItem, LinkChange, MappingProgress, PendingOpInfo, PhotoItem, PhotoKind, PhotoMonth,
+    PublicLinkInfo, RefreshScope, Request, Response, RestorableFolder, RestoreItem, RevisionInfo,
+    SearchHit, ShareEntry, ShareEntryKind, SharedItem, SyncFolderInfo, SyncIssue, SyncPhase,
+    SyncProgress, ThumbnailBuildStatus, Topic, TransferDirection, TransferItem, send,
 };
 
 use pdfs_core::mounts::{MountAccess, MountKind, MountMode, MountSpec};
@@ -213,6 +213,8 @@ impl Ui {
 }
 
 fn main() -> glib::ExitCode {
+    // The sign-in form holds the password, and the daemon answers with file names.
+    pdfs_core::kernelkey::forbid_core_files();
     let verify = std::env::args().nth(1).as_deref() == Some(VERIFY_ARG);
     let logs = tracing_subscriber::fmt().with_env_filter(
         tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),

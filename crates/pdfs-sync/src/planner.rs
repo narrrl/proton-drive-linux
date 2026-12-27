@@ -1,6 +1,8 @@
 //! Pure reconciliation ordering, safety guards, signatures, and path rules.
 
 use super::*;
+use crate::held::Deletions;
+use crate::kinds::is_dir_row;
 
 /// The paths a reconcile pass will classify: the union of the local, remote,
 /// and baseline states, minus anything the ignore rules exclude, shallowest
@@ -228,12 +230,7 @@ pub fn guard_local_wipe<B, L>(
         .filter(|rel| !local.contains_key(*rel))
         .count();
     if looks_like_a_wipe(missing, baseline.len()) {
-        return Err(format!(
-            "{missing} of the {} synced paths are missing locally; refusing to trash \
-             them on Drive. Check that the folder is mounted and readable; to download \
-             them again, sync the folder from scratch.",
-            baseline.len()
-        ));
+        return Err(local_loss(missing, baseline.len()));
     }
     Ok(())
 }
@@ -254,14 +251,103 @@ pub fn guard_remote_wipe<B, R>(
         .filter(|rel| !remote.contains_key(*rel))
         .count();
     if looks_like_a_wipe(missing, baseline.len()) {
-        return Err(format!(
-            "{missing} of the {} synced paths are missing on Proton Drive; refusing to \
-             delete them here. If they were deleted on purpose, remove the folder from sync; \
-             to upload them again, sync the folder from scratch.",
-            baseline.len()
-        ));
+        return Err(remote_loss(missing, baseline.len()));
     }
     Ok(())
+}
+
+/// Whether `lost` of `total` tracked paths of a large folder is half of it or
+/// more. Lower than [`looks_like_a_wipe`], so only for paths that are gone and
+/// not moved: a disk that is half there loses files, a renamed folder does not
+/// (B270).
+fn looks_like_half_a_wipe(lost: usize, total: usize) -> bool {
+    total >= MASS_LOSS_MIN_PATHS && lost * 2 >= total
+}
+
+/// Refuse to run a pass when half of a large folder is gone from the disk,
+/// beside [`guard_local_wipe`]. A tracked file whose name, size and
+/// modification time a new local file has was moved, and so was a tracked
+/// folder whose name a new local folder has. Neither counts as lost.
+pub fn guard_local_loss(
+    tracked: &HashMap<String, &StoredSyncEntry>,
+    local: &HashMap<String, LocalItem>,
+) -> Result<(), String> {
+    let missing = missing_from(tracked, local);
+    if !looks_like_half_a_wipe(missing.len(), tracked.len()) {
+        return Ok(());
+    }
+    // Each new item answers for one lost path, or a single empty file could
+    // stand in for many.
+    let mut arrived: HashMap<_, usize> = HashMap::new();
+    for (rel, item) in local {
+        if !tracked.contains_key(rel) {
+            let stamp = (!item.is_dir).then_some((item.size, item.mtime));
+            *arrived.entry((base_name(rel), stamp)).or_default() += 1;
+        }
+    }
+    let lost = missing
+        .iter()
+        .filter(|rel| {
+            let entry = tracked[*rel];
+            let stamp = (!is_dir_row(entry)).then_some((entry.local_size, entry.local_mtime));
+            match arrived.get_mut(&(base_name(rel), stamp)) {
+                Some(left) if *left > 0 => {
+                    *left -= 1;
+                    false
+                }
+                _ => true,
+            }
+        })
+        .count();
+    if looks_like_half_a_wipe(lost, tracked.len()) {
+        return Err(local_loss(lost, tracked.len()));
+    }
+    Ok(())
+}
+
+/// The remote twin of [`guard_local_loss`]. Drive keeps an item's id when it
+/// is moved, so the ids say what is lost.
+pub fn guard_remote_loss(
+    tracked: &HashMap<String, &StoredSyncEntry>,
+    remote: &HashMap<String, RemoteItem>,
+) -> Result<(), String> {
+    let missing = missing_from(tracked, remote);
+    if !looks_like_half_a_wipe(missing.len(), tracked.len()) {
+        return Ok(());
+    }
+    let there: HashSet<String> = remote.values().map(|item| item.uid.to_string()).collect();
+    let lost = missing
+        .iter()
+        .filter(|rel| {
+            tracked[*rel]
+                .remote_uid
+                .as_ref()
+                .is_none_or(|uid| !there.contains(uid))
+        })
+        .count();
+    if looks_like_half_a_wipe(lost, tracked.len()) {
+        return Err(remote_loss(lost, tracked.len()));
+    }
+    Ok(())
+}
+
+/// Why a pass stopped at paths missing from the disk.
+fn local_loss(missing: usize, total: usize) -> String {
+    format!(
+        "{missing} of the {total} synced paths are missing locally; refusing to trash \
+         them on Drive. Check that the folder is mounted and readable. To download them \
+         again, sync the folder from scratch; if you deleted them on purpose, confirm \
+         the deletion."
+    )
+}
+
+/// Why a pass stopped at paths missing from Drive.
+fn remote_loss(missing: usize, total: usize) -> String {
+    format!(
+        "{missing} of the {total} synced paths are missing on Proton Drive; refusing to \
+         delete them here. If they were deleted on purpose, confirm the deletion; to \
+         upload them again, sync the folder from scratch."
+    )
 }
 
 /// How long the deletions a folder makes add up in one window, before a
@@ -307,15 +393,15 @@ pub fn guard_delete_window(window: &DeleteWindow, planned: usize) -> Result<(), 
     if planned > 0 && looks_like_a_wipe(deleted as usize, window.reference as usize) {
         return Err(format!(
             "{deleted} of {} synced paths would be deleted within a day; refusing to \
-             delete more. If deleted on purpose, remove the folder from sync; to \
-             upload them again, sync the folder from scratch.",
+             delete more. If deleted on purpose, confirm the deletion; to copy them back, \
+             sync the folder from scratch.",
             window.reference
         ));
     }
     Ok(())
 }
 
-/// How many of `order` a mirror pass will delete, on either side: the files
+/// What of `order` a mirror pass will delete, by side: the files
 /// [`plan_file`] deletes, and the folders gone from one side that the
 /// baseline still has.
 pub fn planned_deletions(
@@ -323,23 +409,41 @@ pub fn planned_deletions(
     local: &HashMap<String, LocalItem>,
     remote: &HashMap<String, RemoteItem>,
     baseline: &HashMap<String, StoredSyncEntry>,
-) -> usize {
-    order
-        .iter()
-        .filter(|rel| {
-            let (l, r) = (local.get(*rel), remote.get(*rel));
-            let in_base = baseline.get(*rel);
-            // As the pass tells a folder: a folder gone from both sides only
-            // loses its baseline row.
-            if l.map(|x| x.is_dir).or(r.map(|x| x.is_dir)).unwrap_or(false) {
-                return in_base.is_some() && l.is_some() != r.is_some();
+) -> Deletions {
+    let mut planned = Deletions::default();
+    for rel in order {
+        let (l, r) = (local.get(rel), remote.get(rel));
+        let in_base = baseline.get(rel);
+        // As the pass tells a folder: a folder gone from both sides only
+        // loses its baseline row.
+        let side = if l.map(|x| x.is_dir).or(r.map(|x| x.is_dir)).unwrap_or(false) {
+            match (in_base.is_some(), l.is_some(), r.is_some()) {
+                (true, true, false) => &mut planned.here,
+                (true, false, true) => &mut planned.on_drive,
+                _ => continue,
             }
-            matches!(
-                plan_file(l, r, in_base),
-                FilePlan::DeleteLocal | FilePlan::DeleteRemote
-            )
-        })
-        .count()
+        } else {
+            match plan_file(l, r, in_base) {
+                FilePlan::DeleteLocal => &mut planned.here,
+                FilePlan::DeleteRemote => &mut planned.on_drive,
+                _ => continue,
+            }
+        };
+        side.insert(rel.clone());
+    }
+    planned
+}
+
+/// The paths of `baseline` that `side` no longer has.
+pub fn missing_from<B, S>(
+    baseline: &HashMap<String, B>,
+    side: &HashMap<String, S>,
+) -> HashSet<String> {
+    baseline
+        .keys()
+        .filter(|rel| !side.contains_key(*rel))
+        .cloned()
+        .collect()
 }
 
 /// What a remote walk saw but could not read: a node the SDK left out because
@@ -1025,6 +1129,126 @@ mod file_plan_tests {
         assert!(reason.starts_with("39 of the 40 synced paths"), "{reason}");
     }
 
+    fn rows(paths: &[String]) -> HashMap<String, StoredSyncEntry> {
+        let row = |(n, rel): (usize, &String)| {
+            let stat = (rel.contains('.')).then_some((n as i64, 100 + n as i64));
+            let row = StoredSyncEntry {
+                rel_path: rel.clone(),
+                remote_uid: Some(format!("v~{n}")),
+                local_mtime: stat.map_or(0, |s| s.1),
+                local_size: stat.map_or(0, |s| s.0),
+                local_mtime_ns: None,
+                remote_rev: stat.map(|s| s.1.to_string()),
+                remote_hash: stat.map(|s| s.0.to_string()),
+                remote_revision_id: None,
+            };
+            (rel.clone(), row)
+        };
+        paths.iter().enumerate().map(row).collect()
+    }
+
+    /// What a folder of `rows` holds on each side when the paths `kept` says
+    /// are there, each under the name it gives.
+    fn sides(
+        rows: &HashMap<String, StoredSyncEntry>,
+        kept: impl Fn(&str) -> Option<String>,
+    ) -> (HashMap<String, LocalItem>, HashMap<String, RemoteItem>) {
+        let mut sides = (HashMap::new(), HashMap::new());
+        for (rel, row) in rows {
+            let Some(now) = kept(rel) else { continue };
+            let is_dir = row.remote_rev.is_none();
+            let item = LocalItem {
+                is_dir,
+                // A folder's time says nothing: its row does not have it.
+                mtime: if is_dir { 7 } else { row.local_mtime },
+                mtime_ns: None,
+                size: row.local_size,
+                open_for_write: false,
+            };
+            sides.0.insert(now.clone(), item);
+            let uid = row
+                .remote_uid
+                .as_deref()
+                .and_then(pdfs_drive::parse_uid)
+                .unwrap();
+            let item = RemoteItem {
+                uid,
+                is_dir,
+                ..remote(row.local_mtime, row.local_size)
+            };
+            sides.1.insert(now, item);
+        }
+        sides
+    }
+
+    fn big_folder() -> HashMap<String, StoredSyncEntry> {
+        let mut paths = vec!["a".to_string(), "b".to_string()];
+        paths.extend((0..24).map(|n| format!("a/{n}.txt")));
+        paths.extend((0..14).map(|n| format!("b/{n}.txt")));
+        rows(&paths)
+    }
+
+    /// A disk that is half there: 25 of 40 paths gone, on either side (B270).
+    #[test]
+    fn half_a_large_folder_gone_is_refused() {
+        let rows = big_folder();
+        let tracked: HashMap<String, &StoredSyncEntry> =
+            rows.iter().map(|(rel, row)| (rel.clone(), row)).collect();
+        let (local, remote) = sides(&rows, |rel| (!rel.starts_with('a')).then(|| rel.into()));
+        assert!(guard_local_wipe(&tracked, &local).is_ok());
+        let reason = guard_local_loss(&tracked, &local).unwrap_err();
+        assert!(reason.starts_with("25 of the 40 synced paths"), "{reason}");
+        assert!(guard_remote_loss(&tracked, &remote).is_err());
+        // The smaller half may go.
+        let (local, remote) = sides(&rows, |rel| (!rel.starts_with('b')).then(|| rel.into()));
+        assert!(guard_local_loss(&tracked, &local).is_ok());
+        assert!(guard_remote_loss(&tracked, &remote).is_ok());
+    }
+
+    /// Everything under a renamed or moved folder is missing at its old path,
+    /// and nothing is lost.
+    #[test]
+    fn a_moved_folder_is_not_a_loss() {
+        let rows = big_folder();
+        let tracked: HashMap<String, &StoredSyncEntry> =
+            rows.iter().map(|(rel, row)| (rel.clone(), row)).collect();
+        for to in ["c", "b/a"] {
+            let moved = |rel: &str| match rel.strip_prefix('a') {
+                Some(rest) => Some(format!("{to}{rest}")),
+                None => Some(rel.to_string()),
+            };
+            let (local, remote) = sides(&rows, moved);
+            assert!(guard_local_loss(&tracked, &local).is_ok(), "{to}");
+            assert!(guard_remote_loss(&tracked, &remote).is_ok(), "{to}");
+        }
+    }
+
+    /// Other files that arrived do not stand in for the lost ones, and one
+    /// that does stands in for one.
+    #[test]
+    fn a_new_file_answers_for_no_more_than_one_lost_path() {
+        let mut rows = rows(&(0..40).map(|n| format!("{n}/x.txt")).collect::<Vec<_>>());
+        for row in rows.values_mut() {
+            (row.local_size, row.local_mtime) = (0, 100);
+        }
+        let tracked: HashMap<String, &StoredSyncEntry> =
+            rows.iter().map(|(rel, row)| (rel.clone(), row)).collect();
+        let (mut local, _) = sides(&rows, |rel| rel.starts_with('1').then(|| rel.into()));
+        let empty = || LocalItem {
+            is_dir: false,
+            mtime: 100,
+            mtime_ns: None,
+            size: 0,
+            open_for_write: false,
+        };
+        local.insert("new/x.txt".into(), empty());
+        for n in 0..30 {
+            local.insert(format!("new/{n}.txt"), empty());
+        }
+        let reason = guard_local_loss(&tracked, &local).unwrap_err();
+        assert!(reason.starts_with("28 of the 40 synced paths"), "{reason}");
+    }
+
     /// A small folder still loses most of its files to an ordinary cleanup, so
     /// only a total loss stops it.
     #[test]
@@ -1261,6 +1485,14 @@ mod delete_window_tests {
             .into_iter()
             .map(String::from)
             .collect();
-        assert_eq!(planned_deletions(&order, &local, &remote, &baseline), 3);
+        let planned = planned_deletions(&order, &local, &remote, &baseline);
+        let paths = |paths: &[&str]| paths.iter().map(|p| p.to_string()).collect();
+        assert_eq!(
+            planned,
+            Deletions {
+                on_drive: paths(&["b.txt"]),
+                here: paths(&["a.txt", "d"]),
+            }
+        );
     }
 }

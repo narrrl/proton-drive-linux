@@ -3,6 +3,7 @@
 use super::*;
 use pdfs_vfs::files::Files;
 use pdfs_vfs::namespace::{Namespace, Renamed};
+use pdfs_vfs::nodes::shown_mtime;
 use pdfs_vfs::open::{DirListing, dir_page};
 use pdfs_vfs::tree::content_access;
 
@@ -475,7 +476,7 @@ impl Filesystem for ProtonFs {
         _gid: Option<u32>,
         size: Option<u64>,
         _atime: Option<TimeOrNow>,
-        _mtime: Option<TimeOrNow>,
+        mtime: Option<TimeOrNow>,
         _ctime: Option<SystemTime>,
         fh: Option<FileHandle>,
         _crtime: Option<SystemTime>,
@@ -490,8 +491,9 @@ impl Filesystem for ProtonFs {
             reply.error(error);
             return;
         }
-        // Only resizes change remote state; everything else (mode/owner/times) is
-        // accepted and ignored so tools that chmod/utimes after writing succeed.
+        // Drive has a size and a modification time for a file. Everything else
+        // (mode, owner, the other times) is accepted and ignored, so tools that
+        // chmod after writing succeed.
         if let Some(size) = size {
             let fh = fh.map(|f| f.0).filter(|&f| f != 0);
             let handled = match self.files.resize(ino.0, size).map_err(file_errno) {
@@ -526,6 +528,9 @@ impl Filesystem for ProtonFs {
                 });
                 return;
             }
+        }
+        if let Some(mtime) = mtime {
+            self.files.set_mtime(ino.0, epoch_secs(mtime));
         }
         self.reply_attr(ino.0, reply);
     }
@@ -991,6 +996,21 @@ pub struct ProtonFs {
 /// the dispatch loop.
 const COPY_RANGE_MAX: u64 = 16 * 1024 * 1024;
 
+/// A time given to `setattr`, in epoch seconds. A fraction before 1970 rounds
+/// down, as the kernel counts it.
+fn epoch_secs(time: TimeOrNow) -> i64 {
+    match time {
+        TimeOrNow::Now => pdfs_core::timestamp::now_secs(),
+        TimeOrNow::SpecificTime(at) => match at.duration_since(UNIX_EPOCH) {
+            Ok(since) => since.as_secs() as i64,
+            Err(before) => {
+                let before = before.duration();
+                -(before.as_secs() as i64) - i64::from(before.subsec_nanos() > 0)
+            }
+        },
+    }
+}
+
 /// Fill a `readdir` reply from `listing`, resuming at `offset`.
 ///
 /// The cookie handed back is the index of the *next* entry, so a resumed call
@@ -1190,7 +1210,7 @@ impl ProtonFs {
         };
         let perm = perm_bits(node.is_folder(), content_access(node, access));
         let size = node_size(node);
-        let mtime = unix_secs(node.modification_time);
+        let mtime = unix_secs(shown_mtime(node));
         let crtime = unix_secs(node.creation_time);
         FileAttr {
             ino: kernel_ino(self.root, ino),

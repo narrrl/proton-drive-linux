@@ -510,6 +510,7 @@ fn serve(dir: &Path) -> ! {
 mod tests {
     use super::super::run::run_each_seed;
     use super::*;
+    use crate::mount::MountOutcome;
 
     static GOOD_LINK: Profile = Profile {
         name: "kill-lan",
@@ -566,6 +567,61 @@ mod tests {
             serve(Path::new(&dir));
         }
     }
+
+    /// Not a test: the process that
+    /// [`a_mount_ended_from_outside_is_no_stop_to_the_service_manager`] starts.
+    /// It mounts, is unmounted from outside, mounts again as `pdfs daemon`
+    /// does, and is stopped.
+    #[test]
+    #[ignore = "the daemon of another test, which starts it itself"]
+    fn the_daemon_that_mounts_twice() {
+        let Some(dir) = std::env::var_os(DIR).map(PathBuf::from) else {
+            return;
+        };
+        let client = FakeDrive::new().client(1, Faults::lan());
+        let daemon = Daemon::start(&dir, client.clone()).unwrap();
+        let unmounted = Command::new("fusermount3")
+            .arg("-u")
+            .arg(&daemon.mountpoint)
+            .status();
+        assert!(unmounted.unwrap().success());
+        assert!(wait_until(Duration::from_secs(30), || {
+            daemon.request(&Request::Status).is_err()
+        }));
+        assert_eq!(daemon.stop().unwrap(), MountOutcome::Unmounted);
+        let daemon = Daemon::start(&dir, client).unwrap();
+        assert_eq!(daemon.stop().unwrap(), MountOutcome::Shutdown);
+    }
+
+    /// systemd kills a service that says it stops and then goes on, as a daemon
+    /// did that mounted again after an unmount from outside (B438).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse --lib sim::kill -- --ignored`"]
+    fn a_mount_ended_from_outside_is_no_stop_to_the_service_manager() {
+        let dir = scratch("kill-notify");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("notify");
+        let manager = std::os::unix::net::UnixDatagram::bind(&path).unwrap();
+        let ran = Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact"])
+            .arg("sim::kill::tests::the_daemon_that_mounts_twice")
+            .env(DIR, &dir)
+            .env("NOTIFY_SOCKET", &path)
+            .stdin(Stdio::null())
+            .status();
+        assert!(ran.unwrap().success());
+        manager.set_nonblocking(true).unwrap();
+        let mut told = Vec::new();
+        let mut message = [0; 512];
+        while let Ok(len) = manager.recv(&mut message) {
+            told.push(String::from_utf8_lossy(&message[..len]).into_owned());
+        }
+        let count = |what| told.iter().filter(|told| told.contains(what)).count();
+        assert_eq!(count("READY=1"), 2, "{told:?}");
+        assert_eq!(count("STOPPING=1"), 1, "only the real stop: {told:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// What a daemon does that is killed while it tells the kernel of a change
     /// in a folder a program deletes from.
     struct NeverAnswers {

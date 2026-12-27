@@ -640,6 +640,7 @@ pub(crate) fn mount_with(
         abandon: Arc::default(),
         events_read_at: Arc::new(AtomicI64::new(0)),
         local_dirty: Arc::default(),
+        held: Arc::default(),
         roots: Arc::default(),
         admission: Arc::new(pdfs_sched::Classes::new(|class| match class {
             pdfs_sched::Class::Mirror => sync::SYNC_CONCURRENCY,
@@ -1009,7 +1010,11 @@ pub(crate) fn mount_with(
 
     // Last, because the workers may legitimately be finishing an upload, and
     // nothing they can still do is harmful once the mounts are down.
-    stop_workers(&core, control_socket, workers);
+    if matches!(outcome, MountOutcome::Shutdown) {
+        stop_workers(&core, control_socket, workers);
+    } else {
+        abandon_workers(&core, control_socket, workers);
+    }
     Ok(outcome)
 }
 
@@ -1069,14 +1074,15 @@ fn stop_workers(core: &Core, control_socket: &Path, workers: Services) {
     halt_workers(core, control_socket, workers);
 }
 
-/// Stop the threads a mount attempt started before it failed.
+/// Stop the threads of a mount that failed or ended while the daemon goes on.
 ///
 /// The early returns used to leave them running: every retry started another
 /// set beside the last one's, and their `Core` kept the database open, so the
 /// next attempt could fail on its lock instead of the real error
 /// (`docs/BUGS.md` B264). Unlike [`stop_workers`] this does not tell systemd
 /// the daemon is stopping, because it is about to try again, and a manager
-/// told so would wait for the process to exit and then kill it.
+/// told so would wait for the process to exit and then kill it. That is what it
+/// did to a daemon that mounted again after an unmount from outside (B438).
 fn abandon_workers(core: &Core, control_socket: &Path, workers: Services) {
     halt_workers(core, control_socket, workers);
 }

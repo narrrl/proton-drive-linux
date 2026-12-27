@@ -301,6 +301,22 @@ impl Syncer {
         reuse: bool,
     ) -> WalkStart {
         let root_uid = root.to_string();
+        // In this order. Asking the events can take a while, and what they say
+        // can drop the saved walk together with its dirty marks: a walk read
+        // before that looked up to date, and what it did not hold read as
+        // deleted on Drive (`docs/BUGS.md` B436). The marks come before the
+        // walk for the same reason. Dropped after they were read, the walk is
+        // missing below, and a new one starts.
+        let dirty = match self.saved_walk_is_current(folder_id, root) {
+            true => match self.store.sync_remote_dirty(folder_id) {
+                Ok(dirty) => Some(dirty),
+                Err(e) => {
+                    warn!(id = folder_id, error = ?e, "sync: cannot read what changed on Drive");
+                    None
+                }
+            },
+            false => None,
+        };
         let saved = match self.store.sync_walk_load(folder_id) {
             Ok(saved) => saved,
             Err(e) => {
@@ -312,20 +328,17 @@ impl Syncer {
             && saved.root_uid == root_uid
         {
             let age = now_secs().saturating_sub(saved.started);
-            let fresh = saved.complete
-                && age < AUDIT_INTERVAL.as_secs() as i64
-                && self.events_trusted(root);
-            if fresh && !reuse {
-                info!(
-                    id = folder_id,
-                    "sync: the root state asks for a walk of all of Drive"
-                );
-            }
-            if fresh
-                && reuse
-                && let Some(start) = self.walk_dirty(folder_id, &saved, walk)
+            if saved.complete
+                && let Some(dirty) = dirty
             {
-                return start;
+                if !reuse {
+                    info!(
+                        id = folder_id,
+                        "sync: the root state asks for a walk of all of Drive"
+                    );
+                } else if let Some(start) = self.walk_dirty(folder_id, &saved, dirty, walk) {
+                    return start;
+                }
             }
             if !saved.complete
                 && age < WALK_MAX_AGE.as_secs() as i64
@@ -364,22 +377,32 @@ impl Syncer {
         }
     }
 
+    /// Whether a complete walk of `root` is saved that Drive's event stream
+    /// has kept up to date. Can wait for the stream to be read.
+    fn saved_walk_is_current(&self, folder_id: i64, root: &NodeUid) -> bool {
+        let complete = match self.store.sync_walk_completed(folder_id) {
+            Ok(complete) => complete,
+            Err(e) => {
+                warn!(id = folder_id, error = ?e, "sync: cannot read the saved walk");
+                None
+            }
+        };
+        complete.is_some_and(|(root_uid, started)| {
+            root_uid == root.to_string()
+                && now_secs().saturating_sub(started) < AUDIT_INTERVAL.as_secs() as i64
+        }) && self.events_trusted(root)
+    }
+
     /// Start from a complete walk: load it into `walk`, and list again the
-    /// folders marked dirty since, plus any found since and not listed yet.
+    /// folders marked `dirty` since, plus any found since and not listed yet.
     /// `None` when it cannot be read back.
     pub(super) fn walk_dirty(
         &self,
         folder_id: i64,
         saved: &SavedWalk,
+        dirty: Vec<(i64, String)>,
         walk: &mut RemoteWalk<'_>,
     ) -> Option<WalkStart> {
-        let dirty = match self.store.sync_remote_dirty(folder_id) {
-            Ok(dirty) => dirty,
-            Err(e) => {
-                warn!(id = folder_id, error = ?e, "sync: cannot read what changed on Drive");
-                return None;
-            }
-        };
         let restored = restore_walk(saved, walk)?;
         let mut todo = restored.todo;
         let mut dirs: Vec<&str> = dirty.iter().map(|(_, dir)| dir.as_str()).collect();

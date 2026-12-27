@@ -30,8 +30,8 @@ use proton_drive_rs::proton_sdk::ids::NodeUid;
 use tracing::{debug, error, info, warn};
 
 use super::{
-    ChangedSinceCheck, DRAIN_BACKOFF_MAX, DRAIN_BACKOFF_MIN, Drain, DrainHost, NameHeld,
-    ReadBackPending, TrashedMove, is_local_uid_str, now_millis,
+    ChangedSinceCheck, DRAIN_BACKOFF_MAX, DRAIN_BACKOFF_MIN, Drain, DrainHost, MayLandLate,
+    NameHeld, ReadBackPending, TrashedMove, is_local_uid_str, now_millis,
 };
 
 /// How long the drain worker sleeps when it has nothing due. It is woken
@@ -210,7 +210,18 @@ pub fn run_authorized_drain(
     // attempt. Every later queued operation rechecks. No permission lock is
     // held across remote latency.
     for authority in pending_op_authorities(op)? {
-        match authority_of(&authority) {
+        let mut access = authority_of(&authority);
+        // The trash of a node a withdrawn create made after all. The node was
+        // never in the tree, and the folder it is in answers for it. Read from
+        // Drive instead, the deleted node got a row here, and its trash waited
+        // for that (`docs/BUGS.md` B425).
+        if access == WriteAuthority::Unknown
+            && op.kind == OP_TRASH
+            && let Some(folder) = op.parent_uid.as_deref().and_then(parse_uid)
+        {
+            access = authority_of(&folder);
+        }
+        match access {
             WriteAuthority::Writable => {}
             WriteAuthority::Denied => return Ok(DrainDisposition::AccessDeferred),
             // Nothing in the tree can answer for this node. Deferring on it
@@ -338,7 +349,10 @@ impl<H: DrainHost> Drain<'_, H> {
                 // A name a change of ours is about to free is a wait, not a
                 // failure: the trash or rename holding it lands in moments.
                 let held = waits_for_name(e.as_ref());
-                let short = held || waits_for_read_back(e.as_ref()) || waits_for_check(e.as_ref());
+                let short = held
+                    || waits_for_read_back(e.as_ref())
+                    || waits_for_check(e.as_ref())
+                    || waits_for_late_create(e.as_ref());
                 let backoff = drain_backoff(attempts, short, op.id);
                 warn!(uid = %op.uid, attempts, error = %err_str, "pending upload failed; will retry");
                 if let Err(e) = self.db.record_attempt_failure(
@@ -787,6 +801,12 @@ pub fn waits_for_read_back(e: &(dyn std::error::Error + 'static)) -> bool {
 /// name.
 pub fn waits_for_check(e: &(dyn std::error::Error + 'static)) -> bool {
     std::iter::successors(Some(e), |e| e.source()).any(|e| e.is::<ChangedSinceCheck>())
+}
+
+/// Whether `e`, or an error it wraps, is an op waiting for what an unanswered
+/// create may still make ([`MayLandLate`]): a short wait, like a held name.
+pub fn waits_for_late_create(e: &(dyn std::error::Error + 'static)) -> bool {
+    std::iter::successors(Some(e), |e| e.source()).any(|e| e.is::<MayLandLate>())
 }
 
 /// How long an op waits after its `attempts`-th failure: doubling from

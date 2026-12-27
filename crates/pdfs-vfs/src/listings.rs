@@ -11,18 +11,19 @@
 //! The host supplies what is daemon-wide: the link state, the admission of
 //! cold listings, and the bound on a remote call ([`ListingsHost`]).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use pdfs_drive::DriveApi;
-use pdfs_store::db::Db;
+use pdfs_drive::{DriveApi, rename_node_to};
+use pdfs_store::db::{Db, LANDED_PLACE_TTL_MS, Place};
 use proton_drive_rs::proton_sdk::error::ProtonError;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 use proton_drive_rs::{Node, NodeKind};
 use tracing::{error, warn};
 
+use crate::drain::now_millis;
 use crate::nodes::{node_visible, overlay_queued};
 use crate::writes::WriteState;
 
@@ -156,6 +157,7 @@ impl<H: ListingsHost> Listings<H> {
             .map_err(|e| self.failed(&e, folder, "enumerate nodes failed"))?;
         drop(admitted);
         if own {
+            self.catch_up(folder, &mut nodes);
             self.drop_withdrawn(folder, &mut nodes);
             match self.db.queued_children(folder) {
                 Ok((mut queued, mut gone)) => {
@@ -186,6 +188,68 @@ impl<H: ListingsHost> Listings<H> {
         })?;
         self.stamp_pending_sizes(&mut nodes);
         Ok(nodes)
+    }
+
+    /// Lay over Drive's answer for `folder` what this mount changed there in
+    /// the last minute, where the answer is from before it: a node made or
+    /// moved in is missing from it, one renamed has the old name, one moved
+    /// out is still there. Drive's listing can be some seconds behind the
+    /// change it has already answered, and a folder read then, as after a
+    /// refresh or a restart, kept showing it so (`docs/BUGS.md` B427). One
+    /// trashed is known to the running daemon ([`WriteState::hidden`]), and
+    /// from here after a restart.
+    ///
+    /// Only what those changes explain is corrected. A node at a place they
+    /// did not put it, or whose row is gone or elsewhere by now, was changed
+    /// by someone since, and is left as Drive lists it.
+    fn catch_up(&self, folder: &NodeUid, nodes: &mut Vec<Node>) {
+        let here = folder.to_string();
+        let landed = match self
+            .db
+            .landed_places(&here, now_millis() - LANDED_PLACE_TTL_MS)
+        {
+            Ok(landed) => landed,
+            Err(e) => {
+                warn!(%folder, error = %e, "db landed_places failed");
+                return;
+            }
+        };
+        if landed.is_empty() {
+            return;
+        }
+        let at: HashMap<String, usize> = nodes
+            .iter()
+            .enumerate()
+            .map(|(i, node)| (node.uid.to_string(), i))
+            .collect();
+        let mut left = HashSet::new();
+        for places in landed {
+            let (parent, name) = &places.now;
+            let Some(&i) = at.get(&places.uid) else {
+                if *parent != here {
+                    continue;
+                }
+                match self.db.node_by_uid(&places.uid) {
+                    Ok(Some(node)) if node.parent_uid.as_ref() == Some(folder) => nodes.push(node),
+                    Ok(_) => {}
+                    Err(e) => warn!(%folder, error = %e, "db node_by_uid failed"),
+                }
+                continue;
+            };
+            let listed = (&here, &nodes[i].name);
+            let is = |place: &Place| listed == (&place.0, &place.1);
+            if is(&places.now) || !places.before.iter().any(is) {
+                continue;
+            }
+            if *parent == here {
+                rename_node_to(&mut nodes[i], name);
+            } else {
+                left.insert(places.uid);
+            }
+        }
+        if !left.is_empty() {
+            nodes.retain(|node| !left.contains(&node.uid.to_string()));
+        }
     }
 
     /// Leave out of Drive's answer for `folder` what a queued trash takes
@@ -501,6 +565,45 @@ mod tests {
         assert!(fetched.nodes.iter().all(size_is_provisional));
     }
 
+    /// Another device moved a file on after this mount renamed it. The listing
+    /// has it at a place this mount did not put it, and is right (B427).
+    #[test]
+    fn a_node_changed_elsewhere_since_is_left_as_drive_lists_it() {
+        let f = fixture();
+        let uid = f.drive.lookup("docs/a.txt").unwrap();
+        let rename = |to: &str| {
+            let meta = pdfs_store::db::RenameMeta {
+                original_parent_uid: f.folder.to_string(),
+                original_name: Some("before.txt".into()),
+            };
+            let id =
+                f.db.enqueue_op(&PendingOp {
+                    id: 0,
+                    kind: pdfs_store::db::OP_RENAME.to_string(),
+                    uid: uid.to_string(),
+                    parent_uid: Some(f.folder.to_string()),
+                    name: Some(to.to_string()),
+                    blob_path: None,
+                    meta_json: Some(serde_json::to_string(&meta).unwrap()),
+                    created_at: 1,
+                    attempts: 0,
+                    last_error: None,
+                    next_attempt_at: 0,
+                })
+                .unwrap();
+            f.db.finish_rename(id.0, &f.folder.to_string(), to).unwrap();
+        };
+        let listed = || {
+            let fetched = f.listings.fetch(&f.folder, true).unwrap();
+            names(&fetched.nodes).join(" ")
+        };
+        rename("ours.txt");
+        assert_eq!(listed(), "a.txt b.txt", "a.txt is theirs");
+        // Drive still has the name from before the rename.
+        f.drive.device().rename("docs/a.txt", "before.txt");
+        assert_eq!(listed(), "b.txt ours.txt");
+    }
+
     #[test]
     fn a_pending_create_is_listed_before_drive_has_it() {
         let f = fixture();
@@ -577,6 +680,7 @@ mod tests {
                     authored: vec![(0, 42)],
                     complete: true,
                     based_on: None,
+                    mtime: None,
                 },
             },
         );

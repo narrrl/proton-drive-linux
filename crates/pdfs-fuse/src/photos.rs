@@ -229,13 +229,13 @@ impl Photos {
         uid: &NodeUid,
         name: &str,
         total: u64,
-    ) -> std::result::Result<Vec<u8>, ProtonError> {
+        out: impl std::io::Write,
+    ) -> std::result::Result<(), ProtonError> {
         let guard = self
             .transfers
             .begin(name, uid.to_string(), TransferDirection::Download, total);
-        let mut out = CountingWriter::new(Vec::with_capacity(total as usize), &guard);
-        self.rt.block_on(photos.download_photo_to(uid, &mut out))?;
-        Ok(out.into_inner())
+        let mut out = CountingWriter::new(out, &guard);
+        self.rt.block_on(photos.download_photo_to(uid, &mut out))
     }
 }
 
@@ -269,6 +269,8 @@ pub(crate) struct PhotoJobs {
     pub(crate) location_next: Arc<Mutex<Option<Instant>>>,
     /// True while a background refresh of the album listing runs.
     pub(crate) albums_refreshing: Arc<AtomicBool>,
+    /// The albums whose photos are being read again behind a caller.
+    album_reads: albums::AlbumReads,
     /// True while the similar-photo pass hashes thumbnails (see
     /// [`Photos::photo_similar`]), so asking again doesn't start a second one.
     pub(crate) similar_hashing: Arc<AtomicBool>,
@@ -313,6 +315,7 @@ impl PhotoJobs {
             location_reading: Arc::new(AtomicBool::new(false)),
             location_next: Arc::new(Mutex::new(None)),
             albums_refreshing: Arc::new(AtomicBool::new(false)),
+            album_reads: Default::default(),
             similar_hashing: Arc::new(AtomicBool::new(false)),
             thumb_gen: Arc::new(Mutex::new(HashSet::new())),
             thumb_gen_budget: Arc::new(tokio::sync::Semaphore::new(THUMB_GEN_CONCURRENCY)),

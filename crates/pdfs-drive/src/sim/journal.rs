@@ -38,6 +38,8 @@ struct NodeLine {
 struct FileLine {
     media_type: String,
     block_sizes: Vec<u64>,
+    #[serde(default)]
+    claimed_time: Option<i64>,
     /// Oldest first, the active one last.
     revisions: Vec<(String, Vec<u8>)>,
 }
@@ -128,6 +130,7 @@ impl From<&Remote> for NodeLine {
             file: remote.file.as_ref().map(|file| FileLine {
                 media_type: file.media_type.clone(),
                 block_sizes: file.block_sizes.clone(),
+                claimed_time: file.claimed_time,
                 revisions: file
                     .revisions
                     .iter()
@@ -154,10 +157,12 @@ impl From<NodeLine> for Remote {
                     .collect();
                 let (revision, content) = revisions.last().cloned().expect("a file has a revision");
                 FileData {
+                    claimed_size: None,
                     media_type: file.media_type,
                     revision,
                     content,
                     block_sizes: file.block_sizes,
+                    claimed_time: file.claimed_time,
                     revisions,
                 }
             }),

@@ -4086,7 +4086,7 @@ fn renaming_a_backing_off_create_makes_it_due() {
     // again at once with the new one (`docs/BUGS.md` B185).
     db.record_op_failure(sent.id, "No such file or directory", 10_000)
         .unwrap();
-    db.attach_blob_to_create("local~failed", "/staging/newer", "{}")
+    db.attach_blob_to_create("local~failed", "/staging/newer", "{}", 0)
         .unwrap()
         .expect("the create is still queued");
     db.record_op_failure(sent.id, "No such file or directory", 10_000)
@@ -4181,7 +4181,7 @@ fn a_write_folds_into_a_queued_create_instead_of_superseding_it() {
     .unwrap();
 
     let first = db
-        .attach_blob_to_create(local, "/staging/first", "{}")
+        .attach_blob_to_create(local, "/staging/first", "{}", 0)
         .unwrap()
         .expect("create is still queued");
     assert_eq!(first.superseded, None);
@@ -4190,7 +4190,7 @@ fn a_write_folds_into_a_queued_create_instead_of_superseding_it() {
     // the create itself alone: it is the only thing that will ever bring this
     // file into existence remotely.
     let second = db
-        .attach_blob_to_create(local, "/staging/second", "{}")
+        .attach_blob_to_create(local, "/staging/second", "{}", 0)
         .unwrap()
         .expect("create is still queued");
     assert_eq!(second.superseded.as_deref(), Some("/staging/first"));
@@ -4208,7 +4208,7 @@ fn attaching_to_an_already_drained_create_reports_it_is_gone() {
     // No create queued: the caller must fall back to a revision op rather
     // than silently dropping the bytes.
     let out = db
-        .attach_blob_to_create("local~gone", "/staging/x", "{}")
+        .attach_blob_to_create("local~gone", "/staging/x", "{}", 0)
         .unwrap();
     assert!(out.is_none());
 }
@@ -4235,7 +4235,7 @@ fn a_write_attached_while_its_create_uploads_becomes_a_revision() {
     let (id, _) = db.enqueue_op(&create(None)).unwrap();
     // The drain picked the create up with no blob; the file's first write
     // closes while the empty upload is on the wire.
-    db.attach_blob_to_create(local, "/staging/written", "{\"uid\":\"local~abc\"}")
+    db.attach_blob_to_create(local, "/staging/written", "{\"uid\":\"local~abc\"}", 0)
         .unwrap()
         .expect("create is still queued");
 
@@ -5261,7 +5261,7 @@ fn a_withdrawn_create_holds_the_name_it_was_sent_under() {
             next_attempt_at: 0,
         })
         .unwrap();
-    db.note_create_target(id, &parent, "d", 5).unwrap();
+    db.note_send_target(id, &parent, "d", 5).unwrap();
     db.record_op_failure(id, "no answer", 0).unwrap();
     assert!(
         db.rewrite_op_target("local~sent", &parent, "a.txt")
@@ -5299,7 +5299,7 @@ fn a_create_is_not_woken_for_a_name_a_withdrawn_one_was_sent_under() {
         next_attempt_at: 0,
     };
     let (sent, _) = db.enqueue_op(&create("local~sent")).unwrap();
-    db.note_create_target(sent, &parent, "d", 5).unwrap();
+    db.note_send_target(sent, &parent, "d", 5).unwrap();
     db.rewrite_op_target("local~sent", &parent, "e.md").unwrap();
     db.delete_ops_for_uid("local~sent").unwrap();
     let (waiting, _) = db.enqueue_op(&create("local~new")).unwrap();
@@ -5315,6 +5315,54 @@ fn a_create_is_not_woken_for_a_name_a_withdrawn_one_was_sent_under() {
     assert_eq!(due(), 1_000_000);
     db.delete_op(sent).unwrap();
     db.wake_ops_waiting_for("d").unwrap();
+    assert_eq!(due(), 0);
+}
+
+/// A node keeps the name a rename without an answer may have given it, until
+/// the rename that takes it on from there lands (`docs/BUGS.md` B440).
+#[test]
+fn a_name_an_unanswered_rename_was_sent_with_is_held_until_the_next_one_lands() {
+    let db = Db::open_in_memory().unwrap();
+    let parent = uid("parent").to_string();
+    let op = |kind: &str, uid: &str, name: &str| PendingOp {
+        id: 0,
+        kind: kind.to_string(),
+        uid: uid.to_string(),
+        parent_uid: Some(parent.clone()),
+        name: Some(name.to_string()),
+        blob_path: None,
+        meta_json: Some(format!(
+            r#"{{"original_parent_uid":"{parent}","original_name":"d"}}"#
+        )),
+        created_at: 1,
+        attempts: 0,
+        last_error: None,
+        next_attempt_at: 0,
+    };
+    let node = uid("node").to_string();
+    let (rename, _) = db.enqueue_op(&op(OP_RENAME, &node, "b.txt")).unwrap();
+    db.note_send_target(rename, &parent, "b.txt", 5).unwrap();
+    assert!(
+        !db.has_pending_move_from("b.txt", -1).unwrap(),
+        "it is to have the name"
+    );
+    let (rename, _) = db.enqueue_op(&op(OP_RENAME, &node, "e.md")).unwrap();
+    assert!(db.has_pending_move_from("b.txt", -1).unwrap());
+    assert!(!db.has_pending_move_from("b.txt", rename).unwrap());
+    assert!(!db.has_pending_move_from("c.txt", -1).unwrap());
+
+    let (waiting, _) = db.enqueue_op(&op(OP_MKDIR, "local~new", "b.txt")).unwrap();
+    db.record_op_failure(waiting, "b.txt is still held", 1_000_000)
+        .unwrap();
+    let due = || {
+        let ops = db.pending_ops().unwrap();
+        let op = ops.iter().find(|op| op.id == waiting).unwrap();
+        op.next_attempt_at
+    };
+    db.wake_ops_waiting_for("b.txt").unwrap();
+    assert_eq!(due(), 1_000_000);
+    db.finish_rename(rename, &parent, "e.md").unwrap();
+    db.wake_ops_waiting_for("b.txt").unwrap();
     assert_eq!(due(), 0);
 }
 
@@ -5409,15 +5457,15 @@ fn what_a_create_sent_outlives_a_newer_blob_its_trash_and_a_restart() {
             .unwrap();
         assert!(db.create_sent(id).unwrap().is_empty());
         assert!(db.create_targets(id).unwrap().is_empty());
-        db.note_create_target(id, &parent, "c", 10).unwrap();
-        db.note_create_target(id, &parent, "c", 20).unwrap();
+        db.note_send_target(id, &parent, "c", 10).unwrap();
+        db.note_send_target(id, &parent, "c", 20).unwrap();
         db.note_create_sent(id, "aaaa").unwrap();
         db.note_create_sent(id, "aaaa").unwrap();
         db.record_op_failure(id, "no answer", 0).unwrap();
-        db.attach_blob_to_create("local~sent", "/staging/second", "{}")
+        db.attach_blob_to_create("local~sent", "/staging/second", "{}", 0)
             .unwrap()
             .expect("the create is still queued");
-        db.note_create_target(id, &parent, "d", 30).unwrap();
+        db.note_send_target(id, &parent, "d", 30).unwrap();
         db.note_create_sent(id, "bbbb").unwrap();
         db.record_op_failure(id, "no answer", 0).unwrap();
         db.delete_ops_for_uid("local~sent").unwrap();
@@ -5464,9 +5512,9 @@ fn a_create_remembers_when_it_was_first_sent() {
         })
         .unwrap();
     assert_eq!(db.create_first_sent(id).unwrap(), None, "never sent");
-    db.note_create_target(id, &parent, "a.txt", 500).unwrap();
-    db.note_create_target(id, &parent, "a.txt", 900).unwrap();
-    db.note_create_target(id, &parent, "b.txt", 700).unwrap();
+    db.note_send_target(id, &parent, "a.txt", 500).unwrap();
+    db.note_send_target(id, &parent, "a.txt", 900).unwrap();
+    db.note_send_target(id, &parent, "b.txt", 700).unwrap();
     assert_eq!(db.create_first_sent(id).unwrap(), Some(500));
 
     let set = |json: &str| {
@@ -5484,7 +5532,7 @@ fn a_create_remembers_when_it_was_first_sent() {
         vec![(parent.clone(), "old.txt".to_string())]
     );
     assert_eq!(db.create_first_sent(id).unwrap(), None);
-    db.note_create_target(id, &parent, "a.txt", 900).unwrap();
+    db.note_send_target(id, &parent, "a.txt", 900).unwrap();
     assert_eq!(
         db.create_targets(id).unwrap().len(),
         2,
@@ -5493,7 +5541,7 @@ fn a_create_remembers_when_it_was_first_sent() {
     assert_eq!(db.create_first_sent(id).unwrap(), Some(900));
 
     set("not json");
-    db.note_create_target(id, &parent, "c.txt", 1000).unwrap();
+    db.note_send_target(id, &parent, "c.txt", 1000).unwrap();
     let raw: String = db
         .conn
         .lock()
@@ -5530,10 +5578,10 @@ fn a_create_rewritten_after_it_failed_still_leaves_a_trash_when_deleted() {
             next_attempt_at: 0,
         })
         .unwrap();
-    db.note_create_target(id, &parent, "a.txt", 10).unwrap();
+    db.note_send_target(id, &parent, "a.txt", 10).unwrap();
     db.note_create_sent(id, "aaaa").unwrap();
     db.record_op_failure(id, "no answer", 0).unwrap();
-    db.attach_blob_to_create("local~sent", "/staging/second", "{}")
+    db.attach_blob_to_create("local~sent", "/staging/second", "{}", 0)
         .unwrap()
         .expect("the create is still queued");
 
@@ -6836,8 +6884,16 @@ fn cache_index_remove_and_remove_all() {
     db.cache_remove("abc.b0").unwrap();
     assert_eq!(db.cache_entries_by_kind("block").unwrap().len(), 1);
 
-    // remove_all drops the blob row and every remaining block of that uid.
-    db.cache_remove_all("abc").unwrap();
+    // A key that only starts the same is another file's.
+    db.cache_touch("abcd.b0", "thumb", 1, 1).unwrap();
+
+    // remove_all drops the blob row and every remaining block of that uid, and
+    // says which.
+    let mut gone = db.cache_remove_all("abc").unwrap();
+    gone.sort_by(|a, b| a.key.cmp(&b.key));
+    let gone: Vec<_> = gone.iter().map(|e| (&*e.key, &*e.kind, e.size)).collect();
+    assert_eq!(gone, [("abc", "blob", 1), ("abc.b1", "block", 1)]);
+    assert_eq!(db.cache_entries_by_kind("thumb").unwrap().len(), 1);
     assert!(db.cache_entries_by_kind("block").unwrap().is_empty());
     let blobs = db.cache_entries_by_kind("blob").unwrap();
     assert_eq!(blobs, vec![("xyz".into(), 1)]);
@@ -7180,7 +7236,7 @@ fn a_parked_transient_create_stays_off_the_drain_until_finalized() {
 
     // A write attaches its blob to the create but must not wake it.
     let attached = db
-        .attach_blob_to_create(&node, "/staging/blob1", "{}")
+        .attach_blob_to_create(&node, "/staging/blob1", "{}", 0)
         .unwrap();
     assert!(attached.is_some(), "the blob attached to the create");
     assert!(
@@ -8202,10 +8258,11 @@ fn trashing_a_folder_waits_for_moves_out_of_its_subtree() {
             ..bulk_op(0, &destination)
         })
         .unwrap();
-    assert!(db.has_pending_moves_out_of(&source).unwrap());
-    assert!(!db.has_pending_moves_out_of(&destination).unwrap());
+    assert!(db.has_pending_moves_across(&source).unwrap());
+    // The photo is to go to the trash with its new folder.
+    assert!(db.has_pending_moves_across(&destination).unwrap());
     assert!(
-        !db.has_pending_moves_out_of(&uid("root").to_string())
+        !db.has_pending_moves_across(&uid("root").to_string())
             .unwrap()
     );
     let (trash_id, _) = db.replace_ops_with_trash(&source, "source", 2).unwrap();
@@ -8217,6 +8274,117 @@ fn trashing_a_folder_waits_for_moves_out_of_its_subtree() {
     assert_eq!(db.earliest_due_at().unwrap(), None);
     db.delete_op(move_id).unwrap();
     assert_eq!(db.claim_next_due_op(20).unwrap().unwrap().id, trash_id);
+}
+
+/// A rename of `link` into `parent` from `from`, queued.
+fn queue_move(db: &Db, link: &str, from: &str, parent: &str) -> i64 {
+    let op = PendingOp {
+        kind: OP_RENAME.to_string(),
+        uid: uid(link).to_string(),
+        parent_uid: Some(uid(parent).to_string()),
+        name: Some(format!("{link}.txt")),
+        blob_path: None,
+        meta_json: Some(
+            serde_json::to_string(&RenameMeta {
+                original_parent_uid: uid(from).to_string(),
+                original_name: Some(format!("{link}.txt")),
+            })
+            .unwrap(),
+        ),
+        ..bulk_op(0, &uid(parent).to_string())
+    };
+    db.enqueue_op(&op).unwrap().0
+}
+
+/// A file moved into a folder and back out while the first move is on the wire
+/// has both queued. Deleting the folder took every change of the file along,
+/// and left it in the trash (B424).
+#[test]
+fn deleting_a_folder_keeps_what_is_queued_for_a_file_moved_back_out() {
+    let db = Db::open_in_memory().unwrap();
+    db.upsert_nodes(&[
+        folder("root", None, "My Files"),
+        folder("y", Some("root"), "y"),
+        file("f", "root", "f.txt", 1),
+    ])
+    .unwrap();
+    let into = queue_move(&db, "f", "root", "y");
+    assert_eq!(db.claim_next_due_op(10).unwrap().unwrap().id, into);
+    let edit = PendingOp {
+        parent_uid: None,
+        name: None,
+        uid: uid("f").to_string(),
+        kind: OP_REVISION.to_string(),
+        ..bulk_op(1, &uid("root").to_string())
+    };
+    let (edit, _) = db.enqueue_op(&edit).unwrap();
+    let out = queue_move(&db, "f", "root", "root");
+    let (trash, blobs) = db
+        .replace_ops_with_trash(&uid("y").to_string(), "y", 2)
+        .unwrap();
+    assert!(blobs.is_empty(), "{blobs:?}");
+    let ids = |db: &Db| -> Vec<i64> { db.pending_ops().unwrap().iter().map(|o| o.id).collect() };
+    assert_eq!(ids(&db), [into, edit, out, trash]);
+
+    // The move into the folder may land any moment.
+    assert!(db.claim_next_due_op(10).unwrap().is_none());
+    // Its answer is lost: the file may be in the folder until the next lands.
+    db.note_send_target(into, &uid("y").to_string(), "f.txt", 10)
+        .unwrap();
+    db.record_op_failure(into, "no answer", 10).unwrap();
+    assert_eq!(db.claim_next_due_op(10).unwrap().unwrap().id, edit);
+    assert!(db.claim_next_due_op(10).unwrap().is_none());
+    db.delete_op(edit).unwrap();
+    assert_eq!(db.claim_next_due_op(10).unwrap().unwrap().id, out);
+    assert!(db.claim_next_due_op(10).unwrap().is_none());
+    db.finish_rename(out, &uid("root").to_string(), "f.txt")
+        .unwrap();
+    assert_eq!(db.claim_next_due_op(10).unwrap().unwrap().id, trash);
+}
+
+/// A move whose answer was lost may have put the file in the folder, so the move
+/// that takes its place in the queue still says so (B424).
+#[test]
+fn a_move_out_that_replaces_an_unanswered_move_in_holds_the_folder() {
+    let db = Db::open_in_memory().unwrap();
+    db.upsert_nodes(&[
+        folder("root", None, "My Files"),
+        folder("y", Some("root"), "y"),
+        file("f", "root", "f.txt", 1),
+    ])
+    .unwrap();
+    let into = queue_move(&db, "f", "root", "y");
+    db.claim_next_due_op(10).unwrap().unwrap();
+    db.note_send_target(into, &uid("y").to_string(), "f.txt", 10)
+        .unwrap();
+    db.record_op_failure(into, "no answer", 90_000).unwrap();
+    db.release_op_claim(into).unwrap();
+    let out = queue_move(&db, "f", "root", "root");
+    db.replace_ops_with_trash(&uid("y").to_string(), "y", 2)
+        .unwrap();
+    assert_eq!(db.claim_next_due_op(10).unwrap().unwrap().id, out);
+    assert!(db.claim_next_due_op(10).unwrap().is_none());
+}
+
+/// A file moved into a folder that is deleted with it goes to the trash with it:
+/// its move lands first (B424).
+#[test]
+fn a_move_into_a_deleted_folder_lands_before_the_folder_goes() {
+    let db = Db::open_in_memory().unwrap();
+    db.upsert_nodes(&[
+        folder("root", None, "My Files"),
+        folder("y", Some("root"), "y"),
+        file("f", "root", "f.txt", 1),
+    ])
+    .unwrap();
+    let into = queue_move(&db, "f", "root", "y");
+    let y = uid("y").to_string();
+    assert!(db.has_pending_moves_across(&y).unwrap());
+    let (trash, _) = db.replace_ops_with_trash(&y, "y", 2).unwrap();
+    assert_eq!(db.claim_next_due_op(10).unwrap().unwrap().id, into);
+    assert!(db.claim_next_due_op(10).unwrap().is_none());
+    db.finish_rename(into, &y, "f.txt").unwrap();
+    assert_eq!(db.claim_next_due_op(10).unwrap().unwrap().id, trash);
 }
 
 #[test]
@@ -8961,6 +9129,23 @@ fn queue_name_checks_use_an_index() {
         let plan = plan(sql);
         assert!(plan.contains("pending_op_kind_name"), "{sql}: {plan}");
     }
+}
+
+/// Dropping one file from the cache index looks its rows up by key. It reads
+/// no other file's, however many the cache holds.
+#[test]
+fn dropping_a_file_from_the_cache_index_reads_no_other_row() {
+    let db = Db::open_in_memory().unwrap();
+    let conn = db.conn.lock();
+    let mut stmt = conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {}", super::cache::REMOVE_ALL))
+        .unwrap();
+    let plan: Vec<String> = stmt
+        .query_map(["abc", "abc.", "abc/"], |r| r.get(3))
+        .unwrap()
+        .map(|row| row.unwrap())
+        .collect();
+    assert!(!plan.iter().any(|step| step.contains("SCAN")), "{plan:?}");
 }
 
 /// A reconnect moves up the ops that failed for want of a link. One Drive
@@ -9823,7 +10008,7 @@ fn a_create_holds_the_name_it_was_sent_under_from_other_creates() {
         })
         .unwrap();
     assert!(!db.has_create_sent_as(&parent, "f.txt", -1).unwrap());
-    db.note_create_target(id, &parent, "f.txt", 5).unwrap();
+    db.note_send_target(id, &parent, "f.txt", 5).unwrap();
     db.record_op_failure(id, "no answer", 0).unwrap();
     assert!(
         db.rewrite_op_target("local~sent", &parent, "g.txt")
@@ -9854,7 +10039,7 @@ fn a_create_holds_the_name_it_was_sent_under_from_other_creates() {
             next_attempt_at: 0,
         })
         .unwrap();
-    db.note_create_target(waiting, &parent, "f.txt", 6).unwrap();
+    db.note_send_target(waiting, &parent, "f.txt", 6).unwrap();
     db.record_op_failure(waiting, "f.txt is still held", 1_000_000)
         .unwrap();
     db.wake_ops_waiting_for("f.txt").unwrap();
@@ -10112,6 +10297,7 @@ const RELEASED_MIGRATIONS: &[(&str, &str)] = &[
     ("MIGRATION_V52", "16a5e3efd6b9cb29"),
     ("MIGRATION_V53", "5076ca6b8d62c4e0"),
     ("MIGRATION_V54", "7baa1e5d043ec55e"),
+    ("MIGRATION_V55", "8bd9556956d2397d"),
 ];
 
 #[test]
@@ -10186,5 +10372,21 @@ fn uploads_are_noted_until_their_revision_is_known() {
     db.clear_sent_uploads("vol~file").unwrap();
     assert!(kept("vol~file", 20).is_empty());
     assert_eq!(kept("vol~other", 20), [0]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// As many readers as there are drain workers leave their connections for the
+/// next ones, which then open none.
+#[test]
+fn a_burst_of_readers_leaves_its_connections_for_the_next() {
+    let dir = std::env::temp_dir().join(format!("pdfs-db-burst-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = Db::open(&dir.join("pdfs.db")).unwrap();
+    let idle = || db.readers.as_ref().unwrap().idle.lock().len();
+    let burst: Vec<_> = (0..16).map(|_| db.read().unwrap()).collect();
+    assert_eq!(idle(), 0);
+    drop(burst);
+    assert_eq!(idle(), 16);
+    drop(db);
     std::fs::remove_dir_all(&dir).unwrap();
 }

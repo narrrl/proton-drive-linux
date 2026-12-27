@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use pdfs_core::timestamp::now_secs;
+use pdfs_core::timestamp::{claimed_secs, claimed_time, now_secs};
 use pdfs_drive::{media_type_for, remote_name_is_safe};
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 use proton_drive_rs::{Node, NodeKind};
@@ -78,17 +78,51 @@ pub fn apply_pending_sizes(nodes: &mut [Node], sizes: &HashMap<NodeUid, u64>) {
 /// Give a file the size of content Drive does not have yet, and drop its
 /// digest, which is that of the content Drive has. The digest was kept, and a
 /// conflict copy of the old content counted as a duplicate of a file that had
-/// been edited to other content of the same size (`docs/BUGS.md` B71).
+/// been edited to other content of the same size (`docs/BUGS.md` B71). The time
+/// it claims goes too: that was the time of the content before.
 pub fn set_unsealed_size(node: &mut Node, size: u64) {
     if let NodeKind::File {
         claimed_size,
+        claimed_modification_time,
         content_sha1,
         ..
     } = &mut node.kind
     {
         *claimed_size = Some(size as i64);
+        *claimed_modification_time = None;
         *content_sha1 = None;
     }
+}
+
+/// Give a file the modification time a program set on it. A folder has none.
+pub fn set_claimed_time(node: &mut Node, seconds: i64) {
+    if let NodeKind::File {
+        claimed_modification_time,
+        ..
+    } = &mut node.kind
+    {
+        *claimed_modification_time = claimed_time(seconds);
+    }
+}
+
+/// The time a file claims to have been modified, in epoch seconds, if it says.
+pub fn node_claimed_secs(node: &Node) -> Option<i64> {
+    match &node.kind {
+        NodeKind::File {
+            claimed_modification_time: Some(claimed),
+            ..
+        } => claimed_secs(claimed),
+        _ => None,
+    }
+}
+
+/// The modification time to show for a node, in epoch seconds: the one the file
+/// claims, which its uploader set, and otherwise Drive's.
+///
+/// Only for showing. Drive's own time and the revision id say whether a file
+/// has changed, and Drive's time is what the caches are keyed by.
+pub fn shown_mtime(node: &Node) -> i64 {
+    node_claimed_secs(node).unwrap_or(node.modification_time)
 }
 
 pub fn node_visible(node: &Node, folder_uid: &NodeUid, hidden: &HashSet<NodeUid>) -> bool {

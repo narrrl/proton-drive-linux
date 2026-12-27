@@ -84,10 +84,14 @@ const HISTORY: Duration = Duration::from_secs(120);
 /// What a file holds on the fake Drive.
 #[derive(Clone, Debug)]
 pub(super) struct FileData {
+    /// The size its author claims, when that is not the size of the content.
+    pub(super) claimed_size: Option<i64>,
     pub(super) media_type: String,
     pub(super) revision: String,
     pub(super) content: Arc<Vec<u8>>,
     pub(super) block_sizes: Vec<u64>,
+    /// The modification time the uploader gave the active revision.
+    pub(super) claimed_time: Option<i64>,
     /// Every revision the file has had, oldest first, the active one last.
     pub(super) revisions: Vec<(String, Arc<Vec<u8>>)>,
 }
@@ -358,10 +362,12 @@ impl Server {
         let content = Arc::new(content);
         let now = now_secs();
         let file = FileData {
+            claimed_size: None,
             media_type: media_type.to_owned(),
             revision: revision.clone(),
             block_sizes: self.blocks_of(content.len() as u64),
             content: content.clone(),
+            claimed_time: mtime,
             revisions: vec![(revision, content)],
         };
         self.put(
@@ -487,7 +493,11 @@ impl FakeDrive {
             drop_after_revision: AtomicBool::new(false),
             drop_trash: AtomicBool::new(false),
             lose_create_reply: AtomicBool::new(false),
+            late_create: Mutex::new(None),
             hold_create_reply: Mutex::new(None),
+            lose_move_reply: AtomicBool::new(false),
+            lose_rename_reply: AtomicBool::new(false),
+            hold_move_reply: Mutex::new(None),
             hold_create: Mutex::new(None),
             hold_revision: Mutex::new(None),
             lose_revision_reply: AtomicBool::new(false),
@@ -513,6 +523,15 @@ impl FakeDrive {
     /// upload until something is deleted.
     pub fn set_quota(&self, max_space: i64) {
         self.server.lock().max_space = max_space;
+    }
+
+    /// Make `uid` claim to be `size` bytes, whatever its content is. The author
+    /// of a file writes that number, and Drive cannot check it.
+    pub fn claim_size(&self, uid: &NodeUid, size: i64) {
+        let mut server = self.server.lock();
+        let mut remote = server.current(uid).cloned().expect("a live node");
+        remote.file.as_mut().expect("a file").claimed_size = Some(size);
+        server.put(uid, Some(remote));
     }
 
     pub fn root(&self) -> NodeUid {
@@ -576,6 +595,14 @@ impl FakeDrive {
         names
     }
 
+    /// The modification time the uploader gave the file at `path`, in epoch
+    /// seconds.
+    pub fn claimed_time(&self, path: &str) -> Option<i64> {
+        let uid = self.lookup(path)?;
+        let server = self.server.lock();
+        server.current(&uid)?.file.as_ref()?.claimed_time
+    }
+
     /// The uid at `path` below the root, as Drive has it now.
     pub fn lookup(&self, path: &str) -> Option<NodeUid> {
         let server = self.server.lock();
@@ -629,6 +656,7 @@ impl Device<'_> {
                 file.revision = revision;
                 file.content = content;
                 file.block_sizes = blocks;
+                file.claimed_time = None;
                 remote.modified = now_secs();
                 server.put(&uid, Some(remote));
                 uid
@@ -689,6 +717,16 @@ impl Device<'_> {
         let mut remote = server.current(&uid).cloned().expect("live node");
         remote.name = new_name.to_owned();
         remote.modified = now_secs();
+        server.put(&uid, Some(remote));
+    }
+
+    /// Move the node at `path` into the folder at `folder`.
+    pub fn move_to(&self, path: &str, folder: &str) {
+        let node = |path| self.0.lookup(path).expect("device move of a missing node");
+        let (uid, parent) = (node(path), node(folder));
+        let mut server = self.0.server.lock();
+        let mut remote = server.current(&uid).cloned().expect("live node");
+        remote.parent = Some(parent);
         server.put(&uid, Some(remote));
     }
 }
@@ -825,6 +863,14 @@ struct ClientInner {
     lose_create_reply: AtomicBool,
     /// The create [`FakeClient::hold_reply_to_next_create`] is waiting for.
     hold_create_reply: Mutex<Option<Arc<HoldState>>>,
+    /// Set by [`FakeClient::lose_reply_to_next_move`].
+    lose_move_reply: AtomicBool,
+    /// Set by [`FakeClient::lose_reply_to_next_rename`].
+    lose_rename_reply: AtomicBool,
+    /// The move [`FakeClient::hold_reply_to_next_move`] is waiting for.
+    hold_move_reply: Mutex<Option<Arc<HoldState>>>,
+    /// The create [`FakeClient::land_next_create_late`] is waiting for.
+    late_create: Mutex<Option<Arc<Mutex<LateState>>>>,
     /// The create [`FakeClient::hold_next_create`] is waiting for.
     hold_create: Mutex<Option<Arc<HoldState>>>,
     hold_revision: Mutex<Option<Arc<HoldState>>>,
@@ -905,6 +951,34 @@ impl Drop for Held {
     }
 }
 
+/// Makes the file of a create on Drive.
+type Landing = Box<dyn FnOnce(&mut Server) -> Result<NodeUid> + Send>;
+
+#[derive(Default)]
+struct LateState(Option<Landing>);
+
+/// A file create that reached Drive and went unanswered, from
+/// [`FakeClient::land_next_create_late`]. Drive makes the file only when told
+/// to, even if the daemon that sent the create is gone by then.
+pub struct LateCreate {
+    drive: Arc<FakeDrive>,
+    state: Arc<Mutex<LateState>>,
+}
+
+impl LateCreate {
+    /// Whether the create has come.
+    pub fn reached(&self) -> bool {
+        self.state.lock().0.is_some()
+    }
+
+    /// Let Drive make the file. It fails as any create does, for example when
+    /// the name is taken by now.
+    pub fn land(self) -> Result<NodeUid> {
+        let landing = self.state.lock().0.take().expect("no create has come");
+        landing(&mut self.drive.server.lock())
+    }
+}
+
 /// One daemon's connection to a [`FakeDrive`]. Cheap to clone; clones share
 /// the link, the faults and the entity cache.
 #[derive(Clone)]
@@ -945,6 +1019,40 @@ impl FakeClient {
     /// drops it on the way back does.
     pub fn lose_reply_to_next_create(&self) {
         self.0.lose_create_reply.store(true, Ordering::SeqCst);
+    }
+
+    /// Make the next move to another folder on Drive and lose its answer.
+    pub fn lose_reply_to_next_move(&self) {
+        self.0.lose_move_reply.store(true, Ordering::SeqCst);
+    }
+
+    /// Make the next rename within a folder on Drive and lose its answer.
+    pub fn lose_reply_to_next_rename(&self) {
+        self.0.lose_rename_reply.store(true, Ordering::SeqCst);
+    }
+
+    /// Make the next move to another folder on Drive, then hold its answer
+    /// until the answer is dropped.
+    pub fn hold_reply_to_next_move(&self) -> Held {
+        let state = Arc::new(HoldState {
+            uid: self.0.drive.root(),
+            reached: AtomicBool::new(false),
+            released: AtomicBool::new(false),
+        });
+        *self.0.hold_move_reply.lock() = Some(state.clone());
+        Held(state)
+    }
+
+    /// Lose the answer to the next file create, and have Drive make the file
+    /// only later, as one still at work on a request does whose daemon was
+    /// killed ([`LateCreate::land`]).
+    pub fn land_next_create_late(&self) -> LateCreate {
+        let state = Arc::<Mutex<LateState>>::default();
+        *self.0.late_create.lock() = Some(state.clone());
+        LateCreate {
+            drive: self.0.drive.clone(),
+            state,
+        }
     }
 
     /// Drop the next request to trash nodes before it reaches Drive.
@@ -1479,6 +1587,7 @@ impl FakeClient {
                 file.revision = revision.clone();
                 file.content = content;
                 file.block_sizes = blocks;
+                file.claimed_time = last_modification_time;
                 remote.modified = last_modification_time.unwrap_or_else(now_secs);
                 server.put(file_uid, Some(remote));
                 Ok(Some(revision))
@@ -1790,6 +1899,15 @@ impl DriveApi for FakeClient {
         _aead: bool,
     ) -> Result<SealedUpload> {
         let content = read_all(reader)?;
+        let late = self.0.late_create.lock().take();
+        if let Some(state) = late {
+            let (parent, name) = (parent_uid.clone(), name.to_string());
+            let media_type = media_type.to_string();
+            state.lock().0 = Some(Box::new(move |server| {
+                server.new_file(&parent, &name, &media_type, content, last_modification_time)
+            }));
+            return Err(no_answer());
+        }
         let held = self.0.hold_create.lock().take();
         if let Some(state) = held {
             wait_until_released(&state).await;
@@ -2010,6 +2128,7 @@ impl DriveApi for FakeClient {
             file.revision = revision;
             file.content = content;
             file.block_sizes = blocks;
+            file.claimed_time = None;
             remote.modified = now_secs();
             server.put(file_uid, Some(remote));
             Ok(())
@@ -2053,7 +2172,11 @@ impl DriveApi for FakeClient {
         self.request(true, |server| {
             self.rename_or_move(server, uid, None, Some(new_name), new_media_type)
         })
-        .await
+        .await?;
+        match self.0.lose_rename_reply.swap(false, Ordering::SeqCst) {
+            true => Err(no_answer()),
+            false => Ok(()),
+        }
     }
 
     async fn move_node(&self, uid: &NodeUid, new_parent: &NodeUid) -> Result<()> {
@@ -2125,22 +2248,34 @@ impl DriveApi for FakeClient {
     ) -> OutcomeStream<'a> {
         outcome_stream(
             async move {
-                self.request(true, |server| {
-                    Ok(items
-                        .iter()
-                        .map(|item| {
-                            let outcome = self.rename_or_move(
-                                server,
-                                &item.uid,
-                                Some(&new_parent),
-                                item.target_name.as_deref(),
-                                item.new_media_type.as_deref(),
-                            );
-                            (item.uid.clone(), outcome)
-                        })
-                        .collect())
-                })
-                .await
+                let moved = self
+                    .request(true, |server| {
+                        Ok(items
+                            .iter()
+                            .map(|item| {
+                                let outcome = self.rename_or_move(
+                                    server,
+                                    &item.uid,
+                                    Some(&new_parent),
+                                    item.target_name.as_deref(),
+                                    item.new_media_type.as_deref(),
+                                );
+                                (item.uid.clone(), outcome)
+                            })
+                            .collect())
+                    })
+                    .await;
+                let held = match moved {
+                    Ok(_) => self.0.hold_move_reply.lock().take(),
+                    Err(_) => None,
+                };
+                if let Some(state) = held {
+                    wait_until_released(&state).await;
+                }
+                if moved.is_ok() && self.0.lose_move_reply.swap(false, Ordering::SeqCst) {
+                    return Err(no_answer());
+                }
+                moved
             }
             .boxed(),
         )
@@ -2315,16 +2450,20 @@ fn to_node(uid: &NodeUid, remote: &Remote, light: bool) -> Node {
     let kind = match &remote.file {
         None => NodeKind::Folder,
         Some(file) => {
-            let size = file.content.len() as i64;
+            let stored = file.content.len() as i64;
+            let size = file.claimed_size.unwrap_or(stored);
             NodeKind::File {
                 media_type: file.media_type.clone(),
                 // Ciphertext is larger than the plaintext: a packet header per
                 // block, which is what B12's provisional size was off by.
-                total_size_on_storage: size + 512 * file.block_sizes.len().max(1) as i64,
+                total_size_on_storage: stored + 512 * file.block_sizes.len().max(1) as i64,
                 active_revision_state: Some(RevisionState::Active),
                 active_revision_id: Some(file.revision.clone()),
                 claimed_size: (!light).then_some(size),
-                claimed_modification_time: None,
+                claimed_modification_time: file
+                    .claimed_time
+                    .filter(|_| !light)
+                    .and_then(pdfs_core::timestamp::claimed_time),
                 content_sha1: (!light).then(|| {
                     Sha1::digest(file.content.as_slice())
                         .iter()

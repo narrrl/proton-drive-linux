@@ -31,7 +31,7 @@ pub enum KindClash {
 
 /// Whether the baseline row is a folder's. Only a file's has what Drive said of
 /// its content.
-fn is_dir_row(row: &StoredSyncEntry) -> bool {
+pub(crate) fn is_dir_row(row: &StoredSyncEntry) -> bool {
     row.remote_rev.is_none()
 }
 

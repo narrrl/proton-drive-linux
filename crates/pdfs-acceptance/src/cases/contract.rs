@@ -643,7 +643,8 @@ pub fn readdir_stability(ctx: &mut Ctx) -> Result<()> {
 
 /// chmod and utimes must succeed even where they cannot be stored.
 ///
-/// Drive has no POSIX mode or owner, and `setattr` accepts and ignores them.
+/// Drive has no POSIX mode or owner, and `setattr` accepts and ignores them. A
+/// modification time goes with the file's next upload, if one is to come.
 /// That is only correct if it reports success: `cp -p`, `tar -x` and `rsync
 /// -a` all treat a refused chmod as a fatal error.
 pub fn metadata_updates(ctx: &mut Ctx) -> Result<()> {

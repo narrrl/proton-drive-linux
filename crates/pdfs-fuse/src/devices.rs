@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 use parking_lot::Mutex;
 use pdfs_core::batch;
 use pdfs_core::control::{
-    ActivityKind, DeviceInfo, ErrorKind, JobItem, MountKind, MountSpec, SyncFolderInfo, SyncPhase,
-    SyncProgress,
+    ActivityKind, DeviceInfo, ErrorKind, HeldDeletions, JobItem, MountKind, MountSpec,
+    SyncFolderInfo, SyncPhase, SyncProgress,
 };
 use pdfs_core::mounts::MountMode;
 use pdfs_core::profile::PROFILE_DIR_NAME;
@@ -680,6 +680,7 @@ impl Core {
                 &location.kind
             {
                 location.progress = progress.get(sync_folder_id).cloned();
+                location.held_deletions = self.sync.held.waiting(*sync_folder_id);
             }
         }
         locations
@@ -794,7 +795,8 @@ impl Core {
             .map(|f| {
                 let live = progress.get(&f.id).cloned();
                 let paused = self.sync_folder_paused(f.id);
-                sync_folder_info(f, live, paused)
+                let held = self.sync.held.waiting(f.id);
+                sync_folder_info(f, live, paused, held)
             })
             .collect())
     }
@@ -1347,11 +1349,39 @@ impl Core {
                 .sync_folder_set_pending_mode(id, None)
                 .map_err(|e| CoreError::internal(format!("db: {e:?}")))?;
         }
+        self.sync.held.forget(id);
         let _ = self.sync.tx.send(sync::SyncMsg::Reconcile(id));
         info!(id, path = %folder.local_path, "sync folder reset");
         Ok(format!(
             "{} will sync from scratch",
             base_name(&folder.local_path)
+        ))
+    }
+
+    /// Take the user's word for the large deletion a wipe guard stopped in a
+    /// mirror folder, and start the pass that makes it. Only for what the user
+    /// was `shown`.
+    pub(crate) fn confirm_sync_deletions(
+        &self,
+        id: i64,
+        shown: HeldDeletions,
+    ) -> CoreResult<String> {
+        let folder = self
+            .db
+            .sync_folder_get(id)
+            .map_err(|e| CoreError::internal(format!("db: {e:?}")))?
+            .ok_or_else(|| CoreError::not_found(format!("no synced folder with id {id}")))?;
+        if !self.sync.held.confirm(id, shown) {
+            return Err(CoreError::conflict(
+                "what is missing in this folder has changed; look again before you confirm",
+            ));
+        }
+        let _ = self.sync.tx.send(sync::SyncMsg::Reconcile(id));
+        info!(id, ?shown, "large deletion confirmed");
+        Ok(format!(
+            "{}: {} deletions confirmed",
+            base_name(&folder.local_path),
+            shown.on_drive + shown.here
         ))
     }
 

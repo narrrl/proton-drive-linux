@@ -275,6 +275,12 @@ Besides the syscall contract:
   also killed six times with `SIGKILL`, ever later into rounds of saves, renames and deletes around a
   large upload. After each restart, and once everything is uploaded, the folder must hold what was synced
   and no conflict copy (B384 to B386).
+- **Changes in quick succession.** Files that swap names, a folder moved into a new one of its name, a file moved out
+  of a folder that is then deleted, names used again, and saves by rename. Each is made in an ordinary folder first.
+  The mount must end the same, here and read back from Drive, with the changes queued while sync is paused, with
+  uploads running, and with the daemon killed right after them (B386, B404, B412, B419, B424).
+- **Synced folders on Drive.** A file that became a folder, and the other way round, is downloaded again to see
+  what Drive holds (B391). A deleted folder is one item in the trash and comes back with its files (B416).
 - **Performance.** One edit from the write to its revision on Drive, 50 small files from the
   writes to all uploaded, and files that are not on this device, from the open to the first and
   the last byte. That case evicts a 64 KiB file and an 8 MiB one by pinning and unpinning their

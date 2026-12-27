@@ -226,28 +226,6 @@ impl FilesHost for LocalHost {
         None
     }
 
-    fn fill_gaps(
-        &self,
-        uid: &NodeUid,
-        file: &File,
-        len: u64,
-        _base_mtime: i64,
-        _base_size: u64,
-        written: &Intervals,
-    ) -> Result<(), HostError> {
-        use crate::pio::FileExt as _;
-        let base = self.base(uid);
-        file.set_len(len).map_err(|_| HostError::Io)?;
-        for (start, end, authored) in written.segments(0, len) {
-            let end = end.min(base.len() as u64);
-            if !authored && start < end {
-                file.write_all_at(&base[start as usize..end as usize], start)
-                    .map_err(|_| HostError::Io)?;
-            }
-        }
-        Ok(())
-    }
-
     fn landed(&self, _uid: &NodeUid) -> Option<Node> {
         None
     }

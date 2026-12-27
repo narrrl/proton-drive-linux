@@ -269,9 +269,9 @@ Check that:
 ### A synced folder stays in error and nothing downloads
 
 The log says `M of the N synced paths are missing locally; refusing to trash them on Drive`.
-The folder synced before, and now all or nearly all of its files are gone from this computer:
-everything, or nine in ten of a folder with 20 or more files and folders. The sync stops so that
-it does not delete them on Proton Drive too. Check that the folder is the right
+The folder synced before, and now all or half of its files are gone from this computer:
+everything, or half of a folder with 20 or more files and folders. Files that were only moved or
+renamed do not count. The sync stops so that it does not delete them on Proton Drive too. Check that the folder is the right
 one and that its disk is mounted. To get the files back, choose **Sync From Scratch…** in the
 folder's menu on **Sync → Folders**, or run:
 
@@ -281,7 +281,11 @@ pdfs sync reset 1
 ```
 
 This downloads what Proton Drive has and uploads what only this computer has. Nothing is deleted.
-If you deleted the files on purpose, delete them on Proton Drive too, or stop syncing the folder.
+
+If you deleted the files on purpose, choose **Confirm Deletion…** in the folder's menu, or run
+`pdfs sync confirm-deletions 1`. It says how many files and folders are missing and asks before it
+moves them to the trash on Proton Drive. When the files are gone from Proton Drive instead, the same
+choice deletes them from this computer, and they do not go to a trash here.
 
 ### A synced folder takes hours, or never finishes
 

@@ -1,6 +1,7 @@
 //! What the mount accepted and has not yet sent to Drive (`WriteState`).
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -113,6 +114,12 @@ impl WriteState {
         let sizes = self.queued_sizes();
         if !sizes.is_empty() {
             crate::nodes::apply_pending_sizes(nodes, &sizes);
+            let pending = self.pending.lock();
+            for node in nodes {
+                if let Some(set) = pending.get(&node.uid).and_then(|p| p.meta.mtime) {
+                    crate::nodes::set_claimed_time(node, set);
+                }
+            }
         }
     }
 
@@ -202,6 +209,23 @@ impl WriteState {
     /// to such a node is not applied over it.
     pub fn is_queued(&self, uid: &NodeUid) -> bool {
         self.pending.lock().contains_key(uid)
+    }
+
+    /// Give the write queued for `uid` the modification time a program set on
+    /// the file, and have `store` keep it in the queue's row of that blob.
+    /// Returns whether a write is queued.
+    ///
+    /// `store` runs before the lock goes, as every other change to a queued
+    /// write's sidecar does: a create that lands in between moves the sidecar
+    /// from the row, and would miss the time.
+    pub fn set_queued_mtime(&self, uid: &NodeUid, seconds: i64, store: impl FnOnce(&Path)) -> bool {
+        let mut pending = self.pending.lock();
+        let Some(queued) = pending.get_mut(uid) else {
+            return false;
+        };
+        queued.meta.mtime = Some(seconds);
+        store(&queued.path);
+        true
     }
 
     /// The size the queued write for `uid` gives the file, if one is queued.

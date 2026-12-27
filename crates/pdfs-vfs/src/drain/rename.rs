@@ -12,7 +12,7 @@ use tracing::{info, warn};
 
 use super::{
     Drain, DrainHost, NAME_HOLD_ATTEMPTS, TrashedMove, held_by_queued_change, holds_name,
-    is_access_refused, is_already_exists, is_gone, is_local_uid_str,
+    is_access_refused, is_already_exists, is_gone, is_local_uid_str, now_millis,
 };
 
 type DrainResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -69,6 +69,10 @@ impl<H: DrainHost> Drain<'_, H> {
             // no window for the requirements to go stale between two calls —
             // the race B46 queued this op to get away from.
             let target = (node.name != name).then_some(name.as_str());
+            // Should the answer be lost, the node may be there, and the folder
+            // must not go to the trash before a newer rename took it out.
+            self.db
+                .note_send_target(op.id, parent_str, &name, now_millis())?;
             let try_move = |target| {
                 self.host.move_rename_remote(&uid, &parent, target).map_err(
                     |error| -> Box<dyn std::error::Error> {
@@ -155,13 +159,20 @@ impl<H: DrainHost> Drain<'_, H> {
                 Err(e) => return Err(e),
             }
         };
+        // The names the node had, or may have had from a rename that was not
+        // answered.
+        let mut names: Vec<String> = (self.db.create_targets(op.id)?.into_iter())
+            .map(|(_, name)| name)
+            .collect();
+        names.extend(meta.and_then(|m| m.original_name));
         self.db
             .finish_rename(op.id, &landed_in.to_string(), &landed)?;
-        // An op that wanted the name this node let go of waits no longer.
-        if let Some(from) = meta.and_then(|m| m.original_name)
-            && from != landed
-        {
-            self.db.wake_ops_waiting_for(&from)?;
+        // An op that wanted a name this node let go of waits no longer.
+        names.retain(|name| *name != landed);
+        for name in &names {
+            self.db.wake_ops_waiting_for(name)?;
+        }
+        if !names.is_empty() {
             self.wake();
         }
         info!(%uid, name = %landed, "pending rename landed");
@@ -181,6 +192,12 @@ impl<H: DrainHost> Drain<'_, H> {
     ) -> DrainResult<String> {
         if current == name {
             return Ok(current.to_string());
+        }
+        // Should the answer be lost, the node may have the name, also once a
+        // newer rename takes it further (`docs/BUGS.md` B440).
+        if let Some(parent) = parent {
+            self.db
+                .note_send_target(op.id, &parent.to_string(), name, now_millis())?;
         }
         match self.host.rename_remote(uid, name) {
             Ok(()) => Ok(name.to_string()),

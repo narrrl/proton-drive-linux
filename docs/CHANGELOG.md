@@ -13,6 +13,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Added
 
+- **A copied file keeps its modification time.** `cp -p`, `rsync -t`, `unzip` and file managers set a file's time
+  when they copy it, and the mount ignored it, so the file showed the time of the upload and `rsync -a` sent
+  everything again on each run. The time now goes with the upload, and the mount shows the time a file has on
+  Drive, from other clients too. A new file is sent half a second after it is closed, to wait for it.
 - **Debian and Ubuntu get updates through apt.** The `.deb` from the release page now adds the
   project's apt source and signing key. Install it once, and `apt upgrade` or the system's
   updater brings each new release. `apt purge` removes the source with the package.
@@ -23,6 +27,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **openSUSE packages.** Tumbleweed and Leap 16 get the client from the COPR repository, and updates with
   `zypper update`. The RPM spec names its build dependencies by their pkg-config names, so it builds on
   openSUSE as on Fedora.
+- **A large deletion can be confirmed.** A synced folder stops when nearly all of its files are gone from one
+  side, and now also when half of a folder with 20 or more is. If you deleted them on purpose, choose
+  **Confirm Deletion…** in the folder's menu, or run
+  `pdfs sync confirm-deletions ID`. It counts once, and only for the files that are missing then (B270, #395).
 - **A release can be checked.** It has `SHA256SUMS`, a list of every crate in it, and a signed record of where each
   file was built ([Check a download](INSTALL.md#check-a-download), B65).
 - **A new computer keeps the same files available offline as the old one.** Restoring a computer's folders
@@ -30,23 +38,39 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **A deleted file no longer comes back** when Drive finishes its upload just after the connection dropped or
+  the client was killed. A new file saved under the name could become a conflict copy, and a renamed file could end
+  up on Drive twice (B426).
+- **A file moved into a folder and back out is no longer deleted with the folder.** If the folder was deleted before
+  Drive had answered the first move, the file went to the trash with it and its last edit was lost (B424).
 - **A file saved just before the network went away** can be opened for writing again while offline. If the
   answer after the upload was lost, it could give `Input/output error` (B422).
 - **A file deleted and saved again** just before a restart no longer gets a conflict copy with the same content
   when the answer to its upload was lost (B423).
 - **A damaged database is refused at start** when a table or column is missing, with an error that says which.
   It used to open and fail later (B56).
+- **A new file deleted while it uploads** no longer waits five seconds more to reach Drive's trash after a lost answer,
+  and neither does what is saved under its name next (B425).
 - **A Drive that Proton refuses to open** is tried again less and less often, up to every half hour, instead of
   every two minutes for good. Signing in or **Retry** still tries at once (B263).
+- **A file changed in part** can be changed again offline before the first change is sent. It gave `Input/output error`
+  when the rest of the file had never been read here, and `truncate` gave it online too (B428).
 - **The client builds on musl**, which Alpine Linux uses.
+- **The tray icon keeps answering** after a D-Bus message with a flag or header field it does not know. One such message
+  from any program of the session cut it off until it was started again (RUSTSEC-2026-0724, fixed with `ksni` 0.4).
+- A crash of the app while you sign in no longer saves your password in a core dump (B433).
 - **Video thumbnails** no longer download a video twice when the app asks again just as one is made (B413), and
   no longer stay off until a restart when ffmpeg was slow to start (B414).
+- **A new folder no longer disappears for a while** when its parent is refreshed, or the service restarts, seconds
+  after it was made. The same for a new, renamed, moved or deleted file (B427).
 - **A deleted folder comes back whole.** A folder deleted from a synced folder is one item in Drive's trash,
   with its files in it. It was a folder without them, and a request per file (B416).
 - **A conflict copy keeps what is still being written.** A program that had the file open when the copy was made
   wrote into a file that was then gone (B417).
 - **Going online-only keeps what is not on Drive.** A file saved in the folder while it switched was deleted
   with the local copy (B415).
+- **An open album shows what changed on another device.** It kept its old photos, often until it was opened again.
+  It is also read from Drive once then, and not once per page (B435).
 - **Two new files no longer become one on Drive** after a lost answer. Of a file moved into a new folder and another
   one made under its old name, only one reached Drive in rare cases (B418).
 - **A file made under the name of one just renamed and deleted** no longer becomes a conflict copy (B419).
@@ -54,24 +78,38 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   content of an older revision in the cache (B383).
 - **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its
   ignore patterns too, and a change of the patterns alone is backed up (B382).
+- Opening a photo, a video or a file shared with you no longer takes as much memory as the file is large (B432).
 - **A crash no longer loses a save that was synced to disk.** Killed at the wrong moment, the daemon went
   back to the save before (B384).
 - **A crash during an upload no longer makes a conflict copy** of your own next save (B385, B394).
 - **A crash while one file is renamed over another no longer loses a file.** Many programs save that way. The
   rename is now finished at the next start (B386).
+- **A daemon that was killed during an upload no longer holds up every shutdown** until you log out (B441).
+- **A new file under the name of one just renamed and moved on** no longer lands as a conflict copy when Drive's answer to
+  the rename was lost (B440).
+- **The client is no longer killed 15 seconds after its folder was unmounted from outside.** It mounts the folder
+  again, but had told systemd that it was stopping (B438).
 - **An append after two crashes no longer writes zeros** over the start of a new file (B387).
 - **A lost answer from Drive leaves no second copy.** A new file that was renamed, or saved as another file
   moved away, before its upload was confirmed is still known as your own (B388, B392). Deleting it no longer
   takes an empty file of another device with it (B390).
+- **A file moved on another device leaves its old folder here too.** It stayed there when it went to a folder not opened
+  on this computer yet (B434).
 - **A synced folder keeps what another device just changed.** Deleting a file or folder here no longer takes a
   newer version with it that this computer had not seen yet (B389).
+- **A synced folder no longer deletes what it just uploaded** when the client starts and Drive's event feed has lost its
+  place. The files came back with the next sync, but only if the network was still there (B436).
 - **A synced folder follows a file that became a folder**, and a folder that became a file. The two sides used
   to stay different without a word (B391), or to stop for two minutes with a sync error (B402).
 - **A program no longer hangs for good after the daemon was killed** while it deleted, renamed or made a file.
   The next start ends what still waits on the old mount (B393).
+- **A full disk gets room from the cache again.** With ten or more files available offline, the cache could keep
+  everything it held, and each save failed (B437).
 - **On-demand folders come back after the daemon was killed.** One could stay unreachable until the next
   restart (B395).
 - **A crash as a file is made no longer leaves an empty conflict copy** beside it when it is made again (B399).
+- **A file changed elsewhere while it is made available offline** can be read without a network. It was only listed as
+  available (B439).
 - **A crash as an upload is confirmed no longer loses the next save** of the new file (B406), or its new name (B408).
 - **A crash as a file is deleted or renamed no longer undoes that here.** The deleted file came back empty (B407), and
   the renamed one kept its old name in the mount (B411).
@@ -80,13 +118,24 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   them, after a crash too (B403, B410).
 - **A file moved out of a folder before the folder is deleted no longer gets stuck in the trash** when its upload was
   not confirmed yet (B405), and a file moved during its upload no longer shows in both folders (B409).
+- **Correcting the date of a photo** with `pdfs redate-photos` keeps its location, tags, albums and the video of a live photo.
+  They were lost, and only the original in the trash had them (B430).
 - **A change to a file that is being deleted no longer stays in the queue for good** (B398).
+- **The Google Photos import** no longer leaves out a photo that has the same name and exactly the same size as another
+  one. Import the same archives again to get what was left out (B429).
 - **A file deleted just as its upload is confirmed stays deleted** when the daemon is killed at that moment (B420).
 - **A new file under the name of one deleted before its upload was confirmed** no longer lands as a conflict copy, with
   the deleted one left on Drive. While it waited it was also tried about a thousand times a second (B421).
 
 ### Changed
 
+- **Many small files, and files written in many places, take far less time.** Reading 20,000 small files spent 17
+  seconds on finding what to keep in memory, and now a twentieth of a second. With 50,000 files in the cache, each file
+  that was saved, deleted or changed elsewhere cost 80 ms, and now a tenth of one. A file with 40,000 scattered writes
+  took 4 seconds for each read until it was uploaded, and now 3 ms.
+- **Uploading many small files takes far less processor time.** Each change to the upload queue wakes all 16 upload
+  workers, and those without work had SQLite read the whole database schema again. Saving 128 small files that were all
+  uploaded at once took 280 seconds of processor time, and now 24.
 - **Downloads take less processor time.** Decrypting costs about a third of the time it did, and no longer
   needs seven times the size of a block in memory (proton-sdk 0.19.2).
 - **Listing a folder with many files** opens their details on all processor cores (proton-sdk 0.19.2).
@@ -100,7 +149,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   nothing is lost. The acceptance suite does the same against Drive. Others change a synced folder on both
   sides at once and check that both end up the same.
 
-Schema: 55.
+Schema: 56.
 
 ## [4.5.0] — 2026-12-25
 

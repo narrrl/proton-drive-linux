@@ -177,6 +177,7 @@ impl Db {
                 mounted: false,
                 progress: None,
                 paused: false,
+                held_deletions: None,
             });
         }
         Ok(mounts)

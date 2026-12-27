@@ -20,7 +20,7 @@ use tracing::{debug, info, warn};
 use super::{
     Drain, DrainHost, EarlierTwin, LandingUpload, NAME_HOLD_ATTEMPTS, adoptable,
     held_by_queued_change, holds_bytes, holds_name, is_already_exists, is_gone, is_local_uid_str,
-    keeps_landed_upload, name_holder, now_millis, placed_in, staged_sha1,
+    is_unanswered, keeps_landed_upload, name_holder, now_millis, placed_in, staged_sha1,
 };
 use crate::open::PendingRevision;
 
@@ -534,14 +534,22 @@ impl<H: DrainHost> Drain<'_, H> {
         parent: &NodeUid,
         name: &str,
     ) -> DrainResult<CreatedNode> {
+        let before = !self.db.create_targets(op.id)?.is_empty();
+        self.state.unanswered.sending(op.id, before);
         self.db
-            .note_create_target(op.id, &parent.to_string(), name, now_millis())?;
-        match op.kind == OP_MKDIR {
-            true => Ok(CreatedNode::known_by_uid(self.host.block_on_bounded(
-                self.drive.create_folder(parent, name, Some(now_secs())),
-            )?)),
-            false => Ok(self.upload_created_file(op, parent, name)?.into()),
+            .note_send_target(op.id, &parent.to_string(), name, now_millis())?;
+        let made = match op.kind == OP_MKDIR {
+            true => self
+                .host
+                .block_on_bounded(self.drive.create_folder(parent, name, Some(now_secs())))
+                .map(CreatedNode::known_by_uid)
+                .map_err(Into::into),
+            false => self.upload_created_file(op, parent, name).map(Into::into),
+        };
+        if made.as_ref().is_err_and(|e| is_unanswered(e.as_ref())) {
+            self.state.unanswered.note(op.id);
         }
+        made
     }
 
     /// Upload the bytes a queued create accumulated, if any. A file that was
@@ -560,7 +568,7 @@ impl<H: DrainHost> Drain<'_, H> {
                 std::io::empty(),
                 0,
                 Vec::new(),
-                None,
+                self.time_set_on_empty(op),
                 false,
             ))?);
         };
@@ -581,6 +589,7 @@ impl<H: DrainHost> Drain<'_, H> {
             .transfers
             .begin(name, op.uid.clone(), TransferDirection::Upload, meta.len);
         let reader = CountingReader::new(File::open(blob)?, &guard);
+        let mtime = parse_uid(&op.uid).and_then(|uid| self.time_set(&uid, Path::new(blob), &meta));
         let sealed = self.host.block_on_within(
             self.host.upload_limit(meta.len),
             self.drive.upload_file_from(
@@ -590,11 +599,30 @@ impl<H: DrainHost> Drain<'_, H> {
                 reader,
                 meta.len as i64,
                 thumbnails,
-                None,
+                mtime,
                 false,
             ),
         )?;
         Ok(sealed)
+    }
+
+    /// The modification time to send with `blob`, queued for `uid` with `meta`.
+    ///
+    /// Asked just before the bytes go out: a program that copies a file often
+    /// sets its time after closing it, and by then the drain may have picked up
+    /// the op.
+    pub fn time_set(&self, uid: &NodeUid, blob: &Path, meta: &StagedWrite) -> Option<i64> {
+        match self.writes.queued(uid) {
+            Some(queued) if queued.path == blob => queued.meta.mtime,
+            _ => meta.mtime,
+        }
+    }
+
+    /// The modification time set on a new file nothing was written to. It has
+    /// no sidecar, so its row says.
+    fn time_set_on_empty(&self, op: &PendingOp) -> Option<i64> {
+        let row = self.db.node_by_uid(&op.uid).ok().flatten()?;
+        crate::nodes::node_claimed_secs(&row)
     }
 
     /// Retire a landed create's op and move its queued state to the real uid,

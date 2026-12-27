@@ -32,16 +32,18 @@ impl Intervals {
         if start >= end {
             return;
         }
-        self.0.push((start, end));
-        self.0.sort_by_key(|&(s, _)| s);
-        let mut merged: Vec<(u64, u64)> = Vec::with_capacity(self.0.len());
-        for &(s, e) in &self.0 {
-            match merged.last_mut() {
-                Some(last) if s <= last.1 => last.1 = last.1.max(e),
-                _ => merged.push((s, e)),
+        // The ranges that touch the new one, found without a look at the rest: a
+        // file written in scattered pieces has one range for each.
+        let from = self.0.partition_point(|&(_, e)| e < start);
+        let to = self.0.partition_point(|&(s, _)| s <= end);
+        match self.0.get(from..to) {
+            Some(&[(s, _), ..]) => {
+                let last = self.0[to - 1].1;
+                self.0[from] = (s.min(start), last.max(end));
+                self.0.drain(from + 1..to);
             }
+            _ => self.0.insert(from, (start, end)),
         }
-        self.0 = merged;
     }
 
     /// Drop everything at or beyond `len` (a shrink/truncate).
@@ -58,10 +60,8 @@ impl Intervals {
     pub fn segments(&self, start: u64, end: u64) -> Vec<(u64, u64, bool)> {
         let mut out = Vec::new();
         let mut pos = start;
-        for &(s, e) in &self.0 {
-            if e <= start {
-                continue;
-            }
+        let from = self.0.partition_point(|&(_, e)| e <= start);
+        for &(s, e) in &self.0[from..] {
             if s >= end {
                 break;
             }
@@ -110,6 +110,10 @@ pub struct WriteHandle {
     pub base_revision_id: Option<String>,
     /// Whether anything diverged from the remote and needs an upload.
     pub dirty: bool,
+    /// The modification time a program set through this handle or on the file
+    /// while it is open, in epoch seconds. A later write drops it, as it gives
+    /// a file on a local disk a new time.
+    pub mtime: Option<i64>,
     /// Number of file handles currently sharing this scratch state.
     pub open_count: usize,
     /// Counts the changes to what this handle holds: every write, resize,
@@ -147,10 +151,18 @@ impl WriteHandle {
             base_mtime: node.modification_time,
             base_revision_id: node_revision_id(node),
             dirty: false,
+            mtime: None,
             open_count: 0,
             generation: 0,
             barrier: Arc::default(),
         }
+    }
+
+    /// Record the modification time a program set on the file, for the upload
+    /// of what this handle wrote.
+    pub fn set_mtime(&mut self, seconds: i64) {
+        self.mtime = Some(seconds);
+        self.generation += 1;
     }
 
     /// Write over `node` from now on: a revision this daemon has just put on the
@@ -183,6 +195,7 @@ impl WriteHandle {
         }
         self.len = size;
         self.dirty = true;
+        self.mtime = None;
         self.generation += 1;
         Ok(())
     }
@@ -202,6 +215,7 @@ impl WriteHandle {
             self.dirty = true;
         }
         if written.is_some() || grown.is_some() {
+            self.mtime = None;
             self.generation += 1;
         }
         grown
@@ -233,6 +247,7 @@ impl WriteHandle {
         self.written.add(offset, end);
         self.len = self.len.max(end);
         self.dirty = true;
+        self.mtime = None;
         self.generation += 1;
     }
 }
@@ -304,7 +319,7 @@ pub enum Released {
     /// The last handle: the write state, now the caller's to queue. The inode
     /// stays [releasing](OpenFiles::owed) until
     /// [`OpenFiles::finish_release`].
-    Last(WriteHandle),
+    Last(Box<WriteHandle>),
 }
 
 impl OpenFiles {
@@ -416,7 +431,7 @@ impl OpenFiles {
         }
         let writer = self.writes.remove(&ino).expect("looked up above");
         self.retiring.insert(ino, writer.read_view());
-        Released::Last(writer)
+        Released::Last(Box::new(writer))
     }
 
     /// The release of `ino` has queued what it wrote.
@@ -668,7 +683,7 @@ pub fn merge_over_pending(
     Ok(())
 }
 
-/// Seed a truncate scratch file from a complete queued revision.
+/// Seed a truncate scratch file from a queued revision.
 ///
 /// `File` writes use an explicit offset so this is independent of either
 /// descriptor's cursor and remains correct when the destination came from the
@@ -695,6 +710,38 @@ pub fn copy_pending_for_truncate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every range added in any order gives the bytes a plain map of them says.
+    #[test]
+    fn ranges_added_in_any_order_cover_the_bytes_written() {
+        let mut seed = 7u64;
+        let mut next = |below: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % below
+        };
+        for _ in 0..500 {
+            let mut iv = Intervals::default();
+            let mut bytes = [false; 64];
+            for _ in 0..next(20) {
+                let start = next(64);
+                let end = (start + next(12)).min(64);
+                iv.add(start, end);
+                bytes[start as usize..end as usize].fill(true);
+            }
+            assert!(iv.0.windows(2).all(|w| w[0].1 < w[1].0), "{:?}", iv.0);
+            let (from, to) = (next(32), 32 + next(33));
+            let mut at = from;
+            for (s, e, authored) in iv.segments(from, to) {
+                assert!(s == at && s < e);
+                assert!((s..e).all(|i| bytes[i as usize] == authored));
+                at = e;
+            }
+            assert_eq!(at, to);
+        }
+    }
+
     use proton_drive_rs::NodeKind;
     use proton_drive_rs::proton_sdk::ids::{LinkId, VolumeId};
     use std::io::Write;
@@ -831,6 +878,7 @@ mod tests {
             open_count: 1,
             generation: 0,
             barrier: Default::default(),
+            mtime: None,
         }
     }
 
@@ -1135,6 +1183,7 @@ mod merge_over_pending_tests {
                 hash: None,
                 revision_id: Some("r1".into()),
             }),
+            mtime: None,
         }
     }
 

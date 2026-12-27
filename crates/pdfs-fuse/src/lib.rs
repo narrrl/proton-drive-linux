@@ -57,8 +57,8 @@ use futures::StreamExt as _;
 use pdfs_core::batch;
 use pdfs_core::config::{AppDirs, SweepMode};
 use pdfs_core::control::{
-    ActivityEntry, ActivityKind, DirEntry, ErrorKind, PhotoKind, SyncFolderInfo, SyncIssue,
-    SyncProgress, Topic, TransferDirection,
+    ActivityEntry, ActivityKind, DirEntry, ErrorKind, HeldDeletions, PhotoKind, SyncFolderInfo,
+    SyncIssue, SyncProgress, Topic, TransferDirection,
 };
 use pdfs_core::localindex;
 use pdfs_core::syncignore::is_transient_name;
@@ -335,18 +335,6 @@ impl pdfs_vfs::files::FilesHost for Core {
 
     fn settle_size(&self, ino: u64, uid: &NodeUid) -> Option<u64> {
         self.resolve_provisional_size(ino, uid)
-    }
-
-    fn fill_gaps(
-        &self,
-        uid: &NodeUid,
-        file: &File,
-        len: u64,
-        base_mtime: i64,
-        base_size: u64,
-        written: &Intervals,
-    ) -> Result<(), Errno> {
-        Core::fill_gaps(self, uid, file, len, base_mtime, base_size, written)
     }
 
     fn landed(&self, uid: &NodeUid) -> Option<Node> {
@@ -1740,6 +1728,7 @@ fn sync_folder_info(
     f: StoredSyncFolder,
     progress: Option<SyncProgress>,
     paused: bool,
+    held_deletions: Option<HeldDeletions>,
 ) -> SyncFolderInfo {
     SyncFolderInfo {
         id: f.id,
@@ -1752,6 +1741,7 @@ fn sync_folder_info(
         last_sync: f.last_sync,
         progress,
         paused,
+        held_deletions,
     }
 }
 
@@ -2739,6 +2729,7 @@ mod tests {
                     hash: None,
                     revision_id: None,
                 }),
+                mtime: None,
             },
         }
     }

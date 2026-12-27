@@ -1,7 +1,7 @@
 //! The content-cache index: one row per cached blob, carrying the access stamp
 //! the LRU eviction pass sorts on.
 
-use rusqlite::params;
+use rusqlite::{OptionalExtension as _, params};
 
 use super::Db;
 use pdfs_core::Result;
@@ -16,9 +16,28 @@ pub struct CacheEntryInput<'a> {
     pub last_accessed: i64,
 }
 
+/// Drops the row of a key (`?1`) and those between `?2` and `?3`.
+pub(super) const REMOVE_ALL: &str = "DELETE FROM cache_entries
+     WHERE cache_key = ?1 OR (cache_key > ?2 AND cache_key < ?3)
+     RETURNING cache_key, kind, size_bytes";
+
+/// A row that left the index. See [`Db::cache_remove_all`].
+#[derive(Debug, PartialEq, Eq)]
+pub struct CacheEntry {
+    pub key: String,
+    pub kind: String,
+    pub size: u64,
+}
+
 impl Db {
-    pub fn cache_touch(&self, key: &str, kind: &str, size: u64, now: i64) -> Result<()> {
+    /// Record a stored cache file, and answer how many bytes the file it
+    /// replaces had: `0` for a new one.
+    pub fn cache_touch(&self, key: &str, kind: &str, size: u64, now: i64) -> Result<u64> {
         let conn = self.conn.lock();
+        let replaced: Option<i64> = conn
+            .prepare_cached("SELECT size_bytes FROM cache_entries WHERE cache_key = ?1")?
+            .query_row(params![key], |row| row.get(0))
+            .optional()?;
         conn.execute(
             "INSERT INTO cache_entries (cache_key, kind, size_bytes, last_accessed)
              VALUES (?1, ?2, ?3, ?4)
@@ -28,7 +47,7 @@ impl Db {
                last_accessed = excluded.last_accessed",
             params![key, kind, size as i64, now],
         )?;
-        Ok(())
+        Ok(replaced.unwrap_or(0) as u64)
     }
 
     /// Bump only `last_accessed` on a cache hit (LRU ordering). A missing row is
@@ -81,14 +100,21 @@ impl Db {
     /// Called by `ContentCache::evict`, which removes the blob, all of a uid's
     /// cached blocks and all of its thumbnails at once; a row left behind here
     /// would keep counting bytes that are no longer on disk.
-    pub fn cache_remove_all(&self, key: &str) -> Result<()> {
+    ///
+    /// Answers the rows it dropped, so the caller knows which files to remove.
+    /// Asked for as a range of keys, `/` being the character after `.`: a
+    /// `LIKE` cannot use the index and read every row of the cache.
+    pub fn cache_remove_all(&self, key: &str) -> Result<Vec<CacheEntry>> {
         let conn = self.conn.lock();
-        conn.execute(
-            "DELETE FROM cache_entries
-             WHERE cache_key = ?1 OR cache_key LIKE ?2 OR cache_key LIKE ?3",
-            params![key, format!("{key}.b%"), format!("{key}.t%")],
-        )?;
-        Ok(())
+        let mut stmt = conn.prepare_cached(REMOVE_ALL)?;
+        let rows = stmt.query_map(params![key, format!("{key}."), format!("{key}/")], |row| {
+            Ok(CacheEntry {
+                key: row.get(0)?,
+                kind: row.get(1)?,
+                size: row.get::<_, i64>(2)? as u64,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Total bytes held by entries of `kind`.

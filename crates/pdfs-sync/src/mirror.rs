@@ -40,6 +40,7 @@ use tracing::{debug, info, warn};
 
 use crate::effect::{self, EffectState};
 use crate::evidence::{Evidence, RemoteEvidence, Side};
+use crate::held::Deletions;
 use crate::kinds::{KindClash, kind_clash};
 use crate::local_dirty::{Claim, LocalWalk, root_id};
 use crate::planner::HasKind;
@@ -91,9 +92,10 @@ use planner::conflict_path_as;
 use planner::filter_baseline;
 use planner::{
     FilePlan, RemoteGaps, Unscanned, classification_order, delete_window, guard_delete_window,
-    guard_local_wipe, guard_remote_wipe, join_rel, local_deletions, parent_rel, plan_file,
-    planned_deletions, rel_to_path, remote_sig, remote_subtree_changed, revision_confirms_baseline,
-    revision_moved, tracked_baseline, unchanged_remote_size,
+    guard_local_loss, guard_local_wipe, guard_remote_loss, guard_remote_wipe, join_rel,
+    local_deletions, missing_from, parent_rel, plan_file, planned_deletions, rel_to_path,
+    remote_sig, remote_subtree_changed, revision_confirms_baseline, revision_moved,
+    tracked_baseline, unchanged_remote_size,
 };
 use trace::{Call, Count, Phase};
 use trash::{Deletion, trash_targets};
@@ -574,6 +576,31 @@ impl Syncer {
         self.trace_count(Count::MissedLocal, missed.len());
     }
 
+    /// Whether a pass over `folder_id` may go on past a wipe guard that
+    /// answered `guard`. `planned` is what the pass would delete for it. The
+    /// user can confirm exactly that ([`Held`](crate::held::Held)); until then
+    /// the pass stops with the guard's reason.
+    fn past_guard(
+        &self,
+        folder_id: i64,
+        guard: Result<(), String>,
+        planned: impl FnOnce() -> Deletions,
+    ) -> Result<(), String> {
+        let Err(reason) = guard else {
+            return Ok(());
+        };
+        let planned = planned();
+        let count = planned.len();
+        if !self.held.allows(folder_id, planned) {
+            return Err(reason);
+        }
+        info!(
+            id = folder_id,
+            count, "sync: the user confirmed a large deletion"
+        );
+        Ok(())
+    }
+
     /// Open or continue the folder's deletion window for a pass that plans
     /// `planned` deletions, and refuse the pass when they would make the
     /// window a wipe ([`guard_delete_window`]). `tracked` is how many paths
@@ -587,19 +614,33 @@ impl Syncer {
         &self,
         folder_id: i64,
         tracked: usize,
-        planned: usize,
+        planned: Deletions,
     ) -> Result<Option<DeleteWindow>, String> {
         let open = self
             .store
             .sync_delete_window(folder_id)
             .map_err(|e| format!("load the deletion window: {e:?}"))?;
         let window = delete_window(open, tracked, now_secs());
-        guard_delete_window(&window, planned)?;
-        if planned == 0 {
+        let count = planned.len();
+        if count == 0 {
+            return Ok(None);
+        }
+        if let Err(reason) = guard_delete_window(&window, count) {
+            self.past_guard(folder_id, Err(reason), || planned)?;
+            // What the user confirmed counts for no later pass, or the next
+            // file deleted within the day would stop the folder again.
+            let fresh = DeleteWindow {
+                started_at: now_secs(),
+                reference: tracked.saturating_sub(count) as u64,
+                deleted: 0,
+            };
+            self.store
+                .sync_delete_window_set(folder_id, &fresh)
+                .map_err(|e| format!("record the deletion window: {e:?}"))?;
             return Ok(None);
         }
         let claimed = DeleteWindow {
-            deleted: window.deleted + planned as u64,
+            deleted: window.deleted + count as u64,
             ..window
         };
         self.store
