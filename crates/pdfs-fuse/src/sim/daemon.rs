@@ -9119,6 +9119,55 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Another device saves a file just as it is made available offline here.
+    /// The file was listed as kept offline, and read only with a network
+    /// (B439).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_changed_while_it_is_made_available_offline_reads_offline() {
+        let drive = FakeDrive::new();
+        let dir = scratch("pin-changed");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let file = daemon.mountpoint.join("solo.txt");
+        std::fs::write(&file, b"alone").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+        daemon.request(&Request::PurgeCache).unwrap();
+        let entry = || match daemon.request(&Request::ListDir { path: "".into() }) {
+            Ok(Response::Entries { entries }) => entries.into_iter().find(|e| e.name == "solo.txt"),
+            _ => None,
+        };
+
+        let uid = drive.lookup("solo.txt").unwrap();
+        let download = daemon.client.hold_next_download(&uid);
+        std::thread::scope(|scope| {
+            let pin = scope.spawn(|| {
+                daemon.request(&Request::Pin {
+                    path: "solo.txt".into(),
+                })
+            });
+            assert!(wait_until(Duration::from_secs(10), || download.reached()));
+            drive.device().write("solo.txt", b"alone, edited");
+            assert!(wait_until(Duration::from_secs(30), || {
+                entry().is_some_and(|e| e.size == 13)
+            }));
+            drop(download);
+            let pinned = pin.join().unwrap();
+            assert!(matches!(pinned, Ok(Response::Ok { .. })), "{pinned:?}");
+        });
+        assert!(
+            wait_until(Duration::from_secs(15), || entry()
+                .is_some_and(|e| e.cached)),
+            "{:?}",
+            entry()
+        );
+        daemon.client.set_online(false);
+        assert_eq!(std::fs::read(&file).unwrap(), b"alone, edited");
+        daemon.client.set_online(true);
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The synced folder `id` as the daemon lists it.
     fn listed_folder(daemon: &Daemon, id: i64) -> Option<control::SyncFolderInfo> {
         match daemon.request(&Request::ListSyncFolders) {

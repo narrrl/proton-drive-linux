@@ -62,10 +62,13 @@ impl Core {
             Some(file) if file.uid == uid => file.size,
             _ => size,
         };
-        self.fetch_content(&uid, &name, mtime, size)?;
+        self.fetch_pinned(&uid, &name, mtime, size)?;
         self.cache
             .add_pin(&uid, recorded, false)
             .map_err(|e| CoreError::from_api(&e, "pin"))?;
+        // A change that came in before the pin was recorded was no concern of
+        // the keeper's then (B439).
+        self.recheck_pinned(&uid);
         Ok(name)
     }
 
@@ -131,7 +134,7 @@ impl Core {
         }
     }
 
-    /// Cache the file `uid` for a folder pin. Its `mtime` and `size` were read
+    /// Cache the file `uid` for a pin. Its `mtime` and `size` were read
     /// before the download, and a create landing or a remote edit can change
     /// them while it runs. The blob is then stored under the old ones and reads
     /// as stale, so the file is listed as kept but not available offline. Fetch

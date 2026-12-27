@@ -114,6 +114,7 @@ a live account since.
 | [B397](#b397--windows-a-file-replaced-just-before-a-restart-comes-back) | Windows: a file replaced just before a restart comes back |
 | [B398](#b398--a-change-queued-as-its-file-is-deleted-is-tried-for-ever) | A change queued as its file is deleted is tried for ever |
 | [B399](#b399--a-kill-as-a-file-is-made-leaves-an-empty-conflict-copy) | A kill as a file is made leaves an empty conflict copy |
+| [B439](#b439--a-file-changed-while-it-is-made-available-offline-cannot-be-read-offline) | A file changed while it is made available offline cannot be read offline |
 | [B400](#b400--a-kill-as-a-save-is-queued-leaves-a-small-file-in-the-cache) | A kill as a save is queued leaves a small file in the cache |
 | [B401](#b401--windows-a-kill-as-a-folder-is-made-later-takes-files-off-the-pc) | Windows: a kill as a folder is made later takes files off the PC |
 | [B402](#b402--a-mirror-pass-fails-on-a-folder-that-became-a-file) | A mirror pass fails on a folder that became a file |
@@ -1113,6 +1114,26 @@ another file, and the two met on Drive.
 **Fix.** Both are written in one transaction (`Db::enqueue_new_node`).
 
 **Test:** `db::tests::a_queued_create_is_known_with_its_op`.
+
+---
+
+### B439 — A file changed while it is made available offline cannot be read offline
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, `a_file_kept_offline_stays_on_disk_through_changes_made_elsewhere` failed once in many runs
+**Where:** `Core::pin` in `crates/pdfs-fuse/src/pins.rs`
+
+**Repro:** Make a large file available offline, and save it on another device while it downloads. It is listed as available
+offline, but opens only with a network. The same can happen to a file made available offline just as its upload finishes.
+
+**Cause.** The file is downloaded first and marked as kept offline after that. The copy is stored under the time and size the
+file had before the download, so after a change it counts as old. The check that downloads such files again runs when the change
+comes in, and passes over a file that is not marked yet. A folder downloads a file again when it changed meanwhile, and one file
+alone did not.
+
+**Fix.** One file is downloaded the same way as those of a folder, and checked once more when it is marked.
+
+**Test:** `sim::daemon::tests::a_file_changed_while_it_is_made_available_offline_reads_offline`, which fails without the fix.
 
 ---
 
