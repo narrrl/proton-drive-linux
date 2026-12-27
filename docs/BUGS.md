@@ -93,6 +93,7 @@ a live account since.
 | [B263](#b263--a-mount-that-can-never-succeed-retries-every-5-s-and-tells-only-the-journal) | A mount that can never succeed retries every 5 s and tells only the journal |
 | [B414](#b414--a-slow-start-of-ffmpeg-turns-video-thumbnails-off) | A slow start of ffmpeg turns video thumbnails off |
 | [B413](#b413--a-thumbnail-just-made-is-made-again) | A thumbnail just made is made again |
+| [B425](#b425--a-file-deleted-while-it-uploads-is-read-back-from-drive-before-it-is-trashed) | A file deleted while it uploads is read back from Drive before it is trashed |
 | [B417](#b417--what-is-written-while-a-conflict-copy-is-made-is-lost) | What is written while a conflict copy is made is lost |
 | [B416](#b416--a-synced-folder-deleted-here-comes-back-from-the-trash-empty) | A synced folder deleted here comes back from the trash empty |
 | [B415](#b415--a-file-saved-while-a-folder-goes-online-only-is-deleted) | A file saved while a folder goes online-only is deleted |
@@ -629,6 +630,28 @@ uploads it.
 **Test:** `sim::daemon::tests::a_file_saved_during_the_switch_to_on_demand_is_kept`,
 `mirror::tests::an_eviction_deletes_only_what_is_on_drive` and
 `an_eviction_empties_a_folder_that_is_all_on_drive`.
+
+---
+
+### B425 — A file deleted while it uploads is read back from Drive before it is trashed
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, `three_clients_one_writer_each` seeds 877303 and 924903: the queue was not empty in time
+**Where:** `run_authorized_drain` in `crates/pdfs-vfs/src/drain/queue.rs`, `Db::finish_create` in
+`crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** Save a new file and delete it before Drive has answered the upload. Lose the trash that is sent once it has. The
+trash is sent again seven seconds later instead of two, and a new folder or file of that name waits as long.
+
+**Cause.** Before a change is sent, the tree says whether its node may be written to. A file deleted before its create was
+answered never had a row under its real uid. The retry took that for a row that was lost: it read the node from
+Drive, gave the deleted file a row, and waited five seconds to ask again.
+
+**Fix.** The trash names the folder Drive made the file in, and that folder answers for a node with no row, as it does for the
+create itself.
+
+**Test:** `sim::daemon::tests::a_file_deleted_as_it_is_sent_gets_no_row_from_its_retried_trash` and
+`drain::tests::a_folder_answers_for_the_trash_of_a_node_never_in_the_tree`.
 
 ---
 

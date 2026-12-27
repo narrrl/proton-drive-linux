@@ -565,6 +565,36 @@ mod tests {
         );
     }
 
+    /// A file deleted while its create was sent has no row here, only a trash
+    /// that names the folder it was made in (B425).
+    #[test]
+    fn a_folder_answers_for_the_trash_of_a_node_never_in_the_tree() {
+        let folder = folder_node("folder", None).uid;
+        let mut op = pending(OP_TRASH);
+        op.parent_uid = Some(folder.to_string());
+        let ask = |answer: WriteAuthority| {
+            let folder = folder.clone();
+            run_authorized_drain(
+                &op,
+                |uid| match *uid == folder {
+                    true => answer,
+                    false => WriteAuthority::Unknown,
+                },
+                || Ok(()),
+            )
+            .unwrap()
+        };
+        assert_eq!(ask(WriteAuthority::Writable), DrainDisposition::Applied);
+        assert_eq!(
+            ask(WriteAuthority::Denied),
+            DrainDisposition::AccessDeferred
+        );
+        assert_eq!(
+            ask(WriteAuthority::Unknown),
+            DrainDisposition::AuthorityUnknown(pdfs_drive::parse_uid(&op.uid).unwrap())
+        );
+    }
+
     #[test]
     fn owner_and_editor_drain_authorities_apply_normally() {
         for access in [Access::Owner, Access::Editor] {

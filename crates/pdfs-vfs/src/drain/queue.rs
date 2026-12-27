@@ -210,7 +210,18 @@ pub fn run_authorized_drain(
     // attempt. Every later queued operation rechecks. No permission lock is
     // held across remote latency.
     for authority in pending_op_authorities(op)? {
-        match authority_of(&authority) {
+        let mut access = authority_of(&authority);
+        // The trash of a node a withdrawn create made after all. The node was
+        // never in the tree, and the folder it is in answers for it. Read from
+        // Drive instead, the deleted node got a row here, and its trash waited
+        // for that (`docs/BUGS.md` B425).
+        if access == WriteAuthority::Unknown
+            && op.kind == OP_TRASH
+            && let Some(folder) = op.parent_uid.as_deref().and_then(parse_uid)
+        {
+            access = authority_of(&folder);
+        }
+        match access {
             WriteAuthority::Writable => {}
             WriteAuthority::Denied => return Ok(DrainDisposition::AccessDeferred),
             // Nothing in the tree can answer for this node. Deferring on it

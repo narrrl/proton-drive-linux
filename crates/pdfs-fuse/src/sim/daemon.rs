@@ -1723,6 +1723,47 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The trash of a file deleted as it was sent is retried like any other. The
+    /// node had no row here, so the retry read it from Drive, gave the deleted
+    /// file a row and waited five seconds more (B425).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_deleted_as_it_is_sent_gets_no_row_from_its_retried_trash() {
+        let drive = FakeDrive::new();
+        let dir = scratch("withdrawn-create-retried");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = daemon.mountpoint.join("c.bin");
+
+        let create = daemon.client.hold_reply_to_next_create();
+        daemon.write_new(&path, b"abc").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || create.reached()));
+        std::fs::remove_file(&path).unwrap();
+        daemon.client.drop_next_trash();
+        take_logged();
+        drop(create);
+        assert!(
+            wait_until(Duration::from_secs(30), || {
+                daemon.pending().is_ok_and(|items| items.is_empty())
+                    && drive.lookup("c.bin").is_none()
+            }),
+            "{:?} {:?}",
+            daemon.pending(),
+            drive.tree()
+        );
+        let logged = take_logged();
+        assert!(
+            logged.iter().any(|line| line.contains("queued")),
+            "the first trash was to fail: {logged:?}"
+        );
+        assert!(
+            !logged.iter().any(|line| line.contains("re-interned")),
+            "{logged:?}"
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_file_renamed_and_listed_as_its_create_lands_is_there_once() {

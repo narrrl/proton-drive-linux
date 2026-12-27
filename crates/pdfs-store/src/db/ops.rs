@@ -1281,9 +1281,13 @@ impl Db {
                 },
             )
             .optional()?;
+        // With the folder: the node has no row, so the folder says whether it
+        // may be trashed (`docs/BUGS.md` B425).
+        let (folder, name) = landing.landed;
         let withdrawn = tx.execute(
-            "UPDATE pending_op SET uid = ?2, name = ?3 WHERE id = ?1 AND kind = ?4",
-            params![id, real, landing.landed.1, OP_TRASH],
+            "UPDATE pending_op SET uid = ?2, name = ?3, parent_uid = ?5
+             WHERE id = ?1 AND kind = ?4",
+            params![id, real, name, OP_TRASH, folder],
         )?;
         if withdrawn > 0 {
             // The row's local id still named the placeholder, whose row the
@@ -1298,8 +1302,8 @@ impl Db {
             tx.execute(
                 "INSERT INTO pending_op
                    (kind, uid, parent_uid, name, created_at, next_attempt_at, claimed_at)
-                 VALUES (?1, ?2, NULL, ?3, ?4, 0, ?4)",
-                params![OP_TRASH, real, landing.landed.1, now_ms()],
+                 VALUES (?1, ?2, ?5, ?3, ?4, 0, ?4)",
+                params![OP_TRASH, real, name, now_ms(), folder],
             )?;
             let trash = tx.last_insert_rowid();
             fill_op_lids(&tx, trash)?;
