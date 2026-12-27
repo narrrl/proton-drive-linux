@@ -97,6 +97,7 @@ a live account since.
 | [B417](#b417--what-is-written-while-a-conflict-copy-is-made-is-lost) | What is written while a conflict copy is made is lost |
 | [B416](#b416--a-synced-folder-deleted-here-comes-back-from-the-trash-empty) | A synced folder deleted here comes back from the trash empty |
 | [B415](#b415--a-file-saved-while-a-folder-goes-online-only-is-deleted) | A file saved while a folder goes online-only is deleted |
+| [B429](#b429--the-takeout-import-leaves-out-a-photo-with-the-name-and-size-of-another) | The Takeout import leaves out a photo with the name and size of another |
 | [B419](#b419--a-file-renamed-and-deleted-as-it-lands-makes-the-next-one-a-conflict-copy) | A file renamed and deleted as it lands makes the next one a conflict copy |
 | [B418](#b418--two-new-files-become-one-on-drive-after-a-lost-answer) | Two new files become one on Drive after a lost answer |
 | [B384](#b384--a-crash-between-two-steps-of-a-save-loses-a-synced-write) | A crash between two steps of a save loses a synced write |
@@ -610,6 +611,26 @@ engine looks at the disk again and leaves alone what is back.
 
 **Test:** `sim::daemon::tests::a_mirror_folder_deleted_here_is_one_item_in_the_trash`,
 `a_mirror_folder_back_before_its_trash_stays_on_drive`, and the unit tests in `mirror/trash.rs`.
+
+---
+
+### B429 — The Takeout import leaves out a photo with the name and size of another
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, reading the import code
+**Where:** `plan` in `crates/pdfs-fuse/src/photos/takeout.rs`
+
+**Repro:** Import a Google Photos export with two different photos that have the same name and exactly the same size, such as
+two called `DSC_0001` in a format without compression, from two cameras or from one that started its numbering over. Only the first
+is uploaded. The report counts one photo found and none left out.
+
+**Cause.** Google puts a full copy of a photo in each of its albums, and the import takes files of one name and size for copies
+of the same photo.
+
+**Fix.** Files of one name and size are now compared by the checksum in the archive's directory too, which needs no photo to
+be read. Importing the same archives again brings in what was left out.
+
+**Test:** `photos::takeout::tests::two_photos_of_one_name_and_size_are_both_uploaded`.
 
 ---
 
