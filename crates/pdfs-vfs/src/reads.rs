@@ -13,7 +13,7 @@
 //! [`ReadsHost`]. What it keeps between reads lives in [`ReadState`], which
 //! the host owns and shares across every mount.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::future::Future;
 use std::sync::Arc;
@@ -311,12 +311,24 @@ impl Default for ReadState {
 
 #[derive(Default)]
 struct BlockRing {
-    blocks: HashMap<RingKey, Arc<Vec<u8>>>,
-    /// Keys least-recently-used first, for eviction.
-    order: VecDeque<RingKey>,
-    /// Per-node validity tag, `(mtime, size)`.
-    tags: HashMap<NodeUid, (i64, u64)>,
+    nodes: HashMap<NodeUid, RingNode>,
+    /// Every block, by when it was last used, the longest ago first.
+    order: BTreeMap<u64, RingKey>,
+    /// Numbers the uses in `order`.
+    uses: u64,
     bytes: u64,
+}
+
+/// The blocks the ring holds of one node.
+///
+/// Kept per node: a small file is a block of its own, so the ring can hold tens
+/// of thousands of files, and what is done for one of them must not look at the
+/// others.
+struct RingNode {
+    /// The validity tag, `(mtime, size)`.
+    tag: (i64, u64),
+    /// Each block with its place in [`BlockRing::order`].
+    blocks: HashMap<BlockSpan, (u64, Arc<Vec<u8>>)>,
 }
 
 impl BlockRing {
@@ -327,18 +339,19 @@ impl BlockRing {
         size: u64,
         span: BlockSpan,
     ) -> Option<Arc<Vec<u8>>> {
-        if self.tags.get(uid) != Some(&(mtime, size)) {
+        let node = self.nodes.get_mut(uid)?;
+        if node.tag != (mtime, size) {
             return None;
         }
-        let key = (uid.clone(), span);
-        let hit = self.blocks.get(&key).cloned()?;
+        let (used, bytes) = node.blocks.get_mut(&span)?;
         // Move to the young end: a block being read repeatedly (the whole reason
         // this exists) must not age out under a sequential read passing through.
-        if let Some(at) = self.order.iter().position(|k| *k == key) {
-            self.order.remove(at);
-            self.order.push_back(key);
+        if let Some(key) = self.order.remove(used) {
+            self.uses += 1;
+            *used = self.uses;
+            self.order.insert(self.uses, key);
         }
-        Some(hit)
+        Some(bytes.clone())
     }
 
     fn insert(
@@ -349,47 +362,50 @@ impl BlockRing {
         span: BlockSpan,
         bytes: Arc<Vec<u8>>,
     ) {
-        if self.tags.get(uid) != Some(&(mtime, size)) {
-            // Revision changed under us (or first sight): anything held for this
-            // node describes the old one.
+        let tag = (mtime, size);
+        if self.nodes.get(uid).is_some_and(|node| node.tag != tag) {
+            // Revision changed under us: anything held for this node describes
+            // the old one.
             self.drop_node(uid);
-            self.tags.insert(uid.clone(), (mtime, size));
         }
-        let key = (uid.clone(), span);
-        if self.blocks.contains_key(&key) {
+        let node = self.nodes.entry(uid.clone()).or_insert_with(|| RingNode {
+            tag,
+            blocks: HashMap::new(),
+        });
+        if node.blocks.contains_key(&span) {
             return;
         }
+        self.uses += 1;
         self.bytes += bytes.len() as u64;
-        self.blocks.insert(key.clone(), bytes);
-        self.order.push_back(key);
+        node.blocks.insert(span, (self.uses, bytes));
+        self.order.insert(self.uses, (uid.clone(), span));
         while self.bytes > RING_BYTES {
-            let Some(victim) = self.order.pop_front() else {
+            let Some((_, (uid, span))) = self.order.pop_first() else {
                 break;
             };
-            if let Some(dropped) = self.blocks.remove(&victim) {
-                self.release(dropped.len() as u64);
+            let Some(node) = self.nodes.get_mut(&uid) else {
+                continue;
+            };
+            let dropped = node.blocks.remove(&span);
+            // A node whose last block just aged out goes too: otherwise the map
+            // is the one thing here that grows with every file ever read.
+            if node.blocks.is_empty() {
+                self.nodes.remove(&uid);
             }
-            // A node whose last block just aged out keeps no tag: otherwise the
-            // tag map is the one thing here that grows with every file ever read.
-            if !self.blocks.keys().any(|(u, _)| *u == victim.0) {
-                self.tags.remove(&victim.0);
+            if let Some((_, dropped)) = dropped {
+                self.release(dropped.len() as u64);
             }
         }
     }
 
     fn drop_node(&mut self, uid: &NodeUid) {
-        self.order.retain(|(u, _)| u != uid);
-        let mut freed = 0u64;
-        self.blocks.retain(|(u, _), bytes| {
-            if u == uid {
-                freed += bytes.len() as u64;
-                false
-            } else {
-                true
-            }
-        });
-        self.release(freed);
-        self.tags.remove(uid);
+        let Some(node) = self.nodes.remove(uid) else {
+            return;
+        };
+        for (used, bytes) in node.blocks.into_values() {
+            self.order.remove(&used);
+            self.release(bytes.len() as u64);
+        }
     }
 
     /// Take `freed` bytes off the ring's count. Saturating: a drift in the
@@ -1426,8 +1442,8 @@ mod block_ring_tests {
         for idx in 0..capacity() {
             ring.insert(&new, 1, u64::MAX, span(idx), block(2));
         }
-        assert!(!ring.tags.contains_key(&old));
-        assert!(ring.tags.contains_key(&new));
+        assert!(!ring.nodes.contains_key(&old));
+        assert!(ring.nodes.contains_key(&new));
     }
 
     #[test]

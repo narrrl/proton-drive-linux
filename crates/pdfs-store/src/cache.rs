@@ -716,6 +716,7 @@ impl ContentCache {
         // rows have to be in hand first. Names are owned for the same reason —
         // `DirEntry::file_name` does not outlive the iteration.
         let mut names: Vec<(String, &str, u64, i64)> = Vec::new();
+        let mut geometries: Vec<(String, PathBuf)> = Vec::new();
         for (dir, kind) in [
             (&self.content_dir, KIND_BLOB),
             (&self.block_dir, KIND_BLOCK),
@@ -740,7 +741,8 @@ impl ContentCache {
                 // `.geom` is a block-geometry sidecar (see `GeometryMeta`), tens
                 // of bytes and not a cached block; like `.meta` it is neither
                 // budgeted nor evictable on its own.
-                if name.ends_with(".geom") {
+                if let Some(file) = name.strip_suffix(".geom") {
+                    geometries.push((file.to_string(), entry.path()));
                     continue;
                 }
                 // A `.tmp` is a staging file from a store that never completed
@@ -762,6 +764,18 @@ impl ContentCache {
                     .map(|d| d.as_millis() as i64)
                     .unwrap_or(0);
                 names.push((name.to_string(), kind, meta.len(), at));
+            }
+        }
+        // The budget evicts blocks one by one and leaves the geometry of a file
+        // whose last block went. Nothing else would ever remove it.
+        let held: HashSet<&str> = names
+            .iter()
+            .filter(|(_, kind, ..)| *kind == KIND_BLOCK)
+            .filter_map(|(name, ..)| name.split('.').next())
+            .collect();
+        for (file, path) in geometries {
+            if !held.contains(file.as_str()) {
+                let _ = std::fs::remove_file(path);
             }
         }
         let entries: Vec<CacheEntryInput<'_>> = names
@@ -986,10 +1000,7 @@ impl ContentCache {
         self.forget_open_copy(&Self::key(uid));
         // Register the blob in the LRU index before enforcing the budget so the
         // newest entry is weighed (and ordered most-recent) like any other.
-        self.db
-            .cache_touch(&Self::key(uid), KIND_BLOB, bytes.len() as u64, now_millis())?;
-        self.blob_bytes
-            .fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        self.count_stored(&Self::key(uid), KIND_BLOB, bytes.len() as u64)?;
         self.enforce_budget();
         Ok(())
     }
@@ -1018,9 +1029,7 @@ impl ContentCache {
         let meta = serde_json::to_vec(&Meta { mtime, size })?;
         self.publish(tmp, &blob, &self.meta_path(uid), &meta)?;
         self.forget_open_copy(&Self::key(uid));
-        self.db
-            .cache_touch(&Self::key(uid), KIND_BLOB, bytes, now_millis())?;
-        self.blob_bytes.fetch_add(bytes, Ordering::Relaxed);
+        self.count_stored(&Self::key(uid), KIND_BLOB, bytes)?;
         self.enforce_budget();
         Ok(())
     }
@@ -1236,14 +1245,7 @@ impl ContentCache {
             start: Some(span.start),
         })?;
         self.publish(tmp, &blob, &self.block_meta(uid, idx), &meta)?;
-        self.db.cache_touch(
-            &self.block_key(uid, idx),
-            KIND_BLOCK,
-            bytes.len() as u64,
-            now_millis(),
-        )?;
-        self.block_bytes
-            .fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        self.count_stored(&self.block_key(uid, idx), KIND_BLOCK, bytes.len() as u64)?;
         self.enforce_block_budget();
         Ok(())
     }
@@ -1298,6 +1300,22 @@ impl ContentCache {
             KIND_THUMB => &self.thumb_bytes,
             _ => &self.blob_bytes,
         }
+    }
+
+    /// Put a stored file in the index and in its pool's total. One that replaces
+    /// another counts for the difference.
+    fn count_stored(&self, key: &str, kind: &str, size: u64) -> Result<()> {
+        let replaced = self.db.cache_touch(key, kind, size, now_millis())?;
+        self.count(kind, replaced, size);
+        Ok(())
+    }
+
+    /// Take `gone` bytes off a pool's total and add `new` ones.
+    fn count(&self, kind: &str, gone: u64, new: u64) {
+        let pool = self.pool(kind);
+        let _ = pool.try_update(Ordering::Relaxed, Ordering::Relaxed, |total| {
+            Some(total.saturating_sub(gone) + new)
+        });
     }
 
     /// This pool's share of the configured budget (`0` = unlimited, as for the
@@ -1980,34 +1998,27 @@ impl ContentCache {
             let _ = std::fs::remove_file(self.thumb_blob(uid, ttype));
             let _ = std::fs::remove_file(self.thumb_meta(uid, ttype));
         }
-        // Drop every cached block (and its meta/tmp) for this uid, plus the
-        // recorded block geometry — it describes the revision these blocks came
+        // The recorded block geometry describes the revision these blocks came
         // from, and keeping it past them would have the next read plan against a
-        // table for a file it no longer holds. The block dir is still scanned
-        // here because eviction targets one uid's files by name prefix, not by
-        // LRU order; the index rows are removed in one shot by
-        // `cache_remove_all` below.
+        // table for a file it no longer holds.
         {
             let mut geometries = self.geometries.lock();
             geometries.remove(uid);
             let _ = std::fs::remove_file(self.geometry_meta(uid));
         }
-        let prefix = format!("{}.b", Self::key(uid));
-        if let Ok(rd) = std::fs::read_dir(&self.block_dir) {
-            for entry in rd.flatten() {
-                if entry
-                    .file_name()
-                    .to_str()
-                    .is_some_and(|n| n.starts_with(&prefix))
-                {
-                    let _ = std::fs::remove_file(entry.path());
-                }
+        // Which blocks there are is asked of the index. Looking through the
+        // block dir read the name of every cached block of every file, at each
+        // save, delete and change on another device.
+        let Ok(gone) = self.db.cache_remove_all(&Self::key(uid)) else {
+            return;
+        };
+        for entry in gone {
+            if entry.kind == KIND_BLOCK {
+                let _ = std::fs::remove_file(self.block_dir.join(&entry.key));
+                let _ = std::fs::remove_file(self.block_dir.join(format!("{}.meta", entry.key)));
             }
+            self.count(&entry.kind, entry.size, 0);
         }
-        // Forget the blob and all of this uid's block rows in the LRU index.
-        let _ = self.db.cache_remove_all(&Self::key(uid));
-        // Rows just left the index; the running totals must follow.
-        self.reseed_totals();
     }
 
     /// Cache-index key for the `ttype` thumbnail of `uid` — the thumbnail file's
@@ -2105,14 +2116,7 @@ impl ContentCache {
         std::fs::write(&tmp.0, bytes)?;
         let meta = serde_json::to_vec(&mtime)?;
         self.publish(tmp, &blob, &self.thumb_meta(uid, ttype), &meta)?;
-        self.db.cache_touch(
-            &self.thumb_key(uid, ttype),
-            KIND_THUMB,
-            bytes.len() as u64,
-            now_millis(),
-        )?;
-        self.thumb_bytes
-            .fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        self.count_stored(&self.thumb_key(uid, ttype), KIND_THUMB, bytes.len() as u64)?;
         self.enforce_thumb_budget();
         Ok(())
     }
@@ -3391,6 +3395,63 @@ mod tests {
             .unwrap();
         std::fs::write(c.block_blob(&u, 0), b"block").unwrap();
         assert!(c.cached_block(&u, 100, 10, blk(10, 0)).is_none());
+    }
+
+    /// A file stored again takes the place of the one before it, on disk and in
+    /// the totals.
+    #[test]
+    fn a_file_stored_again_is_counted_once() {
+        let (c, _d) = cache();
+        let u = uid("a");
+        for bytes in [&b"aaaaaaaa"[..], b"bbbb"] {
+            let len = bytes.len() as u64;
+            c.store(&u, 1, len, bytes).unwrap();
+            c.store_block(&u, 1, len, blk(len, 0), bytes).unwrap();
+            c.store_thumbnail(&u, 1, 1, bytes).unwrap();
+        }
+        for kind in [KIND_BLOB, KIND_BLOCK, KIND_THUMB] {
+            assert_eq!(c.pool(kind).load(Ordering::Relaxed), 4, "{kind}");
+            assert_eq!(c.db.cache_total_bytes(kind).unwrap(), 4, "{kind}");
+        }
+        c.evict(&u);
+        for kind in [KIND_BLOB, KIND_BLOCK, KIND_THUMB] {
+            assert_eq!(c.pool(kind).load(Ordering::Relaxed), 0, "{kind}");
+        }
+    }
+
+    /// Evicting one file leaves the blocks of the others, on disk too.
+    #[test]
+    fn evicting_a_file_leaves_no_file_of_it_and_all_of_the_others() {
+        let (c, _d) = cache();
+        for name in ["a", "b"] {
+            for idx in 0..3 {
+                c.store_block(&uid(name), 1, 100, blk(100, idx), b"aaaa")
+                    .unwrap();
+            }
+            c.store_block_geometry(&uid(name), 1, 4, &[4]);
+        }
+        c.evict(&uid("a"));
+        let mut left: Vec<String> = std::fs::read_dir(&c.block_dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        let key = ContentCache::key(&uid("b"));
+        let kept = ["b0", "b0.meta", "b1", "b1.meta", "b2", "b2.meta", "geom"];
+        assert_eq!(left, kept.map(|end| format!("{key}.{end}")));
+    }
+
+    #[test]
+    fn a_geometry_without_blocks_goes_at_the_next_open() {
+        let (c, d) = cache();
+        c.store_block(&uid("a"), 1, 4, blk(4, 0), b"aaaa").unwrap();
+        for name in ["a", "b"] {
+            c.store_block_geometry(&uid(name), 1, 4, &[4]);
+        }
+        c.reconcile().unwrap();
+        assert!(c.geometry_meta(&uid("a")).exists());
+        assert!(!c.geometry_meta(&uid("b")).exists());
+        drop(d);
     }
 
     #[test]

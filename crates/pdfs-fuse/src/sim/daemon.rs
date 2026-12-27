@@ -5842,6 +5842,60 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A file is moved into a folder and back out, and the folder deleted,
+    /// before the first move is answered. What was queued for the file went
+    /// with the folder: the file ended up in the trash, without its last edit
+    /// (B424).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_moved_back_out_of_a_folder_is_not_deleted_with_it() {
+        for lost in [false, true] {
+            let drive = FakeDrive::new();
+            drive.device().mkdir("y");
+            drive.device().write("f.txt", b"first");
+            let dir = scratch(&format!("moved-back-out-{lost}"));
+            let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+            let path = |name: &str| daemon.mountpoint.join(name);
+            assert_eq!(std::fs::read(path("f.txt")).unwrap(), b"first");
+            assert!(path("y").is_dir());
+
+            let mut held = None;
+            match lost {
+                true => daemon.client.lose_reply_to_next_move(),
+                false => held = Some(daemon.client.hold_reply_to_next_move()),
+            }
+            std::fs::rename(path("f.txt"), path("y/f.txt")).unwrap();
+            assert!(wait_until(Duration::from_secs(30), || {
+                drive.tree().contains_key("y/f.txt")
+                    && (!lost
+                        || daemon
+                            .pending()
+                            .is_ok_and(|items| items.iter().any(|item| item.attempts > 0)))
+            }));
+            std::fs::write(path("y/f.txt"), b"second").unwrap();
+            std::fs::rename(path("y/f.txt"), path("f.txt")).unwrap();
+            std::fs::remove_dir(path("y")).unwrap();
+            // Time for the folder's trash to be sent, if nothing holds it back.
+            std::thread::sleep(Duration::from_millis(500));
+            drop(held);
+            assert!(
+                wait_until(Duration::from_secs(60), || {
+                    daemon.pending().is_ok_and(|items| items.is_empty())
+                }),
+                "{:?}",
+                daemon.pending()
+            );
+            assert_eq!(
+                crate::sim::run::contents(drive.tree()),
+                [("f.txt".to_string(), Some(b"second".to_vec()))].into(),
+                "the first move's answer was lost: {lost}",
+            );
+
+            assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     /// Copy to `to` what a daemon in `from` leaves if it is killed now. The
     /// daemon still runs and may write meanwhile, and a copy of two moments is
     /// what no kill leaves, so one that saw a change is made again.

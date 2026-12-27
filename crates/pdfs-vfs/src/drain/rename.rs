@@ -12,7 +12,7 @@ use tracing::{info, warn};
 
 use super::{
     Drain, DrainHost, NAME_HOLD_ATTEMPTS, TrashedMove, held_by_queued_change, holds_name,
-    is_access_refused, is_already_exists, is_gone, is_local_uid_str,
+    is_access_refused, is_already_exists, is_gone, is_local_uid_str, now_millis,
 };
 
 type DrainResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -69,6 +69,10 @@ impl<H: DrainHost> Drain<'_, H> {
             // no window for the requirements to go stale between two calls —
             // the race B46 queued this op to get away from.
             let target = (node.name != name).then_some(name.as_str());
+            // Should the answer be lost, the node may be there, and the folder
+            // must not go to the trash before a newer rename took it out.
+            self.db
+                .note_send_target(op.id, parent_str, &name, now_millis())?;
             let try_move = |target| {
                 self.host.move_rename_remote(&uid, &parent, target).map_err(
                     |error| -> Box<dyn std::error::Error> {
