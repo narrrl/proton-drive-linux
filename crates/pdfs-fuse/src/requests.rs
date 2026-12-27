@@ -688,6 +688,9 @@ impl Core {
         match restored {
             Ok(()) => {
                 self.writes.unhide(uid);
+                if let Err(e) = self.db.forget_landed_places(&uid.to_string()) {
+                    warn!(%uid, error = %e, "db forget_landed_places failed");
+                }
                 self.for_each_mount(|st, notify| {
                     if let Some(&ino) = st.by_uid.get(parent) {
                         st.invalidate_listing(ino);

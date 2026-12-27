@@ -11,6 +11,7 @@ use anyhow::{Result, bail};
 
 use super::cli::move_tree;
 use super::moves::conflict_copies_below;
+use super::regressions::Paused;
 use crate::case::{Case, Ctx, skip};
 use crate::daemon::Daemon;
 use crate::sync_pair::{SENTINEL, SyncPair};
@@ -330,8 +331,101 @@ pub fn emptied_folder_switches_to_ondemand(ctx: &mut Ctx) -> Result<()> {
     Ok(())
 }
 
+/// A file that became a folder here becomes one on Drive, and a folder that
+/// became a file does too (B391).
+///
+/// `pdfs ls` has no answer for a mirror folder, so what Drive holds is
+/// downloaded again, into a folder emptied while sync was paused.
+pub fn changed_kinds_reach_drive(ctx: &mut Ctx) -> Result<()> {
+    let rc = ctx.extra::<Recovery>()?;
+    let (name, mut files) = rc.tree()?;
+    let below = |rest: &str| PathBuf::from(&name).join(rest);
+    let (file, folder) = (below("was a file"), below("was a folder"));
+    write_durable(&rc.root.join(&file), b"a file")?;
+    sys!(fs::create_dir(rc.root.join(&folder)))?;
+    write_durable(&rc.root.join(&folder).join("inside.txt"), b"inside")?;
+    rc.pair.force_sync(&rc.root)?;
+
+    sys!(fs::remove_file(rc.root.join(&file)))?;
+    sys!(fs::create_dir(rc.root.join(&file)))?;
+    sys!(fs::remove_dir_all(rc.root.join(&folder)))?;
+    files.insert(file.join("new inside.txt"), b"new inside".to_vec());
+    files.insert(folder, b"a file now".to_vec());
+    for (relative, data) in &files {
+        write_durable(&rc.root.join(relative), data)?;
+    }
+    rc.pair.force_sync(&rc.root)?;
+    rc.pair.force_sync(&rc.root)?;
+
+    {
+        let _paused = Paused::new(&rc.pair.daemon)?;
+        sys!(fs::remove_dir_all(rc.root.join(&name)))?;
+        rc.pair.daemon.command(&["sync", "reset", &rc.id()])?;
+    }
+    wait_for(
+        "the folder did not come back from Drive",
+        rc.pair.timeout,
+        || {
+            rc.pair.force_sync(&rc.root)?;
+            Ok(files.keys().all(|file| rc.root.join(file).is_file()))
+        },
+    )?;
+    unchanged_at(&rc.root, &files, "from Drive")?;
+    let copies = conflict_copies_below(&rc.root.join(&name));
+    check!(copies.is_empty(), "conflict copies: {copies:?}");
+    Ok(())
+}
+
+/// A folder deleted from a mirror folder is one item in the trash, and
+/// restoring it brings its files back (B416).
+pub fn deleted_folder_comes_back_whole(ctx: &mut Ctx) -> Result<()> {
+    let rc = ctx.extra::<Recovery>()?;
+    let daemon = &rc.pair.daemon;
+    let (name, files) = rc.tree()?;
+    rc.pair.force_sync(&rc.root)?;
+    sys!(fs::remove_dir_all(rc.root.join(&name)))?;
+    rc.pair.force_sync(&rc.root)?;
+    let names = BTreeSet::from([name.clone(), format!("{name}.txt")]);
+    let mut trashed = Vec::new();
+    wait_for(
+        "the folder did not show up in the trash",
+        daemon.timeout,
+        || {
+            trashed = trashed_names(daemon, &names)?;
+            Ok(trashed.contains(&name))
+        },
+    )?;
+    check!(trashed == [name.clone()], "the trash holds {trashed:?}");
+    let entries = daemon.trash()?;
+    let uid = entries.iter().find(|e| e["name"] == name.as_str());
+    let Some(uid) = uid.and_then(|e| e["uid"].as_str()) else {
+        bail!("the trash entry of {name} has no uid");
+    };
+
+    daemon.command(&["restore", "--", uid])?;
+    wait_for(
+        "the restored folder did not come back",
+        daemon.timeout,
+        || {
+            rc.pair.force_sync(&rc.root)?;
+            Ok(files.keys().all(|file| rc.root.join(file).is_file()))
+        },
+    )?;
+    unchanged_at(&rc.root, &files, "after the restore")
+}
+
 pub fn recovery_cases() -> Vec<Case> {
     vec![
+        Case::new(
+            "regression B391: a file that became a folder does so on Drive",
+            changed_kinds_reach_drive,
+        )
+        .live(),
+        Case::new(
+            "regression B416: a folder deleted from a mirror comes back whole",
+            deleted_folder_comes_back_whole,
+        )
+        .live(),
         Case::new(
             "Sync From Scratch changes nothing that already matched",
             sync_reset_changes_nothing,

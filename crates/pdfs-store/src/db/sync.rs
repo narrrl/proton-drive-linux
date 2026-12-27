@@ -482,6 +482,19 @@ impl Db {
         }))
     }
 
+    /// The root's uid and the start (epoch seconds) of a mirror folder's saved
+    /// walk of Drive, if the walk is complete.
+    pub fn sync_walk_completed(&self, folder_id: i64) -> Result<Option<(String, i64)>> {
+        Ok(self
+            .read()?
+            .query_row(
+                "SELECT root_uid, started FROM sync_walk WHERE folder_id = ?1 AND complete != 0",
+                params![folder_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
+    }
+
     /// Start a saved walk of Drive for a mirror folder, from its root,
     /// dropping any saved before.
     ///

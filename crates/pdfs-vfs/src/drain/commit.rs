@@ -14,7 +14,9 @@ use tracing::{debug, error, warn};
 
 use super::{Drain, DrainHost, WriteAuthority, now_millis};
 use crate::ids::is_local_uid;
-use crate::open::{PendingRevision, WriteHandle, copy_pending_for_truncate, merge_over_pending};
+use crate::open::{
+    Intervals, PendingRevision, WriteHandle, copy_pending_for_truncate, merge_over_pending,
+};
 use crate::tree::ino_lid;
 
 /// Why a write could not be queued. A view maps each to its own error.
@@ -515,22 +517,21 @@ impl<H: DrainHost> Drain<'_, H> {
         }
         // A close immediately followed by truncate is common (`write`, close,
         // `truncate(2)`) and usually beats the write-back debounce. In that
-        // case the remote is *not* our base: the complete staged revision is.
+        // case the remote is *not* our base: the staged revision is.
         // Compose from those local bytes so the truncate can supersede the
         // queued upload without fetching stale remote content or returning EIO.
         let pending_base = self.writes.queued(&uid);
-        if pending_base
-            .as_ref()
-            .is_some_and(|pending| !pending.meta.complete)
-        {
-            // An incomplete pending blob still has holes referring to the
-            // remote revision. Stacking another incomplete transform on it is
-            // not representable safely; preserve the existing refusal.
-            return Err(QueueError::Io);
-        }
         let (authored, complete) = if size == 0 {
             // An empty file has no content to be missing.
             (Vec::new(), true)
+        } else if let Some(pending) = &pending_base {
+            // What the queued revision wrote, cut or grown to the new length.
+            // Any gaps it has still read from its own base (`docs/BUGS.md`
+            // B428).
+            let mut written = Intervals(pending.meta.authored.clone());
+            written.clip(size);
+            written.add(pending.meta.len, size);
+            (written.0.clone(), StagedWrite::covers(&written.0, size))
         } else if base_size == 0 {
             // Nothing to gap-fill from: every byte is a zero this truncate
             // defines.
@@ -561,14 +562,10 @@ impl<H: DrainHost> Drain<'_, H> {
             Some(pending) => StagedWrite {
                 uid: uid.to_string(),
                 len: size,
-                base_size: pending.meta.len,
+                base_size: pending.meta.base_size,
                 base_mtime: pending.meta.base_mtime,
-                authored: if size == 0 {
-                    Vec::new()
-                } else {
-                    vec![(0, size)]
-                },
-                complete: true,
+                authored,
+                complete,
                 // Both local revisions descend from the same last-observed
                 // remote revision. Never replace this with the optimistic
                 // mtime/size currently published by State.

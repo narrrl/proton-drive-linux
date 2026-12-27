@@ -337,18 +337,6 @@ impl pdfs_vfs::files::FilesHost for Core {
         self.resolve_provisional_size(ino, uid)
     }
 
-    fn fill_gaps(
-        &self,
-        uid: &NodeUid,
-        file: &File,
-        len: u64,
-        base_mtime: i64,
-        base_size: u64,
-        written: &Intervals,
-    ) -> Result<(), Errno> {
-        Core::fill_gaps(self, uid, file, len, base_mtime, base_size, written)
-    }
-
     fn landed(&self, uid: &NodeUid) -> Option<Node> {
         self.drain.landed.lock().get(uid).cloned()
     }

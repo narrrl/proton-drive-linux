@@ -268,6 +268,15 @@ fn apply_update(
             had_node = true;
             st.invalidate_listing(ino);
             notify.inval_inode(ino);
+            // The event names the folder the node is in now. The one it was
+            // moved out of is known only here (B434).
+            let held_by = st.entries.get(&ino).map(|entry| entry.parent);
+            if let Some(now_in) = parent_node_uid
+                && let Some(left) = held_by.and_then(|parent| st.entries.get(&parent))
+                && left.node.uid != *now_in
+            {
+                dirty.foreign.insert(left.node.uid.clone());
+            }
         }
     });
     // Once, not once per mount: the content cache is per-daemon.

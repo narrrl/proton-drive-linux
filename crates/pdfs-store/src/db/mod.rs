@@ -58,9 +58,10 @@ pub use local::LocalFileHit;
 pub use maintenance::{DbStats, VacuumOutcome};
 pub use nodes::{PublishedSharedRoot, SearchHit, StoredNode};
 pub use ops::{
-    AttachedBlob, CreateLanding, CreateRetired, FAILING_ATTEMPTS, LOCAL_VOLUME, NAME_HELD_ERROR,
-    OP_CREATE, OP_MKDIR, OP_RENAME, OP_REVISION, OP_TRASH, PARK_EXPIRY_MS, PARK_UNTIL,
-    PendingCounts, PendingOp, RenameMeta, local_lid, local_uid, op_supersedes,
+    AttachedBlob, CreateLanding, CreateRetired, FAILING_ATTEMPTS, LANDED_PLACE_TTL_MS,
+    LOCAL_VOLUME, LandedPlaces, NAME_HELD_ERROR, OP_CREATE, OP_MKDIR, OP_RENAME, OP_REVISION,
+    OP_TRASH, PARK_EXPIRY_MS, PARK_UNTIL, PendingCounts, PendingOp, Place, RenameMeta, local_lid,
+    local_uid, op_supersedes,
 };
 pub use photo_locations::{FileLocation, FileLocationCounts, StoredMapPoint, gallery_locations};
 pub use photos::{StoredPhoto, THUMB_HAVE, THUMB_NONE, THUMB_UNKNOWN, TimelineRow};
@@ -142,9 +143,11 @@ struct ReadPool {
     idle: Mutex<Vec<Connection>>,
 }
 
-/// How many idle read connections to keep. Enough that the steady state never
-/// reopens, small enough to be unremarkable.
-const MAX_IDLE_READERS: usize = 4;
+/// How many idle read connections to keep. As many as there are drain workers
+/// (`DRAIN_WORKERS` in `pdfs-fuse`): each change to the queue wakes them all, and
+/// they read at the same moment. With fewer, the rest opened a connection each
+/// time, and SQLite read the whole schema for it.
+const MAX_IDLE_READERS: usize = 16;
 
 impl ReadPool {
     /// An idle connection, or a new one. An error when none can be opened:

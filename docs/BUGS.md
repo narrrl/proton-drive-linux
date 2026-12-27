@@ -84,28 +84,29 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B427](#b427--a-folder-read-right-after-a-change-shows-it-as-it-was-before) | A folder read right after a change shows it as it was before |
 | [B422](#b422--a-new-revision-whose-size-was-not-read-back-cannot-be-opened-for-writing-offline) | A new revision whose size was not read back cannot be opened for writing offline |
 | [B426](#b426--a-deleted-file-comes-back-when-drive-finishes-its-upload-late) | A deleted file comes back when Drive finishes its upload late |
-| [B424](#b424--a-file-moved-into-a-folder-and-back-out-is-deleted-with-the-folder) | A file moved into a folder and back out is deleted with the folder |
 | [B423](#b423--a-file-deleted-and-made-again-around-a-restart-gets-a-conflict-copy) | A file deleted and made again around a restart gets a conflict copy |
 | [B56](#b56--database-schema-version-parsing-fails-open-high-13) | Database schema version parsing fails open (HIGH-13) |
 | [B263](#b263--a-mount-that-can-never-succeed-retries-every-5-s-and-tells-only-the-journal) | A mount that can never succeed retries every 5 s and tells only the journal |
+| [B428](#b428--offline-a-file-with-a-partial-edit-in-the-queue-cannot-be-changed-again) | Offline, a file with a partial edit in the queue cannot be changed again |
 | [B414](#b414--a-slow-start-of-ffmpeg-turns-video-thumbnails-off) | A slow start of ffmpeg turns video thumbnails off |
 | [B413](#b413--a-thumbnail-just-made-is-made-again) | A thumbnail just made is made again |
 | [B425](#b425--a-file-deleted-while-it-uploads-is-read-back-from-drive-before-it-is-trashed) | A file deleted while it uploads is read back from Drive before it is trashed |
 | [B417](#b417--what-is-written-while-a-conflict-copy-is-made-is-lost) | What is written while a conflict copy is made is lost |
-| [B416](#b416--a-synced-folder-deleted-here-comes-back-from-the-trash-empty) | A synced folder deleted here comes back from the trash empty |
 | [B415](#b415--a-file-saved-while-a-folder-goes-online-only-is-deleted) | A file saved while a folder goes online-only is deleted |
+| [B429](#b429--the-takeout-import-leaves-out-a-photo-with-the-name-and-size-of-another) | The Takeout import leaves out a photo with the name and size of another |
 | [B419](#b419--a-file-renamed-and-deleted-as-it-lands-makes-the-next-one-a-conflict-copy) | A file renamed and deleted as it lands makes the next one a conflict copy |
 | [B418](#b418--two-new-files-become-one-on-drive-after-a-lost-answer) | Two new files become one on Drive after a lost answer |
+| [B430](#b430--correcting-a-photos-date-loses-its-place-its-video-and-some-of-its-albums) | Correcting a photo's date loses its place, its video and some of its albums |
 | [B384](#b384--a-crash-between-two-steps-of-a-save-loses-a-synced-write) | A crash between two steps of a save loses a synced write |
 | [B385](#b385--a-crash-during-an-upload-makes-the-next-save-a-conflict-copy) | A crash during an upload makes the next save a conflict copy |
-| [B386](#b386--a-crash-during-a-rename-over-a-file-loses-that-file) | A crash during a rename over a file loses that file |
 | [B387](#b387--an-append-after-two-crashes-writes-zeros-over-the-file) | An append after two crashes writes zeros over the file |
 | [B388](#b388--a-renamed-file-whose-upload-was-not-answered-is-uploaded-twice) | A renamed file whose upload was not answered is uploaded twice |
+| [B434](#b434--a-file-moved-on-another-device-stays-in-its-old-folder-too) | A file moved on another device stays in its old folder too |
 | [B389](#b389--a-synced-folder-deletes-a-file-another-device-just-changed) | A synced folder deletes a file another device just changed |
 | [B390](#b390--deleting-a-file-can-trash-another-devices-empty-file) | Deleting a file can trash another device's empty file |
-| [B391](#b391--a-synced-folder-never-follows-a-file-that-became-a-folder) | A synced folder never follows a file that became a folder |
 | [B392](#b392--a-file-moved-away-at-the-same-moment-makes-a-new-one-a-conflict-copy) | A file moved away at the same moment makes a new one a conflict copy |
 | [B393](#b393--a-killed-daemon-can-leave-a-program-hanging-for-good) | A killed daemon can leave a program hanging for good |
 | [B394](#b394--a-crash-right-after-a-new-file-landed-makes-the-next-save-a-conflict-copy) | A crash right after a new file landed makes the next save a conflict copy |
@@ -117,7 +118,6 @@ a live account since.
 | [B401](#b401--windows-a-kill-as-a-folder-is-made-later-takes-files-off-the-pc) | Windows: a kill as a folder is made later takes files off the PC |
 | [B402](#b402--a-mirror-pass-fails-on-a-folder-that-became-a-file) | A mirror pass fails on a folder that became a file |
 | [B403](#b403--a-file-whose-upload-was-not-answered-gets-a-conflict-copy-after-a-restart) | A file whose upload was not answered gets a conflict copy after a restart |
-| [B404](#b404--two-files-that-swap-names-offline-end-with-a-conflict-name) | Two files that swap names offline end with a conflict name |
 | [B405](#b405--a-file-moved-out-of-a-folder-that-is-then-deleted-is-stuck-in-the-trash) | A file moved out of a folder that is then deleted is stuck in the trash |
 | [B406](#b406--a-save-is-lost-when-the-daemon-is-killed-as-the-new-files-upload-is-confirmed) | A save is lost when the daemon is killed as the new file's upload is confirmed |
 | [B407](#b407--a-new-file-deleted-just-before-a-kill-comes-back-empty) | A new file deleted just before a kill comes back empty |
@@ -126,18 +126,19 @@ a live account since.
 | [B421](#b421--a-new-file-waiting-for-a-deleted-ones-name-kept-that-one-on-drive) | A new file waiting for a deleted one's name kept that one on Drive |
 | [B420](#b420--a-kill-as-a-file-is-deleted-while-it-lands-brings-its-first-content-back) | A kill as a file is deleted while it lands brings its first content back |
 | [B410](#b410--files-that-took-each-others-names-after-lost-answers-leave-conflict-copies) | Files that took each other's names after lost answers leave conflict copies |
+| [B431](#b431--a-debug-build-overflows-its-stack-at-start-with-a-photos-library) | A debug build overflows its stack at start with a photos library |
 | [B411](#b411--a-file-renamed-just-before-a-kill-keeps-its-old-name-in-the-mount) | A file renamed just before a kill keeps its old name in the mount |
-| [B412](#b412--a-folder-moved-offline-into-a-new-one-of-its-name-forks-it) | A folder moved offline into a new one of its name forks it |
 | [B383](#b383--two-stores-of-one-file-at-once-can-fail-or-cache-the-wrong-revision) | Two stores of one file at once can fail, or cache the wrong revision |
-| [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
 | [B380](#b380--a-file-renamed-as-its-upload-finishes-stays-under-its-old-name-too) | A file renamed as its upload finishes stays under its old name too |
 | [B381](#b381--a-settings-change-can-give-up-while-another-process-saves-several) | A settings change can give up while another process saves several |
 | [B378](#b378--a-volume-that-was-closed-to-us-is-polled-forever) | A volume that was closed to us is polled forever |
 | [B377](#b377--an-invitee-who-joins-proton-stays-invited-as-external) | An invitee who joins Proton stays invited as external |
 | [B374](#b374--an-album-still-shows-a-photo-just-taken-out-of-it) | An album still shows a photo just taken out of it |
+| [B435](#b435--an-open-album-does-not-show-what-changed-on-another-device) | An open album does not show what changed on another device |
 | [B373](#b373--history-opens-with-its-first-heading-out-of-sight) | History opens with its first heading out of sight |
 | [B372](#b372--file-thumbnails-stay-away-after-a-folder-is-read-again) | File thumbnails stay away after a folder is read again |
 | [B371](#b371--markers-of-single-photos-on-the-places-map-stay-empty) | Markers of single photos on the Places map stay empty |
+| [B436](#b436--a-synced-folder-deletes-what-it-just-uploaded-when-the-event-feed-starts-over) | A synced folder deletes what it just uploaded when the event feed starts over |
 | [B370](#b370--places-reads-the-whole-library-again-after-every-change) | Places reads the whole library again after every change |
 | [B369](#b369--most-photos-with-a-location-are-missing-from-places) | Most photos with a location are missing from Places |
 | [B368](#b368--a-new-file-can-stay-empty-when-the-database-is-busy-for-a-moment) | A new file can stay empty when the database is busy for a moment |
@@ -193,7 +194,6 @@ a live account since.
 | [B325](#b325--a-create-renamed-after-it-was-sent-left-a-name-free-that-its-trash-still-looked-under) | A create renamed after it was sent left a name free that its trash still looked under |
 | [B323](#b323--a-file-deleted-while-its-create-was-on-the-wire-stayed-on-drive-when-the-first-trash-failed) | A file deleted while its create was on the wire stayed on Drive when the first trash failed |
 | [B321](#b321--a-mirror-folder-waited-two-minutes-after-a-reconnect-for-a-change-made-on-drive) | A mirror folder waited two minutes after a reconnect for a change made on Drive |
-| [B320](#b320--a-write-after-one-whose-answer-was-lost-was-a-conflict-copy-of-the-users-own-file) | A write after one whose answer was lost was a conflict copy of the user's own file |
 | [B319](#b319--a-partial-write-over-a-create-whose-read-back-failed-was-a-conflict-copy-of-it) | A partial write over a create whose read-back failed was a conflict copy of it |
 | [B318](#b318--a-file-made-under-the-name-a-deleted-file-still-had-on-drive-got-a-conflict-name) | A file made under the name a deleted file still had on Drive got a conflict name |
 | [B317](#b317--a-write-while-the-last-upload-was-read-back-landed-as-a-conflict-copy-of-itself) | A write while the last upload was read back landed as a conflict copy of itself |
@@ -355,11 +355,9 @@ a live account since.
 | [B124](#b124--after-a-replacing-rename-fails-the-file-it-was-replacing-is-gone-from-the-mount) | After a replacing rename fails, the file it was replacing is gone from the mount |
 | [B123](#b123--a-second-write-open-on-a-file-just-written-fails-with-eio) | A second write open on a file just written fails with `EIO` |
 | [B122](#b122--a-rename-across-folders-fails-with-eio-when-the-source-folder-holds-the-new-name) | A rename across folders fails with `EIO` when the source folder holds the new name |
-| [B121](#b121--a-move-right-after-a-rename-fails-with-eio-and-a-rename-across-folders-takes-seconds) | A move right after a rename fails with `EIO`, and a rename across folders takes seconds |
 | [B120](#b120--a-file-queued-in-a-folder-that-has-just-landed-is-put-off-by-five-seconds) | A file queued in a folder that has just landed is put off by five seconds |
 | [B118](#b118--creating-a-file-or-folder-through-the-mount-can-fail-with-enoent-although-it-was-made) | Creating a file or folder through the mount can fail with `ENOENT` although it was made |
 | [B112](#b112--folders-shared-by-the-same-person-disappear-from-shared-with-me) | Folders shared by the same person disappear from Shared with me |
-| [B111](#b111--renaming-a-file-back-right-after-renaming-it-fails-with-eio) | Renaming a file back right after renaming it fails with EIO |
 | [B110](#b110--a-read-that-settles-a-provisional-size-deadlocks-on-its-own-page-lock) | A read that settles a provisional size deadlocks on its own page lock |
 | [B109](#b109--a-re-listing-shrinks-a-file-that-is-open-for-writing-and-sqlite-reads-it-as-malformed) | A re-listing shrinks a file that is open for writing, and SQLite reads it as malformed |
 | [B108](#b108--a-file-deleted-during-a-mirror-pass-puts-the-sync-folder-in-error) | A file deleted during a mirror pass puts the sync folder in `error` |
@@ -368,31 +366,22 @@ a live account since.
 | [B105](#b105--a-file-deleted-while-its-upload-is-in-flight-comes-back-as-a-conflict-copy) | A file deleted while its upload is in flight comes back as a conflict copy |
 | [B104](#b104--reading-a-file-that-was-replaced-by-a-rename-fails-with-eio) | Reading a file that was replaced by a rename fails with `EIO` |
 | [B103](#b103--one-stuck-trash-refresh-freezes-the-trash-listing-until-the-daemon-restarts) | One stuck trash refresh freezes the trash listing until the daemon restarts |
-| [B102](#b102--removing-a-folder-leaves-the-queued-uploads-of-the-files-inside-it) | Removing a folder leaves the queued uploads of the files inside it |
-| [B101](#b101--a-shrunk-file-written-past-its-end-gets-old-bytes-back-or-fails-with-eio-a-write-during-a-creates-upload-is-lost) | A shrunk file written past its end gets old bytes back, or fails with `EIO`; a write during a create's upload is lost |
-| [B100](#b100--a-freshly-copied-file-reads-as-eio-or-53-bytes-too-big) | A freshly copied file reads as `EIO` or 53 bytes too big |
 | [B99](#b99--conflict-copies-in-synced-folders-are-logged-again-on-every-start-and-shown-as-resolved) | Conflict copies in synced folders are logged again on every start and shown as "Resolved" |
-| [B98](#b98--a-superseded-upload-spins-its-drain-thread-forever-and-shows-as-uploading-at-0-bytes) | A superseded upload spins its drain thread forever and shows as "Uploading" at 0 bytes |
 | [B97](#b97--photo-refreshes-stack-up-on-the-control-socket-and-shutdown-turns-the-resolve-pass-into-a-burst-of-undecryptable-photo-warnings) | Photo refreshes stack up on the control socket, and shutdown turns the resolve pass into a burst of "undecryptable photo" warnings |
 | [B96](#b96--staged-bytes-that-name-no-node-are-never-retired-and-are-re-announced-on-every-boot) | Staged bytes that name no node are never retired, and are re-announced on every boot |
-| [B95](#b95--a-real-indextmp-is-treated-as-a-browser-tempfile-and-parked-forever) | A real `index.tmp` is treated as a browser tempfile and parked forever |
-| [B94](#b94--a-parked-create-has-no-exit-but-the-rename-so-an-abandoned-one-is-stuck-forever) | A parked create has no exit but the rename, so an abandoned one is stuck forever |
 | [B93](#b93--a-photo-whose-node-would-not-resolve-lost-its-name-and-with-it-its-tab-and-its-group) | A photo whose node would not resolve lost its name, and with it its tab and its group |
 | [B92](#b92--refreshing-the-gallery-reported-resource-temporarily-unavailable) | Refreshing the gallery reported "Resource temporarily unavailable" |
 | [B90](#b90--the-local-file-indexer-walks-into-foreign-fuse-mounts-and-a-dead-one-makes-the-daemon-unkillable) | The local-file indexer walks into foreign FUSE mounts, and a dead one makes the daemon unkillable |
-| [B86](#b86--an-on-demand-mount-serves-a-listing-that-predates-the-mirror-engines-own-uploads) | An on-demand mount serves a listing that predates the mirror engine's own uploads |
 | [B85](#b85--the-read-path-assumes-4-mib-blocks-some-revisions-do-not-have-them) | The read path assumes 4 MiB blocks; some revisions do not have them |
 | [B83](#b83--an-access-deferred-op-retries-forever-and-is-reported-as-an-ordinary-queued-upload) | An access-deferred op retries forever and is reported as an ordinary queued upload |
 | [B82](#b82--a-parent_uid-cycle-hangs-the-daemon-on-any-short-search) | A `parent_uid` cycle hangs the daemon on any short search |
 | [B81](#b81--prompt-labels-every-drive-hit-my-files-including-device-folders) | Prompt labels every Drive hit "My files", including device folders |
-| [B80](#b80--29-of-the-account-is-absent-from-the-search-index) | 29% of the account is absent from the search index |
 | [B62](#b62--debian-artifact-omits-required-service-and-autostart-units-high-19) | Debian artifact omits required service and autostart units (HIGH-19) |
 | [B61](#b61--rotated-single-use-credentials-can-be-lost-high-18) | Rotated single-use credentials can be lost (HIGH-18) |
 | [B60](#b60--config-writes-are-non-atomic-and-parse-errors-are-overwritten-high-17) | Config writes are non-atomic and parse errors are overwritten (HIGH-17) |
 | [B59](#b59--private-state-permission-enforcement-fails-open-high-16) | Private state permission enforcement fails open (HIGH-16) |
 | [B58](#b58--control-socket-has-unbounded-frames-and-connections-high-15) | Control socket has unbounded frames and connections (HIGH-15) |
 | [B57](#b57--event-cursor-can-advance-past-unapplied-state-high-14) | Event cursor can advance past unapplied state (HIGH-14) |
-| [B48](#b48--successful-unlink-can-reappear-from-a-stale-remote-listing) | Successful unlink can reappear from a stale remote listing |
 | [B42](#b42--local-delete-failure-is-recorded-as-sync-success-high-12) | Local delete failure is recorded as sync success (HIGH-12) |
 | [B38](#b38--sync-task-panic-could-authorize-destructive-mode-switch-high-08) | Sync task panic could authorize destructive mode switch (HIGH-08) |
 | [B37](#b37--failed-remote-trash-removed-the-local-dentry-crit-04) | Failed remote trash removed the local dentry (CRIT-04) |
@@ -422,6 +411,25 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
+| [B48](#b48--successful-unlink-can-reappear-from-a-stale-remote-listing) | Successful unlink can reappear from a stale remote listing |
+| [B80](#b80--29-of-the-account-is-absent-from-the-search-index) | 29% of the account is absent from the search index |
+| [B86](#b86--an-on-demand-mount-serves-a-listing-that-predates-the-mirror-engines-own-uploads) | An on-demand mount serves a listing that predates the mirror engine's own uploads |
+| [B94](#b94--a-parked-create-has-no-exit-but-the-rename-so-an-abandoned-one-is-stuck-forever) | A parked create has no exit but the rename, so an abandoned one is stuck forever |
+| [B95](#b95--a-real-indextmp-is-treated-as-a-browser-tempfile-and-parked-forever) | A real `index.tmp` is treated as a browser tempfile and parked forever |
+| [B98](#b98--a-superseded-upload-spins-its-drain-thread-forever-and-shows-as-uploading-at-0-bytes) | A superseded upload spins its drain thread forever and shows as "Uploading" at 0 bytes |
+| [B100](#b100--a-freshly-copied-file-reads-as-eio-or-53-bytes-too-big) | A freshly copied file reads as `EIO` or 53 bytes too big |
+| [B101](#b101--a-shrunk-file-written-past-its-end-gets-old-bytes-back-or-fails-with-eio-a-write-during-a-creates-upload-is-lost) | A shrunk file written past its end gets old bytes back, or fails with `EIO`; a write during a create's upload is lost |
+| [B102](#b102--removing-a-folder-leaves-the-queued-uploads-of-the-files-inside-it) | Removing a folder leaves the queued uploads of the files inside it |
+| [B111](#b111--renaming-a-file-back-right-after-renaming-it-fails-with-eio) | Renaming a file back right after renaming it fails with EIO |
+| [B121](#b121--a-move-right-after-a-rename-fails-with-eio-and-a-rename-across-folders-takes-seconds) | A move right after a rename fails with `EIO`, and a rename across folders takes seconds |
+| [B320](#b320--a-write-after-one-whose-answer-was-lost-was-a-conflict-copy-of-the-users-own-file) | A write after one whose answer was lost was a conflict copy of the user's own file |
+| [B386](#b386--a-crash-during-a-rename-over-a-file-loses-that-file) | A crash during a rename over a file loses that file |
+| [B391](#b391--a-synced-folder-never-follows-a-file-that-became-a-folder) | A synced folder never follows a file that became a folder |
+| [B404](#b404--two-files-that-swap-names-offline-end-with-a-conflict-name) | Two files that swap names offline end with a conflict name |
+| [B412](#b412--a-folder-moved-offline-into-a-new-one-of-its-name-forks-it) | A folder moved offline into a new one of its name forks it |
+| [B416](#b416--a-synced-folder-deleted-here-comes-back-from-the-trash-empty) | A synced folder deleted here comes back from the trash empty |
+| [B424](#b424--a-file-moved-into-a-folder-and-back-out-is-deleted-with-the-folder) | A file moved into a folder and back out is deleted with the folder |
 | [B8](#b8--no-way-to-complete-a-captcha-so-a-gated-sign-in-is-unrecoverable) | No way to complete a CAPTCHA, so a gated sign-in is unrecoverable |
 | [B259](#b259--the-sync-engine-can-die-or-hang-and-nothing-shows-it-until-a-restart) | The sync engine can die or hang, and nothing shows it until a restart |
 | [B395](#b395--an-on-demand-folder-stays-dead-after-the-daemon-was-killed) | An on-demand folder stays dead after the daemon was killed |
@@ -529,6 +537,33 @@ a live account since.
 
 Newest first.
 
+### B427 — A folder read right after a change shows it as it was before
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, `a_daemon_killed_as_drive_makes_a_change_loses_nothing` seed 57266, once in about a thousand
+random runs
+**Where:** `Listings::fetch` in `crates/pdfs-vfs/src/listings.rs`
+
+**Repro:** Make a folder, wait until it is on Drive, and restart the daemon at once. While Drive's listing is still from before,
+the folder is missing, and saving a file into it fails with ENOENT. The same without a restart, when the folder above is refreshed:
+a file or folder just made or moved in is missing, one renamed has its old name, one moved out is still there. After
+a restart, a file just deleted is back. It stays so until the folder is read again.
+
+**Cause.** Drive can answer a listing as it was some seconds before a change it has already confirmed. What is still
+queued is laid over the listing, but a landed change is no longer queued. Only a new revision was remembered after that
+(B334), and a deleted file until the daemon stopped.
+
+**Fix.** The database remembers for a minute where each landed create, rename, move and trash put its node, and where it was
+before (table `landed_place`, schema 56). A listing that shows a node at the place before gets the new one, and a
+node that is missing from it is added from its row. A node listed at any other place, or without a row, was changed by
+someone else since, and is left as Drive lists it. A folder shared with the account is still shown as Drive lists it.
+
+**Test:** `a_folder_read_behind_our_own_changes_shows_them`, `a_restart_behind_our_own_changes_shows_them` and
+`a_change_elsewhere_right_after_our_own_is_shown` in `sim::daemon::tests`;
+`a_node_changed_elsewhere_since_is_left_as_drive_lists_it` in `listings.rs`.
+
+---
+
 ### B414 — A slow start of ffmpeg turns video thumbnails off
 
 **Status:** Fixed (unverified)
@@ -586,9 +621,31 @@ with an empty placeholder, so an earlier conflict copy is never replaced.
 
 ---
 
-### B416 — A synced folder deleted here comes back from the trash empty
+### B428 — Offline, a file with a partial edit in the queue cannot be changed again
 
 **Status:** Fixed (unverified)
+**Found:** 2026-12-26, `three_clients_one_writer_each` seed 707887, once in about a thousand random runs
+**Where:** `Files::install_writer` in `crates/pdfs-vfs/src/files.rs`, `Drain::queue_truncate` in
+`crates/pdfs-vfs/src/drain/commit.rs`
+
+**Repro:** Write a few bytes into a file this computer has never read, and go offline before that is sent. Save the file again,
+or write into it: after half a minute it fails with `EIO`, even when the save replaces all of it. `truncate` fails at once,
+and online too.
+
+**Cause.** The queued edit has only the bytes that were written. The rest is on Drive. A write open read the rest first, which
+B204 left as the case that fails offline, and a truncate refused such an edit.
+
+**Fix.** A write handle already tells written bytes from those still on Drive. It now takes both from the queued edit, and so
+does a truncate. Neither needs the network. The rest is read when a program asks for it, or before the upload.
+
+**Test:** `a_partial_write_over_bytes_never_read_takes_more_changes_offline` in `sim::daemon::tests`;
+`a_write_open_over_a_partial_queued_edit_keeps_its_gaps` in `files.rs`.
+
+---
+
+### B416 — A synced folder deleted here comes back from the trash empty
+
+**Status:** Fixed (verified 2026-12-27: "regression B416" passed in a synced folder on the account run).
 **Found:** 2026-12-25, reading the mirror engine
 **Where:** `Syncer::trash_remote_dirs` in `crates/pdfs-sync/src/mirror/reconcile.rs`, now `mirror/trash.rs`
 
@@ -606,6 +663,26 @@ engine looks at the disk again and leaves alone what is back.
 
 **Test:** `sim::daemon::tests::a_mirror_folder_deleted_here_is_one_item_in_the_trash`,
 `a_mirror_folder_back_before_its_trash_stays_on_drive`, and the unit tests in `mirror/trash.rs`.
+
+---
+
+### B429 — The Takeout import leaves out a photo with the name and size of another
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-26, reading the import code
+**Where:** `plan` in `crates/pdfs-fuse/src/photos/takeout.rs`
+
+**Repro:** Import a Google Photos export with two different photos that have the same name and exactly the same size, such as
+two called `DSC_0001` in a format without compression, from two cameras or from one that started its numbering over. Only the first
+is uploaded. The report counts one photo found and none left out.
+
+**Cause.** Google puts a full copy of a photo in each of its albums, and the import takes files of one name and size for copies
+of the same photo.
+
+**Fix.** Files of one name and size are now compared by the checksum in the archive's directory too, which needs no photo to
+be read. Importing the same archives again brings in what was left out.
+
+**Test:** `photos::takeout::tests::two_photos_of_one_name_and_size_are_both_uploaded`.
 
 ---
 
@@ -675,6 +752,28 @@ same revision. The size was dropped, and with the link down again an open for wr
 tree's node gets that revision with the size and digest sent (`Drain::stamp_as_sent`), and the
 revision is recorded as this mount's own. The node keeps its time, which the cached content is
 under. A node that a newer write or another device's revision has changed meanwhile is left alone.
+
+---
+
+### B430 — Correcting a photo's date loses its place, its video and some of its albums
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, reading the photo code
+**Where:** `redate_one` in `crates/pdfs-fuse/src/photos/redate.rs`
+
+**Repro:** Run `pdfs redate-photos` on a photo that has a location on Drive, is the still of a live photo, or is in an album not
+opened on this computer. The new copy has no location, no live photo mark and no video, and is not in that album. The original is in the
+trash, and the video is left without its photo.
+
+**Cause.** The date of a photo cannot be changed on Drive, so the photo is uploaded again. Only the favorite mark came along, and the
+albums this computer had read. An album that refused the new copy was only logged, and the original was trashed all the same.
+
+**Fix.** Drive is asked for the photo first, and the new copy gets its location, size, tags and albums. The files that belong to it,
+such as a live photo's video, are uploaded with it. The originals go to the trash only when all of that is done. If
+a step fails, the unfinished copy does, and the photo stays as it was.
+
+**Test:** `a_re_dated_photo_keeps_all_but_its_date`, `a_photo_its_album_refuses_is_left_as_it_was` and
+`a_video_re_dated_alone_stays_with_its_photo` in `photos::redate::tests`.
 
 ---
 
@@ -757,7 +856,8 @@ the first seconds of a run counted as unanswered.
 
 ### B424 — A file moved into a folder and back out is deleted with the folder
 
-**Status:** Fixed (unverified)
+**Status:** Fixed (verified 2026-12-27: "regression B424" passed in My files and in an on-demand folder on
+the account run).
 **Found:** 2026-12-26, `a_killed_daemon_loses_nothing_on_a_slow_link` seed 302852. No kill is needed
 **Where:** `drop_doomed_ops` and `MOVES_ACROSS_FOLDER` in `crates/pdfs-store/src/db/ops.rs`
 
@@ -849,7 +949,8 @@ file that looks for what its create made does the same.
 
 ### B412 — A folder moved offline into a new one of its name forks it
 
-**Status:** Fixed (unverified)
+**Status:** Fixed (verified 2026-12-27: "regression B412" passed in My files and in an on-demand folder on
+the account run).
 **Found:** 2026-12-26, kill runs with a single kill, slow link seed 5175
 **Where:** `Drain::free_name` in `crates/pdfs-vfs/src/drain/rename.rs`
 
@@ -880,6 +981,26 @@ the old one until the folder is read from Drive again.
 **Fix.** Both are written in one transaction.
 
 **Test:** `db::tests::a_queued_rename_moves_the_row_with_it`.
+
+---
+
+### B431 — A debug build overflows its stack at start with a photos library
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, starting a debug build on a test account with a new profile
+**Where:** `bounded` and `bounded_by` in `crates/pdfs-fuse/src/link.rs`
+
+**Repro:** Start `pdfs daemon` from a debug build on an account with a photos library and no local state. It mounts, and
+aborts seconds later with `thread 'tokio-rt-worker' has overflowed its stack`. A release build has room: 4.5.0 needs less than
+384 KiB of the 2 MiB.
+
+**Cause.** The SDK call that reads the photos root is a future of about 165 kB. Every wrapper around it held all of it and moved
+it on the stack: 1.5 of the 2 MiB went to our seven frames above the SDK.
+
+**Fix.** The two functions that every remote call goes through put the call in a box. What awaits it is then small, in a
+release build too.
+
+**Test:** `link::tests::a_large_call_does_not_make_what_awaits_it_large`.
 
 ---
 
@@ -997,7 +1118,8 @@ refused to move it from then on.
 
 ### B404 — Two files that swap names offline end with a conflict name
 
-**Status:** Fixed (unverified)
+**Status:** Fixed (verified 2026-12-27: "regression B404" passed in My files and in an on-demand folder on
+the account run).
 **Found:** 2026-12-26, kill runs with a single kill, slow link seed 2326
 **Where:** `Drain::step_aside` in `crates/pdfs-vfs/src/drain/rename.rs`
 
@@ -1267,7 +1389,7 @@ search ended there. The new file landed again as `(sync-conflict …)`.
 
 ### B391 — A synced folder never follows a file that became a folder
 
-**Status:** Fixed (unverified)
+**Status:** Fixed (verified 2026-12-27: "regression B391" passed in a synced folder on the account run).
 **Found:** 2026-12-25, mirror runs (`docs/TESTING.md`), outage seed 3
 **Where:** `crates/pdfs-sync/src/kinds.rs`, `Syncer::settle_kinds` in
 `crates/pdfs-sync/src/mirror/reconcile.rs`
@@ -1306,6 +1428,25 @@ trash, and the real one stayed on Drive.
 
 **Test:** `sim::daemon::tests::a_file_renamed_and_deleted_does_not_take_another_s_empty_file_along`, and the kill
 runs.
+
+---
+
+### B434 — A file moved on another device stays in its old folder too
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, reading `apply_update`
+**Where:** `apply_update` in `crates/pdfs-fuse/src/background.rs`
+
+**Repro:** Open a folder in the mount. On another device, move a file from it to a folder that was not opened here. The
+file stays in the old folder in the mount until that folder is listed again for another reason.
+
+**Cause.** The event for a move names the file and the folder it is in now. Only that folder was listed again. When it
+had never been listed here, nothing took the file out of the old one.
+
+**Fix.** The mount knows where it had the file. When the event names another folder, the old one is listed again too.
+
+**Test:** `sim::daemon::tests::a_file_moved_on_another_device_leaves_the_folder_it_was_in`. The fake Drive's device can move
+a node now.
 
 ---
 
@@ -1379,7 +1520,8 @@ an earlier save, the file could not be opened for writing.
 
 ### B386 — A crash during a rename over a file loses that file
 
-**Status:** Fixed (unverified)
+**Status:** Fixed (verified 2026-12-27: "regression B386" passed in My files and in an on-demand folder on
+the account run).
 **Found:** 2026-12-25, kill runs (`docs/TESTING.md`), good link seed 15 and slow link seed 9
 **Where:** `Recovery::settle_replaces` in `crates/pdfs-fuse/src/recovery.rs`, `settle_from_queue` in
 `crates/pdfs-vfs/src/namespace.rs`
@@ -1478,7 +1620,7 @@ another revision is removed before the content is replaced.
 
 ### B382 — A restore on a new computer syncs what the old one left out
 
-**Status:** Fixed (unverified)
+**Status:** Fixed (verified 2026-12-27: a computer restored on a test account had the old one's ignore pattern).
 **Found:** 2026-12-25, restoring on an empty profile against a dedicated account (B68)
 **Where:** `crates/pdfs-fuse/src/profile.rs`, `restore_sync_folders` and `resume_save`
 
@@ -1749,6 +1891,26 @@ the refresh giving up between the removal and the wrong answer.
 
 ---
 
+### B435 — An open album does not show what changed on another device
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, reading `photos/albums.rs`
+**Where:** `Photos::album_photos` in `crates/pdfs-fuse/src/photos/albums.rs`
+
+**Repro:** Open an album in the app and add a photo to it on another device. The album stays as it was, often until it
+is closed and opened again.
+
+**Cause.** An album is served from disk, and read again behind the answer when a photo event has made it stale. The window
+asks again at that event, gets what is on disk, and starts the read. Nothing told it when the read was done, as the timeline
+and the list of albums do. The window also asks page by page, and each page started a read of its own.
+
+**Fix.** The read tells the window when it is done. One read of an album runs at a time, and the other requests join it.
+
+**Test:** `photos::albums::tests::an_album_read_behind_the_window_tells_it_and_runs_once`. The simulated Drive has no
+photos, so the way from the event to the window is not covered.
+
+---
+
 ### B373 — History opens with its first heading out of sight
 
 **Status:** Fixed (unverified)
@@ -1796,6 +1958,29 @@ on screen, so its requests were dropped.
 
 **Fix.** The map's requests are kept in a set of their own, `GalleryState::map_covers`, which the queue
 and the decoder respect. Markers a zoom only passes ask for nothing.
+
+---
+
+### B436 — A synced folder deletes what it just uploaded when the event feed starts over
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, mirror runs (`docs/TESTING.md`), outage seed 1, once in many runs
+**Where:** `Syncer::start_walk` in `crates/pdfs-sync/src/mirror/walk.rs`
+
+**Repro:** Upload a file to a synced folder and stop the client before its next pass. Start it when it has no place in Drive's
+event feed to go on from, or when the feed has lost it. The file is deleted here, and downloaded again by the next pass. If the
+network goes away in between, it is gone until the network is back.
+
+**Cause.** A pass starts from the saved walk of Drive and lists again the folders marked dirty since. The first pass of a start
+waits up to 30 seconds for the event feed. When the feed cannot say what changed, the saved walk is dropped together with its
+marks. The pass had read the walk before it waited, and read the marks after. So it used an old walk with nothing marked, and
+what the walk did not hold read as deleted on Drive. Changes made on another device were missed until a later pass.
+
+**Fix.** The pass waits first, then reads the marks, and the walk last. Dropped at any point, the walk is missing, and the
+pass walks Drive in full.
+
+**Test:** `sim::daemon::tests::a_saved_walk_dropped_while_a_pass_waits_for_the_events_is_not_used`. Without the fix the files are
+new ones after the start.
 
 ---
 
@@ -3209,7 +3394,8 @@ mirror pass has not been run since.
 
 ### B320 — A write after one whose answer was lost was a conflict copy of the user's own file
 
-**Status:** Fixed (unverified)
+**Status:** Fixed (verified 2026-12-27: "regression B320" passed in My files and in an on-demand folder on
+the account run).
 **Found:** 2026-12-15, `one_client_on_a_flaky_link` (`one-client-flaky`) seed 4: 3 runs in 171 on
 `main`, and once in CI. An upload logged `pending upload failed; will retry … no answer`, the file
 was written again, and the newer write logged `queued write conflicts … based on revision rev4,
@@ -8854,7 +9040,8 @@ and the drain uses it in place of its own `move_renaming`.
 
 ### B121 — A move right after a rename fails with `EIO`, and a rename across folders takes seconds
 
-**Status:** Fixed (unverified).
+**Status:** Fixed (verified 2026-12-27: "regression B121" passed in My files and in an on-demand folder on
+the account run).
 **Found:** 2026-10-03, in the journal of the account run on flaky Wi-Fi. Each change answered
 correctly, but slowly. One rename and move through the mount collected 13 `operation failed …
 method=PUT status=422` warnings over 8.2 seconds, and another collected 7 over 3.9 seconds. Each
@@ -9202,7 +9389,8 @@ Unverified: no account with several shares from one owner has listed through 0.7
 
 ### B111 — Renaming a file back right after renaming it fails with EIO
 
-**Status:** Fixed (unverified).
+**Status:** Fixed (verified 2026-12-27: "regression B111" passed in My files and in an on-demand folder on
+the account run).
 **Found:** 2026-09-29, by the acceptance case "unusual but legal names", on My files and on the
 on-demand folder. The case renames each file to `renamed-N` and back at once. One rename back per
 run failed with `EIO`, and the journal showed `rename failed ... proton api error
@@ -9424,7 +9612,8 @@ flag, and the next request starts a fresh one.
 
 ### B102 — Removing a folder leaves the queued uploads of the files inside it
 
-**Status:** Fixed (unverified). No daemon carrying the change has run the acceptance suite yet.
+**Status:** Fixed (verified 2026-12-27: "regression B102" passed in My files and in an on-demand folder on
+the account run).
 **Found:** 2026-09-29, after the account run that found B101. Its cleanup removed both test roots
 and reported "nothing left behind", but `pdfs sync queue` still listed two `revision` ops for
 `pdfs-acceptance-…/boundaries/reshaped`, each holding about 8 MiB of staged bytes. They retried
@@ -9458,7 +9647,8 @@ Neither revision may stay queued.
 
 ### B101 — A shrunk file written past its end gets old bytes back, or fails with `EIO`; a write during a create's upload is lost
 
-**Status:** Fixed (unverified). No daemon carrying the change has run the acceptance suite yet.
+**Status:** Fixed (verified 2026-12-27: "regression B101" passed in My files and in an on-demand folder on
+the account run).
 **Found:** 2026-09-29, by the new acceptance case "block boundaries and overwrites that change
 the block count". It failed with `Input/output error` in My files and in an on-demand folder, every
 time. The journal had `the revision's block table disagrees with the node size ... fsize=8388611
@@ -9504,8 +9694,8 @@ overwrites that change the block count" (now also read back after the queue drai
 
 ### B100 — A freshly copied file reads as `EIO` or 53 bytes too big
 
-**Status:** Fixed (unverified). No daemon carrying the change has read a file with a provisional
-size yet.
+**Status:** Fixed (verified 2026-12-27: "regression B100" passed in My files and in an on-demand folder on
+the account run).
 **Found:** 2026-09-29, checking a 222-file copy into `Documents/pi-backup` on 2.7.0. `find -printf
 %s` showed 10 small files 52 to 59 bytes bigger than their originals. `cat` of one of them failed
 with `Input/output error`, and the journal had `the revision's block table disagrees with the
@@ -9580,8 +9770,8 @@ Regression test: `activity_has_finds_only_matching_kind_and_target`.
 
 ### B98 — A superseded upload spins its drain thread forever and shows as "Uploading" at 0 bytes
 
-**Status:** Fixed (unverified) — the daemon carrying the change has not been driven against a
-superseded upload yet.
+**Status:** Fixed (verified 2026-12-27: "regression B98" passed in My files and in an on-demand folder on
+the account run).
 **Found:** 2026-09-23. The Sync page showed `Unconfirmed 654050.crdownload — 0 bytes of 23.8 MiB`
 for hours after Brave had finished and renamed the download. `pdfs transfers` listed the same
 entry, `pdfs diagnostics` showed every worker idle, and `/proc/<pid>/task` showed `pdfs-drain-1`
@@ -9669,7 +9859,8 @@ reported as one aggregated warning with one example path, not one line each.
 
 ### B95 — A real `index.tmp` is treated as a browser tempfile and parked forever
 
-**Status:** Fixed (unverified).
+**Status:** Fixed (verified 2026-12-27: "regression B95" passed in My files and in an on-demand folder on
+the account run).
 **Found:** 2026-09-19, while working out why 43 uploads were parked. Most of them were
 `index.tmp` and `preview.tmp` files from a Google Photos Takeout import — ordinary files whose
 final name simply ends in `.tmp`.
@@ -9694,7 +9885,8 @@ the queue, which fails at once on a parked op.
 
 ### B94 — A parked create has no exit but the rename, so an abandoned one is stuck forever
 
-**Status:** Fixed (unverified).
+**Status:** Fixed (verified 2026-12-27: "regression B94" passed in My files and in an on-demand folder on
+the account run).
 **Found:** 2026-09-19, while reading the journal: 43 rows in `pending_op` carried the
 `PARK_UNTIL` sentinel, some for weeks. `pdfs status` reported them as parked uploads that never
 moved.
@@ -10091,7 +10283,7 @@ anything to remove.
 
 ### B86 — An on-demand mount serves a listing that predates the mirror engine's own uploads
 
-**Status:** Fixed in code (2026-08-17); live re-run of the repro pending.
+**Status:** Fixed (verified 2026-12-27: "regression B86" passed in an on-demand folder on the account run).
 **Found:** 2026-08-16, while trying to drive B42's remote-delete path from one machine.
 **Where:** `crates/pdfs-fuse/src/sync.rs` upload path (no listing invalidation) meets the cached
 children snapshot the on-demand mount enumerates from.
@@ -10528,8 +10720,8 @@ node is not cached.
 
 ### B80 — 29% of the account is absent from the search index
 
-**Status:** Fixed (unverified) 2026-08-12 — migration replayed against a
-read-only copy of the live DB; not yet run by the daemon itself.
+**Status:** Fixed (verified 2026-12-27: "regression B80" passed in My files and in an on-demand folder on
+the account run).
 **Found:** 2026-08-12, auditing `cache.db` after a user report that search felt
 unreliable. `pdfs search tickets` returned only the My Files folder
 `Documents/Tickets`, never the `tickets.pdf` sitting in the device folder
@@ -11396,8 +11588,10 @@ several computers have this hostname, or a restore finds none with it while the 
 request fails with `ErrorKind::ChooseDevice`: the CLI lists the computers and the command to run, and
 the app asks. `pdfs devices adopt --new` is the answer that it is none of them.
 
-**Verified:** the two simulation tests. The drill with byte-identical restoration on a live account
-([RECOVERY.md](RECOVERY.md)) has not been run.
+**Verified:** the two simulation tests. The drill of [RECOVERY.md](RECOVERY.md) ran on a live account on 2026-12-27:
+with the client's database, cache and settings gone, `pdfs devices adopt` and `pdfs sync restore --yes` brought back a
+mirror folder and an on-demand one, 32 files the same byte for byte, with an empty folder, the modes, a file kept offline and an
+ignore pattern. The sign-in was kept.
 
 ---
 
@@ -11903,7 +12097,8 @@ Not covered: a genuine `ENOSPC` or `EIO` from the storage layer, and the end-to-
 
 ### B48 — Successful unlink can reappear from a stale remote listing
 
-**Status:** Fixed (unverified)
+**Status:** Fixed (verified 2026-12-27: "regression B48" passed in My files and in an on-demand folder on
+the account run).
 **Found:** 2026-07-22, managed acceptance cleanup after all on-demand I/O passed
 **Where:** `crates/pdfs-fuse/src/lib.rs`, child enumeration and trash paths
 

@@ -8,6 +8,7 @@ pub mod perf;
 pub mod photos;
 pub mod recovery;
 pub mod regressions;
+pub mod replays;
 pub mod shares;
 pub mod workloads;
 
@@ -19,7 +20,7 @@ pub fn contract_cases() -> Vec<Case> {
     use contract as c;
     use regressions as r;
     use workloads as w;
-    vec![
+    let mut cases = vec![
         Case::new("creation and open flags", c::create_flags),
         Case::new("positioned and vectored I/O", c::positioned_and_vectored_io),
         Case::new(
@@ -340,5 +341,9 @@ pub fn contract_cases() -> Vec<Case> {
             r::durability_across_restart,
         )
         .live(),
-    ]
+    ];
+    // The restart drill stays last.
+    let last = cases.len() - 1;
+    cases.splice(last..last, replays::replay_cases());
+    cases
 }

@@ -336,21 +336,70 @@ struct Planned {
     uid: Option<NodeUid>,
 }
 
+/// The checksum of every photo in the scan that shares its name and size with
+/// another, by archive and entry.
+///
+/// The archive's directory has it, so no photo is read. One that cannot be
+/// looked up is left out, and [`plan`] keeps that photo on its own.
+fn checksums(scan: &TakeoutScan, archives: &[PathBuf]) -> HashMap<(usize, String), u32> {
+    let mut same: HashMap<(&str, u64), Vec<&TakeoutPhoto>> = HashMap::new();
+    for photo in &scan.photos {
+        same.entry((&photo.name, photo.size))
+            .or_default()
+            .push(photo);
+    }
+    let mut wanted: BTreeMap<usize, Vec<&str>> = BTreeMap::new();
+    for photo in same.into_values().filter(|same| same.len() > 1).flatten() {
+        wanted.entry(photo.archive).or_default().push(&photo.entry);
+    }
+    let mut checksums = HashMap::new();
+    for (index, entries) in wanted {
+        let mut archive = match open_archive(archives, index) {
+            Ok(archive) => archive,
+            Err(e) => {
+                warn!(error = %e, "cannot reopen a takeout archive to tell its photos apart");
+                continue;
+            }
+        };
+        for entry in entries {
+            let checksum = archive
+                .index_for_name(entry)
+                .and_then(|position| Some(archive.by_index_raw(position).ok()?.crc32()));
+            if let Some(checksum) = checksum {
+                checksums.insert((index, entry.to_string()), checksum);
+            }
+        }
+    }
+    checksums
+}
+
 /// Fold the scan into one entry per distinct photo, then pair live photos.
 ///
 /// Google stores a full copy of a photo in every album folder it appears in, so
 /// the same file is in the export two or three times over. They are folded on
-/// `(name, size)`: a byte-identical copy under the same name is the same photo,
-/// and the album memberships of the copies are unioned onto the survivor. Two
-/// genuinely different photos sharing both a name and an exact size would be
-/// merged — vanishingly unlikely, and the cost of being wrong is one photo
-/// filed under an extra album rather than lost data.
-fn plan(scan: &TakeoutScan) -> Vec<Planned> {
-    let mut order: Vec<(String, u64)> = Vec::new();
-    let mut by_key: HashMap<(String, u64), Planned> = HashMap::new();
+/// name, size and the archive's checksum, and the album memberships of the
+/// copies are unioned onto the survivor. Name and size alone are not enough:
+/// cameras start their numbering over, and formats without compression give
+/// every photo the same size, so a different photo was taken for a copy and
+/// never uploaded (`docs/BUGS.md` B429).
+fn plan(scan: &TakeoutScan, checksums: &HashMap<(usize, String), u32>) -> Vec<Planned> {
+    /// What a photo is known by: its checksum, or its own place when there is
+    /// none, which no other photo has.
+    #[derive(Clone, PartialEq, Eq, Hash)]
+    enum Content {
+        Checksum(u32),
+        Entry(usize, String),
+    }
+    let mut order: Vec<(String, u64, Content)> = Vec::new();
+    let mut by_key: HashMap<(String, u64, Content), Planned> = HashMap::new();
 
     for photo in &scan.photos {
-        let key = (photo.name.clone(), photo.size);
+        let place = (photo.archive, photo.entry.clone());
+        let content = match checksums.get(&place) {
+            Some(&checksum) => Content::Checksum(checksum),
+            None => Content::Entry(place.0, place.1),
+        };
+        let key = (photo.name.clone(), photo.size, content);
         let entry = by_key.entry(key.clone()).or_insert_with(|| {
             order.push(key.clone());
             Planned {
@@ -586,7 +635,7 @@ impl Photos {
             Err(_) if self.import_should_stop(cancel) => return Ok(true),
             Err(e) => return Err(CoreError::conflict(e.to_string())),
         };
-        *planned = plan(&scan);
+        *planned = plan(&scan, &checksums(&scan, archives));
         *albums = scan.albums.clone();
         summary.found = planned.len();
         summary.skipped_trashed = scan.skipped_trashed;
@@ -1275,6 +1324,71 @@ mod tests {
         }
     }
 
+    /// [`plan`] for a scan in which every photo of one name and size is a copy
+    /// of the same.
+    fn fold(scan: &TakeoutScan) -> Vec<Planned> {
+        let checksums = scan
+            .photos
+            .iter()
+            .map(|photo| ((photo.archive, photo.entry.clone()), 1))
+            .collect();
+        plan(scan, &checksums)
+    }
+
+    /// Two cameras, or one that started its numbering over: the second photo
+    /// was taken for a copy of the first and never uploaded (B429).
+    #[test]
+    fn two_photos_of_one_name_and_size_are_both_uploaded() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("pdfs-takeout-same-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let archives = [dir.join("takeout-001.zip"), dir.join("takeout-002.zip")];
+        let photos: [&[(&str, &[u8])]; 2] = [
+            &[
+                ("Photos from 2019/DSC_0001.jpg", b"one"),
+                ("Iceland/metadata.json", br#"{"title":"Iceland"}"#),
+                ("Iceland/DSC_0001.jpg", b"one"),
+                ("Photos from 2021/DSC_0001.jpg", b"two"),
+            ],
+            &[("Photos from 2023/DSC_0001.jpg", b"six")],
+        ];
+        for (path, photos) in archives.iter().zip(photos) {
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+            for (name, bytes) in photos {
+                let entry = format!("Takeout/Google Photos/{name}");
+                zip.start_file(entry, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                zip.write_all(bytes).unwrap();
+            }
+            zip.finish().unwrap();
+        }
+
+        let scan = scan_archives_until(&archives, || false).unwrap();
+        assert_eq!(scan.photos.len(), 4);
+        let mut found: Vec<_> = plan(&scan, &checksums(&scan, &archives))
+            .into_iter()
+            .map(|planned| (planned.photo.entry, planned.albums))
+            .collect();
+        found.sort();
+        let read: Vec<(&str, usize)> = found
+            .iter()
+            .map(|(entry, albums)| (entry.as_str(), albums.len()))
+            .collect();
+        assert_eq!(found.len(), 3, "{read:?}");
+        assert_eq!(
+            found
+                .iter()
+                .filter(|(_, albums)| !albums.is_empty())
+                .count(),
+            1
+        );
+
+        // With an archive gone, nothing in it is taken for a copy.
+        std::fs::remove_file(&archives[0]).unwrap();
+        assert_eq!(plan(&scan, &checksums(&scan, &archives)).len(), 4);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn album_copies_of_one_photo_fold_into_a_single_upload() {
         let scan = TakeoutScan {
@@ -1288,7 +1402,7 @@ mod tests {
             ..Default::default()
         };
 
-        let planned = plan(&scan);
+        let planned = fold(&scan);
         assert_eq!(planned.len(), 2, "the three copies are one upload");
         assert_eq!(planned[0].albums, vec!["Iceland", "Best of"]);
         assert!(planned[1].albums.is_empty());
@@ -1304,7 +1418,7 @@ mod tests {
             ..Default::default()
         };
 
-        assert_eq!(plan(&scan).len(), 2);
+        assert_eq!(fold(&scan).len(), 2);
     }
 
     #[test]
@@ -1320,7 +1434,7 @@ mod tests {
         });
         rich.favorite = true;
 
-        let planned = plan(&TakeoutScan {
+        let planned = fold(&TakeoutScan {
             photos: vec![bare, rich],
             ..Default::default()
         });
@@ -1342,7 +1456,7 @@ mod tests {
         let video = photo("IMG_1.MOV", 300, Bucket::Timeline);
         let plain = photo("IMG_2.jpg", 100, Bucket::Timeline);
 
-        let planned = plan(&TakeoutScan {
+        let planned = fold(&TakeoutScan {
             photos: vec![video, still, plain],
             ..Default::default()
         });
@@ -1356,7 +1470,7 @@ mod tests {
 
     #[test]
     fn a_pixel_motion_photo_pairs_on_the_mp_name() {
-        let planned = plan(&TakeoutScan {
+        let planned = fold(&TakeoutScan {
             photos: vec![
                 photo("PXL_1.MP.jpg", 100, Bucket::Timeline),
                 photo("PXL_1.MP", 300, Bucket::Timeline),
@@ -1377,7 +1491,7 @@ mod tests {
         let mut video = photo("IMG_1.MOV", 300, Bucket::Timeline);
         video.capture_time = Some(1_560_000_000 + 3_600);
 
-        let planned = plan(&TakeoutScan {
+        let planned = fold(&TakeoutScan {
             photos: vec![still, video],
             ..Default::default()
         });
@@ -1388,7 +1502,7 @@ mod tests {
     fn an_album_copy_pairs_through_any_of_its_folders() {
         // The still was first seen in an album, the video only in the year
         // folder; the album copy of the still also sits in the year folder.
-        let planned = plan(&TakeoutScan {
+        let planned = fold(&TakeoutScan {
             photos: vec![
                 photo("IMG_1.HEIC", 100, Bucket::Album("Trip".into())),
                 photo("IMG_1.HEIC", 100, Bucket::Timeline),

@@ -66,7 +66,7 @@ scriptable CLI.
 
 **Command line**
 
-- About 55 `pdfs` commands cover files, sync, sharing, Photos, Trash, versions and diagnostics.
+- More than 60 `pdfs` commands cover files, sync, sharing, Photos, Trash, versions and diagnostics.
   Query commands print JSON with `--json`.
 
 ## Install
@@ -98,8 +98,11 @@ paru -S proton-drive-for-linux
 [latest release](https://github.com/narrrl/proton-drive-linux/releases/latest), then:
 
 ```bash
-sudo apt install ./proton-drive-linux_*_amd64.deb
+sudo apt install ./proton-drive-linux_*_amd64.deb   # _arm64.deb on ARM
 ```
+
+Release packages are for x86_64 and ARM64. There is also an
+[AppImage](docs/INSTALL.md#appimage).
 
 Then open **Proton Drive** from your applications menu and sign in. The app starts the background
 service, and your files appear in `~/ProtonDrive`.

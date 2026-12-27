@@ -7,6 +7,7 @@ again.
 - [Install a package](#install-a-package)
 - [Check a download](#check-a-download)
 - [Optional extras](#optional-extras)
+- [Service managers](#service-managers)
 - [First run](#first-run)
 - [Updating](#updating)
 - [Uninstalling](#uninstalling)
@@ -47,7 +48,7 @@ You can also download the signed `.rpm` from the
 same files, but you have to download each new version yourself:
 
 ```bash
-sudo dnf install ./proton-drive-linux-*.x86_64.rpm
+sudo dnf install ./proton-drive-linux-*.x86_64.rpm   # .aarch64.rpm on ARM
 ```
 
 To build an RPM from your own checkout, see [Build an RPM locally](#build-an-rpm-locally).
@@ -160,7 +161,7 @@ on Tumbleweed `sudo zypper dup` does too.
 
 ### Fedora Atomic (Silverblue, Kinoite, Bazzite, Bluefin)
 
-To install in your home folder, unpack the x86-64 tarball and run its
+To install in your home folder, unpack the release tarball and run its
 `install.sh --check` on the host desktop. See [Other distributions](#other-distributions).
 For installation and updates through the system image, layer the COPR package:
 
@@ -176,7 +177,8 @@ systemctl reboot
 ### Other distributions
 
 The `.tar.gz` from the [latest release](https://github.com/narrrl/proton-drive-linux/releases/latest)
-installs into your home folder, without root, on hosts that provide its runtime dependencies. Check those before installing:
+installs into your home folder, without root, on hosts that provide its runtime dependencies. Check those before installing
+(on ARM, the names end in `-aarch64`):
 
 ```bash
 tar -xzf proton-drive-linux-*-x86_64.tar.gz
@@ -327,6 +329,7 @@ browser, solve it, then press Enter.
 | `.deb` | `sudo apt update && sudo apt upgrade`, or the system's updater |
 | Release `.rpm` | Download the new release and install it over the old one |
 | `.tar.gz` | Download the new release and run its `install.sh` |
+| AppImage | Gear Lever or Haul, or download the new release and replace the file |
 
 The service switches to the new version the next time it starts. To switch at once:
 
@@ -334,11 +337,11 @@ The service switches to the new version the next time it starts. To switch at on
 systemctl --user restart proton-drive.service
 ```
 
-With the `.deb`, the release `.rpm` or the `.tar.gz`, nothing tells you about a new release.
+With the release `.rpm` or the `.tar.gz`, nothing tells you about a new release.
 Turn on **Preferences → General → Check for updates**: the app asks GitHub once a day and shows a
 banner over the sidebar when a newer version is out. The app never installs updates itself.
-Packages that a package manager updates do not offer the setting. A package marks itself that way
-by installing the empty file `share/proton-drive-linux/managed-updates` under the prefix of its
+Packages that a package manager updates, and the AppImage, do not offer the setting. A package marks
+itself that way by installing the empty file `share/proton-drive-linux/managed-updates` under the prefix of its
 `bin/` directory, for example `/usr/share/proton-drive-linux/managed-updates`.
 
 Coming from 2.8.0 or older, re-enable the service once. Those releases started it before the
@@ -379,6 +382,7 @@ open in an older release, so going back to an older version means clearing the l
    | NixOS | Remove the module and the flake input, then rebuild |
    | Fedora Atomic | `rpm-ostree uninstall proton-drive-linux`, remove `/etc/yum.repos.d/proton-drive-linux.repo`, then reboot |
    | `.tar.gz` | `~/.local/share/proton-drive-linux/install.sh --uninstall` |
+   | AppImage | Remove it in Gear Lever or Haul, or delete the file. Then delete `proton-drive.service` in `~/.config/systemd/user` and `io.narl.proton-drive-linux-tray.desktop` in `~/.config/autostart` |
 
    Removing the package also stops the service of every logged-in user, in case step 1 was
    skipped.
@@ -523,6 +527,10 @@ Every package installs the same files:
 | `/usr/lib/systemd/user/proton-drive.service` | User service that keeps the drive mounted |
 | `/etc/xdg/autostart/io.narl.proton-drive-linux-tray.desktop` | Starts the tray at login |
 | `/usr/share/applications/io.narl.proton-drive-linux-docs.desktop`, `/usr/share/mime/packages/io.narl.proton-drive-linux.xml` | Opens Proton Docs documents from the file manager |
+| `/usr/share/applications/io.narl.proton-drive-linux.desktop`, `/usr/share/icons/hicolor/scalable/` | Menu entry, app icon and tray icons |
+| `/usr/share/polkit-1/actions/io.narl.proton-drive-linux.policy` | Lets the app ask for your sign-in before it opens hidden albums |
+| `/usr/share/proton-drive-linux/basemap-v1.pmtiles` | The offline map for Places |
+| `/usr/share/{bash-completion/completions,zsh/site-functions,fish/vendor_completions.d}/` | Shell completion for `pdfs` |
 | `/usr/share/locale/*/LC_MESSAGES/pdfs.mo` | Translations |
 
 The release tarball's `install.sh` puts the same files under `~/.local` instead of `/usr`, the
