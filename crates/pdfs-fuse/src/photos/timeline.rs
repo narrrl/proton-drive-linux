@@ -90,25 +90,18 @@ impl Photos {
     /// The SDK reports one outcome per photo rather than failing the call, so the
     /// single outcome is unwrapped back into this request's result.
     pub(crate) fn set_photo_favorite(&self, uid: &NodeUid, favorite: bool) -> CoreResult<()> {
-        let photos = self.photos_api();
-        let update = PhotoTagsUpdate {
-            node_uid: uid.clone(),
-            tags_to_add: if favorite {
-                vec![PhotoTag::Favorite]
-            } else {
-                Vec::new()
-            },
-            tags_to_remove: if favorite {
-                Vec::new()
-            } else {
-                vec![PhotoTag::Favorite]
-            },
+        let outcomes = if favorite {
+            self.add_favorites(vec![uid.clone()])
+        } else {
+            let update = PhotoTagsUpdate {
+                node_uid: uid.clone(),
+                tags_to_add: Vec::new(),
+                tags_to_remove: vec![PhotoTag::Favorite],
+            };
+            self.rt.block_on(self.photos_api().update_photos(&[update]))
         };
-        let outcomes = self
-            .rt
-            .block_on(photos.update_photos(std::slice::from_ref(&update)))
-            .map_err(|e| CoreError::from_api(&e, "update photo tags"))?;
-        pdfs_core::batch::into_unit(outcomes)
+        outcomes
+            .and_then(pdfs_core::batch::into_unit)
             .map_err(|e| CoreError::from_api(&e, "update photo tags"))?;
         // The photo event feed replays this write back at us as a bare
         // `NodeUpdated`, which is indistinguishable from the same photo being

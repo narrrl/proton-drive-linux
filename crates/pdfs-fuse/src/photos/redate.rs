@@ -29,7 +29,7 @@ use pdfs_core::takeout::{capture_time_from_name, media_type_of};
 use pdfs_core::{CoreError, CoreResult};
 use proton_drive_rs::proton_sdk::ProtonError;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
-use proton_drive_rs::{PhotoProperties, PhotoTag, PhotoTagsUpdate, PhotoUploadMetadata};
+use proton_drive_rs::{PhotoProperties, PhotoTag, PhotoUploadMetadata};
 use tracing::{info, warn};
 
 use super::Photos;
@@ -420,13 +420,8 @@ impl Rewriter for Photos {
     }
 
     fn favorite(&self, uid: &NodeUid) -> CoreResult<()> {
-        let update = PhotoTagsUpdate {
-            node_uid: uid.clone(),
-            tags_to_add: vec![PhotoTag::Favorite],
-            tags_to_remove: Vec::new(),
-        };
         all_went(
-            self.rt.block_on(self.photos_api().update_photos(&[update])),
+            self.add_favorites(vec![uid.clone()]),
             "favorite the re-dated photo",
         )?;
         // As in `set_photo_favorite`: claim our own echo, so the tag we just

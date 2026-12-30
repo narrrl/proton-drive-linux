@@ -230,6 +230,7 @@ a live account since.
 | [B289](#b289--the-takeout-import-mixes-in-other-services-and-drops-location-and-live-photos) | The Takeout import mixes in other services and drops location and live photos |
 | [B445](#b445--the-takeout-import-says-it-is-complete-when-a-favorite-or-album-photo-is-refused) | The Takeout import says it is complete when a favorite or album photo is refused |
 | [B288](#b288--an-interrupted-takeout-import-reads-as-finished-and-one-error-ends-it) | An interrupted Takeout import reads as finished, and one error ends it |
+| [B448](#b448--a-photo-that-is-a-favorite-already-cannot-be-marked-as-one) | A photo that is a favorite already cannot be marked as one |
 | [B287](#b287--a-photo-draft-left-by-an-interrupted-upload-blocks-that-name) | A photo draft left by an interrupted upload blocks that name |
 | [B286](#b286--resuming-a-takeout-import-fails-on-a-draft-with-no-content-hash) | Resuming a Takeout import fails on a draft with no content hash |
 | [B285](#b285--a-restarted-secret-service-leaves-the-process-on-a-dead-session) | A restarted Secret Service leaves the process on a dead session |
@@ -4611,6 +4612,25 @@ was taken for a photo that was there already, and an album that could not be mad
 album already are looked up first and not sent, so a refusal is one.
 
 **Test:** `photos::takeout::tests::a_favorite_or_album_photo_drive_refuses_is_counted`.
+
+---
+
+### B448 — A photo that is a favorite already cannot be marked as one
+
+**Status:** Fixed, checked on 2026-12-30 on a live account
+**Found:** 2026-12-30, importing an export with a favorite twice on a live account
+**Where:** `Photos::set_photo_favorite` in `crates/pdfs-fuse/src/photos/timeline.rs`, `mark_favorites` in `takeout.rs`
+
+**Repro:** Mark a photo as a favorite on a phone, and before the gallery shows it, press its star here. The answer is "Photo is
+already tagged as favorite.", and the star stays empty until the timeline is read again. `pdfs favorite` fails the same way.
+
+**Cause.** Drive has no "done" for a photo that is a favorite already. It answers `AlreadyExists`, which was taken for a refusal. An
+import marks the photos of an earlier run again, on the belief that Drive takes that. Taking off a mark that is not there does succeed.
+
+**Fix.** All favorites are marked in one place, `Photos::add_favorites`, which reads `AlreadyExists` as what it says: the photo is a
+favorite. Any other error is still one.
+
+**Test:** `photos::thumb_tests::a_photo_that_is_a_favorite_already_counts_as_marked`.
 
 ---
 

@@ -43,7 +43,7 @@ use pdfs_core::takeout::{Bucket, TakeoutPhoto, TakeoutScan, scan_archives_until}
 use pdfs_core::{CoreError, CoreResult};
 use proton_drive_rs::proton_sdk::ProtonError;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
-use proton_drive_rs::{PhotoLocation, PhotoMedia, PhotoTag, PhotoTagsUpdate, PhotoUploadMetadata};
+use proton_drive_rs::{PhotoLocation, PhotoMedia, PhotoTag, PhotoUploadMetadata};
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
@@ -694,7 +694,7 @@ impl Photos {
         }
 
         // Favorites the export knows about for photos the account already had:
-        // a first import may have missed them, and setting one is idempotent.
+        // a first import may have missed them.
         let existing_favorites: Vec<NodeUid> = planned
             .iter()
             .filter(|p| p.photo.favorite)
@@ -1076,24 +1076,17 @@ impl Photos {
         }
     }
 
-    /// Mark photos as favorites. A separate call: the upload seal takes
-    /// classification tags, but `Favorite` is not one of them — it goes through
-    /// the photos volume's dedicated favorite endpoint. Returns how many were
-    /// not marked.
+    /// Mark photos as favorites. Returns how many were not marked.
     fn mark_favorites(&self, uids: Vec<NodeUid>) -> usize {
         if uids.is_empty() {
             return 0;
         }
-        let updates: Vec<PhotoTagsUpdate> = uids
-            .into_iter()
-            .map(|node_uid| PhotoTagsUpdate {
-                node_uid,
-                tags_to_add: vec![PhotoTag::Favorite],
-                tags_to_remove: Vec::new(),
-            })
-            .collect();
-        let outcomes = self.rt.block_on(self.photos_api().update_photos(&updates));
-        let (_, refused) = tally(outcomes, updates.len(), "marking an imported favorite");
+        let asked = uids.len();
+        let (_, refused) = tally(
+            self.add_favorites(uids),
+            asked,
+            "marking an imported favorite",
+        );
         refused
     }
 
