@@ -148,6 +148,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **Correcting the date of a photo** with `pdfs redate-photos` keeps its location, tags, albums and the video of a live photo.
   They were lost, and only the original in the trash had them (B430).
 - **A change to a file that is being deleted no longer stays in the queue for good** (B398).
+- **The Sync page shows what waits to upload as soon as it opens.** It showed nothing until the queue changed,
+  so a change that was stuck could not be retried or discarded there (B458).
 - **Clearing the cache never deletes files kept offline.** It did when the list of them could not be read (B446).
 - **The Google Photos import** no longer leaves out a photo that has the same name and exactly the same size as another
   one. Import the same archives again to get what was left out (B429).

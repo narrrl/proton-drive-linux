@@ -591,6 +591,10 @@ pub struct PendingCounts {
     /// The most recent error text from a failing op, for the front-end to show
     /// instead of the bare count.
     pub last_error: Option<String>,
+    /// The sum of the ids, and of the attempts. Ids are never used again, so one
+    /// of the two moves when a change takes the place of another, or is tried
+    /// again, which leaves the counts above as they were.
+    pub marks: (i64, i64),
 }
 
 /// What the drain records as an op's last error when it waited for a name a
@@ -2113,12 +2117,18 @@ impl Db {
             )
             .optional()?
             .flatten();
+        let marks = conn.query_row(
+            "SELECT COALESCE(SUM(id), 0), COALESCE(SUM(attempts), 0) FROM pending_op",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         Ok(PendingCounts {
             uploads,
             changes,
             parked,
             failing,
             last_error,
+            marks,
         })
     }
 
