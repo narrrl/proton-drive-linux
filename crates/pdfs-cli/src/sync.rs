@@ -1,6 +1,8 @@
 //! `pdfs sync`: synced folders, their queue, issues, limits and ignore rules,
 //! and `pdfs conflicts`.
 
+use std::io::{IsTerminal as _, Write};
+
 use super::*;
 
 pub(super) fn cmd_sync(action: SyncCmd) -> Result<()> {
@@ -288,7 +290,7 @@ pub(super) fn cmd_sync_flush(timeout: Option<u64>) -> Result<()> {
     let deadline =
         timeout.map(|secs| std::time::Instant::now() + std::time::Duration::from_secs(secs));
     ok_or_bail(control_request(CtlRequest::RetryPendingOp { id: None })?)?;
-    let mut last_line = String::new();
+    let mut progress = ProgressLine::new(std::io::stdout(), std::io::stdout().is_terminal());
     loop {
         let items = match control_request(CtlRequest::ListPendingOps)? {
             CtlResponse::PendingOps { items } => items,
@@ -300,12 +302,12 @@ pub(super) fn cmd_sync_flush(timeout: Option<u64>) -> Result<()> {
             .filter(|op| !op.parked && !op.failing && op.issue.is_none())
             .count();
         if items.is_empty() {
-            finish_line(&last_line);
+            progress.finish()?;
             println!("Everything is on Proton Drive.");
             return Ok(());
         }
         if waiting == 0 {
-            finish_line(&last_line);
+            progress.finish()?;
             eprintln!(
                 "{} queued change(s) need you before they can be sent. See `pdfs sync issues`.",
                 items.len()
@@ -317,16 +319,9 @@ pub(super) fn cmd_sync_flush(timeout: Option<u64>) -> Result<()> {
             CtlResponse::Status { online: false, .. } => " (offline; waiting for Proton Drive)",
             _ => "",
         };
-        let line = format!("{waiting} change(s) left to send{reason}");
-        if line != last_line {
-            if !last_line.is_empty() {
-                print!("\r\x1b[2K");
-            }
-            print!("{line}");
-            last_line = line;
-        }
+        progress.show(format!("{waiting} change(s) left to send{reason}"))?;
         if deadline.is_some_and(|deadline| std::time::Instant::now() >= deadline) {
-            finish_line(&last_line);
+            progress.finish()?;
             eprintln!("Timed out with {waiting} change(s) still queued.");
             std::process::exit(4);
         }
@@ -334,10 +329,45 @@ pub(super) fn cmd_sync_flush(timeout: Option<u64>) -> Result<()> {
     }
 }
 
-/// End a progress line so the next message starts on its own.
-pub(super) fn finish_line(last_line: &str) {
-    if !last_line.is_empty() {
-        println!();
+/// The line that says how far a wait has come. A terminal has one line that is
+/// written over; a file or a pipe gets each change on a line of its own.
+struct ProgressLine<W> {
+    out: W,
+    terminal: bool,
+    shown: String,
+}
+
+impl<W: Write> ProgressLine<W> {
+    fn new(out: W, terminal: bool) -> Self {
+        Self {
+            out,
+            terminal,
+            shown: String::new(),
+        }
+    }
+
+    fn show(&mut self, line: String) -> std::io::Result<()> {
+        if line == self.shown {
+            return Ok(());
+        }
+        if self.terminal {
+            // Standard output holds a line back until it ends, so without the
+            // flush none was seen before the wait was over (`docs/BUGS.md` B449).
+            write!(self.out, "\r\x1b[2K{line}")?;
+            self.out.flush()?;
+        } else {
+            writeln!(self.out, "{line}")?;
+        }
+        self.shown = line;
+        Ok(())
+    }
+
+    /// End the line, so the next message starts on its own.
+    fn finish(&mut self) -> std::io::Result<()> {
+        if self.terminal && !self.shown.is_empty() {
+            writeln!(self.out)?;
+        }
+        Ok(())
     }
 }
 
@@ -879,4 +909,54 @@ pub(super) fn folder_health(
             ))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{LineWriter, Write};
+    use std::sync::{Arc, Mutex};
+
+    use super::ProgressLine;
+
+    #[derive(Clone, Default)]
+    struct Screen(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Screen {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Screen {
+        fn text(&self) -> String {
+            String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+        }
+    }
+
+    /// `pdfs sync flush` said nothing until it was done (`docs/BUGS.md` B449).
+    #[test]
+    fn a_wait_shows_how_far_it_is_at_once() {
+        let screen = Screen::default();
+        let mut progress = ProgressLine::new(LineWriter::new(screen.clone()), true);
+        progress.show("2 left".into()).unwrap();
+        assert_eq!(screen.text(), "\r\x1b[2K2 left");
+        progress.show("2 left".into()).unwrap();
+        progress.show("1 left".into()).unwrap();
+        progress.finish().unwrap();
+        assert_eq!(screen.text(), "\r\x1b[2K2 left\r\x1b[2K1 left\n");
+    }
+
+    #[test]
+    fn a_wait_writes_no_terminal_codes_to_a_file() {
+        let file = Screen::default();
+        let mut progress = ProgressLine::new(LineWriter::new(file.clone()), false);
+        progress.show("2 left".into()).unwrap();
+        progress.show("1 left".into()).unwrap();
+        progress.finish().unwrap();
+        assert_eq!(file.text(), "2 left\n1 left\n");
+    }
 }

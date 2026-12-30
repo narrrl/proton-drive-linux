@@ -232,11 +232,11 @@ fn fzf_argv(exe: &std::path::Path, query: Option<&str>) -> Vec<String> {
     argv
 }
 
-/// `display\tpayload\n`. The display half is scrubbed of the delimiter and of
-/// newlines; the payload is JSON, which escapes both.
+/// `display\tpayload\n`. The display half is scrubbed of control characters: the
+/// delimiter, newlines, and the codes that a terminal would act on. The payload
+/// is JSON, which escapes them.
 fn encode_line(hit: &Hit) -> String {
-    let display =
-        format!("{}   ·   {}", hit.name(), hit.location()).replace(['\n', '\r', FIELD], " ");
+    let display = format!("{}   ·   {}", hit.name(), hit.location()).replace(char::is_control, " ");
     let payload = serde_json::to_string(hit).unwrap_or_default();
     format!("{display}{FIELD}{payload}\n")
 }

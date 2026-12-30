@@ -53,6 +53,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   It used to open and fail later (B56).
 - **A new file deleted while it uploads** no longer waits five seconds more to reach Drive's trash after a lost answer,
   and neither does what is saved under its name next (B425).
+- **A file name can no longer send codes to your terminal** from `pdfs ls` and the other commands (B453).
 - **A Drive that Proton refuses to open** is tried again less and less often, up to every half hour, instead of
   every two minutes for good. Signing in or **Retry** still tries at once (B263).
 - **A file changed in part** can be changed again offline before the first change is sent. It gave `Input/output error`
