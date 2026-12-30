@@ -267,6 +267,7 @@ a live account since.
 | [B241](#b241--every-closed-photo-viewer-stays-in-memory-with-its-photo) | Every closed photo viewer stays in memory with its photo |
 | [B240](#b240--pdfs-mount-can-be-core-dumped-with-the-keys-in-memory) | pdfs mount can be core-dumped with the keys in memory |
 | [B239](#b239----wait-reports-success-for-imports-and-re-dates-that-failed) | --wait reports success for imports and re-dates that failed |
+| [B460](#b460--shared-by-me-says-nothing-is-shared-when-it-could-not-be-read) | "Shared by me" says nothing is shared when it could not be read |
 | [B238](#b238--draining-a-large-offline-batch-is-quadratic-in-its-size) | Draining a large offline batch is quadratic in its size |
 | [B237](#b237--every-reconnect-resends-refused-uploads-all-in-the-same-second) | Every reconnect resends refused uploads, all in the same second |
 | [B236](#b236--imported-re-dated-and-app-uploaded-photos-have-no-thumbnail) | Imported, re-dated and app-uploaded photos have no thumbnail |
@@ -6241,6 +6242,24 @@ The app shows the reason instead of "Import finished".
 
 **Test:** `tests::a_waited_for_run_that_did_not_fully_succeed_exits_with_an_error` in
 `crates/pdfs-cli/src/main.rs`.
+
+---
+
+### B460 — "Shared by me" says nothing is shared when it could not be read
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the page
+**Where:** `wire_shared_by_me` in `crates/pdfs-gui/src/app/pages/shared_by_me.rs`
+
+**Repro:** Open "Shared by me" while Drive cannot be reached, or while it still loads, and choose another filter. The page
+says "Nothing shared yet".
+
+**Cause.** Choosing a filter paints the last list again. Before the first answer, and after a refusal, there is none, or one
+that is no longer shown.
+
+**Fix.** A filter paints the list only when the list is what the page shows. The filter counts for the next answer.
+
+**Test:** Looked at in the running app, against `demo_daemon` answering the request with an error.
 
 ---
 
