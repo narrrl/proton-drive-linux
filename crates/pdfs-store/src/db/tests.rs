@@ -439,6 +439,21 @@ fn duplicates_list_the_copy_to_keep_first() {
     assert_eq!(uids, [vec!["filed", "copy"], vec!["jpeg", "stray"]]);
 }
 
+/// The copy that is kept was the one uploaded first, and the star went to the
+/// trash with the other (B461).
+#[test]
+fn of_two_copies_the_favorite_is_kept() {
+    let db = Db::open_in_memory().unwrap();
+    db.photos_replace(&[
+        hashed("plain", 200, "IMG_1.JPG", "h1"),
+        hashed("starred", 100, "IMG_1.JPG", "h1"),
+    ])
+    .unwrap();
+    db.photos_set_favorite("starred", true).unwrap();
+    let kept = db.photo_duplicates().unwrap()[0][0].uid.clone();
+    assert_eq!(kept, "starred");
+}
+
 /// Shots that look alike form a set, one photo per shot, while a set of
 /// byte-identical copies is left to the duplicate finder.
 #[test]

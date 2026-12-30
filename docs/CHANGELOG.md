@@ -137,6 +137,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   answer to that rename was lost (B444).
 - **Correcting the date of a photo** with `pdfs redate-photos` keeps its location, tags, albums and the video of a live photo.
   They were lost, and only the original in the trash had them (B430).
+- **Find Duplicates keeps the copy that is a favorite.** It kept the first one, and the star went to the trash
+  (B461).
 - **A change to a file that is being deleted no longer stays in the queue for good** (B398).
 - **Clearing the cache never deletes files kept offline.** It did when the list of them could not be read (B446).
 - **The Google Photos import** no longer leaves out a photo that has the same name and exactly the same size as another
