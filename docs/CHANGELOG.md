@@ -83,6 +83,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A video keeps playing** when the client is out of file handles for a moment. It had to be opened again (B450).
 - **An open album shows what changed on another device.** It kept its old photos, often until it was opened again.
   It is also read from Drive once then, and not once per page (B435).
+- **A Proton Drive folder with `&` in its path** is shown in the settings. The path was empty (B451).
 - **Two new files no longer become one on Drive** after a lost answer. Of a file moved into a new folder and another
   one made under its old name, only one reached Drive in rare cases (B418).
 - **A file made under the name of one just renamed and deleted** no longer becomes a conflict copy (B419).
