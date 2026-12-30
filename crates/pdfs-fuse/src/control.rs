@@ -21,6 +21,7 @@ use pdfs_core::control::{
     ActivityKind, Event, HEARTBEAT, PhotoMonth, RefreshScope, Request as CtlRequest,
     Response as CtlResponse, Topic, TransferDirection, TrashFailure,
 };
+use pdfs_core::shutdown::Shutdown;
 use pdfs_core::{CoreError, CoreResult};
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 use tracing::{debug, info, warn};
@@ -1145,37 +1146,55 @@ pub(crate) fn run_control_socket(
     listener: UnixListener,
 ) {
     info!("control socket listening");
-    for conn in listener.incoming() {
+    accept_until_stopped(listener.incoming(), &core.shutdown, |stream| {
+        let Some(permit) = ControlHandlerPermit::acquire() else {
+            warn!(
+                limit = MAX_CONTROL_HANDLERS,
+                "control: rejecting connection at handler limit"
+            );
+            return;
+        };
+        let core = core.clone();
+        let username = username.clone();
+        let mountpoint = mountpoint.clone();
+        // A job, so a stop joins it; a subscription ends on the
+        // stop's wake (`EventHub::wake_all`).
+        let board = core.services.clone();
+        if let Err(e) = board.spawn_job("pdfs-control-conn", move || {
+            let _permit = permit;
+            handle_control_conn(&core, &username, &mountpoint, stream);
+        }) {
+            warn!(error = %e, "control: spawn handler failed");
+        }
+    });
+}
+
+/// How long the control socket waits after an accept that failed.
+const ACCEPT_PAUSE: Duration = Duration::from_secs(1);
+
+/// Hand each connection of `incoming` to `serve` until the daemon stops.
+///
+/// An accept that fails for want of a file descriptor leaves the caller in the
+/// queue, so the next one fails at once too, for as long as there is none:
+/// without a pause that took a whole core and filled the journal
+/// (`docs/BUGS.md` B442).
+fn accept_until_stopped(
+    incoming: impl Iterator<Item = std::io::Result<UnixStream>>,
+    shutdown: &Shutdown,
+    mut serve: impl FnMut(UnixStream),
+) {
+    for conn in incoming {
         // Checked on every accept, including the deliberate poke teardown sends
         // to wake this thread out of a blocking accept (`docs/BUGS.md` B44).
-        if core.shutdown.is_stopping() {
+        if shutdown.is_stopping() {
             info!("control socket closing");
             return;
         }
         match conn {
-            Ok(stream) => {
-                let Some(permit) = ControlHandlerPermit::acquire() else {
-                    warn!(
-                        limit = MAX_CONTROL_HANDLERS,
-                        "control: rejecting connection at handler limit"
-                    );
-                    continue;
-                };
-                let core = core.clone();
-                let username = username.clone();
-                let mountpoint = mountpoint.clone();
-                // A job, so a stop joins it; a subscription ends on the
-                // stop's wake (`EventHub::wake_all`).
-                let board = core.services.clone();
-                if let Err(e) = board.spawn_job("pdfs-control-conn", move || {
-                    let _permit = permit;
-                    handle_control_conn(&core, &username, &mountpoint, stream);
-                }) {
-                    warn!(error = %e, "control: spawn handler failed");
-                }
-            }
+            Ok(stream) => serve(stream),
             Err(e) => {
                 warn!(error = %e, "control: accept failed");
+                shutdown.sleep(ACCEPT_PAUSE);
             }
         }
     }
@@ -1300,5 +1319,32 @@ mod tests {
 
         drop(held);
         assert!(RefreshGuard::acquire(&photos).is_some());
+    }
+
+    /// Out of file descriptors, every accept fails at once until one is free.
+    /// The socket asks again after a pause, not a million times a second, and
+    /// a stop does not wait for the pause (`docs/BUGS.md` B442).
+    #[test]
+    fn a_failed_accept_is_followed_by_a_pause() {
+        const EMFILE: i32 = 24;
+        let shutdown = Shutdown::default();
+        let accepts = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            let started = Instant::now();
+            scope.spawn(|| {
+                let incoming = std::iter::from_fn(|| {
+                    accepts.fetch_add(1, Ordering::Relaxed);
+                    Some(Err(std::io::Error::from_raw_os_error(EMFILE)))
+                });
+                accept_until_stopped(incoming, &shutdown, |_| {});
+            });
+            std::thread::sleep(ACCEPT_PAUSE / 4);
+            shutdown.stop();
+            while accepts.load(Ordering::Relaxed) < 2 && started.elapsed() < ACCEPT_PAUSE {
+                std::thread::yield_now();
+            }
+            assert!(started.elapsed() < ACCEPT_PAUSE, "the stop waited");
+        });
+        assert_eq!(accepts.load(Ordering::Relaxed), 2);
     }
 }

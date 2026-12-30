@@ -64,6 +64,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - A crash of the app while you sign in no longer saves your password in a core dump (B433).
 - **Video thumbnails** no longer download a video twice when the app asks again just as one is made (B413), and
   no longer stay off until a restart when ffmpeg was slow to start (B414).
+- **A daemon with too many files open** no longer uses a whole processor core and fills the journal while the app tries to
+  reach it (B442).
 - **A new folder no longer disappears for a while** when its parent is refreshed, or the service restarts, seconds
   after it was made. The same for a new, renamed, moved or deleted file (B427).
 - **A deleted folder comes back whole.** A folder deleted from a synced folder is one item in Drive's trash,
