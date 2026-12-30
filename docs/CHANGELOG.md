@@ -138,6 +138,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A crash as an upload is confirmed no longer loses the next save** of the new file (B406), or its new name (B408).
 - **A crash as a file is deleted or renamed no longer undoes that here.** The deleted file came back empty (B407), and
   the renamed one kept its old name in the mount (B411).
+- **A slideshow plays a video to its end.** It went on after five seconds (B463).
 - **Two files can swap names offline.** One ended up under a conflict name (B404). So did a new folder that the
   old one of its name was moved into (B412), and new files that took each other's names before Drive had confirmed
   them, after a crash too (B403, B410).
@@ -148,7 +149,6 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **Correcting the date of a photo** with `pdfs redate-photos` keeps its location, tags, albums and the video of a live photo.
   They were lost, and only the original in the trash had them (B430).
 - **A change to a file that is being deleted no longer stays in the queue for good** (B398).
-- **A slideshow plays a video to its end.** It went on after five seconds (B463).
 - **Clearing the cache never deletes files kept offline.** It did when the list of them could not be read (B446).
 - **A photo taken without a GPS fix shows no location.** It showed "NaN, NaN" (B464).
 - **The Google Photos import** no longer leaves out a photo that has the same name and exactly the same size as another
