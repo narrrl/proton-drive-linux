@@ -283,13 +283,16 @@ a live account since.
 | [B461](#b461--removing-duplicates-can-trash-the-favorite-and-keep-the-plain-copy) | Removing duplicates can trash the favorite and keep the plain copy |
 | [B235](#b235--scanning-a-large-takeout-folder-takes-half-a-minute) | Scanning a large Takeout folder takes half a minute |
 | [B234](#b234--any-folder-can-become-a-sync-root-the-home-folder-included) | Any folder can become a sync root, the home folder included |
+| [B463](#b463--the-slideshow-cuts-every-video-after-five-seconds) | The slideshow cuts every video after five seconds |
 | [B233](#b233--signing-out-leaves-the-session-valid-on-proton) | Signing out leaves the session valid on Proton |
 | [B232](#b232--names-with--or--show-as-empty-rows-or-are-drawn-as-markup) | Names with & or < show as empty rows or are drawn as markup |
 | [B231](#b231--a-large-upload-under-a-low-upload-limit-never-finishes) | A large upload under a low upload limit never finishes |
 | [B230](#b230--a-create-queued-offline-adopts-another-devices-file-of-the-same-name) | A create queued offline adopts another device's file of the same name |
+| [B464](#b464--a-photo-without-a-position-is-shown-at-nan-nan) | A photo without a position is shown at NaN, NaN |
 | [B229](#b229--a-queued-write-can-be-lost-to-a-power-cut-after-close-returned) | A queued write can be lost to a power cut after close returned |
 | [B228](#b228--a-gap-filled-write-whose-upload-answer-was-lost-becomes-a-conflict-copy-of-itself) | A gap-filled write whose upload answer was lost becomes a conflict copy of itself |
 | [B227](#b227--reading-a-file-open-for-writing-downloads-on-the-dispatch-loop) | Reading a file open for writing downloads on the dispatch loop |
+| [B465](#b465--next-jumps-to-the-newest-photos-after-looking-at-a-raw) | Next jumps to the newest photos after looking at a RAW |
 | [B226](#b226--thumbnails-of-portrait-phone-photos-lie-on-their-side) | Thumbnails of portrait phone photos lie on their side |
 | [B225](#b225--a-takeout-photo-without-a-sidecar-takes-a-siblings-name-and-date) | A Takeout photo without a sidecar takes a sibling's name and date |
 | [B224](#b224--fallocate-zero-ranges-are-undone-and-collapse-ranges-corrupt-the-file) | `fallocate` zero ranges are undone and collapse ranges corrupt the file |
@@ -6597,6 +6600,25 @@ silently stop syncing.
 
 ---
 
+### B463 — The slideshow cuts every video after five seconds
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the photo viewer
+**Where:** `arm_slide` in `crates/pdfs-gui/src/app/pages/photo_viewer.rs`
+
+**Repro:** Start a slideshow before a video that is longer than five seconds. The next photo comes after five.
+
+**Cause.** The slideshow waits for the end of a video, and five seconds on a still. It decided that before the video had been
+fetched, while the viewer still showed the page for stills.
+
+**Fix.** It decides again once the video is on screen. A video that cannot be played no longer holds the slideshow either: it
+goes on at the next check.
+
+**Test:** Looked at in the running app, against `demo_daemon` with a video of nine seconds: the next photo came after five
+seconds before, and at the end of the video after. One without a decoder was passed.
+
+---
+
 ### B233 — Signing out leaves the session valid on Proton
 
 **Status:** Fixed, not verified live
@@ -6695,6 +6717,23 @@ forks a conflict copy, which loses nothing.
 
 ---
 
+### B464 — A photo without a position is shown at NaN, NaN
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the photo viewer
+**Where:** `gps_degrees` in `crates/pdfs-gui/src/app/pages/photo_viewer.rs`
+
+**Repro:** Open the details of a photo from a camera that had GPS on but no fix. The location reads "NaN, NaN", with a button
+to show it on a map.
+
+**Cause.** Such a camera writes each part of the position as 0/0.
+
+**Fix.** A position that is not a number is none.
+
+**Test:** `photo_viewer::tests::an_empty_position_is_none`.
+
+---
+
 ### B229 — A queued write can be lost to a power cut after close returned
 
 **Status:** Fixed, not verified live
@@ -6769,6 +6808,25 @@ so that is the content it asked for.
 
 **Test:** `reads::open_read_tests::a_read_needing_the_base_says_so_instead_of_fetching`; the
 simulation runs cover the order of writes and reads on one handle.
+
+---
+
+### B465 — Next jumps to the newest photos after looking at a RAW
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the photo viewer
+**Where:** `navigate_photo` and `Viewer` in `crates/pdfs-gui/src/app/pages/photo_viewer.rs`
+
+**Repro:** Open a photo that has a RAW beside it, press **RAW**, then **Next**. The viewer opens the second newest photo of
+the gallery. Closing it there also loses the place in the gallery.
+
+**Cause.** The step was counted from the file on screen. The gallery lists one photo for a shot, not the RAW, so it was not
+found and the step was counted from the start.
+
+**Fix.** The viewer remembers which photo of the gallery the file on screen belongs to, and steps from that one.
+
+**Test:** Looked at in the running app, against `demo_daemon`: from the RAW of the sixth photo, **Next** opened the second
+one before and the seventh after.
 
 ---
 

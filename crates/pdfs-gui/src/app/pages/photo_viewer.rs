@@ -64,6 +64,10 @@ pub(crate) struct Viewer {
     pub(crate) group: RefCell<Vec<PhotoItem>>,
     /// uid of the photo currently on screen.
     pub(crate) uid: RefCell<String>,
+    /// uid of its shot in the gallery, which stepping starts from. The same as
+    /// `uid`, but for a file the group switch went to, such as a RAW: the
+    /// gallery does not list those.
+    shot: RefCell<String>,
     /// Drive name of the photo on screen, for Save a Copy and Open With.
     pub(crate) name: RefCell<Option<String>>,
     /// On-disk path of the full-size photo, once it has been downloaded.
@@ -346,6 +350,8 @@ pub(crate) fn load_photo(ui: &Rc<Ui>, viewer: &Rc<Viewer>, uid: String) {
                 viewer.video.set_file(Some(&gio::File::for_uri(&url)));
                 viewer.media.set_visible_child_name("video");
                 sync_strip(&viewer);
+                // Again: a video plays to its end, where a still has its time.
+                arm_slide(&ui, &viewer);
                 show_info(&viewer, Some(size), ExifInfo::default());
                 return;
             }
@@ -381,6 +387,7 @@ pub(crate) fn load_photo(ui: &Rc<Ui>, viewer: &Rc<Viewer>, uid: String) {
                 viewer.video.set_filename(Some(&path));
                 viewer.media.set_visible_child_name("video");
                 sync_strip(&viewer);
+                arm_slide(&ui, &viewer);
                 *viewer.path.borrow_mut() = Some(path.clone());
                 show_info(&viewer, size, ExifInfo::default());
             }
@@ -447,7 +454,8 @@ fn toggle_slideshow(ui: &Rc<Ui>, viewer: &Rc<Viewer>) {
 }
 
 /// Move a running slideshow on from the photo on screen: after
-/// [`SLIDESHOW_INTERVAL`] for a still, once it has played through for a video.
+/// [`SLIDESHOW_INTERVAL`] for a still, once it has played through, or cannot
+/// be played, for a video.
 fn arm_slide(ui: &Rc<Ui>, viewer: &Rc<Viewer>) {
     disarm_slide(viewer);
     if !viewer.slideshow.get() {
@@ -463,7 +471,7 @@ fn arm_slide(ui: &Rc<Ui>, viewer: &Rc<Viewer>) {
             let ended = viewer
                 .video
                 .media_stream()
-                .is_some_and(|stream| stream.is_ended());
+                .is_some_and(|stream| stream.is_ended() || stream.error().is_some());
             if !ended {
                 return glib::ControlFlow::Continue;
             }
@@ -493,7 +501,7 @@ fn disarm_slide(viewer: &Rc<Viewer>) {
 /// Step the slideshow forward, or end it at the last photo there is.
 fn next_slide(ui: &Rc<Ui>, viewer: &Rc<Viewer>) {
     let model = &ui.gallery.model;
-    let last = find_photo_index(model, &viewer.uid.borrow())
+    let last = find_photo_index(model, &viewer.shot.borrow())
         .is_some_and(|index| index + 1 >= model.n_items());
     if last && !ui.gallery.has_more.get() {
         stop_slideshow(viewer);
@@ -524,7 +532,7 @@ fn stop_video(ui: &Ui, viewer: &Rc<Viewer>) {
 /// simply a photo that downloads on arrival like it used to.
 pub(crate) fn prefetch_photo(ui: &Rc<Ui>, viewer: &Rc<Viewer>, delta: i32) {
     let model = &ui.gallery.model;
-    let current = find_photo_index(model, &viewer.uid.borrow()).unwrap_or(0) as i32;
+    let current = find_photo_index(model, &viewer.shot.borrow()).unwrap_or(0) as i32;
     let index = current + delta;
     if index < 0 || index >= model.n_items() as i32 {
         return;
@@ -754,6 +762,10 @@ pub(crate) fn gps_degrees(reader: &exif::Exif, tag: exif::Tag, ref_tag: exif::Ta
         return None;
     };
     let degrees = deg.to_f64() + min.to_f64() / 60.0 + sec.to_f64() / 3600.0;
+    // A camera without a fix writes 0/0.
+    if !degrees.is_finite() {
+        return None;
+    }
 
     let hemisphere = reader
         .get_field(ref_tag, exif::In::PRIMARY)
@@ -1013,7 +1025,7 @@ pub(crate) fn navigate_photo(ui: &Rc<Ui>, viewer: &Rc<Viewer>, delta: i32) {
     if n == 0 {
         return;
     }
-    let current = find_photo_index(model, &viewer.uid.borrow()).unwrap_or(0);
+    let current = find_photo_index(model, &viewer.shot.borrow()).unwrap_or(0);
     if delta == 1 && current + 1 >= n {
         if ui.gallery.has_more.get() {
             wait_for_page(ui, viewer, n);
@@ -1034,6 +1046,7 @@ pub(crate) fn navigate_photo(ui: &Rc<Ui>, viewer: &Rc<Viewer>, delta: i32) {
     };
 
     *viewer.uid.borrow_mut() = photo.uid.clone();
+    *viewer.shot.borrow_mut() = photo.uid.clone();
     show_photo_position(ui, viewer, index, photo.capture_time);
     load_photo(ui, viewer, photo.uid);
     // Keep walking in the same direction: the next one is likely where they're
@@ -1053,11 +1066,11 @@ fn wait_for_page(ui: &Rc<Ui>, viewer: &Rc<Viewer>, loaded: u32) {
         if !viewer_page.window.is_visible() {
             return;
         }
-        let index = find_photo_index(&ui_page.gallery.model, &viewer_page.uid.borrow());
+        let index = find_photo_index(&ui_page.gallery.model, &viewer_page.shot.borrow());
         if index == Some(loaded - 1) && ui_page.gallery.model.n_items() > loaded {
             navigate_photo(&ui_page, &viewer_page, 1);
         } else if let Some(index) = index {
-            let capture_time = viewer_item(&ui_page, &viewer_page, &viewer_page.uid.borrow())
+            let capture_time = viewer_item(&ui_page, &viewer_page, &viewer_page.shot.borrow())
                 .map_or(0, |item| item.capture_time);
             show_photo_position(&ui_page, &viewer_page, index, capture_time);
         }
@@ -1569,6 +1582,7 @@ pub(crate) fn open_photo_viewer(ui: &Rc<Ui>, initial_uid: String) -> gtk4::Windo
         group: RefCell::new(Vec::new()),
         coords: RefCell::new(None),
         uid: RefCell::new(initial_uid.clone()),
+        shot: RefCell::new(initial_uid.clone()),
         name: RefCell::new(None),
         path: RefCell::new(None),
         loading: Cell::new(false),
@@ -1746,7 +1760,7 @@ pub(crate) fn open_photo_viewer(ui: &Rc<Ui>, initial_uid: String) -> gtk4::Windo
             return;
         };
         let picked = selection.selected();
-        let Some(current) = find_photo_index(&ui_strip.gallery.model, &viewer.uid.borrow()) else {
+        let Some(current) = find_photo_index(&ui_strip.gallery.model, &viewer.shot.borrow()) else {
             return;
         };
         if picked != gtk4::INVALID_LIST_POSITION && picked != current {
@@ -1761,7 +1775,7 @@ pub(crate) fn open_photo_viewer(ui: &Rc<Ui>, initial_uid: String) -> gtk4::Windo
             let Some(viewer) = viewer_items.upgrade() else {
                 return;
             };
-            if let Some(index) = find_photo_index(model, &viewer.uid.borrow()) {
+            if let Some(index) = find_photo_index(model, &viewer.shot.borrow()) {
                 viewer.strip_selection.set_selected(index);
             }
             sync_strip(&viewer);
@@ -1780,7 +1794,7 @@ pub(crate) fn open_photo_viewer(ui: &Rc<Ui>, initial_uid: String) -> gtk4::Windo
             ui_close.gallery.model.disconnect(handler);
         }
         if let Some(viewer) = keep.borrow_mut().take() {
-            reveal_photo(&ui_close, &viewer.uid.borrow());
+            reveal_photo(&ui_close, &viewer.shot.borrow());
             viewer
                 .load_generation
                 .set(viewer.load_generation.get().wrapping_add(1));
@@ -2176,7 +2190,33 @@ pub(crate) fn over_photo(picture: &gtk4::Picture, x: f64, y: f64) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{camera_name, format_shutter, named_link, position_label};
+    use super::{camera_name, format_shutter, gps_degrees, named_link, position_label};
+    use exif::{Field, In, Rational, Tag, Value};
+
+    /// A camera without a fix writes a position of 0/0, which read as "NaN, NaN"
+    /// with a button to show it on the map (B464).
+    #[test]
+    fn an_empty_position_is_none() {
+        let latitude = |parts: [(u32, u32); 3]| {
+            let field = |tag, value| Field {
+                tag,
+                ifd_num: In::PRIMARY,
+                value,
+            };
+            let parts = parts.map(|(num, denom)| Rational { num, denom });
+            let reference = field(Tag::GPSLatitudeRef, Value::Ascii(vec![b"S".to_vec()]));
+            let degrees = field(Tag::GPSLatitude, Value::Rational(parts.to_vec()));
+            let mut writer = exif::experimental::Writer::new();
+            writer.push_field(&reference);
+            writer.push_field(&degrees);
+            let mut tiff = std::io::Cursor::new(Vec::new());
+            writer.write(&mut tiff, true).unwrap();
+            let exif = exif::Reader::new().read_raw(tiff.into_inner()).unwrap();
+            gps_degrees(&exif, Tag::GPSLatitude, Tag::GPSLatitudeRef)
+        };
+        assert_eq!(latitude([(33, 1), (30, 1), (0, 1)]), Some(-33.5));
+        assert_eq!(latitude([(0, 0), (0, 0), (0, 0)]), None);
+    }
 
     #[test]
     fn shutter_speeds_read_like_a_camera() {

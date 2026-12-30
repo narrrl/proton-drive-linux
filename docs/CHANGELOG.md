@@ -140,6 +140,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A crash as an upload is confirmed no longer loses the next save** of the new file (B406), or its new name (B408).
 - **A crash as a file is deleted or renamed no longer undoes that here.** The deleted file came back empty (B407), and
   the renamed one kept its old name in the mount (B411).
+- **A slideshow plays a video to its end.** It went on after five seconds (B463).
 - **Two files can swap names offline.** One ended up under a conflict name (B404). So did a new folder that the
   old one of its name was moved into (B412), and new files that took each other's names before Drive had confirmed
   them, after a crash too (B403, B410).
@@ -155,6 +156,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **The Sync page shows what waits to upload as soon as it opens.** It showed nothing until the queue changed,
   so a change that was stuck could not be retried or discarded there (B458).
 - **Clearing the cache never deletes files kept offline.** It did when the list of them could not be read (B446).
+- **A photo taken without a GPS fix shows no location.** It showed "NaN, NaN" (B464).
 - **The Google Photos import** no longer leaves out a photo that has the same name and exactly the same size as another
   one. Import the same archives again to get what was left out (B429).
 - **The Google Photos import tells you when a favorite or an album photo could not be set.** It said "Finished." and left
@@ -162,6 +164,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A photo that was marked as a favorite on another device** can be marked here too. It gave an error, and the star
   stayed empty (B448).
 - **A file deleted just as its upload is confirmed stays deleted** when the daemon is killed at that moment (B420).
+- **Next and Previous go on from the same place** after looking at the RAW of a photo. They started from the
+  newest one (B465).
 - **A new file under the name of one deleted before its upload was confirmed** no longer lands as a conflict copy, with
   the deleted one left on Drive. While it waited it was also tried about a thousand times a second (B421).
 
