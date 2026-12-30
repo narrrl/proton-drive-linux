@@ -3300,6 +3300,37 @@ fn a_trash_replacing_a_rename_on_the_wire_holds_the_name_it_goes_to() {
     assert!(!db.has_pending_trash_named("b.txt", Some(&docs)).unwrap());
 }
 
+/// The name an earlier rename was sent with counts as well: its answer was
+/// lost, so the file may have it, though a newer rename took its place in the
+/// queue. A new file of that name became a conflict copy (B444).
+#[test]
+fn a_trash_replacing_a_rename_holds_the_name_an_unanswered_one_was_sent_with() {
+    let db = Db::open_in_memory().unwrap();
+    db.upsert_node(&folder("root", None, "")).unwrap();
+    db.upsert_node(&file("moved", "root", "a.txt", 1)).unwrap();
+    let root = uid("root").to_string();
+    let node = uid("moved").to_string();
+    queue_rename(&db, &node, &root, "a.txt", &root, "b.txt");
+    let sent = db.claim_next_due_op(10).unwrap().unwrap();
+    db.note_send_target(sent.id, &root, "b.txt", 5).unwrap();
+    db.record_op_failure(sent.id, "no answer", 0).unwrap();
+    db.release_op_claim(sent.id).unwrap();
+    queue_rename(&db, &node, &root, "a.txt", &root, "c.txt");
+    assert_eq!(db.pending_ops().unwrap().len(), 1);
+
+    let (trash, _) = db.replace_ops_with_trash(&node, "c.txt", 2).unwrap();
+
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        assert!(
+            db.has_pending_trash_named(name, Some(&root)).unwrap(),
+            "{name}"
+        );
+    }
+    assert!(!db.has_pending_trash_named("d.txt", Some(&root)).unwrap());
+    db.complete_trash_op(trash, &uid("moved")).unwrap();
+    assert!(!db.has_pending_trash_named("b.txt", Some(&root)).unwrap());
+}
+
 /// A stand-in for a file never created on Drive has no place there to keep:
 /// its trash is queued as before, without a folder, whatever rename it had.
 #[test]

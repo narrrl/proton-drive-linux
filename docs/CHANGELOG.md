@@ -129,6 +129,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   them, after a crash too (B403, B410).
 - **A file moved out of a folder before the folder is deleted no longer gets stuck in the trash** when its upload was
   not confirmed yet (B405), and a file moved during its upload no longer shows in both folders (B409).
+- **A new file no longer becomes a conflict copy** when it takes a name that a file since deleted was renamed to, and Drive's
+  answer to that rename was lost (B444).
 - **Correcting the date of a photo** with `pdfs redate-photos` keeps its location, tags, albums and the video of a live photo.
   They were lost, and only the original in the trash had them (B430).
 - **A change to a file that is being deleted no longer stays in the queue for good** (B398).
