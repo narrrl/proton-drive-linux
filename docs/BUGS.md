@@ -95,6 +95,7 @@ a live account since.
 | [B432](#b432--opening-a-photo-or-a-shared-file-holds-all-of-it-in-memory) | Opening a photo or a shared file holds all of it in memory |
 | [B413](#b413--a-thumbnail-just-made-is-made-again) | A thumbnail just made is made again |
 | [B425](#b425--a-file-deleted-while-it-uploads-is-read-back-from-drive-before-it-is-trashed) | A file deleted while it uploads is read back from Drive before it is trashed |
+| [B442](#b442--the-control-socket-spins-when-the-daemon-is-out-of-file-descriptors) | The control socket spins when the daemon is out of file descriptors |
 | [B417](#b417--what-is-written-while-a-conflict-copy-is-made-is-lost) | What is written while a conflict copy is made is lost |
 | [B415](#b415--a-file-saved-while-a-folder-goes-online-only-is-deleted) | A file saved while a folder goes online-only is deleted |
 | [B429](#b429--the-takeout-import-leaves-out-a-photo-with-the-name-and-size-of-another) | The Takeout import leaves out a photo with the name and size of another |
@@ -585,6 +586,24 @@ gets a thumbnail until the daemon is restarted, and the log says that ffmpeg is 
 **Fix.** Only a clear answer is kept. Without one the next video asks again.
 
 **Test:** `photos::thumb_tests::a_slow_ffmpeg_is_not_taken_for_a_missing_one`.
+
+---
+
+### B442 — The control socket spins when the daemon is out of file descriptors
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, reading the accept loop
+**Where:** `run_control_socket` in `crates/pdfs-fuse/src/control.rs`
+
+**Repro:** The daemon has as many files open as it may, and the app or `pdfs` connects to it.
+
+**Cause.** An accept that fails for want of a file descriptor (`EMFILE`) leaves the connection in the queue. The loop logged it and
+accepted again at once, which failed again at once. Until something closed a file, that took a whole processor core and wrote
+to the journal as fast as it could.
+
+**Fix.** The loop waits a second after an accept that failed. A stop ends the wait.
+
+**Test:** `control::tests::a_failed_accept_is_followed_by_a_pause`, which fails without the fix.
 
 ---
 
