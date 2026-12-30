@@ -637,6 +637,7 @@ fn build_window(app: &adw::Application) {
             thumb_queue: RefCell::new(VecDeque::new()),
             thumb_inflight: RefCell::default(),
             thumb_generation: Cell::new(0),
+            listing: Cell::new(0),
             decode_queue: RefCell::new(VecDeque::new()),
             decode_idle: Cell::new(false),
             decode_inflight: RefCell::default(),

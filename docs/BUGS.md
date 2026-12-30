@@ -249,6 +249,7 @@ a live account since.
 | [B266](#b266--pin-unpin-search-and-node-loads-report-a-database-error-as-offline) | Pin, unpin, search and node loads report a database error as "offline" |
 | [B265](#b265--address-keys-whose-token-is-for-an-inactive-account-key-never-open) | Address keys whose token is for an inactive account key never open |
 | [B264](#b264--a-mount-that-fails-after-starting-its-workers-leaves-them-running) | A mount that fails after starting its workers leaves them running |
+| [B456](#b456--photos-that-stay-in-an-album-show-up-in-the-one-opened-next) | Photos that stay in an album show up in the one opened next |
 | [B261](#b261--a-folder-that-has-never-synced-reads-up-to-date) | A folder that has never synced reads "up to date" |
 | [B260](#b260--the-poll-pushes-a-new-folders-first-sync-behind-every-other-folder) | The poll pushes a new folder's first sync behind every other folder |
 | [B257](#b257--deleting-a-new-file-while-it-is-open-can-drop-the-bytes-its-handle-reads) | Deleting a new file while it is open can drop the bytes its handle reads |
@@ -5560,6 +5561,25 @@ line, the folder is never watched, and later changes are found only by the two-m
 **Test:** `a_folder_that_cannot_be_watched_is_reported_once` and
 `a_folder_that_is_gone_is_not_reported_as_unwatched` in `pdfs-sync` for the report. None for the watch
 failure itself; it needs an inotify limit reached.
+
+---
+
+### B456 — Photos that stay in an album show up in the one opened next
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the albums page
+**Where:** `remove_from_album` in `crates/pdfs-gui/src/app/pages/albums.rs`, `restore_photos` in `photos.rs`
+
+**Repro:** Remove photos from an album, and open another one before Drive has answered. The other album counts one photo less
+for each that was removed. If Drive refused some, they show up in it.
+
+**Cause.** Photos leave the grid before Drive has answered, and those it refuses are put back. The answer was applied to
+whatever the grid showed by then. Moving photos to the trash puts them back the same way.
+
+**Fix.** Photos go back only into the listing they were taken out of. A grid that was listed again has them already if they
+belong there. The count changes only for the album they were removed from.
+
+**Test:** Looked at in the running app, against `demo_daemon` answering `RemoveFromAlbum` after eight seconds.
 
 ---
 
