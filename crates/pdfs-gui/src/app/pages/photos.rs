@@ -171,6 +171,9 @@ pub(crate) struct GalleryState {
     pub(crate) scroll_offset: Cell<f64>,
     pub(crate) thumb_inflight: RefCell<HashSet<String>>,
     pub(crate) thumb_generation: Cell<u64>,
+    /// Counts the listings [`Self::model`] has held: another album, place or
+    /// filter, or the same one read again.
+    pub(crate) listing: Cell<u64>,
     /// Thumbnails on disk waiting to be turned into textures, as `(uid, path)`.
     /// [`schedule_decode`] decodes them on worker threads a few at a time, so
     /// the scroll never waits on a JPEG decoder. [`Self::decode_idle`] is the
@@ -247,6 +250,11 @@ impl GalleryState {
     /// Neither is filtered or dated, so the timeline's extras stay away.
     pub(crate) fn in_collection(&self) -> bool {
         self.album.borrow().is_some() || self.place.borrow().is_some()
+    }
+
+    /// The model holds, or waits for, a listing Drive was just asked for.
+    pub(crate) fn new_listing(&self) {
+        self.listing.set(self.listing.get().wrapping_add(1));
     }
 
     /// Have `picture` painted with the thumbnail of `uid` once it lands.
@@ -3083,12 +3091,7 @@ pub(crate) fn trash_photos(ui: &Rc<Ui>, uids: Vec<String>, files_only: bool) {
                 // Put back whatever stayed on the server, in its timeline
                 // position rather than at the end.
                 if !failed.is_empty() {
-                    let kept: Vec<PhotoItem> = removed
-                        .iter()
-                        .filter(|photo| failed.iter().any(|f| f.uid == photo.uid))
-                        .cloned()
-                        .collect();
-                    restore_photos(&ui, kept);
+                    restore_photos(&ui, removed.refused(&failed));
                     let message = failed
                         .first()
                         .map(|f| f.message.clone())
@@ -3115,11 +3118,11 @@ pub(crate) fn trash_photos(ui: &Rc<Ui>, uids: Vec<String>, files_only: bool) {
                 });
             }
             Ok(Ok(Response::Error { message, kind })) => {
-                restore_photos(&ui, removed.clone());
+                restore_photos(&ui, removed);
                 toast_failure(&ui, &gettext("Couldn't move to Trash"), &message, kind);
             }
             _ => {
-                restore_photos(&ui, removed.clone());
+                restore_photos(&ui, removed);
                 toast_error(
                     &ui,
                     &gettext("Couldn't move to Trash"),
@@ -3132,7 +3135,7 @@ pub(crate) fn trash_photos(ui: &Rc<Ui>, uids: Vec<String>, files_only: bool) {
 
 /// Take photos out of the loaded model, returning them so a failure can put them
 /// back.
-pub(crate) fn remove_photos(ui: &Rc<Ui>, uids: &[String]) -> Vec<PhotoItem> {
+pub(crate) fn remove_photos(ui: &Rc<Ui>, uids: &[String]) -> RemovedPhotos {
     let model = &ui.gallery.model;
     let mut removed = Vec::new();
     let mut index = 0;
@@ -3150,13 +3153,41 @@ pub(crate) fn remove_photos(ui: &Rc<Ui>, uids: &[String]) -> Vec<PhotoItem> {
         }
     }
     repaint_gallery(ui);
-    removed
+    RemovedPhotos {
+        photos: removed,
+        listing: ui.gallery.listing.get(),
+    }
+}
+
+/// Photos taken out of the grid before the server agreed to it.
+#[derive(Clone)]
+pub(crate) struct RemovedPhotos {
+    photos: Vec<PhotoItem>,
+    /// The [`GalleryState::listing`] they were taken out of.
+    listing: u64,
+}
+
+impl RemovedPhotos {
+    /// Those the server refused.
+    pub(crate) fn refused(&self, failed: &[pdfs_core::control::TrashFailure]) -> Self {
+        let refused = |photo: &&PhotoItem| failed.iter().any(|f| f.uid == photo.uid);
+        RemovedPhotos {
+            photos: self.photos.iter().filter(refused).cloned().collect(),
+            listing: self.listing,
+        }
+    }
 }
 
 /// Put photos back into the loaded model, at their place in the timeline.
-pub(crate) fn restore_photos(ui: &Rc<Ui>, photos: Vec<PhotoItem>) {
+///
+/// Not when the grid has been listed again since they were taken out. The new
+/// listing has them if they belong in it, and it may be of another album.
+pub(crate) fn restore_photos(ui: &Rc<Ui>, removed: RemovedPhotos) {
+    if removed.listing != ui.gallery.listing.get() {
+        return;
+    }
     let model = &ui.gallery.model;
-    for photo in photos {
+    for photo in removed.photos {
         // The timeline is newest first, so a photo belongs before the first
         // entry older than it.
         let at = (0..model.n_items())
@@ -4527,6 +4558,7 @@ fn load_gallery_page(ui: &Rc<Ui>, append: bool, keep_scroll: Option<f64>) {
         ui.gallery.jump.set(None);
         // Fresh load: clear the timeline and show Loading until the first page lands.
         ui.gallery.model.remove_all();
+        ui.gallery.new_listing();
         gallery_status(
             ui,
             "pdfs-photos-symbolic",
@@ -4653,6 +4685,9 @@ fn load_gallery_page(ui: &Rc<Ui>, append: bool, keep_scroll: Option<f64>) {
                     ui.gallery.model.n_items()
                 };
                 ui.gallery.model.splice(offset as u32, old, &items);
+                if !append {
+                    ui.gallery.new_listing();
+                }
                 repaint_rows(&ui, append.then_some(offset as u32));
                 if let (Some(scroll), Some(adjustment)) =
                     (keep_scroll, ui.gallery.list.vadjustment())

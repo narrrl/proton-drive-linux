@@ -156,6 +156,7 @@ fn follow_changes(ui: &Rc<Ui>, state: &FeedState, topics: &[Topic]) {
         ui.gallery.map_covers.borrow_mut().clear();
         ui.gallery.photo_tex.borrow_mut().clear();
         ui.gallery.model.remove_all();
+        ui.gallery.new_listing();
         ui.gallery.groups.remove_all();
         ui.gallery.row_by_photo.borrow_mut().clear();
         ui.gallery.timeline_stale.set(true);
