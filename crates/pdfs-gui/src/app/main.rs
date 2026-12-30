@@ -720,7 +720,7 @@ fn build_window(app: &adw::Application) {
             conflicts_inflight: Cell::new(false),
             conflicts_at: Cell::new(None),
             show_scratch: Cell::new(false),
-            limit: Cell::new(ACTIVITY_PAGE),
+            depth: Cell::new(FeedDepth::default()),
         },
         takeout: TakeoutState {
             archives: RefCell::new(Vec::new()),

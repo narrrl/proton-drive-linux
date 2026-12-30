@@ -34,8 +34,8 @@ pub(crate) struct ActivityState {
     /// Whether entries about editors' scratch files (`.goutputstream-*`,
     /// `~$report.docx`, …) show. Off by default: one save can log several.
     pub(crate) show_scratch: Cell<bool>,
-    /// How many entries to ask the daemon for; "Show Older" raises it.
-    pub(crate) limit: Cell<usize>,
+    /// How far back the feed goes; "Show Older" takes it further.
+    pub(crate) depth: Cell<FeedDepth>,
 }
 
 /// How many entries the feed asks for at first, and how many more each
@@ -44,6 +44,72 @@ pub(crate) const ACTIVITY_PAGE: usize = 200;
 
 /// The most the daemon keeps.
 const ACTIVITY_KEPT: usize = 2000;
+
+/// How far back the feed goes, and how far it was asked to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FeedDepth {
+    /// How many entries to ask the daemon for.
+    limit: usize,
+    /// The limit the entries on screen were read with.
+    read: usize,
+}
+
+impl Default for FeedDepth {
+    fn default() -> Self {
+        FeedDepth {
+            limit: ACTIVITY_PAGE,
+            read: ACTIVITY_PAGE,
+        }
+    }
+}
+
+impl FeedDepth {
+    /// "Show Older" was pressed.
+    fn older(self) -> Self {
+        FeedDepth {
+            limit: (self.limit + ACTIVITY_PAGE).min(ACTIVITY_KEPT),
+            ..self
+        }
+    }
+
+    /// Older entries were asked for and are not on screen yet.
+    fn asking(self) -> bool {
+        self.limit != self.read
+    }
+
+    /// A listing of `limit` entries was read, or could not be. After a failure
+    /// the feed stays as deep as it is, so "Show Older" can be pressed again.
+    fn answered(self, limit: usize, read: bool) -> Self {
+        if read {
+            FeedDepth {
+                read: limit,
+                ..self
+            }
+        } else {
+            FeedDepth {
+                limit: self.read,
+                ..self
+            }
+        }
+    }
+
+    /// The "Show Older" row under `entries` of them, if there may be more.
+    fn show_older(self, entries: usize) -> Option<ShowOlder> {
+        if self.asking() {
+            Some(ShowOlder::Asked)
+        } else {
+            (entries >= self.read && self.read < ACTIVITY_KEPT).then_some(ShowOlder::Ready)
+        }
+    }
+}
+
+/// The state of the "Show Older" row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum ShowOlder {
+    Ready,
+    /// Pressed, and waiting for the daemon.
+    Asked,
+}
 
 /// Entries of one kind this close together read as one burst.
 const BURST_GAP: i64 = 5 * 60;
@@ -104,7 +170,7 @@ impl ActivityFilter {
             ActivityFilter::Transfers => matches!(entry.kind, Upload | Download | Sync),
             ActivityFilter::Changes => matches!(
                 entry.kind,
-                Rename | Move | CreateFolder | Trash | Restore | DeleteForever | EmptyTrash
+                Rename | Move | Copy | CreateFolder | Trash | Restore | DeleteForever | EmptyTrash
             ),
             ActivityFilter::Sharing => matches!(entry.kind, Share | PublicLink | Unshare),
             ActivityFilter::Problems => !entry.ok || entry.kind == Conflict,
@@ -328,9 +394,9 @@ pub(crate) fn wire_activity(ui: &Rc<Ui>, widgets: &ActivityWidgets) {
                     item.set_activatable(false);
                     burst_row(*kind, entries, when).upcast::<gtk4::Widget>()
                 }
-                FeedItem::More { .. } => {
+                FeedItem::More { state, .. } => {
                     item.set_activatable(false);
-                    item.set_child(Some(&more_row(&ui)));
+                    item.set_child(Some(&more_row(&ui, *state)));
                     return;
                 }
             };
@@ -391,24 +457,42 @@ fn fetch_activity(ui: &Rc<Ui>) {
         return;
     }
     ui.activity.inflight.set(true);
-    let rx = spawn_request(
-        ui.dirs.control_socket(),
-        Request::ListActivity {
-            limit: ui.activity.limit.get(),
-        },
-    );
+    let limit = ui.activity.depth.get().limit;
+    let rx = spawn_request(ui.dirs.control_socket(), Request::ListActivity { limit });
     let ui = ui.clone();
     glib::spawn_future_local(async move {
         let result = rx.recv().await;
-        ui.activity.inflight.set(false);
+        let asked = ui.activity.depth.get().asking();
+        match result {
+            Ok(Ok(Response::Activity { items })) => {
+                *ui.activity.items.borrow_mut() = items;
+                activity_answered(&ui, limit, true);
+            }
+            _ => {
+                activity_answered(&ui, limit, false);
+                if !asked {
+                    return;
+                }
+            }
+        }
         // The page may have been navigated away from while the request was in
         // flight.
-        if let Ok(Ok(Response::Activity { items })) = result
-            && activity_visible(&ui)
-        {
-            repaint_activity(&ui, &items);
+        if activity_visible(&ui) {
+            paint_activity(&ui);
         }
     });
+}
+
+/// A listing of `limit` entries was read, or could not be. Reads again if
+/// "Show Older" was pressed while it was on its way.
+fn activity_answered(ui: &Rc<Ui>, limit: usize, read: bool) {
+    let state = &ui.activity;
+    state.inflight.set(false);
+    let depth = state.depth.get().answered(limit, read);
+    state.depth.set(depth);
+    if depth.asking() {
+        fetch_activity(ui);
+    }
 }
 
 /// Whether the activity feed is on screen: the Sync page, on its History
@@ -435,18 +519,15 @@ pub(crate) fn load_activity(ui: &Rc<Ui>) {
         );
     });
     ui.busy_begin();
-    let rx = spawn_request(
-        ui.dirs.control_socket(),
-        Request::ListActivity {
-            limit: ui.activity.limit.get(),
-        },
-    );
+    let limit = ui.activity.depth.get().limit;
+    let rx = spawn_request(ui.dirs.control_socket(), Request::ListActivity { limit });
     let ui = ui.clone();
     glib::spawn_future_local(async move {
         let result = rx.recv().await;
         ui.busy_end();
-        ui.activity.inflight.set(false);
         drop(ticket);
+        let read = matches!(result, Ok(Ok(Response::Activity { .. })));
+        activity_answered(&ui, limit, read);
         match result {
             Ok(Ok(Response::Activity { items })) => repaint_activity(&ui, &items),
             Ok(Ok(Response::Error { message, .. })) => activity_status(
@@ -558,7 +639,11 @@ pub(crate) enum FeedItem {
     },
     /// The "Show Older" row at the end, while the daemon keeps older
     /// entries than the feed asked for. In the last day's section.
-    More { day: i64, day_label: String },
+    More {
+        day: i64,
+        day_label: String,
+        state: ShowOlder,
+    },
 }
 
 impl FeedItem {
@@ -640,11 +725,11 @@ pub(crate) fn day_label(at: &glib::DateTime, now: &glib::DateTime) -> String {
 }
 
 /// What the feed shows besides the filter: whether scratch files count, and
-/// whether a "Show Older" row ends it.
+/// the "Show Older" row that ends it, if any.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct FeedOptions {
     pub(crate) show_scratch: bool,
-    pub(crate) more: bool,
+    pub(crate) more: Option<ShowOlder>,
 }
 
 /// The rows of the page: the open conflicts, then the feed entries the filter
@@ -710,10 +795,12 @@ pub(crate) fn feed_items(
         _ => (0, String::new()),
     });
     rows.extend(fold_bursts(logged));
-    if options.more
-        && let Some((day, day_label)) = last
-    {
-        rows.push(FeedItem::More { day, day_label });
+    if let (Some(state), Some((day, day_label))) = (options.more, last) {
+        rows.push(FeedItem::More {
+            day,
+            day_label,
+            state,
+        });
     }
     rows
 }
@@ -855,7 +942,6 @@ pub(crate) fn paint_activity(ui: &Rc<Ui>) {
         return;
     }
     let now = glib::DateTime::now_local().ok();
-    let limit = state.limit.get();
     let rows = feed_items(
         &items,
         state.filter.get(),
@@ -863,7 +949,7 @@ pub(crate) fn paint_activity(ui: &Rc<Ui>) {
         now.as_ref(),
         FeedOptions {
             show_scratch: state.show_scratch.get(),
-            more: items.len() >= limit && limit < ACTIVITY_KEPT,
+            more: state.depth.get().show_older(items.len()),
         },
     );
     // A list view keeps its first row at the top edge, and with that the
@@ -1031,22 +1117,23 @@ fn burst_row(kind: ActivityKind, entries: &[ActivityEntry], when: &str) -> adw::
 }
 
 /// The row at the end of the feed that asks the daemon for older entries.
-fn more_row(ui: &Rc<Ui>) -> gtk4::Widget {
+fn more_row(ui: &Rc<Ui>, state: ShowOlder) -> gtk4::Widget {
     let button = gtk4::Button::builder()
         .label(gettext("Show Older"))
         .halign(gtk4::Align::Center)
         .margin_top(6)
         .margin_bottom(12)
+        .sensitive(state == ShowOlder::Ready)
         .build();
     button.add_css_class("pill");
     let ui = ui.clone();
-    button.connect_clicked(move |button| {
-        button.set_sensitive(false);
+    button.connect_clicked(move |_| {
         let state = &ui.activity;
-        state
-            .limit
-            .set((state.limit.get() + ACTIVITY_PAGE).min(ACTIVITY_KEPT));
+        state.depth.set(state.depth.get().older());
         fetch_activity(&ui);
+        // The repaint replaces this row, and with it the button being clicked.
+        let ui = ui.clone();
+        glib::idle_add_local_once(move || paint_activity(&ui));
     });
     button.upcast()
 }
@@ -1312,12 +1399,76 @@ mod tests {
     fn show_older_ends_the_last_section() {
         let items = vec![entry(300, ActivityKind::Trash, "a", "", true)];
         let more = FeedOptions {
-            more: true,
+            more: Some(ShowOlder::Ready),
             ..FeedOptions::default()
         };
         let rows = feed_items(&items, ActivityFilter::All, Some(&[]), None, more);
         assert!(matches!(rows.last(), Some(FeedItem::More { .. })));
         assert_eq!(rows[0].section(), rows[1].section());
+    }
+
+    /// A day with hundreds of entries keeps its "Show Older" row in the same
+    /// place, and the list only rebuilds rows that differ (`docs/BUGS.md` B457).
+    #[test]
+    fn show_older_can_be_pressed_again_once_answered() {
+        let first = FeedDepth::default();
+        assert_eq!(first.show_older(ACTIVITY_PAGE), Some(ShowOlder::Ready));
+        assert_eq!(first.show_older(ACTIVITY_PAGE - 1), None);
+
+        let asked = first.older();
+        assert_eq!(asked.show_older(ACTIVITY_PAGE), Some(ShowOlder::Asked));
+
+        let read = asked.answered(asked.limit, true);
+        assert_eq!(read.show_older(2 * ACTIVITY_PAGE), Some(ShowOlder::Ready));
+        assert_eq!(read.show_older(2 * ACTIVITY_PAGE - 1), None);
+
+        // The daemon did not answer: nothing older came, and it can be tried again.
+        assert_eq!(asked.answered(asked.limit, false), first);
+    }
+
+    #[test]
+    fn show_older_pressed_during_a_refresh_is_not_lost() {
+        let refreshed = FeedDepth::default().older().answered(ACTIVITY_PAGE, true);
+        assert!(refreshed.asking());
+    }
+
+    #[test]
+    fn show_older_stops_at_what_the_daemon_keeps() {
+        let mut depth = FeedDepth::default();
+        while depth.show_older(depth.read) == Some(ShowOlder::Ready) {
+            let asked = depth.older();
+            depth = asked.answered(asked.limit, true);
+        }
+        assert_eq!(depth.read, ACTIVITY_KEPT);
+    }
+
+    /// `docs/BUGS.md` B457: a copy was in no filter but All.
+    #[test]
+    fn every_action_is_in_a_filter_of_its_own() {
+        use ActivityKind::*;
+        for kind in [
+            Upload,
+            Download,
+            Sync,
+            Rename,
+            Move,
+            Copy,
+            CreateFolder,
+            Trash,
+            Restore,
+            DeleteForever,
+            EmptyTrash,
+            Share,
+            PublicLink,
+            Unshare,
+        ] {
+            let entry = entry(1, kind, "a", "", true);
+            let filters = ActivityFilter::ALL[1..]
+                .iter()
+                .filter(|filter| filter.matches(&entry))
+                .count();
+            assert_eq!(filters, 1, "{kind:?}");
+        }
     }
 
     #[test]
