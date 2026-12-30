@@ -262,6 +262,7 @@ a live account since.
 | [B247](#b247--tray-status-lines-are-not-translated) | Tray status lines are not translated |
 | [B246](#b246--signing-in-with-a-locked-keyring-freezes-the-app-window) | Signing in with a locked keyring freezes the app window |
 | [B245](#b245--any-child-of-the-daemon-can-answer-the-watchdog-for-it) | Any child of the daemon can answer the watchdog for it |
+| [B459](#b459--start-on-login-shows-as-on-when-the-system-refused-it) | Start on login shows as on when the system refused it |
 | [B244](#b244--photos-without-a-sidecar-or-a-dated-name-are-filed-under-the-upload-day) | Photos without a sidecar or a dated name are filed under the upload day |
 | [B243](#b243--a-hung-mount-freezes-the-app-when-a-file-is-opened) | A hung mount freezes the app when a file is opened |
 | [B242](#b242--opening-a-large-photo-freezes-the-app) | Opening a large photo freezes the app |
@@ -6023,6 +6024,23 @@ the audit listed was left out on purpose. In a user unit every seccomp-based opt
 `NoNewPrivileges`, which stops the setuid `fusermount3` from mounting.
 
 **Test:** none automated; `systemd-analyze verify --user` accepts the unit.
+
+---
+
+### B459 — Start on login shows as on when the system refused it
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the settings
+**Where:** `wire_settings` in `crates/pdfs-gui/src/app/pages/status.rs`
+
+**Repro:** Turn on **Start on login** where systemd refuses it, for example with the unit masked. The switch stays on, and
+Proton Drive does not start at the next login.
+
+**Cause.** The answer from the service manager was thrown away.
+
+**Fix.** The switch waits for the answer. If it is a no, the switch goes back and the app says that it could not be changed.
+
+**Test:** Looked at in the running app, with a `systemctl` that fails and one that does not.
 
 ---
 

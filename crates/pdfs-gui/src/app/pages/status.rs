@@ -766,11 +766,29 @@ pub(crate) fn wire_settings(
             return;
         }
         let enable = row.is_active();
-        gio::spawn_blocking(move || {
-            if enable {
-                service::enable();
-            } else {
-                service::disable();
+        // One change at a time, so the last one is the one that stays.
+        row.set_sensitive(false);
+        let (ui, row) = (ui_auto.clone(), row.clone());
+        glib::spawn_future_local(async move {
+            let done = gio::spawn_blocking(move || {
+                if enable {
+                    service::enable()
+                } else {
+                    service::disable()
+                }
+            })
+            .await
+            .unwrap_or(false);
+            row.set_sensitive(true);
+            if !done {
+                let suppress = ui.status.settings_suppress.replace(true);
+                row.set_active(!enable);
+                ui.status.settings_suppress.set(suppress);
+                toast_error(
+                    &ui,
+                    &gettext("Couldn't change whether Proton Drive starts on login"),
+                    "",
+                );
             }
         });
     });
