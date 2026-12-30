@@ -85,6 +85,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A file made under the name of one just renamed and deleted** no longer becomes a conflict copy (B419).
 - **Making a file available offline while its upload finishes** no longer fails now and then, and cannot leave the
   content of an older revision in the cache (B383).
+- **A save on a full disk works at the first try** when the cache can make room for it. It failed, and only the next one
+  worked (B447).
 - **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its
   ignore patterns too, and a change of the patterns alone is backed up (B382).
 - Opening a photo, a video or a file shared with you no longer takes as much memory as the file is large (B432).

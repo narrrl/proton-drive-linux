@@ -1717,7 +1717,29 @@ impl ContentCache {
         self.free_space(EMERGENCY_BYTES);
     }
 
-    fn free_space(&self, want: u64) {
+    /// Run `write`, and once more if it found the disk full (`full`) and the
+    /// cache could give some of it back. The program that saves was told that
+    /// there was no space, and only its next try had it (`docs/BUGS.md` B447).
+    ///
+    /// Not for a sync: after one that failed, the next can succeed with the
+    /// bytes lost.
+    pub fn with_room<T, E>(
+        &self,
+        full: impl Fn(&E) -> bool,
+        mut write: impl FnMut() -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        match write() {
+            Err(error) if full(&error) => match self.free_space(EMERGENCY_BYTES) {
+                0 => Err(error),
+                _ => write(),
+            },
+            done => done,
+        }
+    }
+
+    /// Free `want` bytes of the cache if it holds them, and return how many
+    /// went.
+    fn free_space(&self, want: u64) -> u64 {
         let mut freed = self.shrink_pool(KIND_BLOCK, &self.block_dir, None, |total| {
             total.saturating_sub(want)
         });
@@ -1731,6 +1753,7 @@ impl ContentCache {
             });
         }
         info!(freed, "the disk is full; freed space in the cache");
+        freed
     }
 
     /// Writes rescued from an unclean shutdown, as `(blob, meta)` pairs for the
@@ -3051,6 +3074,32 @@ mod tests {
         c.free_space(4);
         assert!(c.is_cached(&a, 1, 4), "just read");
         assert!(!c.is_cached(&b, 1, 4));
+    }
+
+    /// The first save on a full disk failed though the cache had room to give
+    /// (`docs/BUGS.md` B447).
+    #[test]
+    fn a_write_on_a_full_disk_is_tried_again_once_the_cache_gave_way() {
+        let (c, _d) = cache();
+        let full = |e: &i32| *e == libc::ENOSPC;
+        let mut tries = 0;
+        let mut write = |fails: u32, error: i32| {
+            tries = 0;
+            let done = c.with_room(full, || {
+                tries += 1;
+                if tries <= fails { Err(error) } else { Ok(()) }
+            });
+            (done, tries)
+        };
+        // Nothing to give: no second try.
+        assert_eq!(write(1, libc::ENOSPC), (Err(libc::ENOSPC), 1));
+        c.store(&uid("a"), 1, 4, b"aaaa").unwrap();
+        assert_eq!(write(1, libc::EIO), (Err(libc::EIO), 1));
+        assert!(c.is_cached(&uid("a"), 1, 4));
+        assert_eq!(write(1, libc::ENOSPC), (Ok(()), 2));
+        assert!(!c.is_cached(&uid("a"), 1, 4));
+        c.store(&uid("a"), 1, 4, b"aaaa").unwrap();
+        assert_eq!(write(9, libc::ENOSPC), (Err(libc::ENOSPC), 2));
     }
 
     #[test]
