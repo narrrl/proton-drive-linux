@@ -277,6 +277,7 @@ a live account since.
 | [B238](#b238--draining-a-large-offline-batch-is-quadratic-in-its-size) | Draining a large offline batch is quadratic in its size |
 | [B237](#b237--every-reconnect-resends-refused-uploads-all-in-the-same-second) | Every reconnect resends refused uploads, all in the same second |
 | [B236](#b236--imported-re-dated-and-app-uploaded-photos-have-no-thumbnail) | Imported, re-dated and app-uploaded photos have no thumbnail |
+| [B461](#b461--removing-duplicates-can-trash-the-favorite-and-keep-the-plain-copy) | Removing duplicates can trash the favorite and keep the plain copy |
 | [B235](#b235--scanning-a-large-takeout-folder-takes-half-a-minute) | Scanning a large Takeout folder takes half a minute |
 | [B234](#b234--any-folder-can-become-a-sync-root-the-home-folder-included) | Any folder can become a sync root, the home folder included |
 | [B233](#b233--signing-out-leaves-the-session-valid-on-proton) | Signing out leaves the session valid on Proton |
@@ -6456,6 +6457,24 @@ photo is uploaded from the archive without a thumbnail, as before.
 
 **Test:** `photos::thumb_tests::only_a_photo_that_can_have_a_thumbnail_is_worth_copying_out`; the
 thumbnail itself is covered by the existing `thumb_tests`.
+
+---
+
+### B461 — Removing duplicates can trash the favorite and keep the plain copy
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the duplicates review
+**Where:** `photo_duplicates` in `crates/pdfs-store/src/db/photos.rs`
+
+**Repro:** Have the same photo twice, with the second one marked as a favorite and neither in an album. **Find Duplicates**
+keeps the first and offers to trash the favorite.
+
+**Cause.** The copy to keep was chosen by albums, by the size of its group and then by the order on Drive. The favorite mark
+was not looked at.
+
+**Fix.** Of copies that are in as many albums, a favorite is kept.
+
+**Test:** `db::tests::of_two_copies_the_favorite_is_kept`.
 
 ---
 
