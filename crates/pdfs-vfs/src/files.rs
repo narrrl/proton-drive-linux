@@ -363,15 +363,19 @@ impl<H: FilesHost> Files<H> {
                 None => return Err(FileError::BadHandle),
             }
         };
-        match crate::open::stage_write(&file, offset, data) {
+        // The scratch file shares its filesystem with the cache, which makes
+        // room for it when the disk is full.
+        let staged = self.cache.with_room(
+            |e| matches!(e, WriteError::NoSpace),
+            || crate::open::stage_write(&file, offset, data),
+        );
+        match staged {
             Ok(()) => {}
             // A full local disk is not a broken file: answer `ENOSPC` so the
             // application can say so (and so `cp`/editors take their own
-            // out-of-space path), and free what the cache is holding — the
-            // scratch file the next write goes to shares that filesystem.
+            // out-of-space path).
             Err(WriteError::NoSpace) => {
                 error!(ino, fh, "scratch write failed: no space");
-                self.cache.emergency_evict();
                 return Err(FileError::NoSpace);
             }
             Err(WriteError::Io(e)) => {

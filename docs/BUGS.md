@@ -442,6 +442,7 @@ a live account since.
 | [B375](#b375--reading-files-from-the-mount-ignores-the-download-limit) | Reading files from the mount ignores the download limit |
 | [B357](#b357--a-new-file-that-is-written-slowly-is-uploaded-twice) | A new file that is written slowly is uploaded twice |
 | [B328](#b328--a-file-in-a-freshly-listed-large-folder-read-back-with-zeros-after-its-end) | A file in a freshly listed large folder read back with zeros after its end |
+| [B447](#b447--a-save-on-a-full-disk-fails-although-the-cache-then-gives-way) | A save on a full disk fails although the cache then gives way |
 | [B327](#b327--listing-a-shared-folder-after-its-owner-renamed-something-in-it-panicked) | Listing a shared folder after its owner renamed something in it panicked |
 | [B309](#b309--a-file-renamed-while-its-create-was-read-back-went-back-to-its-old-name) | A file renamed while its create was read back went back to its old name |
 | [B308](#b308--a-write-opened-over-a-queued-edit-took-the-trees-older-size) | A write opened over a queued edit took the tree's older size |
@@ -3223,6 +3224,25 @@ folder holds. Without the fix it still lists the file under its old name; with i
 moved out. The
 simulation loop on seed 7, eight at a time for two hours each, failed with `ENOENT` 3 times in
 2431 runs before the fix and 0 times in 2428 runs after it.
+
+---
+
+### B447 — A save on a full disk fails although the cache then gives way
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading what a write does on a full disk, after B437
+**Where:** `Files::write` in `crates/pdfs-vfs/src/files.rs`
+
+**Repro:** Fill the disk while the cache holds files that are not kept offline, and copy a file into the mount. `cp` fails with "No
+space left on device". The same command run again works.
+
+**Cause.** A write that finds the disk full makes the cache free 256 MiB, but only for the next one (B28, B437). The write itself was
+answered with `ENOSPC`, and a program gives up at that.
+
+**Fix.** The write is tried once more when the cache gave something back. A sync that finds the disk full is not repeated: the system
+may have dropped the bytes, and a second sync would then succeed without them.
+
+**Test:** `cache::tests::a_write_on_a_full_disk_is_tried_again_once_the_cache_gave_way`.
 
 ---
 
