@@ -112,6 +112,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   takes an empty file of another device with it (B390).
 - **A file moved on another device leaves its old folder here too.** It stayed there when it went to a folder not opened
   on this computer yet (B434).
+- **"Start on login" goes back when the system refuses it.** The switch stayed on, and Proton Drive did not
+  start at the next login (B459).
 - **A synced folder keeps what another device just changed.** Deleting a file or folder here no longer takes a
   newer version with it that this computer had not seen yet (B389).
 - **"Shared with me" and "Computers" say when Drive could not be asked.** They said that nothing was shared, and
