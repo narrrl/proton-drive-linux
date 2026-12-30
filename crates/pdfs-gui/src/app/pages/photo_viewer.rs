@@ -2115,7 +2115,11 @@ fn with_viewer_file(
         match rx.recv().await {
             Ok(Ok(Response::FilePath { path })) => use_file(&viewer, &path, name.as_deref()),
             Ok(Ok(Response::Error { message, .. })) => {
-                viewer.toasts.add_toast(adw::Toast::new(&message))
+                let toast = adw::Toast::builder()
+                    .title(&message)
+                    .use_markup(false)
+                    .build();
+                viewer.toasts.add_toast(toast)
             }
             _ => viewer
                 .toasts

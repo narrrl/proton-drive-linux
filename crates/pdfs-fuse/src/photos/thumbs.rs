@@ -30,6 +30,36 @@ fn claim_thumbs(
     fresh
 }
 
+/// Run `work` for each of `items`, up to `limit` at once, and hand what each
+/// came to to `done` as it comes. One that panics comes to nothing.
+///
+/// A slow one holds up its own place only. In groups, the whole group waited
+/// for the slowest of it.
+async fn each_as_it_comes<T, R, F>(
+    items: impl IntoIterator<Item = T>,
+    limit: usize,
+    mut work: impl FnMut(T) -> F,
+    mut done: impl FnMut(R),
+) where
+    F: Future<Output = R> + Send + 'static,
+    R: Send + 'static,
+{
+    let mut items = items.into_iter();
+    let mut running = tokio::task::JoinSet::new();
+    loop {
+        while running.len() < limit
+            && let Some(item) = items.next()
+        {
+            running.spawn(work(item));
+        }
+        match running.join_next().await {
+            Some(Ok(result)) => done(result),
+            Some(Err(_)) => {}
+            None => return,
+        }
+    }
+}
+
 impl Photos {
     /// [`upload_thumbnails`] for a file about to upload, staging any RAW copy
     /// under this cache. Blocking.
@@ -400,248 +430,240 @@ impl Photos {
         job: ThumbJob,
     ) -> ThumbBatchSummary {
         info!(count = uids.len(), "generating local thumbnails");
-        let results: Vec<(NodeUid, ThumbAttempt)> = self.rt.block_on(async {
-            let mut out = Vec::with_capacity(uids.len());
-            for chunk in uids.chunks(THUMB_GEN_CONCURRENCY) {
-                let mut set = tokio::task::JoinSet::new();
-                for uid in chunk {
-                    let this = self.clone();
-                    let client = self.client.clone();
-                    let uid = uid.clone();
-                    let name = names.get(&uid.to_string()).cloned().unwrap_or_default();
-                    set.spawn(async move {
-                        if !this.thumb_job_current(job) {
-                            return (uid, ThumbAttempt::Cancelled);
-                        }
-                        let video = is_video_name(&name);
-                        let audio = is_audio_file_name(&name);
-                        // Without ffmpeg a video can still have its uploader's
-                        // thumbnail, but Photos has asked the server already.
-                        let can_sample = !video || ffmpeg_available();
-                        if !can_sample && matches!(job, ThumbJob::Photos) {
-                            return (uid, ThumbAttempt::Unavailable);
-                        }
-
-                        // One shared permit pool bounds all thumbnail batches,
-                        // rather than multiplying the limit by every control
-                        // request the GUI happens to have in flight.
-                        let acquire = this.jobs.thumb_gen_budget.clone().acquire_owned();
-                        tokio::pin!(acquire);
-                        let _permit = match job {
-                            ThumbJob::Files(_) => loop {
-                                tokio::select! {
-                                    permit = &mut acquire => break permit.ok(),
-                                    _ = this.jobs.file_thumb_cancel.notified() => {
-                                        if !this.thumb_job_current(job) {
-                                            return (uid, ThumbAttempt::Cancelled);
-                                        }
-                                    }
-                                    _ = tokio::time::sleep(THUMB_CANCEL_POLL) => {
-                                        if !this.thumb_job_current(job) {
-                                            return (uid, ThumbAttempt::Cancelled);
-                                        }
-                                    }
-                                }
-                            },
-                            ThumbJob::Build => loop {
-                                tokio::select! {
-                                    permit = &mut acquire => break permit.ok(),
-                                    _ = this.jobs.thumbnail_build_cancel.notified() => {
-                                        if !this.thumb_job_current(job) {
-                                            return (uid, ThumbAttempt::Cancelled);
-                                        }
-                                    }
-                                    _ = tokio::time::sleep(THUMB_CANCEL_POLL) => {
-                                        if !this.thumb_job_current(job) {
-                                            return (uid, ThumbAttempt::Cancelled);
-                                        }
-                                    }
-                                }
-                            },
-                            ThumbJob::Photos => acquire.await.ok(),
-                        };
-                        let Some(_permit) = _permit else {
-                            return (uid, ThumbAttempt::Unavailable);
-                        };
-                        if !this.thumb_job_current(job) {
-                            return (uid, ThumbAttempt::Cancelled);
-                        }
-
-                        let download_uid = uid.clone();
-                        let drive = this.drive.clone();
-                        let audio_name = name.clone();
-                        let download = async move {
-                            // Photos asked the server in one batch already. A
-                            // file view's or a build's file may carry a
-                            // thumbnail its uploader made, which costs one
-                            // small download instead of its content.
-                            if !matches!(job, ThumbJob::Photos)
-                                && let Some(bytes) = drive
-                                    .download_thumbnail(&download_uid, ThumbnailType::Thumbnail)
-                                    .await?
-                                    .filter(|bytes| !bytes.is_empty())
-                            {
-                                return Ok(Fetched::Ready(bytes));
-                            }
-                            if !can_sample {
-                                return Ok(Fetched::Nothing);
-                            }
-                            if video {
-                                let reader = drive.open_revision(&download_uid).await?;
-                                sample_video(reader.as_ref()).await.map(Fetched::Video)
-                            } else if audio {
-                                let reader = drive.open_revision(&download_uid).await?;
-                                sample_audio(reader.as_ref(), &audio_name)
-                                    .await
-                                    .map(Fetched::Audio)
-                            } else {
-                                client
-                                    .download_file(&download_uid)
-                                    .await
-                                    .map(Fetched::Whole)
-                            }
-                        };
-                        tokio::pin!(download);
-                        let downloaded = match job {
-                            ThumbJob::Files(_) => loop {
-                                tokio::select! {
-                                    result = &mut download => break Some(result),
-                                    _ = this.jobs.file_thumb_cancel.notified() => {
-                                        if !this.thumb_job_current(job) {
-                                            break None;
-                                        }
-                                    }
-                                    _ = tokio::time::sleep(THUMB_CANCEL_POLL) => {
-                                        if !this.thumb_job_current(job) {
-                                            break None;
-                                        }
-                                    }
-                                }
-                            },
-                            ThumbJob::Build => loop {
-                                tokio::select! {
-                                    result = &mut download => break Some(result),
-                                    _ = this.jobs.thumbnail_build_cancel.notified() => {
-                                        if !this.thumb_job_current(job) {
-                                            break None;
-                                        }
-                                    }
-                                    _ = tokio::time::sleep(THUMB_CANCEL_POLL) => {
-                                        if !this.thumb_job_current(job) {
-                                            break None;
-                                        }
-                                    }
-                                }
-                            },
-                            ThumbJob::Photos => Some(download.await),
-                        };
-                        let Some(downloaded) = downloaded else {
-                            return (uid, ThumbAttempt::Cancelled);
-                        };
-                        let fetched = match downloaded {
-                            Ok(fetched) => fetched,
-                            Err(e) => {
-                                warn!(%uid, error = %e, "download for a thumbnail failed");
-                                return (uid, ThumbAttempt::Unavailable);
-                            }
-                        };
-                        if !this.thumb_job_current(job) {
-                            return (uid, ThumbAttempt::Cancelled);
-                        }
-                        // Decoding + scaling a 20 MP JPEG is CPU-bound and would
-                        // stall the runtime's worker; hand it to the blocking pool.
-                        let staging_dir = this.cache.raw_thumbnail_staging_dir().to_path_buf();
-                        let staging = staging_dir.clone();
-                        let made = tokio::task::spawn_blocking(move || match fetched {
-                            Fetched::Audio(sample) => {
-                                audio_cover_thumbnail(&sample, &name, &staging_dir)
-                            }
-                            Fetched::Video(sample) => video_sample_thumbnail(
-                                &sample,
-                                &name,
-                                &staging_dir,
-                                OsStr::new("ffmpeg"),
-                                FFMPEG_TIMEOUT,
-                            ),
-                            Fetched::Whole(bytes) => scale_thumbnail(&bytes, &name, &staging_dir),
-                            Fetched::Nothing => ScaleAttempt::Unavailable,
-                            Fetched::Ready(bytes) => match ratio_of(&bytes) {
-                                Some(ratio) => ScaleAttempt::Made(GeneratedThumb { bytes, ratio }),
-                                None => ScaleAttempt::Undecodable,
-                            },
-                        })
-                        .await
-                        .unwrap_or(ScaleAttempt::Unavailable);
-                        // A song without a picture of its own shows its
-                        // folder's cover.
-                        let made = match made {
-                            ScaleAttempt::Undecodable if audio && this.thumb_job_current(job) => {
-                                this.folder_cover_thumbnail(&uid, staging).await
-                            }
-                            made => made,
-                        };
-                        if !this.thumb_job_current(job) {
-                            return (uid, ThumbAttempt::Cancelled);
-                        }
-                        match made {
-                            ScaleAttempt::Made(thumb) => (uid, ThumbAttempt::Made(thumb)),
-                            ScaleAttempt::Undecodable => (uid, ThumbAttempt::Undecodable),
-                            ScaleAttempt::Unavailable => (uid, ThumbAttempt::Unavailable),
-                        }
-                    });
-                }
-                while let Some(joined) = set.join_next().await {
-                    if let Ok(result) = joined {
-                        out.push(result);
-                    }
-                }
-            }
-            out
-        });
-
         let ttype = ThumbnailType::Thumbnail.as_i32();
         let mut summary = ThumbBatchSummary::default();
-        for (uid, attempt) in results {
-            match attempt {
-                ThumbAttempt::Made(thumb) => {
-                    let Some(&tag) = tags.get(&uid.to_string()) else {
-                        summary.unavailable += 1;
-                        continue;
-                    };
-                    match self.cache.store_thumbnail(&uid, ttype, tag, &thumb.bytes) {
-                        Ok(()) => {
-                            summary.made += 1;
+        let make = |uid: &NodeUid| {
+            let this = self.clone();
+            let client = self.client.clone();
+            let uid = uid.clone();
+            let name = names.get(&uid.to_string()).cloned().unwrap_or_default();
+            async move {
+                if !this.thumb_job_current(job) {
+                    return (uid, ThumbAttempt::Cancelled);
+                }
+                let video = is_video_name(&name);
+                let audio = is_audio_file_name(&name);
+                // Without ffmpeg a video can still have its uploader's
+                // thumbnail, but Photos has asked the server already.
+                let can_sample = !video || ffmpeg_available();
+                if !can_sample && matches!(job, ThumbJob::Photos) {
+                    return (uid, ThumbAttempt::Unavailable);
+                }
+
+                // One shared permit pool bounds all thumbnail batches,
+                // rather than multiplying the limit by every control
+                // request the GUI happens to have in flight.
+                let acquire = this.jobs.thumb_gen_budget.clone().acquire_owned();
+                tokio::pin!(acquire);
+                let _permit = match job {
+                    ThumbJob::Files(_) => loop {
+                        tokio::select! {
+                            permit = &mut acquire => break permit.ok(),
+                            _ = this.jobs.file_thumb_cancel.notified() => {
+                                if !this.thumb_job_current(job) {
+                                    return (uid, ThumbAttempt::Cancelled);
+                                }
+                            }
+                            _ = tokio::time::sleep(THUMB_CANCEL_POLL) => {
+                                if !this.thumb_job_current(job) {
+                                    return (uid, ThumbAttempt::Cancelled);
+                                }
+                            }
+                        }
+                    },
+                    ThumbJob::Build => loop {
+                        tokio::select! {
+                            permit = &mut acquire => break permit.ok(),
+                            _ = this.jobs.thumbnail_build_cancel.notified() => {
+                                if !this.thumb_job_current(job) {
+                                    return (uid, ThumbAttempt::Cancelled);
+                                }
+                            }
+                            _ = tokio::time::sleep(THUMB_CANCEL_POLL) => {
+                                if !this.thumb_job_current(job) {
+                                    return (uid, ThumbAttempt::Cancelled);
+                                }
+                            }
+                        }
+                    },
+                    ThumbJob::Photos => acquire.await.ok(),
+                };
+                let Some(_permit) = _permit else {
+                    return (uid, ThumbAttempt::Unavailable);
+                };
+                if !this.thumb_job_current(job) {
+                    return (uid, ThumbAttempt::Cancelled);
+                }
+
+                let download_uid = uid.clone();
+                let drive = this.drive.clone();
+                let audio_name = name.clone();
+                let download = async move {
+                    // Photos asked the server in one batch already. A
+                    // file view's or a build's file may carry a
+                    // thumbnail its uploader made, which costs one
+                    // small download instead of its content.
+                    if !matches!(job, ThumbJob::Photos)
+                        && let Some(bytes) = drive
+                            .download_thumbnail(&download_uid, ThumbnailType::Thumbnail)
+                            .await?
+                            .filter(|bytes| !bytes.is_empty())
+                    {
+                        return Ok(Fetched::Ready(bytes));
+                    }
+                    if !can_sample {
+                        return Ok(Fetched::Nothing);
+                    }
+                    if video {
+                        let reader = drive.open_revision(&download_uid).await?;
+                        sample_video(reader.as_ref()).await.map(Fetched::Video)
+                    } else if audio {
+                        let reader = drive.open_revision(&download_uid).await?;
+                        sample_audio(reader.as_ref(), &audio_name)
+                            .await
+                            .map(Fetched::Audio)
+                    } else {
+                        client
+                            .download_file(&download_uid)
+                            .await
+                            .map(Fetched::Whole)
+                    }
+                };
+                tokio::pin!(download);
+                let downloaded = match job {
+                    ThumbJob::Files(_) => loop {
+                        tokio::select! {
+                            result = &mut download => break Some(result),
+                            _ = this.jobs.file_thumb_cancel.notified() => {
+                                if !this.thumb_job_current(job) {
+                                    break None;
+                                }
+                            }
+                            _ = tokio::time::sleep(THUMB_CANCEL_POLL) => {
+                                if !this.thumb_job_current(job) {
+                                    break None;
+                                }
+                            }
+                        }
+                    },
+                    ThumbJob::Build => loop {
+                        tokio::select! {
+                            result = &mut download => break Some(result),
+                            _ = this.jobs.thumbnail_build_cancel.notified() => {
+                                if !this.thumb_job_current(job) {
+                                    break None;
+                                }
+                            }
+                            _ = tokio::time::sleep(THUMB_CANCEL_POLL) => {
+                                if !this.thumb_job_current(job) {
+                                    break None;
+                                }
+                            }
+                        }
+                    },
+                    ThumbJob::Photos => Some(download.await),
+                };
+                let Some(downloaded) = downloaded else {
+                    return (uid, ThumbAttempt::Cancelled);
+                };
+                let fetched = match downloaded {
+                    Ok(fetched) => fetched,
+                    Err(e) => {
+                        warn!(%uid, error = %e, "download for a thumbnail failed");
+                        return (uid, ThumbAttempt::Unavailable);
+                    }
+                };
+                if !this.thumb_job_current(job) {
+                    return (uid, ThumbAttempt::Cancelled);
+                }
+                // Decoding + scaling a 20 MP JPEG is CPU-bound and would
+                // stall the runtime's worker; hand it to the blocking pool.
+                let staging_dir = this.cache.raw_thumbnail_staging_dir().to_path_buf();
+                let staging = staging_dir.clone();
+                let made = tokio::task::spawn_blocking(move || match fetched {
+                    Fetched::Audio(sample) => audio_cover_thumbnail(&sample, &name, &staging_dir),
+                    Fetched::Video(sample) => video_sample_thumbnail(
+                        &sample,
+                        &name,
+                        &staging_dir,
+                        OsStr::new("ffmpeg"),
+                        FFMPEG_TIMEOUT,
+                    ),
+                    Fetched::Whole(bytes) => scale_thumbnail(&bytes, &name, &staging_dir),
+                    Fetched::Nothing => ScaleAttempt::Unavailable,
+                    Fetched::Ready(bytes) => match ratio_of(&bytes) {
+                        Some(ratio) => ScaleAttempt::Made(GeneratedThumb { bytes, ratio }),
+                        None => ScaleAttempt::Undecodable,
+                    },
+                })
+                .await
+                .unwrap_or(ScaleAttempt::Unavailable);
+                // A song without a picture of its own shows its
+                // folder's cover.
+                let made = match made {
+                    ScaleAttempt::Undecodable if audio && this.thumb_job_current(job) => {
+                        this.folder_cover_thumbnail(&uid, staging).await
+                    }
+                    made => made,
+                };
+                if !this.thumb_job_current(job) {
+                    return (uid, ThumbAttempt::Cancelled);
+                }
+                match made {
+                    ScaleAttempt::Made(thumb) => (uid, ThumbAttempt::Made(thumb)),
+                    ScaleAttempt::Undecodable => (uid, ThumbAttempt::Undecodable),
+                    ScaleAttempt::Unavailable => (uid, ThumbAttempt::Unavailable),
+                }
+            }
+        };
+        // Each is stored as it is made: the tiles that ask for them show them
+        // while the slow ones of the batch still download.
+        self.rt.block_on(each_as_it_comes(
+            uids,
+            THUMB_GEN_CONCURRENCY,
+            make,
+            |(uid, attempt)| {
+                match attempt {
+                    ThumbAttempt::Made(thumb) => {
+                        let Some(&tag) = tags.get(&uid.to_string()) else {
+                            summary.unavailable += 1;
+                            return;
+                        };
+                        match self.cache.store_thumbnail(&uid, ttype, tag, &thumb.bytes) {
+                            Ok(()) => {
+                                summary.made += 1;
+                                self.jobs
+                                    .thumbnail_misses
+                                    .lock()
+                                    .forget_local(&(uid.clone(), ttype));
+                                self.record_thumb(&uid, db::THUMB_HAVE, Some(thumb.ratio));
+                            }
+                            Err(e) => {
+                                summary.unavailable += 1;
+                                warn!(%uid, error = %e, "storing generated thumbnail failed");
+                            }
+                        }
+                    }
+                    // The photo's own bytes aren't an image we can read: no thumbnail
+                    // will ever exist for it, so stop trying.
+                    ThumbAttempt::Undecodable => {
+                        summary.undecodable += 1;
+                        if let Some(&tag) = tags.get(&uid.to_string()) {
                             self.jobs
                                 .thumbnail_misses
                                 .lock()
-                                .forget_local(&(uid.clone(), ttype));
-                            self.record_thumb(&uid, db::THUMB_HAVE, Some(thumb.ratio));
+                                .remember_local((uid.clone(), ttype), tag);
                         }
-                        Err(e) => {
-                            summary.unavailable += 1;
-                            warn!(%uid, error = %e, "storing generated thumbnail failed");
-                        }
+                        self.record_thumb(&uid, db::THUMB_NONE, None);
                     }
+                    // The download failed — a dropped connection, an expired link. That
+                    // is not a verdict on the photo: leave its state alone so the next
+                    // scroll past it tries again.
+                    ThumbAttempt::Unavailable => summary.unavailable += 1,
+                    ThumbAttempt::Cancelled => summary.cancelled += 1,
                 }
-                // The photo's own bytes aren't an image we can read: no thumbnail
-                // will ever exist for it, so stop trying.
-                ThumbAttempt::Undecodable => {
-                    summary.undecodable += 1;
-                    if let Some(&tag) = tags.get(&uid.to_string()) {
-                        self.jobs
-                            .thumbnail_misses
-                            .lock()
-                            .remember_local((uid.clone(), ttype), tag);
-                    }
-                    self.record_thumb(&uid, db::THUMB_NONE, None);
-                }
-                // The download failed — a dropped connection, an expired link. That
-                // is not a verdict on the photo: leave its state alone so the next
-                // scroll past it tries again.
-                ThumbAttempt::Unavailable => summary.unavailable += 1,
-                ThumbAttempt::Cancelled => summary.cancelled += 1,
-            }
-        }
+            },
+        ));
         // A folder on screen whose tiles were given up on, as a recursive
         // build's start does to them, fills in without being opened again.
         if summary.made > 0 {
@@ -1000,6 +1022,47 @@ impl Photos {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One slow file of a batch held back every thumbnail of it.
+    #[test]
+    fn a_slow_file_holds_back_no_other_of_its_batch() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let (release, held) = tokio::sync::watch::channel(false);
+        let running = Arc::new(AtomicUsize::new(0));
+        let most = Arc::new(AtomicUsize::new(0));
+        let mut came = Vec::new();
+        rt.block_on(each_as_it_comes(
+            0..9,
+            3,
+            |item| {
+                let (mut held, running, most) = (held.clone(), running.clone(), most.clone());
+                async move {
+                    most.fetch_max(running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                    if item == 0 {
+                        let _ = held.wait_for(|released| *released).await;
+                    }
+                    running.fetch_sub(1, Ordering::SeqCst);
+                    assert_ne!(item, 4, "one that panics is left out");
+                    item
+                }
+            },
+            |item| {
+                came.push(item);
+                // All the others are in before the slow one goes on.
+                if came.len() == 7 {
+                    release.send_replace(true);
+                }
+            },
+        ));
+        assert_eq!(came.pop(), Some(0));
+        came.sort();
+        assert_eq!(came, [1, 2, 3, 5, 6, 7, 8]);
+        assert!(most.load(Ordering::SeqCst) <= 3);
+    }
 
     /// A request looks for a thumbnail, finds none, and claims the file. The
     /// worker making it can finish in between (B413).

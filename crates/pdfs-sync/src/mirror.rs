@@ -694,8 +694,6 @@ fn missed_local(
     missed
 }
 
-/// A [`Read`] that hashes what an upload reads through it, so the digest Drive
-/// reports afterwards can be compared with what was sent.
 /// The evidence of a mirror pass, built where it is asked so it borrows the
 /// walks only for the question: `remote_dirs` gains the folders the pass
 /// creates between questions.
@@ -719,6 +717,8 @@ fn pass_evidence<'a>(
     }
 }
 
+/// A [`Read`] that hashes what an upload reads through it, so the digest Drive
+/// reports afterwards can be compared with what was sent.
 struct Sha1Tap<R> {
     inner: R,
     hasher: Arc<Mutex<Sha1>>,

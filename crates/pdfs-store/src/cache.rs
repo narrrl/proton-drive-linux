@@ -287,15 +287,6 @@ struct PinFile {
     pins: BTreeMap<String, Pin>,
 }
 
-/// What a staged file actually contains, written beside it as `<name>.json`.
-///
-/// A staged file is **not** necessarily valid whole-file content, and that is
-/// the whole reason this exists. A partial overwrite commits by filling the
-/// untouched regions from the remote base — which is exactly what fails when the
-/// network is down, so what lands in staging is the authored bytes with *zeros*
-/// in the gaps. Uploading that as-is would silently corrupt the file.
-/// `authored` says which ranges are real; `complete` says whether the file can
-/// be uploaded as it stands.
 /// What `staging/` currently holds, from [`ContentCache::staging_usage`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StagingUsage {
@@ -309,6 +300,15 @@ pub struct StagingUsage {
     pub oldest_secs: u64,
 }
 
+/// What a staged file actually contains, written beside it as `<name>.json`.
+///
+/// A staged file is **not** necessarily valid whole-file content, and that is
+/// the whole reason this exists. A partial overwrite commits by filling the
+/// untouched regions from the remote base — which is exactly what fails when the
+/// network is down, so what lands in staging is the authored bytes with *zeros*
+/// in the gaps. Uploading that as-is would silently corrupt the file.
+/// `authored` says which ranges are real; `complete` says whether the file can
+/// be uploaded as it stands.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct StagedWrite {
     /// Node the write targeted, in `volume~link` display form.
@@ -1717,7 +1717,29 @@ impl ContentCache {
         self.free_space(EMERGENCY_BYTES);
     }
 
-    fn free_space(&self, want: u64) {
+    /// Run `write`, and once more if it found the disk full (`full`) and the
+    /// cache could give some of it back. The program that saves was told that
+    /// there was no space, and only its next try had it (`docs/BUGS.md` B447).
+    ///
+    /// Not for a sync: after one that failed, the next can succeed with the
+    /// bytes lost.
+    pub fn with_room<T, E>(
+        &self,
+        full: impl Fn(&E) -> bool,
+        mut write: impl FnMut() -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        match write() {
+            Err(error) if full(&error) => match self.free_space(EMERGENCY_BYTES) {
+                0 => Err(error),
+                _ => write(),
+            },
+            done => done,
+        }
+    }
+
+    /// Free `want` bytes of the cache if it holds them, and return how many
+    /// went.
+    fn free_space(&self, want: u64) -> u64 {
         let mut freed = self.shrink_pool(KIND_BLOCK, &self.block_dir, None, |total| {
             total.saturating_sub(want)
         });
@@ -1731,6 +1753,7 @@ impl ContentCache {
             });
         }
         info!(freed, "the disk is full; freed space in the cache");
+        freed
     }
 
     /// Writes rescued from an unclean shutdown, as `(blob, meta)` pairs for the
@@ -2336,19 +2359,15 @@ impl ContentCache {
     /// Delete every *unpinned* cached blob plus all on-demand block chunks,
     /// keeping pinned files intact. Pinned files keep their whole-file blobs
     /// (and are never served from blocks), so dropping all blocks is safe.
+    /// Without the pins, nothing says which whole files may go, and all of them
+    /// stay (`docs/BUGS.md` B446).
     /// Returns the number of bytes freed, for a user-facing confirmation.
     pub fn clear_unpinned(&self) -> u64 {
-        // Pinned blobs are exempt; resolve them to cache keys to match filenames.
-        let pinned: HashSet<String> = self
-            .db
-            .pinned_uids()
-            .unwrap_or_default()
-            .iter()
-            .map(|uid| Self::key_str(uid))
-            .collect();
         let mut freed = 0u64;
         // Unpinned whole-file blobs.
-        if let Ok(entries) = self.db.cache_entries_by_kind(KIND_BLOB) {
+        if let Some(pinned) = self.pinned_keys()
+            && let Ok(entries) = self.db.cache_entries_by_kind(KIND_BLOB)
+        {
             for (key, size) in entries {
                 if pinned.contains(&key) {
                     continue;
@@ -3053,6 +3072,32 @@ mod tests {
         assert!(!c.is_cached(&b, 1, 4));
     }
 
+    /// The first save on a full disk failed though the cache had room to give
+    /// (`docs/BUGS.md` B447).
+    #[test]
+    fn a_write_on_a_full_disk_is_tried_again_once_the_cache_gave_way() {
+        let (c, _d) = cache();
+        let full = |e: &i32| *e == libc::ENOSPC;
+        let mut tries = 0;
+        let mut write = |fails: u32, error: i32| {
+            tries = 0;
+            let done = c.with_room(full, || {
+                tries += 1;
+                if tries <= fails { Err(error) } else { Ok(()) }
+            });
+            (done, tries)
+        };
+        // Nothing to give: no second try.
+        assert_eq!(write(1, libc::ENOSPC), (Err(libc::ENOSPC), 1));
+        c.store(&uid("a"), 1, 4, b"aaaa").unwrap();
+        assert_eq!(write(1, libc::EIO), (Err(libc::EIO), 1));
+        assert!(c.is_cached(&uid("a"), 1, 4));
+        assert_eq!(write(1, libc::ENOSPC), (Ok(()), 2));
+        assert!(!c.is_cached(&uid("a"), 1, 4));
+        c.store(&uid("a"), 1, 4, b"aaaa").unwrap();
+        assert_eq!(write(9, libc::ENOSPC), (Err(libc::ENOSPC), 2));
+    }
+
     #[test]
     fn clear_unpinned_keeps_pinned() {
         let (c, _d) = cache();
@@ -3071,6 +3116,28 @@ mod tests {
             c.cached_block(&b, 1, 8, blk(8, 0)).is_none(),
             "block purged"
         );
+    }
+
+    /// Every file counted as one that may go when the list of pins could not be
+    /// read, and the files kept offline were deleted (`docs/BUGS.md` B446).
+    #[test]
+    fn clearing_the_cache_without_the_pins_deletes_no_whole_file() {
+        let dir = TempDir::new();
+        let path = dir.path().join("cache.db");
+        let db = Arc::new(Db::open(&path).unwrap());
+        let content = dir.path().join("content");
+        let c = ContentCache::open(content, dir.path().join("pins.json"), 0, db).unwrap();
+        let (a, b) = (uid("a"), uid("b"));
+        c.store(&a, 1, 4, b"aaaa").unwrap();
+        c.add_pin(&a, Path::new("a"), false).unwrap();
+        c.store_block(&b, 1, 8, blk(8, 0), b"bbbb").unwrap();
+        let other = rusqlite::Connection::open(&path).unwrap();
+        other
+            .execute("ALTER TABLE pins RENAME TO lost", [])
+            .unwrap();
+
+        assert_eq!(c.clear_unpinned(), 4, "only the block");
+        assert!(c.is_cached(&a, 1, 4), "kept offline");
     }
 
     #[test]
