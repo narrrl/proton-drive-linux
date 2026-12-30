@@ -236,6 +236,7 @@ a live account since.
 | [B283](#b283--videos-have-no-thumbnail-outside-photos-and-a-ts-recording-looks-like-source-code) | Videos have no thumbnail outside Photos, and a `.ts` recording looks like source code |
 | [B282](#b282--a-file-kept-offline-is-downloaded-again-after-a-change-made-elsewhere) | A file kept offline is downloaded again after a change made elsewhere |
 | [B281](#b281--a-file-in-a-synced-folder-cannot-be-kept-offline) | A file in a synced folder cannot be kept offline |
+| [B450](#b450--one-failed-connection-ends-a-video-that-is-playing) | One failed connection ends a video that is playing |
 | [B280](#b280--uploading-a-batch-of-large-photos-swaps-the-machine-until-the-daemon-is-killed) | Uploading a batch of large photos swaps the machine until the daemon is killed |
 | [B279](#b279--after-a-watchdog-kill-the-mount-never-comes-back) | After a watchdog kill the mount never comes back |
 | [B278](#b278--sync-list-and-devices-list-show-the-last-sync-as-epoch-seconds) | `sync list` and `devices list` show the last sync as epoch seconds |
@@ -4793,6 +4794,24 @@ under the primary mount still record the path relative to it.
 **Test:** `pinning_a_file_in_an_on_demand_folder_keeps_that_folders_copy` in
 `crates/pdfs-fuse/src/sim/daemon.rs`. It pins a file through an on-demand folder's absolute path,
 takes the link down, and reads the file through that folder.
+
+---
+
+### B450 — One failed connection ends a video that is playing
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the video server after B442
+**Where:** `Server::open` in `crates/pdfs-fuse/src/gallery/video.rs`
+
+**Repro:** Let the daemon run out of file descriptors for a moment while a gallery video plays, and seek. The player gets no connection
+any more until the video is opened again.
+
+**Cause.** The player makes a new connection for every seek. An accept that failed ended the whole stream, also for a passing reason: no
+file descriptor to spare, or a player that gave the connection up.
+
+**Fix.** The stream waits a second and takes the next connection, as the control socket does since B442.
+
+**Test:** `gallery::video::tests::a_failed_accept_does_not_end_the_stream`.
 
 ---
 
