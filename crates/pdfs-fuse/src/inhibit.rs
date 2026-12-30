@@ -124,6 +124,7 @@ mod tests {
             parked,
             failing,
             last_error: None,
+            marks: (0, 0),
         }
     }
 

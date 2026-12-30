@@ -79,8 +79,8 @@ pub(crate) struct LocationRow {
 }
 
 /// What a queue row shows that can change: id, attempts, next attempt, parked,
-/// issue.
-pub(crate) type QueueKey = (i64, i64, Option<i64>, bool, Option<SyncIssue>);
+/// issue, and whether sync is paused.
+pub(crate) type QueueKey = (i64, i64, Option<i64>, bool, Option<SyncIssue>, bool);
 
 /// The "Waiting to Upload" list: the daemon's pending-op queue.
 pub(crate) struct QueueState {
@@ -329,6 +329,7 @@ pub(crate) fn load_sync_view(ui: &Rc<Ui>) {
         Some("history") => load_activity(ui),
         _ => {
             refresh_conflicts(ui);
+            refresh_queue(ui);
             refresh_recent(ui);
             load_locations(ui);
         }
@@ -341,6 +342,7 @@ pub(crate) fn reload_sync_view(ui: &Rc<Ui>) {
         load_activity(ui);
     } else {
         refresh_conflicts(ui);
+        refresh_queue(ui);
         refresh_recent(ui);
         load_locations(ui);
     }
@@ -500,7 +502,10 @@ pub(crate) fn paint_sync_card(
     card.detail
         .set_visible(detail.is_some_and(|d| !d.is_empty()));
     card.detail.set_label(detail.unwrap_or_default());
-    card.paused.set(paused);
+    // The rows under the card say what each change waits for.
+    if card.paused.replace(paused) != paused && !ui.locations.queue.painted.borrow().is_empty() {
+        refresh_queue(ui);
+    }
     card.pause.set_label(&if paused {
         pgettext("verb", "Resume")
     } else {
@@ -629,9 +634,19 @@ fn repaint_queue(ui: &Rc<Ui>, items: &[PendingOpInfo]) {
     // Stuck first — they are why the user is here — then oldest first.
     let mut items: Vec<&PendingOpInfo> = items.iter().collect();
     items.sort_by_key(|op| (!op.failing, op.attempts == 0, op.id));
+    let paused = ui.locations.card.paused.get();
     let key: Vec<QueueKey> = items
         .iter()
-        .map(|op| (op.id, op.attempts, op.next_attempt_at, op.parked, op.issue))
+        .map(|op| {
+            (
+                op.id,
+                op.attempts,
+                op.next_attempt_at,
+                op.parked,
+                op.issue,
+                paused,
+            )
+        })
         .collect();
     if *queue.painted.borrow() == key {
         return;

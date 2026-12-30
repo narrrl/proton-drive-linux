@@ -256,6 +256,7 @@ a live account since.
 | [B253](#b253--the-app-shows-the-sign-in-page-when-the-keyring-is-locked) | The app shows the sign-in page when the keyring is locked |
 | [B252](#b252--computers-sharing-a-device-overwrite-each-others-profile) | Computers sharing a device overwrite each other's profile |
 | [B251](#b251--two-computers-can-make-the-same-conflict-copy-name) | Two computers can make the same conflict copy name |
+| [B458](#b458--the-sync-page-does-not-show-the-queued-changes-when-it-opens) | The Sync page does not show the queued changes when it opens |
 | [B250](#b250--a-revision-made-during-a-mirror-download-never-arrives) | A revision made during a mirror download never arrives |
 | [B249](#b249--a-mirror-edit-replaces-a-revision-another-computer-made-since) | A mirror edit replaces a revision another computer made since |
 | [B248](#b248--a-joining-mirror-takes-a-same-size-file-for-the-same-file) | A joining mirror takes a same-size file for the same file |
@@ -5890,6 +5891,27 @@ so the sweep and **Resolve** still find copies made before.
 
 **Test:** `a_hostname_becomes_one_safe_token`, `conflict_name_keeps_the_extension`,
 `conflict_path_keeps_extension_and_directory` and `parses_conflict_names_and_leaves_others_alone`.
+
+---
+
+### B458 — The Sync page does not show the queued changes when it opens
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, looking at the Sync page in the running app
+**Where:** `load_sync_view` and `paint_sync_card` in `crates/pdfs-gui/src/app/pages/locations.rs`, `run_event_sampler` in `crates/pdfs-fuse/src/events.rs`
+
+**Repro:** Let a change get stuck in the queue, start the app and open Sync. "Waiting to Upload" is not there, so the change
+can be neither retried nor discarded.
+
+**Cause.** The list was read only when the daemon said that the queue had changed, never when the page opened or on F5. The
+daemon compared only the counts, so it said nothing when one change took the place of another or was tried again. Pausing did
+not read the list either, and the rows still said "up next".
+
+**Fix.** The page reads the list when it opens, on F5 and when sync is paused or resumed. The daemon also compares which
+changes are queued and how often they were tried.
+
+**Test:** `db::tests::the_queue_reads_different_when_only_its_changes_are`. Looked at in the running app, against
+`demo_daemon` with one queued change.
 
 ---
 

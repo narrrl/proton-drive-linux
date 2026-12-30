@@ -219,6 +219,8 @@ pub(crate) fn run_event_sampler(core: Core, username: String, mountpoint: std::p
             core.events.publish_status(line);
         }
         status = Some(key);
+        // The list of queued changes shows more than the counts in the status.
+        let queue_key = format!("{queue_key}/{:?}", db.queued.marks);
         if queue.as_ref().is_some_and(|last| *last != queue_key) {
             core.events.publish(&[Topic::Queue]);
         }
