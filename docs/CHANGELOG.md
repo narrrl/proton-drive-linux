@@ -58,6 +58,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **The client builds on musl**, which Alpine Linux uses.
 - **The tray icon keeps answering** after a D-Bus message with a flag or header field it does not know. One such message
   from any program of the session cut it off until it was started again (RUSTSEC-2026-0724, fixed with `ksni` 0.4).
+- **One D-Bus message can no longer cut off the tray icon** or make it use gigabytes of memory (RUSTSEC-2026-0740,
+  fixed with `zbus` 6.11).
 - **A file that is not what its author signed is refused** with an error. Drive's servers could have handed out other
   content before, and the client would have opened it. The signature is now checked before any of the file is used, so a
   file over 200 MB takes longer to open for the first time (proton-sdk 0.20).
