@@ -1565,6 +1565,10 @@ mod login_wait_tests {
                 error: Some("check for existing photos: offline".into()),
                 ..Default::default()
             },
+            ImportSummary {
+                unfiled: 2,
+                ..Default::default()
+            },
         ] {
             assert!(import_outcome(Some(&broken)).is_err(), "{broken:?}");
         }

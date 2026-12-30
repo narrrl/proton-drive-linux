@@ -306,6 +306,13 @@ pub(super) fn import_outcome(summary: Option<&pdfs_core::control::ImportSummary>
             summary.unreadable_archives.len()
         );
     }
+    if summary.unfiled > 0 {
+        bail!(
+            "the import finished, but {} favorite mark(s) and album place(s) could not be set; \
+             import the same archives again to retry",
+            summary.unfiled
+        );
+    }
     Ok(())
 }
 
@@ -511,6 +518,12 @@ pub(super) fn print_import_summary(
     }
     if summary.failed > 0 {
         println!("Failed           : {}", summary.failed);
+    }
+    if summary.unfiled > 0 {
+        println!(
+            "Not set          : {} favorites or album photos",
+            summary.unfiled
+        );
     }
     for archive in &summary.unreadable_archives {
         println!("Unreadable       : {archive}");

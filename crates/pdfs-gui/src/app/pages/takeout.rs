@@ -1011,7 +1011,7 @@ fn repaint_summary(ui: &Rc<Ui>, summary: &ImportSummary, running: bool) {
         ))
     } else if !summary.complete() {
         Some(gettext(
-            "Finished with problems. Run it again to retry what didn't upload.",
+            "Finished with problems. Run it again to retry what failed.",
         ))
     } else {
         Some(gettext("Finished."))
@@ -1069,6 +1069,12 @@ fn repaint_summary(ui: &Rc<Ui>, summary: &ImportSummary, running: bool) {
     }
     if summary.failed > 0 {
         lines.push((pgettext("state", "Failed"), summary.failed.to_string()));
+    }
+    if summary.unfiled > 0 {
+        lines.push((
+            gettext("Favorites and album photos not set"),
+            summary.unfiled.to_string(),
+        ));
     }
     for path in &summary.unreadable_archives {
         let name = Path::new(path)

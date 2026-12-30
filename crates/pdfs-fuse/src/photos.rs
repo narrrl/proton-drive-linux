@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use parking_lot::Mutex;
+use pdfs_core::batch::Outcome;
 use pdfs_core::control::{
     FileThumbRequest, MappingProgress, PhotoItem, PhotoKind, PhotoThumb, ThumbnailBuildStatus,
     Topic, is_audio_file_name, is_raw_image_name, is_thumbnail_image_name, is_thumbnail_media_name,
@@ -25,6 +26,7 @@ use pdfs_core::control::{
 use pdfs_core::{CoreError, CoreResult};
 use pdfs_store::db::{self, StoredPhoto};
 
+use proton_drive_rs::proton_sdk::api::ResponseCode;
 use proton_drive_rs::proton_sdk::error::Result as DriveResult;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
 use proton_drive_rs::{NodeKind, PhotoTag, PhotoTagsUpdate, Thumbnail, ThumbnailType};
@@ -212,10 +214,41 @@ impl Core {
     }
 }
 
+/// What Drive's answer to marking a photo says of the photo. Drive has no
+/// "done" for a photo that is a favorite already, marked on a phone or by an
+/// earlier import: it answers `AlreadyExists` (`docs/BUGS.md` B448).
+fn now_a_favorite(answer: DriveResult<()>) -> DriveResult<()> {
+    match answer {
+        Err(ProtonError::Api(e)) if e.code == ResponseCode::AlreadyExists => Ok(()),
+        answer => answer,
+    }
+}
+
 impl Photos {
     /// The Photos API over the daemon's single authenticated session.
     fn photos_api(&self) -> ProtonPhotosClient {
         ProtonPhotosClient::from_drive_client(self.client.clone())
+    }
+
+    /// Mark photos as favorites, with one outcome for each. A separate call:
+    /// the upload seal takes classification tags, but `Favorite` goes through
+    /// an endpoint of its own.
+    fn add_favorites(&self, uids: Vec<NodeUid>) -> DriveResult<Vec<Outcome>> {
+        let updates: Vec<PhotoTagsUpdate> = uids
+            .into_iter()
+            .map(|node_uid| PhotoTagsUpdate {
+                node_uid,
+                tags_to_add: vec![PhotoTag::Favorite],
+                tags_to_remove: Vec::new(),
+            })
+            .collect();
+        let outcomes = self
+            .rt
+            .block_on(self.photos_api().update_photos(&updates))?;
+        Ok(outcomes
+            .into_iter()
+            .map(|(uid, outcome)| (uid, now_a_favorite(outcome)))
+            .collect())
     }
 
     /// Like [`download_file_tracked_to`] for a photo, streaming through the
@@ -2361,6 +2394,27 @@ mod thumb_tests {
             "a song without a cover uploads bare"
         );
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// A photo marked on a phone could not be marked here, and an import run
+    /// again counted each favorite as refused (`docs/BUGS.md` B448).
+    #[test]
+    fn a_photo_that_is_a_favorite_already_counts_as_marked() {
+        use super::{ProtonError, ResponseCode, now_a_favorite};
+        use proton_drive_rs::proton_sdk::error::ProtonApiError;
+
+        let answer = |code| {
+            now_a_favorite(Err(ProtonError::Api(ProtonApiError {
+                code,
+                http_status: 422,
+                message: "Photo is already tagged as favorite.".into(),
+                details: None,
+            })))
+        };
+        assert!(now_a_favorite(Ok(())).is_ok());
+        assert!(answer(ResponseCode::AlreadyExists).is_ok());
+        assert!(answer(ResponseCode::DoesNotExist).is_err());
+        assert!(now_a_favorite(Err(ProtonError::invalid_operation("no"))).is_err());
     }
 
     #[test]

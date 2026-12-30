@@ -1958,6 +1958,10 @@ pub struct ImportSummary {
     /// Archives that could not be read and were left out, by path.
     #[serde(default)]
     pub unreadable_archives: Vec<String>,
+    /// Favorite marks and places in albums that could not be set. The photos
+    /// are on the account, and a run of the same archives tries these again.
+    #[serde(default)]
+    pub unfiled: usize,
 }
 
 impl ImportSummary {
@@ -1968,6 +1972,7 @@ impl ImportSummary {
             && !self.interrupted
             && self.failed == 0
             && self.unreadable_archives.is_empty()
+            && self.unfiled == 0
     }
 }
 
