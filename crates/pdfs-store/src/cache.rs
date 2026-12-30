@@ -2359,19 +2359,15 @@ impl ContentCache {
     /// Delete every *unpinned* cached blob plus all on-demand block chunks,
     /// keeping pinned files intact. Pinned files keep their whole-file blobs
     /// (and are never served from blocks), so dropping all blocks is safe.
+    /// Without the pins, nothing says which whole files may go, and all of them
+    /// stay (`docs/BUGS.md` B446).
     /// Returns the number of bytes freed, for a user-facing confirmation.
     pub fn clear_unpinned(&self) -> u64 {
-        // Pinned blobs are exempt; resolve them to cache keys to match filenames.
-        let pinned: HashSet<String> = self
-            .db
-            .pinned_uids()
-            .unwrap_or_default()
-            .iter()
-            .map(|uid| Self::key_str(uid))
-            .collect();
         let mut freed = 0u64;
         // Unpinned whole-file blobs.
-        if let Ok(entries) = self.db.cache_entries_by_kind(KIND_BLOB) {
+        if let Some(pinned) = self.pinned_keys()
+            && let Ok(entries) = self.db.cache_entries_by_kind(KIND_BLOB)
+        {
             for (key, size) in entries {
                 if pinned.contains(&key) {
                     continue;
@@ -3120,6 +3116,28 @@ mod tests {
             c.cached_block(&b, 1, 8, blk(8, 0)).is_none(),
             "block purged"
         );
+    }
+
+    /// Every file counted as one that may go when the list of pins could not be
+    /// read, and the files kept offline were deleted (`docs/BUGS.md` B446).
+    #[test]
+    fn clearing_the_cache_without_the_pins_deletes_no_whole_file() {
+        let dir = TempDir::new();
+        let path = dir.path().join("cache.db");
+        let db = Arc::new(Db::open(&path).unwrap());
+        let content = dir.path().join("content");
+        let c = ContentCache::open(content, dir.path().join("pins.json"), 0, db).unwrap();
+        let (a, b) = (uid("a"), uid("b"));
+        c.store(&a, 1, 4, b"aaaa").unwrap();
+        c.add_pin(&a, Path::new("a"), false).unwrap();
+        c.store_block(&b, 1, 8, blk(8, 0), b"bbbb").unwrap();
+        let other = rusqlite::Connection::open(&path).unwrap();
+        other
+            .execute("ALTER TABLE pins RENAME TO lost", [])
+            .unwrap();
+
+        assert_eq!(c.clear_unpinned(), 4, "only the block");
+        assert!(c.is_cached(&a, 1, 4), "kept offline");
     }
 
     #[test]

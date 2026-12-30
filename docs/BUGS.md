@@ -443,6 +443,7 @@ a live account since.
 | [B379](#b379--a-lookup-compares-the-name-with-every-file-of-the-folder) | A lookup compares the name with every file of the folder |
 | [B376](#b376--read-ahead-never-grows-past-two-blocks) | Read-ahead never grows past two blocks |
 | [B375](#b375--reading-files-from-the-mount-ignores-the-download-limit) | Reading files from the mount ignores the download limit |
+| [B446](#b446--clearing-the-cache-can-delete-files-kept-offline) | Clearing the cache can delete files kept offline |
 | [B357](#b357--a-new-file-that-is-written-slowly-is-uploaded-twice) | A new file that is written slowly is uploaded twice |
 | [B328](#b328--a-file-in-a-freshly-listed-large-folder-read-back-with-zeros-after-its-end) | A file in a freshly listed large folder read back with zeros after its end |
 | [B447](#b447--a-save-on-a-full-disk-fails-although-the-cache-then-gives-way) | A save on a full disk fails although the cache then gives way |
@@ -1968,6 +1969,24 @@ which shares have such invitees. The SDK did not read that part of the answer.
 **Fix:** The shares named are stored with the event cursor, and each invitation
 is replaced by one for the Proton account after its signature is checked. One
 that fails is tried again every hour, for a day.
+
+---
+
+### B446 — Clearing the cache can delete files kept offline
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading `cache.rs` after B437
+**Where:** `ContentCache::clear_unpinned` in `crates/pdfs-store/src/cache.rs`
+
+**Repro:** Clear the cache in the settings, or with `pdfs cache clear`, at a moment when the database does not answer.
+
+**Cause.** Clearing the cache deletes every whole file that is not kept offline. When the list of those that are could not be read, it
+counted as empty, so all of them were deleted too. The size limit of the cache, and a full disk since B437, already keep every file
+then.
+
+**Fix.** Without the list, no whole file is deleted. Parts of files and thumbnails, which are never what is kept offline, still go.
+
+**Test:** `cache::tests::clearing_the_cache_without_the_pins_deletes_no_whole_file`, which fails without the fix.
 
 ---
 
