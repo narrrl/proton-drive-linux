@@ -99,7 +99,6 @@ a live account since.
 | [B417](#b417--what-is-written-while-a-conflict-copy-is-made-is-lost) | What is written while a conflict copy is made is lost |
 | [B415](#b415--a-file-saved-while-a-folder-goes-online-only-is-deleted) | A file saved while a folder goes online-only is deleted |
 | [B429](#b429--the-takeout-import-leaves-out-a-photo-with-the-name-and-size-of-another) | The Takeout import leaves out a photo with the name and size of another |
-| [B419](#b419--a-file-renamed-and-deleted-as-it-lands-makes-the-next-one-a-conflict-copy) | A file renamed and deleted as it lands makes the next one a conflict copy |
 | [B418](#b418--two-new-files-become-one-on-drive-after-a-lost-answer) | Two new files become one on Drive after a lost answer |
 | [B430](#b430--correcting-a-photos-date-loses-its-place-its-video-and-some-of-its-albums) | Correcting a photo's date loses its place, its video and some of its albums |
 | [B384](#b384--a-crash-between-two-steps-of-a-save-loses-a-synced-write) | A crash between two steps of a save loses a synced write |
@@ -191,7 +190,6 @@ a live account since.
 | [B134](#b134--a-file-deleted-online-while-the-drain-checks-its-write-is-kept-as-a-conflict-copy) | A file deleted online while the drain checks its write is kept as a conflict copy |
 | [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy |
 | [B330](#b330--a-new-folder-whose-create-lands-while-its-parent-is-listed-loses-what-is-made-in-it) | A new folder whose create lands while its parent is listed loses what is made in it |
-| [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount |
 | [B329](#b329--a-file-moved-into-a-folder-not-yet-on-drive-can-lose-its-new-name-to-a-listing) | A file moved into a folder not yet on Drive can lose its new name to a listing |
 | [B314](#b314--a-proton-docs-document-fails-every-read-with-eio) | A Proton Docs document fails every read with `EIO` |
 | [B268](#b268--pdfs-diagnose-says-no-problems-found-while-sync-is-stuck) | `pdfs diagnose` says "No problems found" while sync is stuck |
@@ -419,7 +417,9 @@ a live account since.
 | Entry | Title |
 |---|---|
 | [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
+| [B419](#b419--a-file-renamed-and-deleted-as-it-lands-makes-the-next-one-a-conflict-copy) | A file renamed and deleted as it lands makes the next one a conflict copy |
 | [B48](#b48--successful-unlink-can-reappear-from-a-stale-remote-listing) | Successful unlink can reappear from a stale remote listing |
+| [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount |
 | [B80](#b80--29-of-the-account-is-absent-from-the-search-index) | 29% of the account is absent from the search index |
 | [B86](#b86--an-on-demand-mount-serves-a-listing-that-predates-the-mirror-engines-own-uploads) | An on-demand mount serves a listing that predates the mirror engine's own uploads |
 | [B94](#b94--a-parked-create-has-no-exit-but-the-rename-so-an-abandoned-one-is-stuck-forever) | A parked create has no exit but the rename, so an abandoned one is stuck forever |
@@ -938,7 +938,7 @@ now names the file too, as Drive does.
 
 ### B419 — A file renamed and deleted as it lands makes the next one a conflict copy
 
-**Status:** Fixed (unverified)
+**Status:** Fixed, checked on 2026-12-30 by the acceptance case "regression B419" on a live account
 **Found:** 2026-12-26, 2 of 160 runs of
 `sim::daemon::tests::a_file_made_under_the_name_a_deleted_file_still_has_on_drive_is_not_a_conflict`
 **Where:** `Db::delete_ops_for_uid` in `crates/pdfs-store/src/db/ops.rs`
@@ -10422,7 +10422,8 @@ in every version — but that was luck, and the next question of this shape may 
 
 ### B88 — `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount
 
-**Status:** Fixed (unverified). B86's fix covers `ls` and `refresh`. `move` takes paths in any location
+**Status:** Fixed, checked on 2026-12-30 by the acceptance case "regression B88" on a live account.
+B86's fix covers `ls` and `refresh`. `move` takes paths in any location
 through `Core::move_between`. `rm`, `rename` and `mkdir` were fixed and verified live 2026-10-02.
 `pin` and `unpin` route since B281. A folder's size, opening a file, versions and sharing route
 since 2026-12-16. Uploads (`UploadPaths`), `copy`, a relative `move` and the thumbnail build

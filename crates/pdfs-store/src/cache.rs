@@ -287,15 +287,6 @@ struct PinFile {
     pins: BTreeMap<String, Pin>,
 }
 
-/// What a staged file actually contains, written beside it as `<name>.json`.
-///
-/// A staged file is **not** necessarily valid whole-file content, and that is
-/// the whole reason this exists. A partial overwrite commits by filling the
-/// untouched regions from the remote base — which is exactly what fails when the
-/// network is down, so what lands in staging is the authored bytes with *zeros*
-/// in the gaps. Uploading that as-is would silently corrupt the file.
-/// `authored` says which ranges are real; `complete` says whether the file can
-/// be uploaded as it stands.
 /// What `staging/` currently holds, from [`ContentCache::staging_usage`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StagingUsage {
@@ -309,6 +300,15 @@ pub struct StagingUsage {
     pub oldest_secs: u64,
 }
 
+/// What a staged file actually contains, written beside it as `<name>.json`.
+///
+/// A staged file is **not** necessarily valid whole-file content, and that is
+/// the whole reason this exists. A partial overwrite commits by filling the
+/// untouched regions from the remote base — which is exactly what fails when the
+/// network is down, so what lands in staging is the authored bytes with *zeros*
+/// in the gaps. Uploading that as-is would silently corrupt the file.
+/// `authored` says which ranges are real; `complete` says whether the file can
+/// be uploaded as it stands.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct StagedWrite {
     /// Node the write targeted, in `volume~link` display form.

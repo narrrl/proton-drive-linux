@@ -2967,7 +2967,6 @@ fn sync_selection_bar(ui: &Rc<Ui>) {
     }));
 }
 
-/// Confirm, then move every selected photo to Proton trash.
 /// How many files the selected tiles stand for. A tile whose photo the model no
 /// longer holds counts as one, which is what it looks like on screen.
 fn selected_file_count(ui: &Rc<Ui>, uids: &[String]) -> usize {
@@ -2985,6 +2984,7 @@ fn selected_file_count(ui: &Rc<Ui>, uids: &[String]) -> usize {
     files.max(uids.len())
 }
 
+/// Confirm, then move every selected photo to Proton trash.
 pub(crate) fn delete_selected(ui: &Rc<Ui>) {
     let uids: Vec<String> = ui.gallery.selected.borrow().iter().cloned().collect();
     confirm_trash_photos(ui, uids);
