@@ -1231,9 +1231,6 @@ impl ProtonFs {
         }
     }
 
-    /// Trash the child `name` under `parent` on the remote, then drop it from the
-    /// local cache. Backs both `unlink` and `rmdir` (Proton trashes whole
-    /// subtrees, so an `rmdir` of a non-empty dir behaves the same).
     /// The body of [`Filesystem::open`], run off the dispatch loop for a write
     /// open.
     fn serve_open(&self, ino: INodeNo, flags: OpenFlags, reply: ReplyOpen) {

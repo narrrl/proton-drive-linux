@@ -1834,8 +1834,6 @@ impl Db {
         Ok(())
     }
 
-    /// Every queued op, oldest first. The drain worker replays them in this order
-    /// so a file's writes land in the order they were made.
     /// The oldest queued op that is due and not blocked, or `None`.
     ///
     /// This is the drain loop's per-iteration query, and it is deliberately not

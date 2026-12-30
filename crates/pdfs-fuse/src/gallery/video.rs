@@ -14,6 +14,7 @@ use pdfs_core::{CoreResult, control::Response as ControlResponse};
 use proton_gallery_app_rs::video::VideoStream;
 use proton_gallery_rs::CancellationToken;
 use tokio::net::TcpListener;
+use tracing::warn;
 
 type Body = UnsyncBoxBody<Bytes, io::Error>;
 
@@ -77,8 +78,7 @@ impl Server {
                     _ = cancel.cancelled() => break,
                     _ = &mut lifetime => break,
                     _ = connections.join_next(), if !connections.is_empty() => {},
-                    incoming = listener.accept(), if connections.len() < 8 => {
-                        let Ok((socket, _)) = incoming else { break };
+                    socket = accepted(|| listener.accept()), if connections.len() < 8 => {
                         let stream = stream.clone();
                         let path = path.clone();
                         connections.spawn(async move {
@@ -101,6 +101,28 @@ impl Server {
             token,
             size,
         })
+    }
+}
+
+/// How long a stream waits after an accept that failed.
+const ACCEPT_PAUSE: Duration = Duration::from_secs(1);
+
+/// The next connection to a stream. An accept fails while the daemon has no
+/// file descriptor to spare, or when the player gave the connection up; one
+/// failure ended the stream, and the video stopped (`docs/BUGS.md` B450).
+async fn accepted<T, A, F>(mut accept: F) -> T
+where
+    F: FnMut() -> A,
+    A: Future<Output = io::Result<(T, std::net::SocketAddr)>>,
+{
+    loop {
+        match accept().await {
+            Ok((socket, _)) => return socket,
+            Err(e) => {
+                warn!(error = %e, "video: accept failed");
+                tokio::time::sleep(ACCEPT_PAUSE).await;
+            }
+        }
     }
 }
 
@@ -191,7 +213,27 @@ async fn reply(
 
 #[cfg(test)]
 mod tests {
-    use super::range;
+    use std::io;
+    use std::net::{Ipv4Addr, SocketAddr};
+
+    use super::{ACCEPT_PAUSE, accepted, range};
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_accept_does_not_end_the_stream() {
+        let mut calls = 0;
+        let started = tokio::time::Instant::now();
+        let socket = accepted(|| {
+            calls += 1;
+            let answer = match calls {
+                1 => Err(io::Error::from_raw_os_error(libc::EMFILE)),
+                _ => Ok(("player", SocketAddr::from((Ipv4Addr::LOCALHOST, 1)))),
+            };
+            std::future::ready(answer)
+        })
+        .await;
+        assert_eq!((socket, calls), ("player", 2));
+        assert!(started.elapsed() >= ACCEPT_PAUSE, "tried again at once");
+    }
 
     #[test]
     fn resolves_seek_ranges_and_rejects_invalid_ranges() {

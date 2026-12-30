@@ -29,6 +29,8 @@ pub(crate) struct SharedState {
     pub(crate) invitations_inflight: Cell<bool>,
     /// The links view: "list", or "empty".
     pub(crate) links_content: gtk4::Stack,
+    /// The view's "empty": no saved link, or links that could not be read.
+    pub(crate) links_empty: adw::StatusPage,
     pub(crate) links_group: adw::PreferencesGroup,
     /// Link rows added last time, removed before the next paint (adw groups
     /// have no clear-all).
@@ -63,6 +65,7 @@ impl SharedState {
             invitations_at: Cell::new(None),
             invitations_inflight: Cell::new(false),
             links_content: widgets.links_content.clone(),
+            links_empty: widgets.links_empty.clone(),
             links_group: widgets.links_group.clone(),
             link_rows: RefCell::new(Vec::new()),
             nav: RefCell::new(Vec::new()),
@@ -87,6 +90,7 @@ pub(crate) struct SharedWidgets {
     pub(crate) crumb: gtk4::Box,
     pub(crate) invitations_banner: adw::Banner,
     pub(crate) links_content: gtk4::Stack,
+    pub(crate) links_empty: adw::StatusPage,
     pub(crate) links_group: adw::PreferencesGroup,
     pub(crate) layout: gtk4::Button,
     pub(crate) add_link: gtk4::Button,
@@ -141,11 +145,6 @@ pub(crate) fn build_shared_page() -> (gtk4::Widget, SharedWidgets) {
     add_link_empty.add_css_class("pill");
     add_link_empty.add_css_class("suggested-action");
     let links_empty = adw::StatusPage::builder()
-        .icon_name("pdfs-link-symbolic")
-        .title(gettext("No Saved Links"))
-        .description(gettext(
-            "Save a Proton Drive public link someone sent you to open it from here later.",
-        ))
         .vexpand(true)
         .child(&add_link_empty)
         .build();
@@ -210,6 +209,7 @@ pub(crate) fn build_shared_page() -> (gtk4::Widget, SharedWidgets) {
             crumb,
             invitations_banner,
             links_content,
+            links_empty,
             links_group,
             layout,
             add_link,
@@ -340,21 +340,22 @@ pub(crate) fn load_shared(ui: &Rc<Ui>) {
             return;
         }
 
-        let shared_items = match shared {
-            Ok(Ok(Response::Entries { entries })) => entries,
-            _ => Vec::new(),
-        };
-        let invitations = match invites {
-            Ok(Ok(Response::Invitations { items })) => items,
-            _ => Vec::new(),
-        };
-        let bookmark_items = match bookmarks {
-            Ok(Ok(Response::Bookmarks { items })) => items,
-            _ => Vec::new(),
-        };
-        repaint_invitations(&ui, invitations);
-        repaint_links(&ui, &bookmark_items);
-        repaint_shared_files(&ui, &shared_items);
+        // A listing the service refused is not an empty one: say so in its own
+        // view. Invitations have no view, so the ones last read stay.
+        match invites {
+            Ok(Ok(Response::Invitations { items })) => repaint_invitations(&ui, items),
+            _ => ui.shared.invitations_at.set(Some(Instant::now())),
+        }
+        match bookmarks {
+            Ok(Ok(Response::Bookmarks { items })) => repaint_links(&ui, &items),
+            Ok(Ok(reply)) => links_refused(&ui, &refusal(reply)),
+            _ => {}
+        }
+        match shared {
+            Ok(Ok(Response::Entries { entries })) => repaint_shared_files(&ui, &entries),
+            Ok(Ok(reply)) => shared_files_refused(&ui, &refusal(reply)),
+            _ => {}
+        }
     });
 }
 
@@ -415,6 +416,15 @@ fn begin_shared_load(ui: &Rc<Ui>, icon: &'static str, description: String) -> Lo
 /// as the other pages.
 pub(crate) fn shared_unreachable(ui: &Rc<Ui>) {
     service_unreachable(ui, "shared", shared_status, load_shared);
+}
+
+/// Say in the files view that the top level could not be read.
+fn shared_files_refused(ui: &Rc<Ui>, message: &str) {
+    repaint_shared_files(ui, &[]);
+    let page = &ui.shared.files_empty;
+    page.set_icon_name(Some("dialog-warning-symbolic"));
+    page.set_title(&gettext("Couldn't read your shared items"));
+    page.set_description(Some(&glib::markup_escape_text(message)));
 }
 
 /// Paint the folder [`SharedState::nav`] points at (the top level when empty).
@@ -823,8 +833,23 @@ fn invitation_buttons(row: &adw::ActionRow) -> (gtk4::Button, gtk4::Button) {
     (accept, decline)
 }
 
+/// Say in the links view that the saved links could not be read.
+fn links_refused(ui: &Rc<Ui>, message: &str) {
+    repaint_links(ui, &[]);
+    let page = &ui.shared.links_empty;
+    page.set_icon_name(Some("dialog-warning-symbolic"));
+    page.set_title(&gettext("Couldn't read your saved links"));
+    page.set_description(Some(&glib::markup_escape_text(message)));
+}
+
 /// Rebuild the Saved Links view.
 fn repaint_links(ui: &Rc<Ui>, bookmarks: &[BookmarkInfo]) {
+    let page = &ui.shared.links_empty;
+    page.set_icon_name(Some("pdfs-link-symbolic"));
+    page.set_title(&gettext("No Saved Links"));
+    page.set_description(Some(&gettext(
+        "Save a Proton Drive public link someone sent you to open it from here later.",
+    )));
     for row in ui.shared.link_rows.borrow_mut().drain(..) {
         ui.shared.links_group.remove(&row);
     }

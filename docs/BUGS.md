@@ -99,7 +99,6 @@ a live account since.
 | [B417](#b417--what-is-written-while-a-conflict-copy-is-made-is-lost) | What is written while a conflict copy is made is lost |
 | [B415](#b415--a-file-saved-while-a-folder-goes-online-only-is-deleted) | A file saved while a folder goes online-only is deleted |
 | [B429](#b429--the-takeout-import-leaves-out-a-photo-with-the-name-and-size-of-another) | The Takeout import leaves out a photo with the name and size of another |
-| [B419](#b419--a-file-renamed-and-deleted-as-it-lands-makes-the-next-one-a-conflict-copy) | A file renamed and deleted as it lands makes the next one a conflict copy |
 | [B418](#b418--two-new-files-become-one-on-drive-after-a-lost-answer) | Two new files become one on Drive after a lost answer |
 | [B430](#b430--correcting-a-photos-date-loses-its-place-its-video-and-some-of-its-albums) | Correcting a photo's date loses its place, its video and some of its albums |
 | [B384](#b384--a-crash-between-two-steps-of-a-save-loses-a-synced-write) | A crash between two steps of a save loses a synced write |
@@ -191,7 +190,6 @@ a live account since.
 | [B134](#b134--a-file-deleted-online-while-the-drain-checks-its-write-is-kept-as-a-conflict-copy) | A file deleted online while the drain checks its write is kept as a conflict copy |
 | [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy |
 | [B330](#b330--a-new-folder-whose-create-lands-while-its-parent-is-listed-loses-what-is-made-in-it) | A new folder whose create lands while its parent is listed loses what is made in it |
-| [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount |
 | [B329](#b329--a-file-moved-into-a-folder-not-yet-on-drive-can-lose-its-new-name-to-a-listing) | A file moved into a folder not yet on Drive can lose its new name to a listing |
 | [B314](#b314--a-proton-docs-document-fails-every-read-with-eio) | A Proton Docs document fails every read with `EIO` |
 | [B268](#b268--pdfs-diagnose-says-no-problems-found-while-sync-is-stuck) | `pdfs diagnose` says "No problems found" while sync is stuck |
@@ -235,24 +233,31 @@ a live account since.
 | [B287](#b287--a-photo-draft-left-by-an-interrupted-upload-blocks-that-name) | A photo draft left by an interrupted upload blocks that name |
 | [B286](#b286--resuming-a-takeout-import-fails-on-a-draft-with-no-content-hash) | Resuming a Takeout import fails on a draft with no content hash |
 | [B285](#b285--a-restarted-secret-service-leaves-the-process-on-a-dead-session) | A restarted Secret Service leaves the process on a dead session |
+| [B451](#b451--a-folder-with-an-ampersand-in-its-path-is-not-shown-in-the-settings) | A folder with an ampersand in its path is not shown in the settings |
 | [B284](#b284--a-keyring-entry-reported-missing-discards-refreshed-session-tokens) | A keyring entry reported missing discards refreshed session tokens |
+| [B449](#b449--pdfs-sync-flush-shows-nothing-while-it-waits) | pdfs sync flush shows nothing while it waits |
 | [B283](#b283--videos-have-no-thumbnail-outside-photos-and-a-ts-recording-looks-like-source-code) | Videos have no thumbnail outside Photos, and a `.ts` recording looks like source code |
 | [B282](#b282--a-file-kept-offline-is-downloaded-again-after-a-change-made-elsewhere) | A file kept offline is downloaded again after a change made elsewhere |
 | [B281](#b281--a-file-in-a-synced-folder-cannot-be-kept-offline) | A file in a synced folder cannot be kept offline |
+| [B450](#b450--one-failed-connection-ends-a-video-that-is-playing) | One failed connection ends a video that is playing |
 | [B280](#b280--uploading-a-batch-of-large-photos-swaps-the-machine-until-the-daemon-is-killed) | Uploading a batch of large photos swaps the machine until the daemon is killed |
 | [B279](#b279--after-a-watchdog-kill-the-mount-never-comes-back) | After a watchdog kill the mount never comes back |
+| [B454](#b454--with-grouping-off-a-folder-opened-in-the-trash-shows-the-whole-trash) | With grouping off, a folder opened in the trash shows the whole trash |
 | [B278](#b278--sync-list-and-devices-list-show-the-last-sync-as-epoch-seconds) | `sync list` and `devices list` show the last sync as epoch seconds |
 | [B277](#b277--my-files-mounted-over-a-folder-with-files-in-it-and-hid-them) | My files mounted over a folder with files in it, and hid them |
 | [B274](#b274--opening-a-file-for-writing-fails-with-eio-while-its-queued-revision-lands) | Opening a file for writing fails with EIO while its queued revision lands |
 | [B272](#b272--after-a-folder-is-removed-and-added-again-its-file-events-go-to-the-old-id) | After a folder is removed and added again, its file events go to the old id |
+| [B455](#b455--a-list-drive-refused-reads-as-an-empty-one) | A list Drive refused reads as an empty one |
 | [B271](#b271--one-failed-listing-makes-a-large-first-sync-start-over-from-nothing) | One failed listing makes a large first sync start over from nothing |
 | [B266](#b266--pin-unpin-search-and-node-loads-report-a-database-error-as-offline) | Pin, unpin, search and node loads report a database error as "offline" |
 | [B265](#b265--address-keys-whose-token-is-for-an-inactive-account-key-never-open) | Address keys whose token is for an inactive account key never open |
 | [B264](#b264--a-mount-that-fails-after-starting-its-workers-leaves-them-running) | A mount that fails after starting its workers leaves them running |
+| [B456](#b456--photos-that-stay-in-an-album-show-up-in-the-one-opened-next) | Photos that stay in an album show up in the one opened next |
 | [B261](#b261--a-folder-that-has-never-synced-reads-up-to-date) | A folder that has never synced reads "up to date" |
 | [B260](#b260--the-poll-pushes-a-new-folders-first-sync-behind-every-other-folder) | The poll pushes a new folder's first sync behind every other folder |
 | [B257](#b257--deleting-a-new-file-while-it-is-open-can-drop-the-bytes-its-handle-reads) | Deleting a new file while it is open can drop the bytes its handle reads |
 | [B254](#b254--an-edit-in-the-same-second-as-a-new-upload-never-arrives) | An edit in the same second as a new upload never arrives |
+| [B457](#b457--show-older-works-once-on-a-busy-day-and-no-filter-shows-copies) | Show Older works once on a busy day, and no filter shows copies |
 | [B253](#b253--the-app-shows-the-sign-in-page-when-the-keyring-is-locked) | The app shows the sign-in page when the keyring is locked |
 | [B252](#b252--computers-sharing-a-device-overwrite-each-others-profile) | Computers sharing a device overwrite each other's profile |
 | [B251](#b251--two-computers-can-make-the-same-conflict-copy-name) | Two computers can make the same conflict copy name |
@@ -420,7 +425,9 @@ a live account since.
 | Entry | Title |
 |---|---|
 | [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
+| [B419](#b419--a-file-renamed-and-deleted-as-it-lands-makes-the-next-one-a-conflict-copy) | A file renamed and deleted as it lands makes the next one a conflict copy |
 | [B48](#b48--successful-unlink-can-reappear-from-a-stale-remote-listing) | Successful unlink can reappear from a stale remote listing |
+| [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount |
 | [B80](#b80--29-of-the-account-is-absent-from-the-search-index) | 29% of the account is absent from the search index |
 | [B86](#b86--an-on-demand-mount-serves-a-listing-that-predates-the-mirror-engines-own-uploads) | An on-demand mount serves a listing that predates the mirror engine's own uploads |
 | [B94](#b94--a-parked-create-has-no-exit-but-the-rename-so-an-abandoned-one-is-stuck-forever) | A parked create has no exit but the rename, so an abandoned one is stuck forever |
@@ -444,8 +451,10 @@ a live account since.
 | [B379](#b379--a-lookup-compares-the-name-with-every-file-of-the-folder) | A lookup compares the name with every file of the folder |
 | [B376](#b376--read-ahead-never-grows-past-two-blocks) | Read-ahead never grows past two blocks |
 | [B375](#b375--reading-files-from-the-mount-ignores-the-download-limit) | Reading files from the mount ignores the download limit |
+| [B446](#b446--clearing-the-cache-can-delete-files-kept-offline) | Clearing the cache can delete files kept offline |
 | [B357](#b357--a-new-file-that-is-written-slowly-is-uploaded-twice) | A new file that is written slowly is uploaded twice |
 | [B328](#b328--a-file-in-a-freshly-listed-large-folder-read-back-with-zeros-after-its-end) | A file in a freshly listed large folder read back with zeros after its end |
+| [B447](#b447--a-save-on-a-full-disk-fails-although-the-cache-then-gives-way) | A save on a full disk fails although the cache then gives way |
 | [B327](#b327--listing-a-shared-folder-after-its-owner-renamed-something-in-it-panicked) | Listing a shared folder after its owner renamed something in it panicked |
 | [B309](#b309--a-file-renamed-while-its-create-was-read-back-went-back-to-its-old-name) | A file renamed while its create was read back went back to its old name |
 | [B308](#b308--a-write-opened-over-a-queued-edit-took-the-trees-older-size) | A write opened over a queued edit took the tree's older size |
@@ -937,7 +946,7 @@ now names the file too, as Drive does.
 
 ### B419 — A file renamed and deleted as it lands makes the next one a conflict copy
 
-**Status:** Fixed (unverified)
+**Status:** Fixed, checked on 2026-12-30 by the acceptance case "regression B419" on a live account
 **Found:** 2026-12-26, 2 of 160 runs of
 `sim::daemon::tests::a_file_made_under_the_name_a_deleted_file_still_has_on_drive_is_not_a_conflict`
 **Where:** `Db::delete_ops_for_uid` in `crates/pdfs-store/src/db/ops.rs`
@@ -1968,6 +1977,24 @@ which shares have such invitees. The SDK did not read that part of the answer.
 **Fix:** The shares named are stored with the event cursor, and each invitation
 is replaced by one for the Proton account after its signature is checked. One
 that fails is tried again every hour, for a day.
+
+---
+
+### B446 — Clearing the cache can delete files kept offline
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading `cache.rs` after B437
+**Where:** `ContentCache::clear_unpinned` in `crates/pdfs-store/src/cache.rs`
+
+**Repro:** Clear the cache in the settings, or with `pdfs cache clear`, at a moment when the database does not answer.
+
+**Cause.** Clearing the cache deletes every whole file that is not kept offline. When the list of those that are could not be read, it
+counted as empty, so all of them were deleted too. The size limit of the cache, and a full disk since B437, already keep every file
+then.
+
+**Fix.** Without the list, no whole file is deleted. Parts of files and thumbnails, which are never what is kept offline, still go.
+
+**Test:** `cache::tests::clearing_the_cache_without_the_pins_deletes_no_whole_file`, which fails without the fix.
 
 ---
 
@@ -3284,6 +3311,25 @@ folder holds. Without the fix it still lists the file under its old name; with i
 moved out. The
 simulation loop on seed 7, eight at a time for two hours each, failed with `ENOENT` 3 times in
 2431 runs before the fix and 0 times in 2428 runs after it.
+
+---
+
+### B447 — A save on a full disk fails although the cache then gives way
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading what a write does on a full disk, after B437
+**Where:** `Files::write` in `crates/pdfs-vfs/src/files.rs`
+
+**Repro:** Fill the disk while the cache holds files that are not kept offline, and copy a file into the mount. `cp` fails with "No
+space left on device". The same command run again works.
+
+**Cause.** A write that finds the disk full makes the cache free 256 MiB, but only for the next one (B28, B437). The write itself was
+answered with `ENOSPC`, and a program gives up at that.
+
+**Fix.** The write is tried once more when the cache gave something back. A sync that finds the disk full is not repeated: the system
+may have dropped the bytes, and a second sync would then succeed without them.
+
+**Test:** `cache::tests::a_write_on_a_full_disk_is_tried_again_once_the_cache_gave_way`.
 
 ---
 
@@ -4714,6 +4760,22 @@ restart under both providers. Whether the reporter's oo7 restarts during a sessi
 
 ---
 
+### B451 — A folder with an ampersand in its path is not shown in the settings
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading which rows of the app take Pango markup
+**Where:** `mountpoint_row` in `crates/pdfs-gui/src/app/pages/status.rs`, `photo_viewer.rs`, `widgets/player.rs`
+
+**Repro:** Choose a Proton Drive folder such as `~/R&D`. The settings show no path for it.
+
+**Cause.** A row, a toast and a status page take Pango markup unless told otherwise, and a bare `&` or `<` is not valid markup, so the
+text is left out. The other rows that show a path or a message say that it is plain text. This one did not, nor did the message when
+a video cannot be opened as a file, and the reason a file does not play.
+
+**Fix.** All three show plain text.
+
+---
+
 ### B284 — A keyring entry reported missing discards refreshed session tokens
 
 **Status:** Fixed (unverified)
@@ -4739,6 +4801,24 @@ tokens still need to reach it before power-off to survive a cold boot.
 failed before the fix and pass afterward. The oo7 fixture confirms its locked lookup behavior
 and repeated binary `SetSecret` persistence. The reporter's complete Fedora cold-boot sequence
 has not been reproduced; issue #78's precise trigger remains unconfirmed.
+
+---
+
+### B449 — pdfs sync flush shows nothing while it waits
+
+**Status:** Fixed, checked on 2026-12-30 in a terminal on a live account
+**Found:** 2026-12-30, reading the CLI
+**Where:** `cmd_sync_flush` in `crates/pdfs-cli/src/sync.rs`
+
+**Repro:** Run `pdfs sync pause`, save a file and run `pdfs sync flush`. It waits and says nothing, also not that sync is paused.
+
+**Cause.** The line with the number of changes left is written over in place, so it does not end. Standard output holds a line back until
+it ends, and nothing sent it on. All of it came out when the wait was over.
+
+**Fix.** Each change of the line is sent on at once. A file or a pipe gets each one on a line of its own, without the terminal codes
+that clear a line.
+
+**Tests:** `sync::tests::a_wait_shows_how_far_it_is_at_once`, `sync::tests::a_wait_writes_no_terminal_codes_to_a_file`.
 
 ---
 
@@ -4857,6 +4937,24 @@ takes the link down, and reads the file through that folder.
 
 ---
 
+### B450 — One failed connection ends a video that is playing
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the video server after B442
+**Where:** `Server::open` in `crates/pdfs-fuse/src/gallery/video.rs`
+
+**Repro:** Let the daemon run out of file descriptors for a moment while a gallery video plays, and seek. The player gets no connection
+any more until the video is opened again.
+
+**Cause.** The player makes a new connection for every seek. An accept that failed ended the whole stream, also for a passing reason: no
+file descriptor to spare, or a player that gave the connection up.
+
+**Fix.** The stream waits a second and takes the next connection, as the control socket does since B442.
+
+**Test:** `gallery::video::tests::a_failed_accept_does_not_end_the_stream`.
+
+---
+
 ### B280 — Uploading a batch of large photos swaps the machine until the daemon is killed
 
 **Status:** Fixed, not verified live
@@ -4924,6 +5022,23 @@ The daemon stopped answering during the copy because of
 
 **Test:** `first_watchdog_ping_is_due_at_once` in `crates/pdfs-fuse/src/supervisor.rs`. The
 stale-mount path and the watchdog handshake need a live systemd unit to check.
+
+---
+
+### B454 — With grouping off, a folder opened in the trash shows the whole trash
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the Trash page
+**Where:** `render_trash` in `crates/pdfs-gui/src/app/pages/trash.rs`
+
+**Repro:** On the Trash page, turn off "Group by original folder" and open a trashed folder. The path at the top names the folder, and
+the list under it is the whole trash.
+
+**Cause.** The grouping was looked at before the place, so with it off every place showed the one long list.
+
+**Fix.** An opened folder shows what it holds, whatever the grouping.
+
+**Test:** `trash::tests::an_opened_trashed_folder_shows_what_it_holds_with_and_without_grouping`.
 
 ---
 
@@ -5163,6 +5278,24 @@ path is still wanted, so the old entry stays with the removed folder's id. Its e
 folder list has now.
 
 **Test:** `a_re_added_folder_keeps_its_watch_under_the_new_id` in `pdfs-fuse`.
+
+---
+
+### B455 — A list Drive refused reads as an empty one
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the pages of the app
+**Where:** `load_shared` in `crates/pdfs-gui/src/app/pages/shared.rs`, `load_devices` in `devices.rs`
+
+**Repro:** Open "Shared with me" or "Computers" while Drive refuses the listing or cannot be reached. The pages say "Nothing
+Shared with You", "No Saved Links" and "No other computers".
+
+**Cause.** Only a daemon that did not answer counted as a failure. An error in its answer was taken as an empty list.
+
+**Fix.** Each list says that it could not be read, and why. This computer's own row stays, since its folders are known here.
+Invitations that could not be read leave the ones last read.
+
+**Test:** Looked at in the running app, against `demo_daemon` answering those three requests with an error.
 
 ---
 
@@ -5564,6 +5697,25 @@ failure itself; it needs an inotify limit reached.
 
 ---
 
+### B456 — Photos that stay in an album show up in the one opened next
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the albums page
+**Where:** `remove_from_album` in `crates/pdfs-gui/src/app/pages/albums.rs`, `restore_photos` in `photos.rs`
+
+**Repro:** Remove photos from an album, and open another one before Drive has answered. The other album counts one photo less
+for each that was removed. If Drive refused some, they show up in it.
+
+**Cause.** Photos leave the grid before Drive has answered, and those it refuses are put back. The answer was applied to
+whatever the grid showed by then. Moving photos to the trash puts them back the same way.
+
+**Fix.** Photos go back only into the listing they were taken out of. A grid that was listed again has them already if they
+belong there. The count changes only for the album they were removed from.
+
+**Test:** Looked at in the running app, against `demo_daemon` answering `RemoveFromAlbum` after eight seconds.
+
+---
+
 ### B261 — A folder that has never synced reads "up to date"
 
 **Status:** Fixed, not verified live
@@ -5819,6 +5971,28 @@ schema 44 have no id either, so the first pass after upgrading reads every file'
 **Test:** `a_row_without_a_revision_makes_the_walk_read_the_size_again` in `pdfs-fuse`. The
 simulation `a_revision_made_during_a_mirror_download_still_arrives` failed 3 of about 15 runs
 before the fix and passed 25 of 25 after it.
+
+---
+
+### B457 — Show Older works once on a busy day, and no filter shows copies
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the Sync page
+**Where:** `more_row`, `fetch_activity` and `ActivityFilter` in `crates/pdfs-gui/src/app/pages/activity.rs`
+
+**Repro:** With more than 400 entries in the history of one day, press **Show Older** twice. The button stays grey after the
+first time. A copied file is in the history, but not under Changes.
+
+**Cause.** The button was turned off by hand and came back only when its row was built again. The list rebuilds rows that
+differ, and this one was the same while the oldest day shown was the same. It also stayed off when the daemon did not answer.
+Copies were left out of the filter.
+
+**Fix.** The row knows whether older entries were asked for, so it changes when they are, when they come and when they do
+not. Copies are under Changes.
+
+**Test:** `activity::tests::show_older_can_be_pressed_again_once_answered`, `show_older_pressed_during_a_refresh_is_not_lost`
+and `every_action_is_in_a_filter_of_its_own`. In the running app, against `demo_daemon` with 700 entries, the button reached
+the last one.
 
 ---
 
@@ -10401,7 +10575,8 @@ in every version — but that was luck, and the next question of this shape may 
 
 ### B88 — `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount
 
-**Status:** Fixed (unverified). B86's fix covers `ls` and `refresh`. `move` takes paths in any location
+**Status:** Fixed, checked on 2026-12-30 by the acceptance case "regression B88" on a live account.
+B86's fix covers `ls` and `refresh`. `move` takes paths in any location
 through `Core::move_between`. `rm`, `rename` and `mkdir` were fixed and verified live 2026-10-02.
 `pin` and `unpin` route since B281. A folder's size, opening a file, versions and sharing route
 since 2026-12-16. Uploads (`UploadPaths`), `copy`, a relative `move` and the thumbnail build

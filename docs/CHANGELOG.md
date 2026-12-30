@@ -66,6 +66,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   content before, and the client would have opened it. The signature is now checked before any of the file is used, so a
   file over 200 MB takes longer to open for the first time (proton-sdk 0.20).
 - A crash of the app while you sign in no longer saves your password in a core dump (B433).
+- **`pdfs sync flush` shows how much is left** while it waits, and that sync is paused or offline. It said nothing until
+  it was done (B449).
 - **Video thumbnails** no longer download a video twice when the app asks again just as one is made (B413), and
   no longer stay off until a restart when ffmpeg was slow to start (B414).
 - **A daemon with too many files open** no longer uses a whole processor core and fills the journal while the app tries to
@@ -78,16 +80,22 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   wrote into a file that was then gone (B417).
 - **Going online-only keeps what is not on Drive.** A file saved in the folder while it switched was deleted
   with the local copy (B415).
+- **A video keeps playing** when the client is out of file handles for a moment. It had to be opened again (B450).
 - **An open album shows what changed on another device.** It kept its old photos, often until it was opened again.
   It is also read from Drive once then, and not once per page (B435).
+- **A Proton Drive folder with `&` in its path** is shown in the settings. The path was empty (B451).
 - **Two new files no longer become one on Drive** after a lost answer. Of a file moved into a new folder and another
   one made under its old name, only one reached Drive in rare cases (B418).
 - **A file made under the name of one just renamed and deleted** no longer becomes a conflict copy (B419).
 - **Making a file available offline while its upload finishes** no longer fails now and then, and cannot leave the
   content of an older revision in the cache (B383).
+- **A save on a full disk works at the first try** when the cache can make room for it. It failed, and only the next one
+  worked (B447).
 - **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its
   ignore patterns too, and a change of the patterns alone is backed up (B382).
 - Opening a photo, a video or a file shared with you no longer takes as much memory as the file is large (B432).
+- **A folder opened in the trash shows what is in it** with "Group by original folder" off too. It showed the whole trash
+  (B454).
 - **A crash no longer loses a save that was synced to disk.** Killed at the wrong moment, the daemon went
   back to the save before (B384).
 - **A crash during an upload no longer makes a conflict copy** of your own next save (B385, B394).
@@ -108,6 +116,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   start at the next login (B459).
 - **A synced folder keeps what another device just changed.** Deleting a file or folder here no longer takes a
   newer version with it that this computer had not seen yet (B389).
+- **"Shared with me" and "Computers" say when Drive could not be asked.** They said that nothing was shared, and
+  that there was no other computer (B455).
 - **A synced folder no longer deletes what it just uploaded** when the client starts and Drive's event feed has lost its
   place. The files came back with the next sync, but only if the network was still there (B436).
 - **A synced folder follows a file that became a folder**, and a folder that became a file. The two sides used
@@ -116,11 +126,15 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   The next start ends what still waits on the old mount (B393).
 - **A full disk gets room from the cache again.** With ten or more files available offline, the cache could keep
   everything it held, and each save failed (B437).
+- **Photos removed from an album no longer show up in the next one** when Drive refuses and another album was
+  opened meanwhile. Its photo count was wrong too (B456).
 - **A short loss of the connection no longer fails a read** of a file that is not on this device. It gave
   `Input/output error` when the connection was back before the read was tried again (B443).
 - **On-demand folders come back after the daemon was killed.** One could stay unreachable until the next
   restart (B395).
 - **A crash as a file is made no longer leaves an empty conflict copy** beside it when it is made again (B399).
+- **"Show Older" can be pressed more than once** in a history with hundreds of entries on one day, and the
+  Changes filter shows copied files (B457).
 - **A file changed elsewhere while it is made available offline** can be read without a network. It was only listed as
   available (B439).
 - **A crash as an upload is confirmed no longer loses the next save** of the new file (B406), or its new name (B408).
@@ -136,6 +150,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **Correcting the date of a photo** with `pdfs redate-photos` keeps its location, tags, albums and the video of a live photo.
   They were lost, and only the original in the trash had them (B430).
 - **A change to a file that is being deleted no longer stays in the queue for good** (B398).
+- **Clearing the cache never deletes files kept offline.** It did when the list of them could not be read (B446).
 - **The Google Photos import** no longer leaves out a photo that has the same name and exactly the same size as another
   one. Import the same archives again to get what was left out (B429).
 - **A file deleted just as its upload is confirmed stays deleted** when the daemon is killed at that moment (B420).
@@ -158,6 +173,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   folder itself is deleted go to the trash with it, in one request, and come back with it when it is restored.
 - **Deleting from a large folder just opened** is several times faster, and so is a listing of it with sizes. Each
   batch of file sizes that came in from Drive wrote every file of the folder to the database again.
+- **Thumbnails appear one by one.** Those made on this computer were shown when the whole batch of up to 32 was done, so one
+  large picture or video held back the rest.
 - **Looking through a synced folder on Drive** takes a fraction of the time on a slow connection: four folders are
   listed at once, where it was one after the other.
 - **The client is tested by killing it.** New simulation runs kill the daemon at random moments and check that

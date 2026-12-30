@@ -206,6 +206,7 @@ pub(crate) fn build_main_page() -> MainWidgets {
     let mountpoint_row = adw::ActionRow::builder()
         .title(gettext("Proton Drive folder"))
         .subtitle("—")
+        .use_markup(false)
         .build();
     mountpoint_row.add_css_class("property");
     let mountpoint_button = gtk4::Button::builder()

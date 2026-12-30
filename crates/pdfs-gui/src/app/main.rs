@@ -637,6 +637,7 @@ fn build_window(app: &adw::Application) {
             thumb_queue: RefCell::new(VecDeque::new()),
             thumb_inflight: RefCell::default(),
             thumb_generation: Cell::new(0),
+            listing: Cell::new(0),
             decode_queue: RefCell::new(VecDeque::new()),
             decode_idle: Cell::new(false),
             decode_inflight: RefCell::default(),
@@ -720,7 +721,7 @@ fn build_window(app: &adw::Application) {
             conflicts_inflight: Cell::new(false),
             conflicts_at: Cell::new(None),
             show_scratch: Cell::new(false),
-            limit: Cell::new(ACTIVITY_PAGE),
+            depth: Cell::new(FeedDepth::default()),
         },
         takeout: TakeoutState {
             archives: RefCell::new(Vec::new()),
@@ -1931,6 +1932,14 @@ pub(crate) fn restart_service_then(ui: &Rc<Ui>, then: impl FnOnce(&Rc<Ui>) + 'st
         let _ = gio::spawn_blocking(service::restart).await;
         then(&ui);
     });
+}
+
+/// Why `reply` is not the listing that was asked for, to show in its place.
+pub(crate) fn refusal(reply: Response) -> String {
+    match reply {
+        Response::Error { message, .. } => message,
+        _ => gettext("Unexpected reply from the Proton Drive service."),
+    }
 }
 
 /// A page's answer to "the daemon didn't reply". It tells *still starting*

@@ -526,10 +526,11 @@ fn add_to_album(ui: &Rc<Ui>, album: String, photos: Vec<String>) {
 pub(crate) fn remove_from_album(ui: &Rc<Ui>, album: &AlbumInfo, photos: Vec<String>) {
     let removed = remove_photos(ui, &photos);
     set_selection_mode(ui, false);
+    let uid = album.uid.clone();
     let rx = spawn_request(
         ui.dirs.control_socket(),
         Request::RemoveFromAlbum {
-            uid: album.uid.clone(),
+            uid: uid.clone(),
             photos,
         },
     );
@@ -541,12 +542,7 @@ pub(crate) fn remove_from_album(ui: &Rc<Ui>, album: &AlbumInfo, photos: Vec<Stri
         match reply {
             Ok(Ok(Response::AlbumChanged { changed, failed })) => {
                 if !failed.is_empty() {
-                    let kept: Vec<PhotoItem> = removed
-                        .iter()
-                        .filter(|photo| failed.iter().any(|f| f.uid == photo.uid))
-                        .cloned()
-                        .collect();
-                    restore_photos(&ui, kept);
+                    restore_photos(&ui, removed.refused(&failed));
                     toast_error(
                         &ui,
                         &gettext("Some photos couldn't be removed from the album"),
@@ -556,9 +552,9 @@ pub(crate) fn remove_from_album(ui: &Rc<Ui>, album: &AlbumInfo, photos: Vec<Stri
                 if changed.is_empty() {
                     return;
                 }
-                // The open album's count, as the header shows it.
+                // The album's count, as the header shows it while it is open.
                 let mut open = ui.gallery.album.borrow_mut();
-                if let Some(album) = open.as_mut() {
+                if let Some(album) = open.as_mut().filter(|open| open.uid == uid) {
                     album.photo_count = album.photo_count.saturating_sub(changed.len());
                     ui.gallery.title.set_subtitle(&album_subtitle(album));
                 }
