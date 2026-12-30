@@ -652,20 +652,10 @@ pub(crate) fn render_trash(ui: &Rc<Ui>) {
             .filter(|e| e.name.to_lowercase().contains(&query))
             .cloned()
             .collect()
-    } else if !ui.trash.grouped.is_active() {
-        all.clone()
     } else {
-        match nav.last() {
-            None => trash_locations(&all),
-            Some(TrashNav::Location { key, .. }) => all
-                .iter()
-                .filter(|e| e.trashed_parent.is_none() && e.trashed_from == *key)
-                .cloned()
-                .collect(),
-            Some(TrashNav::Folder { .. }) => {
-                ui.trash.folder_rows.borrow().clone().unwrap_or_default()
-            }
-        }
+        let inside = ui.trash.folder_rows.borrow();
+        let inside = inside.as_deref().unwrap_or_default();
+        place_rows(&all, nav.last(), ui.trash.grouped.is_active(), inside)
     };
     drop(all);
     if rows.is_empty() {
@@ -696,6 +686,26 @@ pub(crate) fn render_trash(ui: &Rc<Ui>) {
     // selection and the scroll position.
     show_entries(ui, &ui.trash.files, &rows);
     sync_trash_selection(ui);
+}
+
+/// The rows of the place `at`: `inside` for a trashed folder, else the trash
+/// `all`, by the folders things were deleted from when `grouped`.
+fn place_rows(
+    all: &[DirEntry],
+    at: Option<&TrashNav>,
+    grouped: bool,
+    inside: &[DirEntry],
+) -> Vec<DirEntry> {
+    match at {
+        Some(TrashNav::Folder { .. }) => inside.to_vec(),
+        _ if !grouped => all.to_vec(),
+        None => trash_locations(all),
+        Some(TrashNav::Location { key, .. }) => all
+            .iter()
+            .filter(|e| e.trashed_parent.is_none() && e.trashed_from == *key)
+            .cloned()
+            .collect(),
+    }
 }
 
 /// One row per folder things were deleted from, the most recent first. Items
@@ -1142,6 +1152,31 @@ mod tests {
         assert_eq!(location_key(&rows[1].uid), Some(Some(String::new())));
         assert_eq!(location_key(&rows[2].uid), Some(None));
         assert_eq!(location_key("vol~link"), None);
+    }
+
+    /// With the grouping off, an opened folder showed the whole trash again
+    /// (`docs/BUGS.md` B454).
+    #[test]
+    fn an_opened_trashed_folder_shows_what_it_holds_with_and_without_grouping() {
+        let all = [
+            trashed("album", 1, 1, Some("Photos")),
+            trashed("b", 1, 1, None),
+        ];
+        let held = [trashed("x", 1, 1, None)];
+        let album = TrashNav::Folder {
+            uid: "album".into(),
+            name: "album".into(),
+        };
+        for grouped in [true, false] {
+            assert_eq!(uids(&place_rows(&all, Some(&album), grouped, &held)), ["x"]);
+        }
+        assert_eq!(uids(&place_rows(&all, None, false, &[])), ["album", "b"]);
+        let photos = TrashNav::Location {
+            key: Some("Photos".into()),
+            label: "Photos".into(),
+        };
+        assert_eq!(uids(&place_rows(&all, Some(&photos), true, &[])), ["album"]);
+        assert_eq!(place_rows(&all, None, true, &[]).len(), 2);
     }
 
     #[test]
