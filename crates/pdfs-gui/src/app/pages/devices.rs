@@ -222,17 +222,25 @@ pub(crate) fn load_devices(ui: &Rc<Ui>) {
         }
         let folders = match sync {
             Ok(Ok(Response::SyncFolders { items })) => items,
-            // The daemon answered but not as expected — treat as empty and carry
-            // on to the devices list rather than failing the whole page.
-            Ok(Ok(_)) => Vec::new(),
+            Ok(Ok(reply)) => {
+                devices_status(
+                    &ui,
+                    "dialog-warning-symbolic",
+                    &gettext("Couldn't list your computers"),
+                    &refusal(reply),
+                    false,
+                );
+                return;
+            }
             Ok(Err(_)) | Err(_) => {
                 devices_unreachable(&ui);
                 return;
             }
         };
         let devices = match devices_reply {
-            Ok(Ok(Response::Devices { items })) => items,
-            _ => Vec::new(),
+            Ok(Ok(Response::Devices { items })) => Ok(items),
+            Ok(Ok(reply)) => Err(refusal(reply)),
+            Ok(Err(_)) | Err(_) => Err(gettext("The Proton Drive service didn't respond.")),
         };
         ui.devices.content.set_visible_child_name("list");
         repaint_devices(&ui, &devices, &folders);
@@ -336,18 +344,34 @@ pub(crate) fn devices_unreachable(ui: &Rc<Ui>) {
 /// peer of "remove some other laptop". Removing this computer's backup means
 /// removing its folders, each of which asks about its cloud copy on its own
 /// terms.
-pub(crate) fn repaint_devices(ui: &Rc<Ui>, devices: &[DeviceInfo], folders: &[SyncFolderInfo]) {
+///
+/// `devices` is why they could not be listed when they could not, such as
+/// offline. This computer's row stays then: its folders are known here.
+pub(crate) fn repaint_devices(
+    ui: &Rc<Ui>,
+    devices: &Result<Vec<DeviceInfo>, String>,
+    folders: &[SyncFolderInfo],
+) {
     for row in ui.devices.rows.borrow_mut().drain(..) {
         ui.devices.group.remove(&row);
     }
     let mut rows: Vec<gtk4::Widget> = Vec::new();
-    let me = devices.iter().find(|d| d.this_device);
+    let known = devices.as_deref().unwrap_or_default();
+    let me = known.iter().find(|d| d.this_device);
     rows.push(this_computer_row(ui, me, folders).upcast());
-    let others: Vec<&DeviceInfo> = devices.iter().filter(|d| !d.this_device).collect();
+    let others: Vec<&DeviceInfo> = known.iter().filter(|d| !d.this_device).collect();
     for dev in &others {
         rows.push(other_computer_row(ui, dev).upcast());
     }
-    if others.is_empty() {
+    if let Err(message) = devices {
+        let row = adw::ActionRow::builder()
+            .title(gettext("Couldn't list your computers"))
+            .subtitle(message)
+            .use_markup(false)
+            .build();
+        row.add_prefix(&gtk4::Image::from_icon_name("dialog-warning-symbolic"));
+        rows.push(row.upcast());
+    } else if others.is_empty() {
         let row = adw::ActionRow::builder()
             .title(gettext("No other computers"))
             .subtitle(gettext(

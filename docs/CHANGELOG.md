@@ -106,6 +106,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   on this computer yet (B434).
 - **A synced folder keeps what another device just changed.** Deleting a file or folder here no longer takes a
   newer version with it that this computer had not seen yet (B389).
+- **"Shared with me" and "Computers" say when Drive could not be asked.** They said that nothing was shared, and
+  that there was no other computer (B455).
 - **A synced folder no longer deletes what it just uploaded** when the client starts and Drive's event feed has lost its
   place. The files came back with the next sync, but only if the network was still there (B436).
 - **A synced folder follows a file that became a folder**, and a folder that became a file. The two sides used

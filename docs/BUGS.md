@@ -245,6 +245,7 @@ a live account since.
 | [B277](#b277--my-files-mounted-over-a-folder-with-files-in-it-and-hid-them) | My files mounted over a folder with files in it, and hid them |
 | [B274](#b274--opening-a-file-for-writing-fails-with-eio-while-its-queued-revision-lands) | Opening a file for writing fails with EIO while its queued revision lands |
 | [B272](#b272--after-a-folder-is-removed-and-added-again-its-file-events-go-to-the-old-id) | After a folder is removed and added again, its file events go to the old id |
+| [B455](#b455--a-list-drive-refused-reads-as-an-empty-one) | A list Drive refused reads as an empty one |
 | [B271](#b271--one-failed-listing-makes-a-large-first-sync-start-over-from-nothing) | One failed listing makes a large first sync start over from nothing |
 | [B266](#b266--pin-unpin-search-and-node-loads-report-a-database-error-as-offline) | Pin, unpin, search and node loads report a database error as "offline" |
 | [B265](#b265--address-keys-whose-token-is-for-an-inactive-account-key-never-open) | Address keys whose token is for an inactive account key never open |
@@ -5162,6 +5163,24 @@ path is still wanted, so the old entry stays with the removed folder's id. Its e
 folder list has now.
 
 **Test:** `a_re_added_folder_keeps_its_watch_under_the_new_id` in `pdfs-fuse`.
+
+---
+
+### B455 — A list Drive refused reads as an empty one
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the pages of the app
+**Where:** `load_shared` in `crates/pdfs-gui/src/app/pages/shared.rs`, `load_devices` in `devices.rs`
+
+**Repro:** Open "Shared with me" or "Computers" while Drive refuses the listing or cannot be reached. The pages say "Nothing
+Shared with You", "No Saved Links" and "No other computers".
+
+**Cause.** Only a daemon that did not answer counted as a failure. An error in its answer was taken as an empty list.
+
+**Fix.** Each list says that it could not be read, and why. This computer's own row stays, since its folders are known here.
+Invitations that could not be read leave the ones last read.
+
+**Test:** Looked at in the running app, against `demo_daemon` answering those three requests with an error.
 
 ---
 
