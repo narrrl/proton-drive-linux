@@ -119,6 +119,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **On-demand folders come back after the daemon was killed.** One could stay unreachable until the next
   restart (B395).
 - **A crash as a file is made no longer leaves an empty conflict copy** beside it when it is made again (B399).
+- **"Show Older" can be pressed more than once** in a history with hundreds of entries on one day, and the
+  Changes filter shows copied files (B457).
 - **A file changed elsewhere while it is made available offline** can be read without a network. It was only listed as
   available (B439).
 - **A crash as an upload is confirmed no longer loses the next save** of the new file (B406), or its new name (B408).
