@@ -15,6 +15,9 @@ pub(crate) struct SharedByMeState {
     /// The last listing, unfiltered. The list holds [`DirEntry`]s; the columns
     /// and menus look a row's people and link up here by uid.
     pub(crate) items: Rc<RefCell<Vec<SharedItem>>>,
+    /// Whether the page shows `items`, and not that they load or that they
+    /// could not be read.
+    pub(crate) listed: Cell<bool>,
     /// Runs the loads; the rows stay up while one runs.
     pub(crate) loader: Rc<Loader>,
 }
@@ -29,6 +32,7 @@ impl SharedByMeState {
             subtitle: widgets.subtitle.clone(),
             filter: widgets.filter.clone(),
             items: Rc::new(RefCell::new(Vec::new())),
+            listed: Cell::new(false),
             loader: Loader::new(&widgets.content),
         }
     }
@@ -159,8 +163,10 @@ pub(crate) fn wire_shared_by_me(ui: &Rc<Ui>, widgets: &SharedByMeWidgets) {
         .connect_clicked(move |_| restart_service_then(&ui_retry, load_shared_by_me));
     let ui_filter = ui.clone();
     widgets.filter.connect_selected_notify(move |_| {
-        let items = ui_filter.shared_by_me.items.borrow().clone();
-        repaint_shared_by_me(&ui_filter, &items);
+        if ui_filter.shared_by_me.listed.get() {
+            let items = ui_filter.shared_by_me.items.borrow().clone();
+            repaint_shared_by_me(&ui_filter, &items);
+        }
     });
 }
 
@@ -332,6 +338,7 @@ pub(crate) fn load_shared_by_me(ui: &Rc<Ui>) {
     let ui_p = ui.clone();
     let ticket = ui.shared_by_me.loader.refresh(move || {
         ui_p.shared_by_me.files.model.remove_all();
+        ui_p.shared_by_me.listed.set(false);
         shared_by_me_status(
             &ui_p,
             "pdfs-share-symbolic",
@@ -349,7 +356,9 @@ pub(crate) fn load_shared_by_me(ui: &Rc<Ui>) {
         if !ticket.is_current() {
             return;
         }
-        if !matches!(result, Ok(Ok(Response::SharedByMe { .. }))) {
+        let listed = matches!(result, Ok(Ok(Response::SharedByMe { .. })));
+        ui.shared_by_me.listed.set(listed);
+        if !listed {
             ui.shared_by_me.files.model.remove_all();
         }
         match result {
