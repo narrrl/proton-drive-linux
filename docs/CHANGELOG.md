@@ -38,6 +38,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **The AUR packages depend on `libgcc` instead of `gcc-libs`.** Arch Linux removes `gcc-libs` with the next
+  GCC release (#466).
 - **A deleted file no longer comes back** when Drive finishes its upload just after the connection dropped or
   the client was killed. A new file saved under the name could become a conflict copy, and a renamed file could end
   up on Drive twice (B426).
