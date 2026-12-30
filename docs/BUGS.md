@@ -234,6 +234,7 @@ a live account since.
 | [B286](#b286--resuming-a-takeout-import-fails-on-a-draft-with-no-content-hash) | Resuming a Takeout import fails on a draft with no content hash |
 | [B285](#b285--a-restarted-secret-service-leaves-the-process-on-a-dead-session) | A restarted Secret Service leaves the process on a dead session |
 | [B284](#b284--a-keyring-entry-reported-missing-discards-refreshed-session-tokens) | A keyring entry reported missing discards refreshed session tokens |
+| [B449](#b449--pdfs-sync-flush-shows-nothing-while-it-waits) | pdfs sync flush shows nothing while it waits |
 | [B283](#b283--videos-have-no-thumbnail-outside-photos-and-a-ts-recording-looks-like-source-code) | Videos have no thumbnail outside Photos, and a `.ts` recording looks like source code |
 | [B282](#b282--a-file-kept-offline-is-downloaded-again-after-a-change-made-elsewhere) | A file kept offline is downloaded again after a change made elsewhere |
 | [B281](#b281--a-file-in-a-synced-folder-cannot-be-kept-offline) | A file in a synced folder cannot be kept offline |
@@ -4777,6 +4778,24 @@ tokens still need to reach it before power-off to survive a cold boot.
 failed before the fix and pass afterward. The oo7 fixture confirms its locked lookup behavior
 and repeated binary `SetSecret` persistence. The reporter's complete Fedora cold-boot sequence
 has not been reproduced; issue #78's precise trigger remains unconfirmed.
+
+---
+
+### B449 — pdfs sync flush shows nothing while it waits
+
+**Status:** Fixed, checked on 2026-12-30 in a terminal on a live account
+**Found:** 2026-12-30, reading the CLI
+**Where:** `cmd_sync_flush` in `crates/pdfs-cli/src/sync.rs`
+
+**Repro:** Run `pdfs sync pause`, save a file and run `pdfs sync flush`. It waits and says nothing, also not that sync is paused.
+
+**Cause.** The line with the number of changes left is written over in place, so it does not end. Standard output holds a line back until
+it ends, and nothing sent it on. All of it came out when the wait was over.
+
+**Fix.** Each change of the line is sent on at once. A file or a pipe gets each one on a line of its own, without the terminal codes
+that clear a line.
+
+**Tests:** `sync::tests::a_wait_shows_how_far_it_is_at_once`, `sync::tests::a_wait_writes_no_terminal_codes_to_a_file`.
 
 ---
 

@@ -66,6 +66,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   content before, and the client would have opened it. The signature is now checked before any of the file is used, so a
   file over 200 MB takes longer to open for the first time (proton-sdk 0.20).
 - A crash of the app while you sign in no longer saves your password in a core dump (B433).
+- **`pdfs sync flush` shows how much is left** while it waits, and that sync is paused or offline. It said nothing until
+  it was done (B449).
 - **Video thumbnails** no longer download a video twice when the app asks again just as one is made (B413), and
   no longer stay off until a restart when ffmpeg was slow to start (B414).
 - **A daemon with too many files open** no longer uses a whole processor core and fills the journal while the app tries to
