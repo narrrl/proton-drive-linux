@@ -228,6 +228,7 @@ a live account since.
 | [B65](#b65--release-artifacts-lack-supply-chain-verification-med-11) | Release artifacts lack supply-chain verification (MED-11) |
 | [B291](#b291--on-fedora-45s-oo7-every-saved-sign-in-is-lost-at-the-next-reboot) | On Fedora 45's oo7, every saved sign-in is lost at the next reboot |
 | [B289](#b289--the-takeout-import-mixes-in-other-services-and-drops-location-and-live-photos) | The Takeout import mixes in other services and drops location and live photos |
+| [B445](#b445--the-takeout-import-says-it-is-complete-when-a-favorite-or-album-photo-is-refused) | The Takeout import says it is complete when a favorite or album photo is refused |
 | [B288](#b288--an-interrupted-takeout-import-reads-as-finished-and-one-error-ends-it) | An interrupted Takeout import reads as finished, and one error ends it |
 | [B287](#b287--a-photo-draft-left-by-an-interrupted-upload-blocks-that-name) | A photo draft left by an interrupted upload blocks that name |
 | [B286](#b286--resuming-a-takeout-import-fails-on-a-draft-with-no-content-hash) | Resuming a Takeout import fails on a draft with no content hash |
@@ -4590,6 +4591,26 @@ sets, and deletes the draft of a new file or photo whose upload fails. After a f
 only does so on a definite rejection, because a seal lost in transit may have been applied.
 
 **Verified:** SDK unit test `draft_cleanup_only_after_a_definite_seal_rejection`. Not run live.
+
+---
+
+### B445 — The Takeout import says it is complete when a favorite or album photo is refused
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, reading what the import does with Drive's answers
+**Where:** `mark_favorites` and `link_albums` in `crates/pdfs-fuse/src/photos/takeout.rs`
+
+**Repro:** Import an export with favorites and albums, and let Drive refuse one of them. The import ends with "Finished.", and the
+photo is not a favorite, or not in its album.
+
+**Cause.** Drive answers for each photo on its own. For favorites only the request as a whole was looked at. In an album every refusal
+was taken for a photo that was there already, and an album that could not be made or read was only in the log.
+
+**Fix.** Every answer is counted. The import says how many favorites and album photos were not set, in the app, in
+`pdfs import-status` and as the exit status of `--wait`, and importing the same archives again tries them again. Photos that are in an
+album already are looked up first and not sent, so a refusal is one.
+
+**Test:** `photos::takeout::tests::a_favorite_or_album_photo_drive_refuses_is_counted`.
 
 ---
 

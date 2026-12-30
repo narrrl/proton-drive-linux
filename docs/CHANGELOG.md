@@ -126,6 +126,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A change to a file that is being deleted no longer stays in the queue for good** (B398).
 - **The Google Photos import** no longer leaves out a photo that has the same name and exactly the same size as another
   one. Import the same archives again to get what was left out (B429).
+- **The Google Photos import tells you when a favorite or an album photo could not be set.** It said "Finished." and left
+  it out. Import the same archives again to try those again (B445).
 - **A file deleted just as its upload is confirmed stays deleted** when the daemon is killed at that moment (B420).
 - **A new file under the name of one deleted before its upload was confirmed** no longer lands as a conflict copy, with
   the deleted one left on Drive. While it waited it was also tried about a thousand times a second (B421).
