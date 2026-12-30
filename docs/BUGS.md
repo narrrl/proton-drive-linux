@@ -241,6 +241,7 @@ a live account since.
 | [B450](#b450--one-failed-connection-ends-a-video-that-is-playing) | One failed connection ends a video that is playing |
 | [B280](#b280--uploading-a-batch-of-large-photos-swaps-the-machine-until-the-daemon-is-killed) | Uploading a batch of large photos swaps the machine until the daemon is killed |
 | [B279](#b279--after-a-watchdog-kill-the-mount-never-comes-back) | After a watchdog kill the mount never comes back |
+| [B454](#b454--with-grouping-off-a-folder-opened-in-the-trash-shows-the-whole-trash) | With grouping off, a folder opened in the trash shows the whole trash |
 | [B278](#b278--sync-list-and-devices-list-show-the-last-sync-as-epoch-seconds) | `sync list` and `devices list` show the last sync as epoch seconds |
 | [B277](#b277--my-files-mounted-over-a-folder-with-files-in-it-and-hid-them) | My files mounted over a folder with files in it, and hid them |
 | [B274](#b274--opening-a-file-for-writing-fails-with-eio-while-its-queued-revision-lands) | Opening a file for writing fails with EIO while its queued revision lands |
@@ -5000,6 +5001,23 @@ The daemon stopped answering during the copy because of
 
 **Test:** `first_watchdog_ping_is_due_at_once` in `crates/pdfs-fuse/src/supervisor.rs`. The
 stale-mount path and the watchdog handshake need a live systemd unit to check.
+
+---
+
+### B454 — With grouping off, a folder opened in the trash shows the whole trash
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the Trash page
+**Where:** `render_trash` in `crates/pdfs-gui/src/app/pages/trash.rs`
+
+**Repro:** On the Trash page, turn off "Group by original folder" and open a trashed folder. The path at the top names the folder, and
+the list under it is the whole trash.
+
+**Cause.** The grouping was looked at before the place, so with it off every place showed the one long list.
+
+**Fix.** An opened folder shows what it holds, whatever the grouping.
+
+**Test:** `trash::tests::an_opened_trashed_folder_shows_what_it_holds_with_and_without_grouping`.
 
 ---
 
