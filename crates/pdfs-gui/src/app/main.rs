@@ -1933,6 +1933,14 @@ pub(crate) fn restart_service_then(ui: &Rc<Ui>, then: impl FnOnce(&Rc<Ui>) + 'st
     });
 }
 
+/// Why `reply` is not the listing that was asked for, to show in its place.
+pub(crate) fn refusal(reply: Response) -> String {
+    match reply {
+        Response::Error { message, .. } => message,
+        _ => gettext("Unexpected reply from the Proton Drive service."),
+    }
+}
+
 /// A page's answer to "the daemon didn't reply". It tells *still starting*
 /// (poll again, no button) from *down* (an error with Retry, which restarts the
 /// service), so a cold start heals itself but a real failure stays visible.
