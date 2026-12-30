@@ -4708,9 +4708,12 @@ was taken for a photo that was there already, and an album that could not be mad
 
 **Fix.** Every answer is counted. The import says how many favorites and album photos were not set, in the app, in
 `pdfs import-status` and as the exit status of `--wait`, and importing the same archives again tries them again. Photos that are in an
-album already are looked up first and not sent, so a refusal is one.
+album already are looked up first and not sent, so a refusal is one. The video of a live photo is left to its still only when Drive has the
+two linked. Drive refuses such a video on its own, so an album that has only the video gets the live photo. A video that is not linked
+is sent and counted like any other photo.
 
-**Test:** `photos::takeout::tests::a_favorite_or_album_photo_drive_refuses_is_counted`.
+**Test:** `photos::takeout::tests::a_favorite_or_album_photo_drive_refuses_is_counted` and
+`a_video_is_left_to_its_still_only_when_drive_has_them_linked`. The albums of live photos were checked on 2026-12-30 on a live account.
 
 ---
 

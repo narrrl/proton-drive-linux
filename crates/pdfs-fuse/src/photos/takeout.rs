@@ -607,7 +607,7 @@ impl Photos {
                     warn!(error = %e, "takeout album linking failed");
                     summary.unfiled += albums
                         .iter()
-                        .map(|title| album_members(&planned, title).len())
+                        .map(|title| album_members(&planned, title, &HashSet::new()).len())
                         .sum::<usize>();
                 }
                 // Album linking stops for a shutdown too; a resumed run files
@@ -1090,6 +1090,32 @@ impl Photos {
         refused
     }
 
+    /// The videos that Drive has linked to the still the export pairs them with,
+    /// out of those that go into an album.
+    ///
+    /// Asked of Drive, since the pair in the export does not say so: a video that
+    /// was on the account before, or whose still failed to upload, is a photo of
+    /// its own there.
+    fn linked_videos(&self, planned: &[Planned]) -> CoreResult<HashSet<NodeUid>> {
+        let pairs = album_pairs(planned);
+        if pairs.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let videos: Vec<NodeUid> = pairs.keys().cloned().collect();
+        let nodes = self
+            .rt
+            .block_on(self.photos_api().enumerate_nodes(&videos))
+            .map_err(|e| CoreError::from_api(&e, "read the videos of live photos"))?;
+        Ok(nodes
+            .into_iter()
+            .filter(|node| {
+                let main = node.photo.as_ref().and_then(|p| p.main_photo_uid.as_ref());
+                main.is_some() && main == pairs.get(&node.uid)
+            })
+            .map(|node| node.uid)
+            .collect())
+    }
+
     /// Create the albums the export names that the account lacks, then add each
     /// album's photos to it.
     fn link_albums(
@@ -1118,12 +1144,13 @@ impl Photos {
             }
         }
 
+        let linked = self.linked_videos(planned)?;
         for title in albums {
             if self.shutdown.is_stopping() {
                 break;
             }
             report.step();
-            let mut members = album_members(planned, title);
+            let mut members = album_members(planned, title, &linked);
             if members.is_empty() {
                 continue;
             }
@@ -1247,14 +1274,37 @@ impl Photos {
     }
 }
 
-/// The imported photos that belong in album `title`. The video of a live photo
-/// goes in with its still.
-fn album_members(planned: &[Planned], title: &str) -> Vec<NodeUid> {
+/// The still of each live photo whose video goes into an album, by the video,
+/// where both are on the account.
+fn album_pairs(planned: &[Planned]) -> HashMap<NodeUid, NodeUid> {
     planned
         .iter()
-        .filter(|item| !matches!(item.live, Some(LiveRole::Video(_))))
-        .filter(|item| item.albums.iter().any(|album| album == title))
-        .filter_map(|item| item.uid.clone())
+        .filter(|item| !item.albums.is_empty())
+        .filter_map(|item| match item.live {
+            Some(LiveRole::Video(still)) => Some((item.uid.clone()?, planned[still].uid.clone()?)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The imported photos to add to album `title`.
+///
+/// A video in `linked` goes in with its still, and Drive refuses it on its own.
+/// So the still stands for it, also in an album that has only the video.
+fn album_members(planned: &[Planned], title: &str, linked: &HashSet<NodeUid>) -> Vec<NodeUid> {
+    let in_album = |item: &Planned| item.albums.iter().any(|album| album == title);
+    planned
+        .iter()
+        .filter(|item| in_album(item))
+        .filter_map(|item| match item.live {
+            Some(LiveRole::Video(still))
+                if item.uid.as_ref().is_some_and(|uid| linked.contains(uid)) =>
+            {
+                let still = &planned[still];
+                (!in_album(still)).then(|| still.uid.clone()).flatten()
+            }
+            _ => item.uid.clone(),
+        })
         .collect()
 }
 
@@ -1331,6 +1381,7 @@ fn open_archive(
 mod tests {
     use super::*;
     use pdfs_core::takeout::{GeoPoint, TakeoutPhoto};
+    use proton_drive_rs::proton_sdk::ids::{LinkId, VolumeId};
 
     fn photo(name: &str, size: u64, bucket: Bucket) -> TakeoutPhoto {
         let folder = match &bucket {
@@ -1559,6 +1610,52 @@ mod tests {
             ..Default::default()
         });
         assert!(planned.iter().all(|p| p.live.is_none()));
+    }
+
+    /// Drive takes the video of a live photo into an album with its still, and not
+    /// alone, when it has the two linked. If not, the video is a photo like any
+    /// other.
+    #[test]
+    fn a_video_is_left_to_its_still_only_when_drive_has_them_linked() {
+        let album = |title: &str| Bucket::Album(title.into());
+        let scan = TakeoutScan {
+            photos: vec![
+                photo("IMG_1.HEIC", 10, album("Iceland")),
+                photo("IMG_1.MOV", 20, album("Iceland")),
+                photo("IMG_1.MOV", 20, album("Best of")),
+            ],
+            albums: vec!["Iceland".into(), "Best of".into()],
+            ..Default::default()
+        };
+        let mut planned = fold(&scan);
+        assert_eq!(planned[1].live, Some(LiveRole::Video(0)));
+        let uid = |link: &str| NodeUid::new(VolumeId::new("v"), LinkId::new(link));
+        let (still, video) = (uid("still"), uid("video"));
+        planned[0].uid = Some(still.clone());
+        planned[1].uid = Some(video.clone());
+        assert_eq!(
+            album_pairs(&planned),
+            HashMap::from([(video.clone(), still.clone())])
+        );
+
+        let linked = HashSet::from([video]);
+        let apart = HashSet::new();
+        let members = |planned: &[Planned], title: &str, linked: &HashSet<NodeUid>| {
+            album_members(planned, title, linked)
+                .into_iter()
+                .map(|uid| uid.link_id.as_str().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(members(&planned, "Iceland", &linked), ["still"]);
+        assert_eq!(members(&planned, "Iceland", &apart), ["still", "video"]);
+        // Only the video is in this album.
+        assert_eq!(members(&planned, "Best of", &linked), ["still"]);
+        assert_eq!(members(&planned, "Best of", &apart), ["video"]);
+
+        // The still failed to upload.
+        planned[0].uid = None;
+        assert!(album_pairs(&planned).is_empty());
+        assert_eq!(members(&planned, "Iceland", &apart), ["video"]);
     }
 
     #[test]
