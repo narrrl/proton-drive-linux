@@ -1262,8 +1262,13 @@ impl<H: ReadsHost> Reads<H> {
                 match outcome {
                     Ok(Ok(fetched)) => break fetched,
                     // The fetch saw the link go down; the top of the loop waits
-                    // for it within what is left of the deadline.
-                    Ok(Err(_)) if !retried && !self.host.is_online() => retried = true,
+                    // for it within what is left of the deadline. It may be back
+                    // already, and the read failed for that (`docs/BUGS.md` B443).
+                    Ok(Err(e))
+                        if !retried && (e == ReadError::Offline || !self.host.is_online()) =>
+                    {
+                        retried = true;
+                    }
                     Ok(Err(e)) => return Err(e),
                     Err(_) => {
                         warn!(
@@ -1642,6 +1647,9 @@ mod service_tests {
     /// Always online; goes to sleep when told to.
     #[derive(Clone)]
     struct Host {
+        /// The client of a link that drops once, and is back by the time the
+        /// failed call is reported.
+        blip: Arc<Mutex<Option<FakeClient>>>,
         sleeping: Arc<tokio::sync::watch::Sender<bool>>,
         transfers: Arc<TransferRegistry>,
     }
@@ -1649,6 +1657,7 @@ mod service_tests {
     impl Host {
         fn new() -> Self {
             Self {
+                blip: Arc::default(),
                 sleeping: Arc::new(tokio::sync::watch::channel(false).0),
                 transfers: TransferRegistry::new(),
             }
@@ -1663,7 +1672,11 @@ mod service_tests {
             true
         }
         fn lost_link(&self, _error: &ProtonError, _what: &str) -> bool {
-            false
+            let Some(client) = self.blip.lock().take() else {
+                return false;
+            };
+            client.set_faults(Faults::none());
+            true
         }
         fn no_answer(&self, _what: &str, _waited: Duration) {}
         fn going_to_sleep(&self) -> bool {
@@ -1836,6 +1849,32 @@ mod service_tests {
         assert_eq!(f.read(0, 4096), Err(ReadError::Offline));
         assert!(started.elapsed() < Duration::from_secs(10));
         sleeper.join().unwrap();
+    }
+
+    /// The link dropped under a read and was back before the read looked, so
+    /// it was not tried again, and failed (`docs/BUGS.md` B443).
+    #[test]
+    fn a_read_is_tried_again_when_the_link_is_already_back() {
+        let f = fixture();
+        f.client.set_faults(Faults {
+            fail: 1.0,
+            ..Faults::none()
+        });
+        *f.host.blip.lock() = Some(f.client.clone());
+        assert_eq!(f.read(0, 4096).as_deref(), Ok(f.expected(0, 4096)));
+    }
+
+    /// What Drive refuses while the link is up is not asked for again.
+    #[test]
+    fn a_read_refused_on_a_good_link_fails_at_once() {
+        let f = fixture();
+        f.client.set_faults(Faults {
+            fail: 1.0,
+            ..Faults::none()
+        });
+        let before = f.client.requests();
+        assert_eq!(f.read(0, 4096), Err(ReadError::Failed));
+        assert_eq!(f.client.requests(), before + 1);
     }
 
     #[test]
