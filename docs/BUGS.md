@@ -229,7 +229,9 @@ a live account since.
 | [B65](#b65--release-artifacts-lack-supply-chain-verification-med-11) | Release artifacts lack supply-chain verification (MED-11) |
 | [B291](#b291--on-fedora-45s-oo7-every-saved-sign-in-is-lost-at-the-next-reboot) | On Fedora 45's oo7, every saved sign-in is lost at the next reboot |
 | [B289](#b289--the-takeout-import-mixes-in-other-services-and-drops-location-and-live-photos) | The Takeout import mixes in other services and drops location and live photos |
+| [B445](#b445--the-takeout-import-says-it-is-complete-when-a-favorite-or-album-photo-is-refused) | The Takeout import says it is complete when a favorite or album photo is refused |
 | [B288](#b288--an-interrupted-takeout-import-reads-as-finished-and-one-error-ends-it) | An interrupted Takeout import reads as finished, and one error ends it |
+| [B448](#b448--a-photo-that-is-a-favorite-already-cannot-be-marked-as-one) | A photo that is a favorite already cannot be marked as one |
 | [B287](#b287--a-photo-draft-left-by-an-interrupted-upload-blocks-that-name) | A photo draft left by an interrupted upload blocks that name |
 | [B286](#b286--resuming-a-takeout-import-fails-on-a-draft-with-no-content-hash) | Resuming a Takeout import fails on a draft with no content hash |
 | [B285](#b285--a-restarted-secret-service-leaves-the-process-on-a-dead-session) | A restarted Secret Service leaves the process on a dead session |
@@ -261,6 +263,7 @@ a live account since.
 | [B253](#b253--the-app-shows-the-sign-in-page-when-the-keyring-is-locked) | The app shows the sign-in page when the keyring is locked |
 | [B252](#b252--computers-sharing-a-device-overwrite-each-others-profile) | Computers sharing a device overwrite each other's profile |
 | [B251](#b251--two-computers-can-make-the-same-conflict-copy-name) | Two computers can make the same conflict copy name |
+| [B458](#b458--the-sync-page-does-not-show-the-queued-changes-when-it-opens) | The Sync page does not show the queued changes when it opens |
 | [B250](#b250--a-revision-made-during-a-mirror-download-never-arrives) | A revision made during a mirror download never arrives |
 | [B249](#b249--a-mirror-edit-replaces-a-revision-another-computer-made-since) | A mirror edit replaces a revision another computer made since |
 | [B248](#b248--a-joining-mirror-takes-a-same-size-file-for-the-same-file) | A joining mirror takes a same-size file for the same file |
@@ -274,18 +277,23 @@ a live account since.
 | [B241](#b241--every-closed-photo-viewer-stays-in-memory-with-its-photo) | Every closed photo viewer stays in memory with its photo |
 | [B240](#b240--pdfs-mount-can-be-core-dumped-with-the-keys-in-memory) | pdfs mount can be core-dumped with the keys in memory |
 | [B239](#b239----wait-reports-success-for-imports-and-re-dates-that-failed) | --wait reports success for imports and re-dates that failed |
+| [B460](#b460--shared-by-me-says-nothing-is-shared-when-it-could-not-be-read) | "Shared by me" says nothing is shared when it could not be read |
 | [B238](#b238--draining-a-large-offline-batch-is-quadratic-in-its-size) | Draining a large offline batch is quadratic in its size |
 | [B237](#b237--every-reconnect-resends-refused-uploads-all-in-the-same-second) | Every reconnect resends refused uploads, all in the same second |
 | [B236](#b236--imported-re-dated-and-app-uploaded-photos-have-no-thumbnail) | Imported, re-dated and app-uploaded photos have no thumbnail |
+| [B461](#b461--removing-duplicates-can-trash-the-favorite-and-keep-the-plain-copy) | Removing duplicates can trash the favorite and keep the plain copy |
 | [B235](#b235--scanning-a-large-takeout-folder-takes-half-a-minute) | Scanning a large Takeout folder takes half a minute |
 | [B234](#b234--any-folder-can-become-a-sync-root-the-home-folder-included) | Any folder can become a sync root, the home folder included |
+| [B463](#b463--the-slideshow-cuts-every-video-after-five-seconds) | The slideshow cuts every video after five seconds |
 | [B233](#b233--signing-out-leaves-the-session-valid-on-proton) | Signing out leaves the session valid on Proton |
 | [B232](#b232--names-with--or--show-as-empty-rows-or-are-drawn-as-markup) | Names with & or < show as empty rows or are drawn as markup |
 | [B231](#b231--a-large-upload-under-a-low-upload-limit-never-finishes) | A large upload under a low upload limit never finishes |
 | [B230](#b230--a-create-queued-offline-adopts-another-devices-file-of-the-same-name) | A create queued offline adopts another device's file of the same name |
+| [B464](#b464--a-photo-without-a-position-is-shown-at-nan-nan) | A photo without a position is shown at NaN, NaN |
 | [B229](#b229--a-queued-write-can-be-lost-to-a-power-cut-after-close-returned) | A queued write can be lost to a power cut after close returned |
 | [B228](#b228--a-gap-filled-write-whose-upload-answer-was-lost-becomes-a-conflict-copy-of-itself) | A gap-filled write whose upload answer was lost becomes a conflict copy of itself |
 | [B227](#b227--reading-a-file-open-for-writing-downloads-on-the-dispatch-loop) | Reading a file open for writing downloads on the dispatch loop |
+| [B465](#b465--next-jumps-to-the-newest-photos-after-looking-at-a-raw) | Next jumps to the newest photos after looking at a RAW |
 | [B226](#b226--thumbnails-of-portrait-phone-photos-lie-on-their-side) | Thumbnails of portrait phone photos lie on their side |
 | [B225](#b225--a-takeout-photo-without-a-sidecar-takes-a-siblings-name-and-date) | A Takeout photo without a sidecar takes a sibling's name and date |
 | [B224](#b224--fallocate-zero-ranges-are-undone-and-collapse-ranges-corrupt-the-file) | `fallocate` zero ranges are undone and collapse ranges corrupt the file |
@@ -4700,6 +4708,48 @@ only does so on a definite rejection, because a seal lost in transit may have be
 
 ---
 
+### B445 — The Takeout import says it is complete when a favorite or album photo is refused
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, reading what the import does with Drive's answers
+**Where:** `mark_favorites` and `link_albums` in `crates/pdfs-fuse/src/photos/takeout.rs`
+
+**Repro:** Import an export with favorites and albums, and let Drive refuse one of them. The import ends with "Finished.", and the
+photo is not a favorite, or not in its album.
+
+**Cause.** Drive answers for each photo on its own. For favorites only the request as a whole was looked at. In an album every refusal
+was taken for a photo that was there already, and an album that could not be made or read was only in the log.
+
+**Fix.** Every answer is counted. The import says how many favorites and album photos were not set, in the app, in
+`pdfs import-status` and as the exit status of `--wait`, and importing the same archives again tries them again. Photos that are in an
+album already are looked up first and not sent, so a refusal is one. The video of a live photo is left to its still only when Drive has the
+two linked. Drive refuses such a video on its own, so an album that has only the video gets the live photo. A video that is not linked
+is sent and counted like any other photo.
+
+**Test:** `photos::takeout::tests::a_favorite_or_album_photo_drive_refuses_is_counted` and
+`a_video_is_left_to_its_still_only_when_drive_has_them_linked`. The albums of live photos were checked on 2026-12-30 on a live account.
+
+---
+
+### B448 — A photo that is a favorite already cannot be marked as one
+
+**Status:** Fixed, checked on 2026-12-30 on a live account
+**Found:** 2026-12-30, importing an export with a favorite twice on a live account
+**Where:** `Photos::set_photo_favorite` in `crates/pdfs-fuse/src/photos/timeline.rs`, `mark_favorites` in `takeout.rs`
+
+**Repro:** Mark a photo as a favorite on a phone, and before the gallery shows it, press its star here. The answer is "Photo is
+already tagged as favorite.", and the star stays empty until the timeline is read again. `pdfs favorite` fails the same way.
+
+**Cause.** Drive has no "done" for a photo that is a favorite already. It answers `AlreadyExists`, which was taken for a refusal. An
+import marks the photos of an earlier run again, on the belief that Drive takes that. Taking off a mark that is not there does succeed.
+
+**Fix.** All favorites are marked in one place, `Photos::add_favorites`, which reads `AlreadyExists` as what it says: the photo is a
+favorite. Any other error is still one.
+
+**Test:** `photos::thumb_tests::a_photo_that_is_a_favorite_already_counts_as_marked`.
+
+---
+
 ### B286 — Resuming a Takeout import fails on a draft with no content hash
 
 **Status:** Fixed, not verified live
@@ -6068,6 +6118,27 @@ so the sweep and **Resolve** still find copies made before.
 
 ---
 
+### B458 — The Sync page does not show the queued changes when it opens
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, looking at the Sync page in the running app
+**Where:** `load_sync_view` and `paint_sync_card` in `crates/pdfs-gui/src/app/pages/locations.rs`, `run_event_sampler` in `crates/pdfs-fuse/src/events.rs`
+
+**Repro:** Let a change get stuck in the queue, start the app and open Sync. "Waiting to Upload" is not there, so the change
+can be neither retried nor discarded.
+
+**Cause.** The list was read only when the daemon said that the queue had changed, never when the page opened or on F5. The
+daemon compared only the counts, so it said nothing when one change took the place of another or was tried again. Pausing did
+not read the list either, and the rows still said "up next".
+
+**Fix.** The page reads the list when it opens, on F5 and when sync is paused or resumed. The daemon also compares which
+changes are queued and how often they were tried.
+
+**Test:** `db::tests::the_queue_reads_different_when_only_its_changes_are`. Looked at in the running app, against
+`demo_daemon` with one queued change.
+
+---
+
 ### B250 — A revision made during a mirror download never arrives
 
 **Status:** Fixed, not verified live
@@ -6378,6 +6449,24 @@ The app shows the reason instead of "Import finished".
 
 ---
 
+### B460 — "Shared by me" says nothing is shared when it could not be read
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the page
+**Where:** `wire_shared_by_me` in `crates/pdfs-gui/src/app/pages/shared_by_me.rs`
+
+**Repro:** Open "Shared by me" while Drive cannot be reached, or while it still loads, and choose another filter. The page
+says "Nothing shared yet".
+
+**Cause.** Choosing a filter paints the last list again. Before the first answer, and after a refusal, there is none, or one
+that is no longer shown.
+
+**Fix.** A filter paints the list only when the list is what the page shows. The filter counts for the next answer.
+
+**Test:** Looked at in the running app, against `demo_daemon` answering the request with an error.
+
+---
+
 ### B238 — Draining a large offline batch is quadratic in its size
 
 **Status:** Fixed, not verified live
@@ -6455,6 +6544,24 @@ thumbnail itself is covered by the existing `thumb_tests`.
 
 ---
 
+### B461 — Removing duplicates can trash the favorite and keep the plain copy
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the duplicates review
+**Where:** `photo_duplicates` in `crates/pdfs-store/src/db/photos.rs`
+
+**Repro:** Have the same photo twice, with the second one marked as a favorite and neither in an album. **Find Duplicates**
+keeps the first and offers to trash the favorite.
+
+**Cause.** The copy to keep was chosen by albums, by the size of its group and then by the order on Drive. The favorite mark
+was not looked at.
+
+**Fix.** Of copies that are in as many albums, a favorite is kept.
+
+**Test:** `db::tests::of_two_copies_the_favorite_is_kept`.
+
+---
+
 ### B235 — Scanning a large Takeout folder takes half a minute
 
 **Status:** Fixed, not verified live
@@ -6508,6 +6615,25 @@ silently stop syncing.
 **Test:** `syncroot::tests` (six cases, among them
 `the_file_system_root_home_and_its_parents_are_refused` and
 `a_root_inside_or_around_another_root_is_refused`).
+
+---
+
+### B463 — The slideshow cuts every video after five seconds
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the photo viewer
+**Where:** `arm_slide` in `crates/pdfs-gui/src/app/pages/photo_viewer.rs`
+
+**Repro:** Start a slideshow before a video that is longer than five seconds. The next photo comes after five.
+
+**Cause.** The slideshow waits for the end of a video, and five seconds on a still. It decided that before the video had been
+fetched, while the viewer still showed the page for stills.
+
+**Fix.** It decides again once the video is on screen. A video that cannot be played no longer holds the slideshow either: it
+goes on at the next check.
+
+**Test:** Looked at in the running app, against `demo_daemon` with a video of nine seconds: the next photo came after five
+seconds before, and at the end of the video after. One without a decoder was passed.
 
 ---
 
@@ -6609,6 +6735,23 @@ forks a conflict copy, which loses nothing.
 
 ---
 
+### B464 — A photo without a position is shown at NaN, NaN
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the photo viewer
+**Where:** `gps_degrees` in `crates/pdfs-gui/src/app/pages/photo_viewer.rs`
+
+**Repro:** Open the details of a photo from a camera that had GPS on but no fix. The location reads "NaN, NaN", with a button
+to show it on a map.
+
+**Cause.** Such a camera writes each part of the position as 0/0.
+
+**Fix.** A position that is not a number is none.
+
+**Test:** `photo_viewer::tests::an_empty_position_is_none`.
+
+---
+
 ### B229 — A queued write can be lost to a power cut after close returned
 
 **Status:** Fixed, not verified live
@@ -6683,6 +6826,25 @@ so that is the content it asked for.
 
 **Test:** `reads::open_read_tests::a_read_needing_the_base_says_so_instead_of_fetching`; the
 simulation runs cover the order of writes and reads on one handle.
+
+---
+
+### B465 — Next jumps to the newest photos after looking at a RAW
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the photo viewer
+**Where:** `navigate_photo` and `Viewer` in `crates/pdfs-gui/src/app/pages/photo_viewer.rs`
+
+**Repro:** Open a photo that has a RAW beside it, press **RAW**, then **Next**. The viewer opens the second newest photo of
+the gallery. Closing it there also loses the place in the gallery.
+
+**Cause.** The step was counted from the file on screen. The gallery lists one photo for a shot, not the RAW, so it was not
+found and the step was counted from the start.
+
+**Fix.** The viewer remembers which photo of the gallery the file on screen belongs to, and steps from that one.
+
+**Test:** Looked at in the running app, against `demo_daemon`: from the RAW of the sixth photo, **Next** opened the second
+one before and the seventh after.
 
 ---
 

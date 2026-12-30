@@ -29,19 +29,21 @@
 //! [`Request::ResumeImport`]: pdfs_core::control::Request::ResumeImport
 //! [`ProtonPhotosClient::name_collisions`]: proton_drive_rs::ProtonPhotosClient::name_collisions
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use pdfs_core::batch::{self, Outcome};
 use pdfs_core::control::{
     ActivityKind, ImportPhase, ImportProgress, ImportSummary, TransferDirection,
 };
 use pdfs_core::takeout::{Bucket, TakeoutPhoto, TakeoutScan, scan_archives_until};
 use pdfs_core::{CoreError, CoreResult};
+use proton_drive_rs::proton_sdk::ProtonError;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
-use proton_drive_rs::{PhotoLocation, PhotoMedia, PhotoTag, PhotoTagsUpdate, PhotoUploadMetadata};
+use proton_drive_rs::{PhotoLocation, PhotoMedia, PhotoTag, PhotoUploadMetadata};
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
@@ -603,6 +605,10 @@ impl Photos {
                 job.detail("sorting photos into albums");
                 if let Err(e) = self.link_albums(&planned, &albums, &mut summary, &report) {
                     warn!(error = %e, "takeout album linking failed");
+                    summary.unfiled += albums
+                        .iter()
+                        .map(|title| album_members(&planned, title, &HashSet::new()).len())
+                        .sum::<usize>();
                 }
                 // Album linking stops for a shutdown too; a resumed run files
                 // the rest.
@@ -688,13 +694,13 @@ impl Photos {
         }
 
         // Favorites the export knows about for photos the account already had:
-        // a first import may have missed them, and setting one is idempotent.
+        // a first import may have missed them.
         let existing_favorites: Vec<NodeUid> = planned
             .iter()
             .filter(|p| p.photo.favorite)
             .filter_map(|p| p.uid.clone())
             .collect();
-        self.mark_favorites(existing_favorites);
+        summary.unfiled += self.mark_favorites(existing_favorites);
 
         // Phase 3: upload what is left.
         report.checkpoint();
@@ -950,7 +956,7 @@ impl Photos {
             }
         }
 
-        self.mark_favorites(favorites);
+        summary.unfiled += self.mark_favorites(favorites);
         stopped
     }
 
@@ -1070,24 +1076,44 @@ impl Photos {
         }
     }
 
-    /// Mark photos as favorites. A separate call: the upload seal takes
-    /// classification tags, but `Favorite` is not one of them — it goes through
-    /// the photos volume's dedicated favorite endpoint.
-    fn mark_favorites(&self, uids: Vec<NodeUid>) {
+    /// Mark photos as favorites. Returns how many were not marked.
+    fn mark_favorites(&self, uids: Vec<NodeUid>) -> usize {
         if uids.is_empty() {
-            return;
+            return 0;
         }
-        let updates: Vec<PhotoTagsUpdate> = uids
+        let asked = uids.len();
+        let (_, refused) = tally(
+            self.add_favorites(uids),
+            asked,
+            "marking an imported favorite",
+        );
+        refused
+    }
+
+    /// The videos that Drive has linked to the still the export pairs them with,
+    /// out of those that go into an album.
+    ///
+    /// Asked of Drive, since the pair in the export does not say so: a video that
+    /// was on the account before, or whose still failed to upload, is a photo of
+    /// its own there.
+    fn linked_videos(&self, planned: &[Planned]) -> CoreResult<HashSet<NodeUid>> {
+        let pairs = album_pairs(planned);
+        if pairs.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let videos: Vec<NodeUid> = pairs.keys().cloned().collect();
+        let nodes = self
+            .rt
+            .block_on(self.photos_api().enumerate_nodes(&videos))
+            .map_err(|e| CoreError::from_api(&e, "read the videos of live photos"))?;
+        Ok(nodes
             .into_iter()
-            .map(|node_uid| PhotoTagsUpdate {
-                node_uid,
-                tags_to_add: vec![PhotoTag::Favorite],
-                tags_to_remove: Vec::new(),
+            .filter(|node| {
+                let main = node.photo.as_ref().and_then(|p| p.main_photo_uid.as_ref());
+                main.is_some() && main == pairs.get(&node.uid)
             })
-            .collect();
-        if let Err(e) = self.rt.block_on(self.photos_api().update_photos(&updates)) {
-            warn!(error = %e, "marking imported favorites failed");
-        }
+            .map(|node| node.uid)
+            .collect())
     }
 
     /// Create the albums the export names that the account lacks, then add each
@@ -1118,22 +1144,38 @@ impl Photos {
             }
         }
 
+        let linked = self.linked_videos(planned)?;
         for title in albums {
             if self.shutdown.is_stopping() {
                 break;
             }
             report.step();
-            let members: Vec<NodeUid> = planned
-                .iter()
-                .filter(|item| item.albums.iter().any(|album| album == title))
-                .filter_map(|item| item.uid.clone())
-                .collect();
+            let mut members = album_members(planned, title, &linked);
             if members.is_empty() {
                 continue;
             }
 
             let album_uid = match existing.get(title) {
-                Some(uid) => uid.clone(),
+                Some(uid) => {
+                    // Drive refuses a photo the album has, as it does one that
+                    // cannot go in, so those of an earlier run are left out.
+                    match self.rt.block_on(photos.enumerate_album(uid)) {
+                        Ok(there) => {
+                            let there: HashSet<NodeUid> =
+                                there.into_iter().map(|item| item.uid).collect();
+                            members.retain(|member| !there.contains(member));
+                        }
+                        Err(e) => {
+                            warn!(album = title, error = %e, "cannot list album");
+                            summary.unfiled += members.len();
+                            continue;
+                        }
+                    }
+                    if members.is_empty() {
+                        continue;
+                    }
+                    uid.clone()
+                }
                 None => match self.rt.block_on(photos.create_album(title)) {
                     Ok(uid) => {
                         summary.albums_created += 1;
@@ -1142,29 +1184,18 @@ impl Photos {
                     }
                     Err(e) => {
                         warn!(album = title, error = %e, "cannot create album");
+                        summary.unfiled += members.len();
                         continue;
                     }
                 },
             };
 
-            match self
+            let outcomes = self
                 .rt
-                .block_on(photos.add_photos_to_album(&album_uid, &members))
-            {
-                Ok(outcomes) => {
-                    for (uid, outcome) in outcomes {
-                        match outcome {
-                            Ok(()) => summary.album_links += 1,
-                            // A photo already in the album is the expected
-                            // outcome of a re-run, not a failure worth counting.
-                            Err(e) => {
-                                tracing::debug!(album = title, %uid, error = %e, "cannot add photo to album")
-                            }
-                        }
-                    }
-                }
-                Err(e) => warn!(album = title, error = %e, "album addition failed"),
-            }
+                .block_on(photos.add_photos_to_album(&album_uid, &members));
+            let (filed, refused) = tally(outcomes, members.len(), "adding a photo to its album");
+            summary.album_links += filed;
+            summary.unfiled += refused;
             report.counts(summary);
         }
         Ok(())
@@ -1243,6 +1274,59 @@ impl Photos {
     }
 }
 
+/// The still of each live photo whose video goes into an album, by the video,
+/// where both are on the account.
+fn album_pairs(planned: &[Planned]) -> HashMap<NodeUid, NodeUid> {
+    planned
+        .iter()
+        .filter(|item| !item.albums.is_empty())
+        .filter_map(|item| match item.live {
+            Some(LiveRole::Video(still)) => Some((item.uid.clone()?, planned[still].uid.clone()?)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The imported photos to add to album `title`.
+///
+/// A video in `linked` goes in with its still, and Drive refuses it on its own.
+/// So the still stands for it, also in an album that has only the video.
+fn album_members(planned: &[Planned], title: &str, linked: &HashSet<NodeUid>) -> Vec<NodeUid> {
+    let in_album = |item: &Planned| item.albums.iter().any(|album| album == title);
+    planned
+        .iter()
+        .filter(|item| in_album(item))
+        .filter_map(|item| match item.live {
+            Some(LiveRole::Video(still))
+                if item.uid.as_ref().is_some_and(|uid| linked.contains(uid)) =>
+            {
+                let still = &planned[still];
+                (!in_album(still)).then(|| still.uid.clone()).flatten()
+            }
+            _ => item.uid.clone(),
+        })
+        .collect()
+}
+
+/// How many of the `asked` photos a call that answers for each did, and how
+/// many it did not, each logged. Only the call as a whole was looked at, and an
+/// import that left out a favorite said it was complete (`docs/BUGS.md` B445).
+fn tally(outcomes: Result<Vec<Outcome>, ProtonError>, asked: usize, what: &str) -> (usize, usize) {
+    match outcomes {
+        Ok(outcomes) => {
+            let (done, refused) = batch::split(outcomes);
+            for (uid, error) in &refused {
+                warn!(%uid, %error, "{what} failed");
+            }
+            (done.len(), refused.len())
+        }
+        Err(error) => {
+            warn!(%error, photos = asked, "{what} failed");
+            (0, asked)
+        }
+    }
+}
+
 /// The activity-feed line for a finished import. The feed is the daemon's own
 /// log, in English like the rest of it.
 fn activity_line(summary: &ImportSummary) -> String {
@@ -1255,6 +1339,12 @@ fn activity_line(summary: &ImportSummary) -> String {
     }
     if summary.failed > 0 {
         parts.push(format!("{} failed", summary.failed));
+    }
+    if summary.unfiled > 0 {
+        parts.push(format!(
+            "{} favorites or album photos not set",
+            summary.unfiled
+        ));
     }
     if !summary.unreadable_archives.is_empty() {
         parts.push(format!(
@@ -1291,6 +1381,7 @@ fn open_archive(
 mod tests {
     use super::*;
     use pdfs_core::takeout::{GeoPoint, TakeoutPhoto};
+    use proton_drive_rs::proton_sdk::ids::{LinkId, VolumeId};
 
     fn photo(name: &str, size: u64, bucket: Bucket) -> TakeoutPhoto {
         let folder = match &bucket {
@@ -1387,6 +1478,29 @@ mod tests {
         std::fs::remove_file(&archives[0]).unwrap();
         assert_eq!(plan(&scan, &checksums(&scan, &archives)).len(), 4);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Drive answers for each photo, and one it refuses is counted: the import
+    /// said it was complete (`docs/BUGS.md` B445).
+    #[test]
+    fn a_favorite_or_album_photo_drive_refuses_is_counted() {
+        let uid = |link: &str| crate::parse_uid(&format!("photos~{link}")).unwrap();
+        let refusal = || ProtonError::invalid_operation("refused");
+        let answers = vec![
+            (uid("a"), Ok(())),
+            (uid("b"), Err(refusal())),
+            (uid("c"), Ok(())),
+        ];
+        assert_eq!(tally(Ok(answers), 3, "marking"), (2, 1));
+        assert_eq!(tally(Err(refusal()), 3, "marking"), (0, 3));
+
+        let summary = ImportSummary {
+            uploaded: 3,
+            unfiled: 1,
+            ..Default::default()
+        };
+        assert!(!summary.complete());
+        assert!(activity_line(&summary).contains("1 favorites or album photos not set"));
     }
 
     #[test]
@@ -1496,6 +1610,52 @@ mod tests {
             ..Default::default()
         });
         assert!(planned.iter().all(|p| p.live.is_none()));
+    }
+
+    /// Drive takes the video of a live photo into an album with its still, and not
+    /// alone, when it has the two linked. If not, the video is a photo like any
+    /// other.
+    #[test]
+    fn a_video_is_left_to_its_still_only_when_drive_has_them_linked() {
+        let album = |title: &str| Bucket::Album(title.into());
+        let scan = TakeoutScan {
+            photos: vec![
+                photo("IMG_1.HEIC", 10, album("Iceland")),
+                photo("IMG_1.MOV", 20, album("Iceland")),
+                photo("IMG_1.MOV", 20, album("Best of")),
+            ],
+            albums: vec!["Iceland".into(), "Best of".into()],
+            ..Default::default()
+        };
+        let mut planned = fold(&scan);
+        assert_eq!(planned[1].live, Some(LiveRole::Video(0)));
+        let uid = |link: &str| NodeUid::new(VolumeId::new("v"), LinkId::new(link));
+        let (still, video) = (uid("still"), uid("video"));
+        planned[0].uid = Some(still.clone());
+        planned[1].uid = Some(video.clone());
+        assert_eq!(
+            album_pairs(&planned),
+            HashMap::from([(video.clone(), still.clone())])
+        );
+
+        let linked = HashSet::from([video]);
+        let apart = HashSet::new();
+        let members = |planned: &[Planned], title: &str, linked: &HashSet<NodeUid>| {
+            album_members(planned, title, linked)
+                .into_iter()
+                .map(|uid| uid.link_id.as_str().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(members(&planned, "Iceland", &linked), ["still"]);
+        assert_eq!(members(&planned, "Iceland", &apart), ["still", "video"]);
+        // Only the video is in this album.
+        assert_eq!(members(&planned, "Best of", &linked), ["still"]);
+        assert_eq!(members(&planned, "Best of", &apart), ["video"]);
+
+        // The still failed to upload.
+        planned[0].uid = None;
+        assert!(album_pairs(&planned).is_empty());
+        assert_eq!(members(&planned, "Iceland", &apart), ["video"]);
     }
 
     #[test]

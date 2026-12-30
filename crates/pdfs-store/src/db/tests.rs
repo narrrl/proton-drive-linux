@@ -439,6 +439,21 @@ fn duplicates_list_the_copy_to_keep_first() {
     assert_eq!(uids, [vec!["filed", "copy"], vec!["jpeg", "stray"]]);
 }
 
+/// The copy that is kept was the one uploaded first, and the star went to the
+/// trash with the other (B461).
+#[test]
+fn of_two_copies_the_favorite_is_kept() {
+    let db = Db::open_in_memory().unwrap();
+    db.photos_replace(&[
+        hashed("plain", 200, "IMG_1.JPG", "h1"),
+        hashed("starred", 100, "IMG_1.JPG", "h1"),
+    ])
+    .unwrap();
+    db.photos_set_favorite("starred", true).unwrap();
+    let kept = db.photo_duplicates().unwrap()[0][0].uid.clone();
+    assert_eq!(kept, "starred");
+}
+
 /// Shots that look alike form a set, one photo per shot, while a set of
 /// byte-identical copies is left to the duplicate finder.
 #[test]
@@ -9085,6 +9100,25 @@ fn retry_now_makes_a_backed_off_op_due_but_leaves_parked_ops_parked() {
     let due = |id: i64| ops.iter().find(|op| op.id == id).unwrap().next_attempt_at;
     assert_eq!(due(backed_off), 5_000);
     assert_eq!(due(parked), ops::PARK_UNTIL);
+}
+
+/// One change that lands as another is queued leaves every count as it was, and
+/// the list of queued changes kept showing the one that was gone (B458).
+#[test]
+fn the_queue_reads_different_when_only_its_changes_are() {
+    let db = Db::open_in_memory().unwrap();
+    let first = queued_op(&db, "vol~a", 0, 0);
+    let one = db.pending_op_counts().unwrap();
+    db.delete_op(first).unwrap();
+    let second = queued_op(&db, "vol~b", 0, 0);
+    let other = db.pending_op_counts().unwrap();
+    assert_eq!((one.uploads, one.changes), (other.uploads, other.changes));
+    assert_ne!(one.marks, other.marks);
+
+    db.record_op_failure(second, "timed out", 90_000).unwrap();
+    let tried = db.pending_op_counts().unwrap();
+    assert_eq!(tried.failing, 0);
+    assert_ne!(other.marks, tried.marks);
 }
 
 /// A change Drive refused needs the user now, not after six more failures, and

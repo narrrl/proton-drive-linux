@@ -908,8 +908,8 @@ impl Db {
     /// Sets of photos with the same content hash, each set ordered with the
     /// copy worth keeping first, and the sets newest first.
     ///
-    /// The copy to keep is the one in the most albums, then the one that is part
-    /// of a larger group (the JPEG's RAW is filed with it, a stray re-upload is
+    /// The copy to keep is the one in the most albums, then a favorite, then the
+    /// one that is part of a larger group (the JPEG's RAW is filed with it, a stray re-upload is
     /// not), then the earliest in server order. At most one file per group is
     /// listed: the files of one RAW+JPEG shot are not copies of each other, and a
     /// set left with one member is no set.
@@ -922,6 +922,7 @@ impl Db {
                      WHERE content_hash IS NOT NULL GROUP BY content_hash HAVING COUNT(*) > 1) \
                  ORDER BY p.content_hash, \
                      (SELECT COUNT(*) FROM album_photos a WHERE a.uid = p.uid) DESC, \
+                     p.favorite DESC, \
                      (SELECT COUNT(*) FROM photos m WHERE COALESCE(m.group_key, m.uid) = COALESCE(p.group_key, p.uid)) DESC, \
                      p.seq",
             )?;
