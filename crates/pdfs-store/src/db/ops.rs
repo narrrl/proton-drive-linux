@@ -1102,28 +1102,40 @@ impl Db {
         let lid = node_lid(&tx, uid)?;
         // A stand-in has no place on Drive to keep: a create of it that may
         // have landed is looked for where it was sent ([`drop_doomed_ops`]).
-        type Rename = (Option<String>, Option<String>, Option<String>);
+        type Rename = (
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        );
         let renames: Vec<Rename> = if uid.starts_with(&format!("{LOCAL_VOLUME}~")) {
             Vec::new()
         } else {
             let mut stmt = tx.prepare(&format!(
-                "SELECT meta_json, {PARENT_NOW}, name FROM pending_op
+                "SELECT meta_json, {PARENT_NOW}, name, sent_to FROM pending_op
                  WHERE {} AND kind = ?2 ORDER BY id",
                 on_node(3)
             ))?;
             let rows = stmt.query_map(params![uid, OP_RENAME, lid], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })?;
             rows.collect::<std::result::Result<_, _>>()?
         };
         // One on the wire may land before the trash does, and then the node
         // holds the name it was renamed to: a rename onto that name found it
         // taken by nothing queued and landed under a conflict name
-        // (`docs/BUGS.md` B358).
-        let targets: Vec<(&str, &str)> = renames
-            .iter()
-            .filter_map(|(_, parent, name)| Some((parent.as_deref()?, name.as_deref()?)))
-            .collect();
+        // (`docs/BUGS.md` B358). So may one before it whose answer was lost,
+        // under the name it was sent with (B444).
+        let mut targets: Vec<(String, String)> = Vec::new();
+        for (_, parent, name, sent_to) in &renames {
+            let sent = parse_sent_to(sent_to.as_deref()).unwrap_or_default();
+            let sent = sent.into_iter().map(|t| (t.parent, t.name));
+            for target in sent.chain(parent.clone().zip(name.clone())) {
+                if !targets.contains(&target) {
+                    targets.push(target);
+                }
+            }
+        }
         let sent_to = match targets.is_empty() {
             true => None,
             false => Some(serde_json::to_string(&targets)?),

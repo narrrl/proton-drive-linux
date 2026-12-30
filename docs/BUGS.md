@@ -118,6 +118,7 @@ a live account since.
 | [B399](#b399--a-kill-as-a-file-is-made-leaves-an-empty-conflict-copy) | A kill as a file is made leaves an empty conflict copy |
 | [B439](#b439--a-file-changed-while-it-is-made-available-offline-cannot-be-read-offline) | A file changed while it is made available offline cannot be read offline |
 | [B400](#b400--a-kill-as-a-save-is-queued-leaves-a-small-file-in-the-cache) | A kill as a save is queued leaves a small file in the cache |
+| [B444](#b444--a-deleted-file-lets-go-of-a-name-an-unanswered-rename-may-have-given-it) | A deleted file lets go of a name an unanswered rename may have given it |
 | [B401](#b401--windows-a-kill-as-a-folder-is-made-later-takes-files-off-the-pc) | Windows: a kill as a folder is made later takes files off the PC |
 | [B402](#b402--a-mirror-pass-fails-on-a-folder-that-became-a-file) | A mirror pass fails on a folder that became a file |
 | [B403](#b403--a-file-whose-upload-was-not-answered-gets-a-conflict-copy-after-a-restart) | A file whose upload was not answered gets a conflict copy after a restart |
@@ -1301,6 +1302,25 @@ portal, which needs them to see who is asking.
 systemd-coredump honours the limit and stores no core. Another process of the same user can still trace the app.
 
 **Test:** `kernelkey::tests::the_core_limit_is_off_and_can_be_raised_by_a_child`.
+
+---
+
+### B444 — A deleted file lets go of a name an unanswered rename may have given it
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, reading what a delete makes of queued renames, after B440
+**Where:** `Db::replace_ops_with_trash` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** Rename `a` to `b`, and lose Drive's answer. Rename it to `c`, delete it, and make a new file `b`, before the queue has
+sent the rest. The new file can land as a conflict copy.
+
+**Cause.** On Drive the file may be `a`, `b` or `c` until its trash lands, and a new file of one of those names waits for that. The
+trash took over the name on Drive and the one the queued rename was to give (B318, B358), but not those that earlier renames were sent
+with, which the queued rename carries since B440. So nothing held `b`.
+
+**Fix.** The trash takes over the names the rename was sent with too.
+
+**Test:** `db::tests::a_trash_replacing_a_rename_holds_the_name_an_unanswered_one_was_sent_with`, which fails without the fix.
 
 ---
 
