@@ -235,12 +235,16 @@ a live account since.
 | [B287](#b287--a-photo-draft-left-by-an-interrupted-upload-blocks-that-name) | A photo draft left by an interrupted upload blocks that name |
 | [B286](#b286--resuming-a-takeout-import-fails-on-a-draft-with-no-content-hash) | Resuming a Takeout import fails on a draft with no content hash |
 | [B285](#b285--a-restarted-secret-service-leaves-the-process-on-a-dead-session) | A restarted Secret Service leaves the process on a dead session |
+| [B451](#b451--a-folder-with-an-ampersand-in-its-path-is-not-shown-in-the-settings) | A folder with an ampersand in its path is not shown in the settings |
 | [B284](#b284--a-keyring-entry-reported-missing-discards-refreshed-session-tokens) | A keyring entry reported missing discards refreshed session tokens |
+| [B449](#b449--pdfs-sync-flush-shows-nothing-while-it-waits) | pdfs sync flush shows nothing while it waits |
 | [B283](#b283--videos-have-no-thumbnail-outside-photos-and-a-ts-recording-looks-like-source-code) | Videos have no thumbnail outside Photos, and a `.ts` recording looks like source code |
 | [B282](#b282--a-file-kept-offline-is-downloaded-again-after-a-change-made-elsewhere) | A file kept offline is downloaded again after a change made elsewhere |
 | [B281](#b281--a-file-in-a-synced-folder-cannot-be-kept-offline) | A file in a synced folder cannot be kept offline |
+| [B450](#b450--one-failed-connection-ends-a-video-that-is-playing) | One failed connection ends a video that is playing |
 | [B280](#b280--uploading-a-batch-of-large-photos-swaps-the-machine-until-the-daemon-is-killed) | Uploading a batch of large photos swaps the machine until the daemon is killed |
 | [B279](#b279--after-a-watchdog-kill-the-mount-never-comes-back) | After a watchdog kill the mount never comes back |
+| [B454](#b454--with-grouping-off-a-folder-opened-in-the-trash-shows-the-whole-trash) | With grouping off, a folder opened in the trash shows the whole trash |
 | [B278](#b278--sync-list-and-devices-list-show-the-last-sync-as-epoch-seconds) | `sync list` and `devices list` show the last sync as epoch seconds |
 | [B277](#b277--my-files-mounted-over-a-folder-with-files-in-it-and-hid-them) | My files mounted over a folder with files in it, and hid them |
 | [B274](#b274--opening-a-file-for-writing-fails-with-eio-while-its-queued-revision-lands) | Opening a file for writing fails with EIO while its queued revision lands |
@@ -4796,6 +4800,22 @@ restart under both providers. Whether the reporter's oo7 restarts during a sessi
 
 ---
 
+### B451 — A folder with an ampersand in its path is not shown in the settings
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading which rows of the app take Pango markup
+**Where:** `mountpoint_row` in `crates/pdfs-gui/src/app/pages/status.rs`, `photo_viewer.rs`, `widgets/player.rs`
+
+**Repro:** Choose a Proton Drive folder such as `~/R&D`. The settings show no path for it.
+
+**Cause.** A row, a toast and a status page take Pango markup unless told otherwise, and a bare `&` or `<` is not valid markup, so the
+text is left out. The other rows that show a path or a message say that it is plain text. This one did not, nor did the message when
+a video cannot be opened as a file, and the reason a file does not play.
+
+**Fix.** All three show plain text.
+
+---
+
 ### B284 — A keyring entry reported missing discards refreshed session tokens
 
 **Status:** Fixed (unverified)
@@ -4821,6 +4841,24 @@ tokens still need to reach it before power-off to survive a cold boot.
 failed before the fix and pass afterward. The oo7 fixture confirms its locked lookup behavior
 and repeated binary `SetSecret` persistence. The reporter's complete Fedora cold-boot sequence
 has not been reproduced; issue #78's precise trigger remains unconfirmed.
+
+---
+
+### B449 — pdfs sync flush shows nothing while it waits
+
+**Status:** Fixed, checked on 2026-12-30 in a terminal on a live account
+**Found:** 2026-12-30, reading the CLI
+**Where:** `cmd_sync_flush` in `crates/pdfs-cli/src/sync.rs`
+
+**Repro:** Run `pdfs sync pause`, save a file and run `pdfs sync flush`. It waits and says nothing, also not that sync is paused.
+
+**Cause.** The line with the number of changes left is written over in place, so it does not end. Standard output holds a line back until
+it ends, and nothing sent it on. All of it came out when the wait was over.
+
+**Fix.** Each change of the line is sent on at once. A file or a pipe gets each one on a line of its own, without the terminal codes
+that clear a line.
+
+**Tests:** `sync::tests::a_wait_shows_how_far_it_is_at_once`, `sync::tests::a_wait_writes_no_terminal_codes_to_a_file`.
 
 ---
 
@@ -4939,6 +4977,24 @@ takes the link down, and reads the file through that folder.
 
 ---
 
+### B450 — One failed connection ends a video that is playing
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the video server after B442
+**Where:** `Server::open` in `crates/pdfs-fuse/src/gallery/video.rs`
+
+**Repro:** Let the daemon run out of file descriptors for a moment while a gallery video plays, and seek. The player gets no connection
+any more until the video is opened again.
+
+**Cause.** The player makes a new connection for every seek. An accept that failed ended the whole stream, also for a passing reason: no
+file descriptor to spare, or a player that gave the connection up.
+
+**Fix.** The stream waits a second and takes the next connection, as the control socket does since B442.
+
+**Test:** `gallery::video::tests::a_failed_accept_does_not_end_the_stream`.
+
+---
+
 ### B280 — Uploading a batch of large photos swaps the machine until the daemon is killed
 
 **Status:** Fixed, not verified live
@@ -5006,6 +5062,23 @@ The daemon stopped answering during the copy because of
 
 **Test:** `first_watchdog_ping_is_due_at_once` in `crates/pdfs-fuse/src/supervisor.rs`. The
 stale-mount path and the watchdog handshake need a live systemd unit to check.
+
+---
+
+### B454 — With grouping off, a folder opened in the trash shows the whole trash
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the Trash page
+**Where:** `render_trash` in `crates/pdfs-gui/src/app/pages/trash.rs`
+
+**Repro:** On the Trash page, turn off "Group by original folder" and open a trashed folder. The path at the top names the folder, and
+the list under it is the whole trash.
+
+**Cause.** The grouping was looked at before the place, so with it off every place showed the one long list.
+
+**Fix.** An opened folder shows what it holds, whatever the grouping.
+
+**Test:** `trash::tests::an_opened_trashed_folder_shows_what_it_holds_with_and_without_grouping`.
 
 ---
 

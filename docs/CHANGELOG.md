@@ -66,6 +66,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   content before, and the client would have opened it. The signature is now checked before any of the file is used, so a
   file over 200 MB takes longer to open for the first time (proton-sdk 0.20).
 - A crash of the app while you sign in no longer saves your password in a core dump (B433).
+- **`pdfs sync flush` shows how much is left** while it waits, and that sync is paused or offline. It said nothing until
+  it was done (B449).
 - **Video thumbnails** no longer download a video twice when the app asks again just as one is made (B413), and
   no longer stay off until a restart when ffmpeg was slow to start (B414).
 - **A daemon with too many files open** no longer uses a whole processor core and fills the journal while the app tries to
@@ -78,8 +80,10 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   wrote into a file that was then gone (B417).
 - **Going online-only keeps what is not on Drive.** A file saved in the folder while it switched was deleted
   with the local copy (B415).
+- **A video keeps playing** when the client is out of file handles for a moment. It had to be opened again (B450).
 - **An open album shows what changed on another device.** It kept its old photos, often until it was opened again.
   It is also read from Drive once then, and not once per page (B435).
+- **A Proton Drive folder with `&` in its path** is shown in the settings. The path was empty (B451).
 - **Two new files no longer become one on Drive** after a lost answer. Of a file moved into a new folder and another
   one made under its old name, only one reached Drive in rare cases (B418).
 - **A file made under the name of one just renamed and deleted** no longer becomes a conflict copy (B419).
@@ -90,6 +94,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its
   ignore patterns too, and a change of the patterns alone is backed up (B382).
 - Opening a photo, a video or a file shared with you no longer takes as much memory as the file is large (B432).
+- **A folder opened in the trash shows what is in it** with "Group by original folder" off too. It showed the whole trash
+  (B454).
 - **A crash no longer loses a save that was synced to disk.** Killed at the wrong moment, the daemon went
   back to the save before (B384).
 - **A crash during an upload no longer makes a conflict copy** of your own next save (B385, B394).
