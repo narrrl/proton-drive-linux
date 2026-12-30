@@ -249,14 +249,17 @@ a live account since.
 | [B277](#b277--my-files-mounted-over-a-folder-with-files-in-it-and-hid-them) | My files mounted over a folder with files in it, and hid them |
 | [B274](#b274--opening-a-file-for-writing-fails-with-eio-while-its-queued-revision-lands) | Opening a file for writing fails with EIO while its queued revision lands |
 | [B272](#b272--after-a-folder-is-removed-and-added-again-its-file-events-go-to-the-old-id) | After a folder is removed and added again, its file events go to the old id |
+| [B455](#b455--a-list-drive-refused-reads-as-an-empty-one) | A list Drive refused reads as an empty one |
 | [B271](#b271--one-failed-listing-makes-a-large-first-sync-start-over-from-nothing) | One failed listing makes a large first sync start over from nothing |
 | [B266](#b266--pin-unpin-search-and-node-loads-report-a-database-error-as-offline) | Pin, unpin, search and node loads report a database error as "offline" |
 | [B265](#b265--address-keys-whose-token-is-for-an-inactive-account-key-never-open) | Address keys whose token is for an inactive account key never open |
 | [B264](#b264--a-mount-that-fails-after-starting-its-workers-leaves-them-running) | A mount that fails after starting its workers leaves them running |
+| [B456](#b456--photos-that-stay-in-an-album-show-up-in-the-one-opened-next) | Photos that stay in an album show up in the one opened next |
 | [B261](#b261--a-folder-that-has-never-synced-reads-up-to-date) | A folder that has never synced reads "up to date" |
 | [B260](#b260--the-poll-pushes-a-new-folders-first-sync-behind-every-other-folder) | The poll pushes a new folder's first sync behind every other folder |
 | [B257](#b257--deleting-a-new-file-while-it-is-open-can-drop-the-bytes-its-handle-reads) | Deleting a new file while it is open can drop the bytes its handle reads |
 | [B254](#b254--an-edit-in-the-same-second-as-a-new-upload-never-arrives) | An edit in the same second as a new upload never arrives |
+| [B457](#b457--show-older-works-once-on-a-busy-day-and-no-filter-shows-copies) | Show Older works once on a busy day, and no filter shows copies |
 | [B253](#b253--the-app-shows-the-sign-in-page-when-the-keyring-is-locked) | The app shows the sign-in page when the keyring is locked |
 | [B252](#b252--computers-sharing-a-device-overwrite-each-others-profile) | Computers sharing a device overwrite each other's profile |
 | [B251](#b251--two-computers-can-make-the-same-conflict-copy-name) | Two computers can make the same conflict copy name |
@@ -5321,6 +5324,24 @@ folder list has now.
 
 ---
 
+### B455 — A list Drive refused reads as an empty one
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the pages of the app
+**Where:** `load_shared` in `crates/pdfs-gui/src/app/pages/shared.rs`, `load_devices` in `devices.rs`
+
+**Repro:** Open "Shared with me" or "Computers" while Drive refuses the listing or cannot be reached. The pages say "Nothing
+Shared with You", "No Saved Links" and "No other computers".
+
+**Cause.** Only a daemon that did not answer counted as a failure. An error in its answer was taken as an empty list.
+
+**Fix.** Each list says that it could not be read, and why. This computer's own row stays, since its folders are known here.
+Invitations that could not be read leave the ones last read.
+
+**Test:** Looked at in the running app, against `demo_daemon` answering those three requests with an error.
+
+---
+
 ### B271 — One failed listing makes a large first sync start over from nothing
 
 **Status:** Fixed, not verified live
@@ -5719,6 +5740,25 @@ failure itself; it needs an inotify limit reached.
 
 ---
 
+### B456 — Photos that stay in an album show up in the one opened next
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the albums page
+**Where:** `remove_from_album` in `crates/pdfs-gui/src/app/pages/albums.rs`, `restore_photos` in `photos.rs`
+
+**Repro:** Remove photos from an album, and open another one before Drive has answered. The other album counts one photo less
+for each that was removed. If Drive refused some, they show up in it.
+
+**Cause.** Photos leave the grid before Drive has answered, and those it refuses are put back. The answer was applied to
+whatever the grid showed by then. Moving photos to the trash puts them back the same way.
+
+**Fix.** Photos go back only into the listing they were taken out of. A grid that was listed again has them already if they
+belong there. The count changes only for the album they were removed from.
+
+**Test:** Looked at in the running app, against `demo_daemon` answering `RemoveFromAlbum` after eight seconds.
+
+---
+
 ### B261 — A folder that has never synced reads "up to date"
 
 **Status:** Fixed, not verified live
@@ -5974,6 +6014,28 @@ schema 44 have no id either, so the first pass after upgrading reads every file'
 **Test:** `a_row_without_a_revision_makes_the_walk_read_the_size_again` in `pdfs-fuse`. The
 simulation `a_revision_made_during_a_mirror_download_still_arrives` failed 3 of about 15 runs
 before the fix and passed 25 of 25 after it.
+
+---
+
+### B457 — Show Older works once on a busy day, and no filter shows copies
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the Sync page
+**Where:** `more_row`, `fetch_activity` and `ActivityFilter` in `crates/pdfs-gui/src/app/pages/activity.rs`
+
+**Repro:** With more than 400 entries in the history of one day, press **Show Older** twice. The button stays grey after the
+first time. A copied file is in the history, but not under Changes.
+
+**Cause.** The button was turned off by hand and came back only when its row was built again. The list rebuilds rows that
+differ, and this one was the same while the oldest day shown was the same. It also stayed off when the daemon did not answer.
+Copies were left out of the filter.
+
+**Fix.** The row knows whether older entries were asked for, so it changes when they are, when they come and when they do
+not. Copies are under Changes.
+
+**Test:** `activity::tests::show_older_can_be_pressed_again_once_answered`, `show_older_pressed_during_a_refresh_is_not_lost`
+and `every_action_is_in_a_filter_of_its_own`. In the running app, against `demo_daemon` with 700 entries, the button reached
+the last one.
 
 ---
 

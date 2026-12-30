@@ -114,6 +114,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   on this computer yet (B434).
 - **A synced folder keeps what another device just changed.** Deleting a file or folder here no longer takes a
   newer version with it that this computer had not seen yet (B389).
+- **"Shared with me" and "Computers" say when Drive could not be asked.** They said that nothing was shared, and
+  that there was no other computer (B455).
 - **A synced folder no longer deletes what it just uploaded** when the client starts and Drive's event feed has lost its
   place. The files came back with the next sync, but only if the network was still there (B436).
 - **A synced folder follows a file that became a folder**, and a folder that became a file. The two sides used
@@ -122,11 +124,15 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   The next start ends what still waits on the old mount (B393).
 - **A full disk gets room from the cache again.** With ten or more files available offline, the cache could keep
   everything it held, and each save failed (B437).
+- **Photos removed from an album no longer show up in the next one** when Drive refuses and another album was
+  opened meanwhile. Its photo count was wrong too (B456).
 - **A short loss of the connection no longer fails a read** of a file that is not on this device. It gave
   `Input/output error` when the connection was back before the read was tried again (B443).
 - **On-demand folders come back after the daemon was killed.** One could stay unreachable until the next
   restart (B395).
 - **A crash as a file is made no longer leaves an empty conflict copy** beside it when it is made again (B399).
+- **"Show Older" can be pressed more than once** in a history with hundreds of entries on one day, and the
+  Changes filter shows copied files (B457).
 - **A file changed elsewhere while it is made available offline** can be read without a network. It was only listed as
   available (B439).
 - **A crash as an upload is confirmed no longer loses the next save** of the new file (B406), or its new name (B408).
