@@ -159,6 +159,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   folder itself is deleted go to the trash with it, in one request, and come back with it when it is restored.
 - **Deleting from a large folder just opened** is several times faster, and so is a listing of it with sizes. Each
   batch of file sizes that came in from Drive wrote every file of the folder to the database again.
+- **Thumbnails appear one by one.** Those made on this computer were shown when the whole batch of up to 32 was done, so one
+  large picture or video held back the rest.
 - **Looking through a synced folder on Drive** takes a fraction of the time on a slow connection: four folders are
   listed at once, where it was one after the other.
 - **The client is tested by killing it.** New simulation runs kill the daemon at random moments and check that
