@@ -1497,8 +1497,6 @@ fn dinit_quote(arg: &str) -> String {
     format!("\"{escaped}\"")
 }
 
-/// One argument of a desktop entry's `Exec`: quoted per the Desktop Entry
-/// specification, then escaped as a string value, with field codes escaped.
 /// The `TryExec=` and `Exec=` lines of an autostart entry that runs `argv`.
 /// `TryExec` names the program, so the desktop skips an entry whose program is
 /// gone, such as an AppImage deleted without installing a package, instead of
@@ -1516,6 +1514,8 @@ fn desktop_exec(argv: &[OsString]) -> String {
     format!("TryExec={try_exec}\nExec={exec}")
 }
 
+/// One argument of a desktop entry's `Exec`: quoted per the Desktop Entry
+/// specification, then escaped as a string value, with field codes escaped.
 fn desktop_quote(arg: &str) -> String {
     let mut quoted = String::from("\"");
     for c in arg.chars() {

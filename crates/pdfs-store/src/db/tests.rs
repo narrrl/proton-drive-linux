@@ -4993,10 +4993,6 @@ fn a_folder_pinned_before_it_landed_stays_pinned() {
     assert!(pins[0].recursive);
 }
 
-/// A file deleted while its create was on the wire still lands: nothing stops
-/// an upload in flight. The node it made is unwanted, so a trash of it is
-/// queued in the same transaction, already claimed by the drain that landed it
-/// (`docs/BUGS.md` B129).
 /// A node withdrawn while a handle has it open keeps its row until the final
 /// close, marked trashed: no listing read from the database shows it, and its
 /// local id still finds the row (`docs/BUGS.md` B324).
@@ -5026,6 +5022,10 @@ fn a_withdrawn_node_s_row_is_no_child_of_its_folder() {
     assert!(stored.node.trashed);
 }
 
+/// A file deleted while its create was on the wire still lands: nothing stops
+/// an upload in flight. The node it made is unwanted, so a trash of it is
+/// queued in the same transaction, already claimed by the drain that landed it
+/// (`docs/BUGS.md` B129).
 #[test]
 fn a_create_withdrawn_while_it_uploads_queues_a_trash_of_the_landed_node() {
     let db = Db::open_in_memory().unwrap();

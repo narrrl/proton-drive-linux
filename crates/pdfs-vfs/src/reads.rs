@@ -199,15 +199,7 @@ struct PendingOpen {
 /// Distinguishes `PendingOpen`s. Only uniqueness matters, so a plain counter
 /// does; ids are never compared for order.
 static NEXT_OPEN_ID: AtomicU64 = AtomicU64::new(0);
-/// In-memory LRU of decrypted 4 MiB blocks, in front of both block paths: the
-/// on-disk block cache, and the disk-bypassing stream of a large unpinned video
-/// (see [`STREAM_BYPASS_MIN`], which stops one film evicting the whole disk
-/// LRU). Either way the point is the same — the kernel reads a block out in ~32
-/// pieces, and none of them should cost the block again.
-///
-/// Validated by the same `(mtime, size)` pair the on-disk caches use: a node
-/// whose tag no longer matches has its blocks dropped rather than served, so a
-/// new revision can never be stitched together from the old one.
+
 /// A ring entry's identity: the node, and the plaintext range the block covers.
 ///
 /// The range, rather than the block index, because the index alone stopped
@@ -309,6 +301,15 @@ impl Default for ReadState {
     }
 }
 
+/// In-memory LRU of decrypted 4 MiB blocks, in front of both block paths: the
+/// on-disk block cache, and the disk-bypassing stream of a large unpinned video
+/// (see [`STREAM_BYPASS_MIN`], which stops one film evicting the whole disk
+/// LRU). Either way the point is the same — the kernel reads a block out in ~32
+/// pieces, and none of them should cost the block again.
+///
+/// Validated by the same `(mtime, size)` pair the on-disk caches use: a node
+/// whose tag no longer matches has its blocks dropped rather than served, so a
+/// new revision can never be stitched together from the old one.
 #[derive(Default)]
 struct BlockRing {
     nodes: HashMap<NodeUid, RingNode>,
