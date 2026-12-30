@@ -1158,8 +1158,6 @@ impl FakeClient {
         Held(state)
     }
 
-    /// Hold the next download of `uid`'s content once Drive has answered it,
-    /// before the bytes reach the daemon, until the answer is dropped.
     /// Give `uid` a server thumbnail, as an upload that carried one would.
     pub fn set_thumbnail(&self, uid: &NodeUid, bytes: Vec<u8>) {
         self.0.thumbnails.lock().insert(uid.clone(), bytes);
@@ -1170,6 +1168,8 @@ impl FakeClient {
         self.0.content_read.load(Ordering::SeqCst)
     }
 
+    /// Hold the next download of `uid`'s content once Drive has answered it,
+    /// before the bytes reach the daemon, until the answer is dropped.
     pub fn hold_next_download(&self, uid: &NodeUid) -> Held {
         let state = Arc::new(HoldState {
             uid: uid.clone(),

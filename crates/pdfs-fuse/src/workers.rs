@@ -389,12 +389,9 @@ impl Workers {
     /// is the stall this module exists to avoid. Queue depth is cheap anyway —
     /// a pending job holds a `Reply` and a few fields, while the 4 MiB block
     /// buffer is allocated inside the job once it runs, and the SDK's in-flight
-    /// semaphore is what bounds how many of those exist at once.
-    /// The queue is *not* bounded, and the depth warning above is deliberately
-    /// all this does about it: the only caller able to feel backpressure here is
-    /// fuser's dispatch loop, and blocking that is the stall the whole module
-    /// exists to avoid. A depth that keeps climbing is a symptom to read in the
-    /// log, not something to fix by stopping the mount.
+    /// semaphore is what bounds how many of those exist at once. A depth that
+    /// keeps climbing is a symptom to read in the log, not something to fix by
+    /// stopping the mount.
     ///
     /// `label` names the work for the diagnostics (`pdfs diagnostics`) and for
     /// the stall warnings: it is what a hung daemon reports instead of "busy".

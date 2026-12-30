@@ -39,9 +39,6 @@ pub(crate) fn import_job_text(detail: &str) -> (String, String) {
     (gettext("Importing from Google Photos"), detail)
 }
 
-/// What the archive list says before anything is staged. `repaint_archives`
-/// swaps in the count and total once there is something to report, and swaps
-/// this back when the list is emptied again.
 /// Where the staged set is remembered between runs, under the app's state
 /// directory. Staging an export means picking dozens of files out of a file
 /// chooser; losing that to a window close (or a crash mid-import) and having to
@@ -126,6 +123,9 @@ fn save_staged(ui: &Rc<Ui>) {
     });
 }
 
+/// What the archive list says before anything is staged. `repaint_archives`
+/// swaps in the count and total once there is something to report, and swaps
+/// this back when the list is emptied again.
 fn empty_list_description() -> String {
     gettext(
         "Photos already in Proton Photos are matched by name and content and skipped, so re-running an interrupted import is safe.",

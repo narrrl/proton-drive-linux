@@ -95,10 +95,10 @@ a live account since.
 | [B432](#b432--opening-a-photo-or-a-shared-file-holds-all-of-it-in-memory) | Opening a photo or a shared file holds all of it in memory |
 | [B413](#b413--a-thumbnail-just-made-is-made-again) | A thumbnail just made is made again |
 | [B425](#b425--a-file-deleted-while-it-uploads-is-read-back-from-drive-before-it-is-trashed) | A file deleted while it uploads is read back from Drive before it is trashed |
+| [B442](#b442--the-control-socket-spins-when-the-daemon-is-out-of-file-descriptors) | The control socket spins when the daemon is out of file descriptors |
 | [B417](#b417--what-is-written-while-a-conflict-copy-is-made-is-lost) | What is written while a conflict copy is made is lost |
 | [B415](#b415--a-file-saved-while-a-folder-goes-online-only-is-deleted) | A file saved while a folder goes online-only is deleted |
 | [B429](#b429--the-takeout-import-leaves-out-a-photo-with-the-name-and-size-of-another) | The Takeout import leaves out a photo with the name and size of another |
-| [B419](#b419--a-file-renamed-and-deleted-as-it-lands-makes-the-next-one-a-conflict-copy) | A file renamed and deleted as it lands makes the next one a conflict copy |
 | [B418](#b418--two-new-files-become-one-on-drive-after-a-lost-answer) | Two new files become one on Drive after a lost answer |
 | [B430](#b430--correcting-a-photos-date-loses-its-place-its-video-and-some-of-its-albums) | Correcting a photo's date loses its place, its video and some of its albums |
 | [B384](#b384--a-crash-between-two-steps-of-a-save-loses-a-synced-write) | A crash between two steps of a save loses a synced write |
@@ -118,6 +118,7 @@ a live account since.
 | [B399](#b399--a-kill-as-a-file-is-made-leaves-an-empty-conflict-copy) | A kill as a file is made leaves an empty conflict copy |
 | [B439](#b439--a-file-changed-while-it-is-made-available-offline-cannot-be-read-offline) | A file changed while it is made available offline cannot be read offline |
 | [B400](#b400--a-kill-as-a-save-is-queued-leaves-a-small-file-in-the-cache) | A kill as a save is queued leaves a small file in the cache |
+| [B444](#b444--a-deleted-file-lets-go-of-a-name-an-unanswered-rename-may-have-given-it) | A deleted file lets go of a name an unanswered rename may have given it |
 | [B401](#b401--windows-a-kill-as-a-folder-is-made-later-takes-files-off-the-pc) | Windows: a kill as a folder is made later takes files off the PC |
 | [B402](#b402--a-mirror-pass-fails-on-a-folder-that-became-a-file) | A mirror pass fails on a folder that became a file |
 | [B403](#b403--a-file-whose-upload-was-not-answered-gets-a-conflict-copy-after-a-restart) | A file whose upload was not answered gets a conflict copy after a restart |
@@ -132,6 +133,7 @@ a live account since.
 | [B410](#b410--files-that-took-each-others-names-after-lost-answers-leave-conflict-copies) | Files that took each other's names after lost answers leave conflict copies |
 | [B431](#b431--a-debug-build-overflows-its-stack-at-start-with-a-photos-library) | A debug build overflows its stack at start with a photos library |
 | [B411](#b411--a-file-renamed-just-before-a-kill-keeps-its-old-name-in-the-mount) | A file renamed just before a kill keeps its old name in the mount |
+| [B443](#b443--a-read-fails-when-the-connection-is-back-before-the-read-looks) | A read fails when the connection is back before the read looks |
 | [B383](#b383--two-stores-of-one-file-at-once-can-fail-or-cache-the-wrong-revision) | Two stores of one file at once can fail, or cache the wrong revision |
 | [B380](#b380--a-file-renamed-as-its-upload-finishes-stays-under-its-old-name-too) | A file renamed as its upload finishes stays under its old name too |
 | [B381](#b381--a-settings-change-can-give-up-while-another-process-saves-several) | A settings change can give up while another process saves several |
@@ -188,7 +190,6 @@ a live account since.
 | [B134](#b134--a-file-deleted-online-while-the-drain-checks-its-write-is-kept-as-a-conflict-copy) | A file deleted online while the drain checks its write is kept as a conflict copy |
 | [B275](#b275--on-a-slow-link-a-files-last-write-can-land-only-in-a-conflict-copy) | On a slow link, a file's last write can land only in a conflict copy |
 | [B330](#b330--a-new-folder-whose-create-lands-while-its-parent-is-listed-loses-what-is-made-in-it) | A new folder whose create lands while its parent is listed loses what is made in it |
-| [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount |
 | [B329](#b329--a-file-moved-into-a-folder-not-yet-on-drive-can-lose-its-new-name-to-a-listing) | A file moved into a folder not yet on Drive can lose its new name to a listing |
 | [B314](#b314--a-proton-docs-document-fails-every-read-with-eio) | A Proton Docs document fails every read with `EIO` |
 | [B268](#b268--pdfs-diagnose-says-no-problems-found-while-sync-is-stuck) | `pdfs diagnose` says "No problems found" while sync is stuck |
@@ -418,7 +419,9 @@ a live account since.
 | Entry | Title |
 |---|---|
 | [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
+| [B419](#b419--a-file-renamed-and-deleted-as-it-lands-makes-the-next-one-a-conflict-copy) | A file renamed and deleted as it lands makes the next one a conflict copy |
 | [B48](#b48--successful-unlink-can-reappear-from-a-stale-remote-listing) | Successful unlink can reappear from a stale remote listing |
+| [B88](#b88--pdfs-pin-rename-move-delete-and-sharing-still-cannot-name-a-path-under-a-secondary-mount) | `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount |
 | [B80](#b80--29-of-the-account-is-absent-from-the-search-index) | 29% of the account is absent from the search index |
 | [B86](#b86--an-on-demand-mount-serves-a-listing-that-predates-the-mirror-engines-own-uploads) | An on-demand mount serves a listing that predates the mirror engine's own uploads |
 | [B94](#b94--a-parked-create-has-no-exit-but-the-rename-so-an-abandoned-one-is-stuck-forever) | A parked create has no exit but the rename, so an abandoned one is stuck forever |
@@ -442,8 +445,10 @@ a live account since.
 | [B379](#b379--a-lookup-compares-the-name-with-every-file-of-the-folder) | A lookup compares the name with every file of the folder |
 | [B376](#b376--read-ahead-never-grows-past-two-blocks) | Read-ahead never grows past two blocks |
 | [B375](#b375--reading-files-from-the-mount-ignores-the-download-limit) | Reading files from the mount ignores the download limit |
+| [B446](#b446--clearing-the-cache-can-delete-files-kept-offline) | Clearing the cache can delete files kept offline |
 | [B357](#b357--a-new-file-that-is-written-slowly-is-uploaded-twice) | A new file that is written slowly is uploaded twice |
 | [B328](#b328--a-file-in-a-freshly-listed-large-folder-read-back-with-zeros-after-its-end) | A file in a freshly listed large folder read back with zeros after its end |
+| [B447](#b447--a-save-on-a-full-disk-fails-although-the-cache-then-gives-way) | A save on a full disk fails although the cache then gives way |
 | [B327](#b327--listing-a-shared-folder-after-its-owner-renamed-something-in-it-panicked) | Listing a shared folder after its owner renamed something in it panicked |
 | [B309](#b309--a-file-renamed-while-its-create-was-read-back-went-back-to-its-old-name) | A file renamed while its create was read back went back to its old name |
 | [B308](#b308--a-write-opened-over-a-queued-edit-took-the-trees-older-size) | A write opened over a queued edit took the tree's older size |
@@ -587,6 +592,24 @@ gets a thumbnail until the daemon is restarted, and the log says that ffmpeg is 
 **Fix.** Only a clear answer is kept. Without one the next video asks again.
 
 **Test:** `photos::thumb_tests::a_slow_ffmpeg_is_not_taken_for_a_missing_one`.
+
+---
+
+### B442 — The control socket spins when the daemon is out of file descriptors
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, reading the accept loop
+**Where:** `run_control_socket` in `crates/pdfs-fuse/src/control.rs`
+
+**Repro:** The daemon has as many files open as it may, and the app or `pdfs` connects to it.
+
+**Cause.** An accept that fails for want of a file descriptor (`EMFILE`) leaves the connection in the queue. The loop logged it and
+accepted again at once, which failed again at once. Until something closed a file, that took a whole processor core and wrote
+to the journal as fast as it could.
+
+**Fix.** The loop waits a second after an accept that failed. A stop ends the wait.
+
+**Test:** `control::tests::a_failed_accept_is_followed_by_a_pause`, which fails without the fix.
 
 ---
 
@@ -917,7 +940,7 @@ now names the file too, as Drive does.
 
 ### B419 — A file renamed and deleted as it lands makes the next one a conflict copy
 
-**Status:** Fixed (unverified)
+**Status:** Fixed, checked on 2026-12-30 by the acceptance case "regression B419" on a live account
 **Found:** 2026-12-26, 2 of 160 runs of
 `sim::daemon::tests::a_file_made_under_the_name_a_deleted_file_still_has_on_drive_is_not_a_conflict`
 **Where:** `Db::delete_ops_for_uid` in `crates/pdfs-store/src/db/ops.rs`
@@ -1082,6 +1105,26 @@ never uploaded.
 **Fix.** Both go in one transaction.
 
 **Test:** `db::tests::a_queued_create_is_known_with_its_op`.
+
+---
+
+### B443 — A read fails when the connection is back before the read looks
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, reading the retry in the read path
+**Where:** `Reads::read_range_remote` in `crates/pdfs-vfs/src/reads.rs`
+
+**Repro:** Read a file that is not on this device, and let the connection drop for a moment. The program gets
+`Input/output error` though the connection is back.
+
+**Cause.** A read that fails for want of a connection is tried once more when the connection is back. Whether it failed for that was
+asked of the mount after the fetch had ended: is it offline now? The probe that finds the connection again runs next to it. When it
+was faster, the mount was online, and the read counted as one that Drive had refused.
+
+**Fix.** The fetch already says why it failed. A read that lost the connection is tried once more, whatever the mount says by then.
+
+**Test:** `reads::service_tests::a_read_is_tried_again_when_the_link_is_already_back`, which fails without the fix.
+`a_read_refused_on_a_good_link_fails_at_once` checks that a refused read is still not repeated.
 
 ---
 
@@ -1303,6 +1346,25 @@ portal, which needs them to see who is asking.
 systemd-coredump honours the limit and stores no core. Another process of the same user can still trace the app.
 
 **Test:** `kernelkey::tests::the_core_limit_is_off_and_can_be_raised_by_a_child`.
+
+---
+
+### B444 — A deleted file lets go of a name an unanswered rename may have given it
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, reading what a delete makes of queued renames, after B440
+**Where:** `Db::replace_ops_with_trash` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** Rename `a` to `b`, and lose Drive's answer. Rename it to `c`, delete it, and make a new file `b`, before the queue has
+sent the rest. The new file can land as a conflict copy.
+
+**Cause.** On Drive the file may be `a`, `b` or `c` until its trash lands, and a new file of one of those names waits for that. The
+trash took over the name on Drive and the one the queued rename was to give (B318, B358), but not those that earlier renames were sent
+with, which the queued rename carries since B440. So nothing held `b`.
+
+**Fix.** The trash takes over the names the rename was sent with too.
+
+**Test:** `db::tests::a_trash_replacing_a_rename_holds_the_name_an_unanswered_one_was_sent_with`, which fails without the fix.
 
 ---
 
@@ -1909,6 +1971,24 @@ which shares have such invitees. The SDK did not read that part of the answer.
 **Fix:** The shares named are stored with the event cursor, and each invitation
 is replaced by one for the Proton account after its signature is checked. One
 that fails is tried again every hour, for a day.
+
+---
+
+### B446 — Clearing the cache can delete files kept offline
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading `cache.rs` after B437
+**Where:** `ContentCache::clear_unpinned` in `crates/pdfs-store/src/cache.rs`
+
+**Repro:** Clear the cache in the settings, or with `pdfs cache clear`, at a moment when the database does not answer.
+
+**Cause.** Clearing the cache deletes every whole file that is not kept offline. When the list of those that are could not be read, it
+counted as empty, so all of them were deleted too. The size limit of the cache, and a full disk since B437, already keep every file
+then.
+
+**Fix.** Without the list, no whole file is deleted. Parts of files and thumbnails, which are never what is kept offline, still go.
+
+**Test:** `cache::tests::clearing_the_cache_without_the_pins_deletes_no_whole_file`, which fails without the fix.
 
 ---
 
@@ -3225,6 +3305,25 @@ folder holds. Without the fix it still lists the file under its old name; with i
 moved out. The
 simulation loop on seed 7, eight at a time for two hours each, failed with `ENOENT` 3 times in
 2431 runs before the fix and 0 times in 2428 runs after it.
+
+---
+
+### B447 — A save on a full disk fails although the cache then gives way
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading what a write does on a full disk, after B437
+**Where:** `Files::write` in `crates/pdfs-vfs/src/files.rs`
+
+**Repro:** Fill the disk while the cache holds files that are not kept offline, and copy a file into the mount. `cp` fails with "No
+space left on device". The same command run again works.
+
+**Cause.** A write that finds the disk full makes the cache free 256 MiB, but only for the next one (B28, B437). The write itself was
+answered with `ENOSPC`, and a program gives up at that.
+
+**Fix.** The write is tried once more when the cache gave something back. A sync that finds the disk full is not repeated: the system
+may have dropped the bytes, and a second sync would then succeed without them.
+
+**Test:** `cache::tests::a_write_on_a_full_disk_is_tried_again_once_the_cache_gave_way`.
 
 ---
 
@@ -10364,7 +10463,8 @@ in every version — but that was luck, and the next question of this shape may 
 
 ### B88 — `pdfs pin`, `rename`, `move`, `delete` and sharing still cannot name a path under a secondary mount
 
-**Status:** Fixed (unverified). B86's fix covers `ls` and `refresh`. `move` takes paths in any location
+**Status:** Fixed, checked on 2026-12-30 by the acceptance case "regression B88" on a live account.
+B86's fix covers `ls` and `refresh`. `move` takes paths in any location
 through `Core::move_between`. `rm`, `rename` and `mkdir` were fixed and verified live 2026-10-02.
 `pin` and `unpin` route since B281. A folder's size, opening a file, versions and sharing route
 since 2026-12-16. Uploads (`UploadPaths`), `copy`, a relative `move` and the thumbnail build

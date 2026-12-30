@@ -527,8 +527,6 @@ pub(super) fn cmd_share(
     })?)
 }
 
-/// Format an age in seconds for a report line, coarsely — the point of the
-/// number is whether it is minutes or weeks.
 /// Parse a `sync pause --for` duration: a whole number followed by `m`, `h` or
 /// `d`. Returns seconds.
 pub(super) fn parse_pause_duration(text: &str) -> Result<u64, String> {

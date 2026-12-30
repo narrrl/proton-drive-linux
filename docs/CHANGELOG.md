@@ -38,6 +38,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 
 ### Fixed
 
+- **The AUR packages depend on `libgcc` instead of `gcc-libs`.** Arch Linux removes `gcc-libs` with the next
+  GCC release (#466).
 - **A deleted file no longer comes back** when Drive finishes its upload just after the connection dropped or
   the client was killed. A new file saved under the name could become a conflict copy, and a renamed file could end
   up on Drive twice (B426).
@@ -58,12 +60,16 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **The client builds on musl**, which Alpine Linux uses.
 - **The tray icon keeps answering** after a D-Bus message with a flag or header field it does not know. One such message
   from any program of the session cut it off until it was started again (RUSTSEC-2026-0724, fixed with `ksni` 0.4).
+- **One D-Bus message can no longer cut off the tray icon** or make it use gigabytes of memory (RUSTSEC-2026-0740,
+  fixed with `zbus` 6.11).
 - **A file that is not what its author signed is refused** with an error. Drive's servers could have handed out other
   content before, and the client would have opened it. The signature is now checked before any of the file is used, so a
   file over 200 MB takes longer to open for the first time (proton-sdk 0.20).
 - A crash of the app while you sign in no longer saves your password in a core dump (B433).
 - **Video thumbnails** no longer download a video twice when the app asks again just as one is made (B413), and
   no longer stay off until a restart when ffmpeg was slow to start (B414).
+- **A daemon with too many files open** no longer uses a whole processor core and fills the journal while the app tries to
+  reach it (B442).
 - **A new folder no longer disappears for a while** when its parent is refreshed, or the service restarts, seconds
   after it was made. The same for a new, renamed, moved or deleted file (B427).
 - **A deleted folder comes back whole.** A folder deleted from a synced folder is one item in Drive's trash,
@@ -79,6 +85,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A file made under the name of one just renamed and deleted** no longer becomes a conflict copy (B419).
 - **Making a file available offline while its upload finishes** no longer fails now and then, and cannot leave the
   content of an older revision in the cache (B383).
+- **A save on a full disk works at the first try** when the cache can make room for it. It failed, and only the next one
+  worked (B447).
 - **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its
   ignore patterns too, and a change of the patterns alone is backed up (B382).
 - Opening a photo, a video or a file shared with you no longer takes as much memory as the file is large (B432).
@@ -108,6 +116,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   The next start ends what still waits on the old mount (B393).
 - **A full disk gets room from the cache again.** With ten or more files available offline, the cache could keep
   everything it held, and each save failed (B437).
+- **A short loss of the connection no longer fails a read** of a file that is not on this device. It gave
+  `Input/output error` when the connection was back before the read was tried again (B443).
 - **On-demand folders come back after the daemon was killed.** One could stay unreachable until the next
   restart (B395).
 - **A crash as a file is made no longer leaves an empty conflict copy** beside it when it is made again (B399).
@@ -121,9 +131,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   them, after a crash too (B403, B410).
 - **A file moved out of a folder before the folder is deleted no longer gets stuck in the trash** when its upload was
   not confirmed yet (B405), and a file moved during its upload no longer shows in both folders (B409).
+- **A new file no longer becomes a conflict copy** when it takes a name that a file since deleted was renamed to, and Drive's
+  answer to that rename was lost (B444).
 - **Correcting the date of a photo** with `pdfs redate-photos` keeps its location, tags, albums and the video of a live photo.
   They were lost, and only the original in the trash had them (B430).
 - **A change to a file that is being deleted no longer stays in the queue for good** (B398).
+- **Clearing the cache never deletes files kept offline.** It did when the list of them could not be read (B446).
 - **The Google Photos import** no longer leaves out a photo that has the same name and exactly the same size as another
   one. Import the same archives again to get what was left out (B429).
 - **The Google Photos import tells you when a favorite or an album photo could not be set.** It said "Finished." and left
@@ -150,6 +163,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   folder itself is deleted go to the trash with it, in one request, and come back with it when it is restored.
 - **Deleting from a large folder just opened** is several times faster, and so is a listing of it with sizes. Each
   batch of file sizes that came in from Drive wrote every file of the folder to the database again.
+- **Thumbnails appear one by one.** Those made on this computer were shown when the whole batch of up to 32 was done, so one
+  large picture or video held back the rest.
 - **Looking through a synced folder on Drive** takes a fraction of the time on a slow connection: four folders are
   listed at once, where it was one after the other.
 - **The client is tested by killing it.** New simulation runs kill the daemon at random moments and check that
