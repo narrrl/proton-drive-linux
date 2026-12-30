@@ -232,6 +232,7 @@ a live account since.
 | [B287](#b287--a-photo-draft-left-by-an-interrupted-upload-blocks-that-name) | A photo draft left by an interrupted upload blocks that name |
 | [B286](#b286--resuming-a-takeout-import-fails-on-a-draft-with-no-content-hash) | Resuming a Takeout import fails on a draft with no content hash |
 | [B285](#b285--a-restarted-secret-service-leaves-the-process-on-a-dead-session) | A restarted Secret Service leaves the process on a dead session |
+| [B451](#b451--a-folder-with-an-ampersand-in-its-path-is-not-shown-in-the-settings) | A folder with an ampersand in its path is not shown in the settings |
 | [B284](#b284--a-keyring-entry-reported-missing-discards-refreshed-session-tokens) | A keyring entry reported missing discards refreshed session tokens |
 | [B283](#b283--videos-have-no-thumbnail-outside-photos-and-a-ts-recording-looks-like-source-code) | Videos have no thumbnail outside Photos, and a `.ts` recording looks like source code |
 | [B282](#b282--a-file-kept-offline-is-downloaded-again-after-a-change-made-elsewhere) | A file kept offline is downloaded again after a change made elsewhere |
@@ -4650,6 +4651,22 @@ passes against gnome-keyring 51.1 and oo7 0.7.1 (built from its tag), each in a 
 bus and restarted with `--replace`; it checks that a reconnect actually happened. A standalone
 program holding one store, as before the fix, gets `NoSession` on read and write after the same
 restart under both providers. Whether the reporter's oo7 restarts during a session is not known.
+
+---
+
+### B451 — A folder with an ampersand in its path is not shown in the settings
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading which rows of the app take Pango markup
+**Where:** `mountpoint_row` in `crates/pdfs-gui/src/app/pages/status.rs`, `photo_viewer.rs`, `widgets/player.rs`
+
+**Repro:** Choose a Proton Drive folder such as `~/R&D`. The settings show no path for it.
+
+**Cause.** A row, a toast and a status page take Pango markup unless told otherwise, and a bare `&` or `<` is not valid markup, so the
+text is left out. The other rows that show a path or a message say that it is plain text. This one did not, nor did the message when
+a video cannot be opened as a file, and the reason a file does not play.
+
+**Fix.** All three show plain text.
 
 ---
 

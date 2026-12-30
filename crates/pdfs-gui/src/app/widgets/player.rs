@@ -276,7 +276,7 @@ fn build_media_player(ui: &Rc<Ui>, entry: &DirEntry, path: &Path) {
         stream.connect_error_notify(move |stream| {
             if let Some(error) = stream.error() {
                 tracing::warn!("in-app player failed: {error}");
-                failed.set_description(Some(&error.to_string()));
+                failed.set_description(Some(&gtk4::glib::markup_escape_text(&error.to_string())));
                 stack.set_visible_child_name("failed");
             }
         });
