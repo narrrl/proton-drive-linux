@@ -114,6 +114,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   The next start ends what still waits on the old mount (B393).
 - **A full disk gets room from the cache again.** With ten or more files available offline, the cache could keep
   everything it held, and each save failed (B437).
+- **A short loss of the connection no longer fails a read** of a file that is not on this device. It gave
+  `Input/output error` when the connection was back before the read was tried again (B443).
 - **On-demand folders come back after the daemon was killed.** One could stay unreachable until the next
   restart (B395).
 - **A crash as a file is made no longer leaves an empty conflict copy** beside it when it is made again (B399).

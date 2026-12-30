@@ -133,6 +133,7 @@ a live account since.
 | [B410](#b410--files-that-took-each-others-names-after-lost-answers-leave-conflict-copies) | Files that took each other's names after lost answers leave conflict copies |
 | [B431](#b431--a-debug-build-overflows-its-stack-at-start-with-a-photos-library) | A debug build overflows its stack at start with a photos library |
 | [B411](#b411--a-file-renamed-just-before-a-kill-keeps-its-old-name-in-the-mount) | A file renamed just before a kill keeps its old name in the mount |
+| [B443](#b443--a-read-fails-when-the-connection-is-back-before-the-read-looks) | A read fails when the connection is back before the read looks |
 | [B383](#b383--two-stores-of-one-file-at-once-can-fail-or-cache-the-wrong-revision) | Two stores of one file at once can fail, or cache the wrong revision |
 | [B380](#b380--a-file-renamed-as-its-upload-finishes-stays-under-its-old-name-too) | A file renamed as its upload finishes stays under its old name too |
 | [B381](#b381--a-settings-change-can-give-up-while-another-process-saves-several) | A settings change can give up while another process saves several |
@@ -1099,6 +1100,26 @@ never uploaded.
 **Fix.** Both go in one transaction.
 
 **Test:** `db::tests::a_queued_create_is_known_with_its_op`.
+
+---
+
+### B443 — A read fails when the connection is back before the read looks
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-27, reading the retry in the read path
+**Where:** `Reads::read_range_remote` in `crates/pdfs-vfs/src/reads.rs`
+
+**Repro:** Read a file that is not on this device, and let the connection drop for a moment. The program gets
+`Input/output error` though the connection is back.
+
+**Cause.** A read that fails for want of a connection is tried once more when the connection is back. Whether it failed for that was
+asked of the mount after the fetch had ended: is it offline now? The probe that finds the connection again runs next to it. When it
+was faster, the mount was online, and the read counted as one that Drive had refused.
+
+**Fix.** The fetch already says why it failed. A read that lost the connection is tried once more, whatever the mount says by then.
+
+**Test:** `reads::service_tests::a_read_is_tried_again_when_the_link_is_already_back`, which fails without the fix.
+`a_read_refused_on_a_good_link_fails_at_once` checks that a refused read is still not repeated.
 
 ---
 
