@@ -189,6 +189,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   batch of file sizes that came in from Drive wrote every file of the folder to the database again.
 - **Thumbnails appear one by one.** Those made on this computer were shown when the whole batch of up to 32 was done, so one
   large picture or video held back the rest.
+- **Selecting files in the app asks Drive less.** What only Drive knows is fetched when the details pane shows
+  it, not for each file on the way through a folder (B480).
 - **Looking through a synced folder on Drive** takes a fraction of the time on a slow connection: four folders are
   listed at once, where it was one after the other.
 - **The client is tested by killing it.** New simulation runs kill the daemon at random moments and check that

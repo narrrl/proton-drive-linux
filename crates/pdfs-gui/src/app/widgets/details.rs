@@ -1,5 +1,9 @@
 use crate::*;
 
+/// How long an entry stays selected before the pane asks Drive about it, so
+/// that moving through a folder with the arrow keys asks about the last one.
+const EXTRAS_DELAY: Duration = Duration::from_millis(150);
+
 pub(crate) struct DetailsState {
     /// Widgets in the details pane, repainted from the selected entry.
     pub(crate) details: DetailsWidgets,
@@ -9,6 +13,9 @@ pub(crate) struct DetailsState {
     /// Set while the details pane is being populated, so setting the offline
     /// switch programmatically doesn't fire a pin/unpin round-trip.
     pub(crate) details_suppress: Cell<bool>,
+    /// Counts what [`load_details_extras`] was called for, so only the last one
+    /// is asked about.
+    pub(crate) extras_asked: Cell<u64>,
     /// The one selection model behind both the grid and the list, so switching
     /// views keeps what is selected; it drives the details pane.
     pub(crate) selection: gtk4::MultiSelection,
@@ -276,6 +283,11 @@ pub(crate) fn wire_details(ui: &Rc<Ui>) {
     let ui_toggle = ui.clone();
     ui.details.details.toggle.connect_toggled(move |toggle| {
         ui_toggle.browser.split.set_show_sidebar(toggle.is_active());
+        // Not asked for while the pane was hidden.
+        let entry = ui_toggle.details.details_entry.borrow().clone();
+        if let Some(entry) = entry {
+            load_details_extras(&ui_toggle, &entry);
+        }
     });
     // On a narrow window the pane overlays the files, and a click outside it
     // closes it; the toggle follows so the next click on it opens it again.
@@ -423,9 +435,7 @@ pub(crate) fn show_details(ui: &Rc<Ui>, entry: &DirEntry) {
     ui.details.details_suppress.set(false);
 
     *ui.details.details_entry.borrow_mut() = Some(entry.clone());
-    if mounted {
-        load_details_extras(ui, entry);
-    }
+    load_details_extras(ui, entry);
     // Only the content changes. Whether the pane shows is the toggle's call:
     // this runs from `selection_changed`, on the *first* press of a
     // double-click, and sliding the pane in there would move the files so the
@@ -435,11 +445,26 @@ pub(crate) fn show_details(ui: &Rc<Ui>, entry: &DirEntry) {
 
 /// Fill the Sharing and Versions rows, and a folder's size, which need the
 /// network. The answers land only if the pane still shows the same entry.
+/// Nothing is asked while the pane is hidden (`docs/BUGS.md` B480).
 fn load_details_extras(ui: &Rc<Ui>, entry: &DirEntry) {
+    if !*ui.mounted.borrow() || !ui.details.details.toggle.is_active() {
+        return;
+    }
     if is_pending_upload(entry) {
         // Proton Drive has no such node yet: nothing to ask about.
         return;
     }
+    let asked = ui.details.extras_asked.get() + 1;
+    ui.details.extras_asked.set(asked);
+    let (ui, entry) = (ui.clone(), entry.clone());
+    glib::timeout_add_local_once(EXTRAS_DELAY, move || {
+        if ui.details.extras_asked.get() == asked && details_showing(&ui, &entry.uid) {
+            ask_details_extras(&ui, &entry);
+        }
+    });
+}
+
+fn ask_details_extras(ui: &Rc<Ui>, entry: &DirEntry) {
     let by_uid = entry.path.is_empty() && !entry.uid.is_empty();
     let rel = entry_rel(ui, entry);
     let share_req = if by_uid {
@@ -559,8 +584,8 @@ pub(crate) fn versions_summary(items: &[RevisionInfo]) -> String {
 
 /// Show the pane for `entry`, turning the header toggle on.
 pub(crate) fn open_details(ui: &Rc<Ui>, entry: &DirEntry) {
-    ui.details.details.toggle.set_active(true);
     show_details(ui, entry);
+    ui.details.details.toggle.set_active(true);
 }
 
 /// Alt+Enter: show or hide the pane for the selected entry.
