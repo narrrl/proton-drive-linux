@@ -619,7 +619,7 @@ pub(super) fn cmd_sync_limit(up: Option<u64>, down: Option<u64>) -> Result<()> {
 pub(super) fn cmd_sync_ignore(action: IgnoreCmd) -> Result<()> {
     use pdfs_core::syncignore::{
         DEFAULT_IGNORE_PATTERNS, FolderRules, IgnoreRules, RuleSource, Verdict, add_folder_pattern,
-        check_pattern, remove_folder_pattern,
+        add_global_pattern, check_pattern, remove_folder_pattern,
     };
     let dirs = AppDirs::new()?;
     let change = |edit: &dyn Fn(&mut Vec<String>)| -> Result<()> {
@@ -673,9 +673,7 @@ pub(super) fn cmd_sync_ignore(action: IgnoreCmd) -> Result<()> {
         } => {
             let pattern = valid(&pattern)?;
             change(&|list| {
-                if !list.contains(&pattern) {
-                    list.push(pattern.clone());
-                }
+                add_global_pattern(list, &pattern);
             })?;
         }
         IgnoreCmd::Add {

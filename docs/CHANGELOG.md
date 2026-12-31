@@ -51,6 +51,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   when the answer to its upload was lost (B423).
 - **A damaged database is refused at start** when a table or column is missing, with an error that says which.
   It used to open and fail later (B56).
+- **A built-in pattern under Excluded Files can be turned off and on again** without overriding your own
+  exceptions to it, such as `!keep.tmp` (B481).
 - **A new file deleted while it uploads** no longer waits five seconds more to reach Drive's trash after a lost answer,
   and neither does what is saved under its name next (B425).
 - **A Drive that Proton refuses to open** is tried again less and less often, up to every half hour, instead of
@@ -58,6 +60,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A file changed in part** can be changed again offline before the first change is sent. It gave `Input/output error`
   when the rest of the file had never been read here, and `truncate` gave it online too (B428).
 - **The client builds on musl**, which Alpine Linux uses.
+- Excluded Files and the choice for identical conflict copies go back when they could not be saved (B482).
 - **The tray icon keeps answering** after a D-Bus message with a flag or header field it does not know. One such message
   from any program of the session cut it off until it was started again (RUSTSEC-2026-0724, fixed with `ksni` 0.4).
 - **One D-Bus message can no longer cut off the tray icon** or make it use gigabytes of memory (RUSTSEC-2026-0740,
