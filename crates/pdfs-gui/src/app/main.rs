@@ -1684,6 +1684,10 @@ fn install_shortcuts(ui: &Rc<Ui>, window: &adw::ApplicationWindow) {
     let controller = gtk4::EventControllerKey::new();
     let ui = ui.clone();
     controller.connect_key_pressed(move |_, key, _, state| {
+        // Signed out, the login page owns the window (`docs/BUGS.md` B485).
+        if ui.session.borrow().is_none() {
+            return glib::Propagation::Proceed;
+        }
         let ctrl = state.contains(gtk4::gdk::ModifierType::CONTROL_MASK);
         let alt = state.contains(gtk4::gdk::ModifierType::ALT_MASK);
         let page = ui.stack.visible_child_name();

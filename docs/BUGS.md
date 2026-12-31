@@ -388,6 +388,7 @@ a live account since.
 | [B104](#b104--reading-a-file-that-was-replaced-by-a-rename-fails-with-eio) | Reading a file that was replaced by a rename fails with `EIO` |
 | [B103](#b103--one-stuck-trash-refresh-freezes-the-trash-listing-until-the-daemon-restarts) | One stuck trash refresh freezes the trash listing until the daemon restarts |
 | [B99](#b99--conflict-copies-in-synced-folders-are-logged-again-on-every-start-and-shown-as-resolved) | Conflict copies in synced folders are logged again on every start and shown as "Resolved" |
+| [B485](#b485--ctrlf-leaves-the-sign-in-page-while-signed-out) | Ctrl+F leaves the sign-in page while signed out |
 | [B97](#b97--photo-refreshes-stack-up-on-the-control-socket-and-shutdown-turns-the-resolve-pass-into-a-burst-of-undecryptable-photo-warnings) | Photo refreshes stack up on the control socket, and shutdown turns the resolve pass into a burst of "undecryptable photo" warnings |
 | [B96](#b96--staged-bytes-that-name-no-node-are-never-retired-and-are-re-announced-on-every-boot) | Staged bytes that name no node are never retired, and are re-announced on every boot |
 | [B93](#b93--a-photo-whose-node-would-not-resolve-lost-its-name-and-with-it-its-tab-and-its-group) | A photo whose node would not resolve lost its name, and with it its tab and its group |
@@ -10360,6 +10361,23 @@ Regression test: `a_cancelled_upload_fails_its_read_instead_of_asking_for_a_retr
 The acceptance case "regression B98" appends to a 64 MiB file while its upload is on the wire. The
 superseded transfer has to end, and the file has to land at its full size. The case skips when the
 upload finishes before it is seen.
+
+---
+
+### B485 — Ctrl+F leaves the sign-in page while signed out
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-31, reading the window's shortcuts
+**Where:** `install_shortcuts` in `crates/pdfs-gui/src/app/main.rs`
+
+**Repro:** Sign out and press Ctrl+F on the sign-in page. My files opens, with nothing in it and no way back to the sign-in
+page.
+
+**Cause.** The shortcut works from every page, and did not look whether anyone was signed in. The other ways to a page do.
+
+**Fix.** The window's shortcuts do nothing while signed out.
+
+**Test:** None. Read in the code.
 
 ---
 

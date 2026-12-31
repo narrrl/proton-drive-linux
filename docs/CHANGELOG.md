@@ -102,6 +102,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A crash while one file is renamed over another no longer loses a file.** Many programs save that way. The
   rename is now finished at the next start (B386).
 - **A daemon that was killed during an upload no longer holds up every shutdown** until you log out (B441).
+- Ctrl+F on the sign-in page no longer opens an empty My files (B485).
 - **A new file under the name of one just renamed and moved on** no longer lands as a conflict copy when Drive's answer to
   the rename was lost (B440).
 - **The client is no longer killed 15 seconds after its folder was unmounted from outside.** It mounts the folder
