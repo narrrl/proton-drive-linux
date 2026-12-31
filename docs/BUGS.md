@@ -311,6 +311,7 @@ a live account since.
 | [B212](#b212--a-node-on-drive-that-cannot-be-decrypted-is-deleted-from-the-mirror) | A node on Drive that cannot be decrypted is deleted from the mirror |
 | [B211](#b211--a-folder-deleted-on-drive-takes-unsynced-local-files-with-it) | A folder deleted on Drive takes unsynced local files with it |
 | [B210](#b210--after-a-password-reset-the-mount-retries-missing-key-forever) | After a password reset, the mount retries "missing key" forever |
+| [B467](#b467--a-copy-of-a-photo-that-fails-leaves-half-a-photo) | A copy of a photo that fails leaves half a photo |
 | [B209](#b209--a-blocked-sign-in-says-the-app-version-is-no-longer-supported) | A blocked sign-in says the app version is no longer supported |
 | [B208](#b208--a-file-landing-while-its-folder-is-pinned-is-kept-but-not-available-offline) | A file landing while its folder is pinned is kept but not available offline |
 | [B207](#b207--a-move-between-locations-goes-ahead-under-a-file-opened-just-after-its-create-landed) | A move between locations goes ahead under a file opened just after its create landed |
@@ -7277,6 +7278,24 @@ password.
 
 **Test:** `client::tests::a_locked_main_volume_is_not_an_active_regular_one`,
 `client::tests::an_active_regular_volume_is_found_with_or_without_a_type` (proton-drive-rs).
+
+---
+
+### B467 — A copy of a photo that fails leaves half a photo
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the photos page
+**Where:** `copy_without_overwrite` in `crates/pdfs-gui/src/app/pages/photos.rs`, `save_photo_to_disk` in `photo_viewer.rs`
+
+**Repro:** Save copies of photos, or a copy from the viewer, to a disk that gets full. The app says that it failed, and a
+file with the photo's name and a part of its content is left.
+
+**Cause.** The new file was left as it was when the copy into it failed.
+
+**Fix.** It is removed. A file that was to be replaced is left alone if the photo cannot be opened, or the file not written
+to.
+
+**Test:** `photos::tests::a_failed_copy_leaves_no_file`.
 
 ---
 
