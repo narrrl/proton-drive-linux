@@ -307,6 +307,7 @@ a live account since.
 | [B216](#b216--a-damaged-database-is-rebuilt-without-the-writes-still-queued-in-it) | A damaged database is rebuilt without the writes still queued in it |
 | [B215](#b215--a-remote-name-holding--or--becomes-a-path-outside-the-sync-folder) | A remote name holding `/` or `..` becomes a path outside the sync folder |
 | [B214](#b214--deleting-a-mirror-folder-here-trashes-another-devices-new-files-in-it) | Deleting a mirror folder here trashes another device's new files in it |
+| [B466](#b466--a-drive-gallery-jumps-to-its-top-each-time-more-photos-load) | A Drive gallery jumps to its top each time more photos load |
 | [B213](#b213--a-file-edited-during-a-mirror-pass-is-deleted-because-drive-deleted-it-earlier) | A file edited during a mirror pass is deleted because Drive deleted it earlier |
 | [B212](#b212--a-node-on-drive-that-cannot-be-decrypted-is-deleted-from-the-mirror) | A node on Drive that cannot be decrypted is deleted from the mirror |
 | [B211](#b211--a-folder-deleted-on-drive-takes-unsynced-local-files-with-it) | A folder deleted on Drive takes unsynced local files with it |
@@ -7172,6 +7173,25 @@ Drive with its row, the activity feed says why, and only its unchanged files are
 one, as local deletions.
 
 **Test:** `planner::file_plan_tests::a_remote_folder_with_new_or_changed_files_is_not_trashed`.
+
+---
+
+### B466 — A Drive gallery jumps to its top each time more photos load
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the page
+**Where:** `load_page` in `crates/pdfs-gui/src/app/pages/drive_galleries.rs`
+
+**Repro:** Open a Drive gallery with more than 150 photos and scroll to the end of the first ones. The next 150 load, and the
+gallery is back at the top.
+
+**Cause.** A page is loaded with the scroll offset to go back to, which is for a gallery that is opened again. The next page
+passed 0. All rows were also replaced, and a list keeps its place only by the rows it still has.
+
+**Fix.** The next page goes under the rows that are there, which stay as they are.
+
+**Test:** Looked at in the running app, against `demo_daemon` with a gallery of 600 photos: at the end of the first 150 the
+offset went from 7,730 to 0 before, and stays after.
 
 ---
 
