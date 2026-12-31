@@ -391,6 +391,7 @@ a live account since.
 | [B97](#b97--photo-refreshes-stack-up-on-the-control-socket-and-shutdown-turns-the-resolve-pass-into-a-burst-of-undecryptable-photo-warnings) | Photo refreshes stack up on the control socket, and shutdown turns the resolve pass into a burst of "undecryptable photo" warnings |
 | [B96](#b96--staged-bytes-that-name-no-node-are-never-retired-and-are-re-announced-on-every-boot) | Staged bytes that name no node are never retired, and are re-announced on every boot |
 | [B93](#b93--a-photo-whose-node-would-not-resolve-lost-its-name-and-with-it-its-tab-and-its-group) | A photo whose node would not resolve lost its name, and with it its tab and its group |
+| [B486](#b486--similar-photos-are-never-shown-while-a-photo-has-no-thumbnail-on-drive) | Similar photos are never shown while a photo has no thumbnail on Drive |
 | [B92](#b92--refreshing-the-gallery-reported-resource-temporarily-unavailable) | Refreshing the gallery reported "Resource temporarily unavailable" |
 | [B90](#b90--the-local-file-indexer-walks-into-foreign-fuse-mounts-and-a-dead-one-makes-the-daemon-unkillable) | The local-file indexer walks into foreign FUSE mounts, and a dead one makes the daemon unkillable |
 | [B85](#b85--the-read-path-assumes-4-mib-blocks-some-revisions-do-not-have-them) | The read path assumes 4 MiB blocks; some revisions do not have them |
@@ -10556,6 +10557,25 @@ there into a full request and a 50-uid tail.
 **Still open.** `invalidate_albums()` drives the same pattern per album
 (`crates/pdfs-fuse/src/albums.rs:96` and `:191`). It is bounded by album size rather than library
 size, so it is nowhere near as expensive, but the technique that fixed this would apply there too.
+
+---
+
+### B486 — Similar photos are never shown while a photo has no thumbnail on Drive
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-31, reading the photo timeline
+**Where:** `photo_similar` and `hash_similar` in `crates/pdfs-fuse/src/photos/timeline.rs`
+
+**Repro:** Have a photo on Drive that its uploader made no thumbnail for, and do not scroll to it, which makes one here. Open
+Photos → Find Duplicates → Similar. It stays at "Comparing photos…" and asks Drive for that thumbnail about once a second.
+
+**Cause.** The app asks again until no pass runs. Each question started a pass for the photos not compared yet, and one
+without a thumbnail is never compared, so there was always a pass running.
+
+**Fix.** A pass remembers the photos it found no thumbnail for. Another starts only for other photos, or a minute later.
+The app then shows what was found, and how many photos could not be compared.
+
+**Test:** `photos::timeline::retry_tests::a_photo_without_a_thumbnail_does_not_start_pass_after_pass`.
 
 ---
 

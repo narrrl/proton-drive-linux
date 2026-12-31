@@ -272,6 +272,9 @@ impl Photos {
     }
 }
 
+/// When a similar-photo pass ended, and the shots it found no thumbnail for.
+type SimilarMissed = (Instant, HashSet<String>);
+
 /// What the Photos and thumbnail jobs are doing right now: which refreshes
 /// and builds are running, how far they got, and which thumbnails are known
 /// to be missing. Shared by every mount of the daemon; only this module and
@@ -307,6 +310,8 @@ pub(crate) struct PhotoJobs {
     /// True while the similar-photo pass hashes thumbnails (see
     /// [`Photos::photo_similar`]), so asking again doesn't start a second one.
     pub(crate) similar_hashing: Arc<AtomicBool>,
+    /// What the last similar-photo pass could not compare.
+    similar_missed: Arc<Mutex<Option<SimilarMissed>>>,
     /// Photos whose missing thumbnail is being generated right now. A tile that is
     /// still on screen asks for its thumbnail again every few seconds, and each of
     /// those downloads is a full-size photo — so an in-flight uid is never started
@@ -350,6 +355,7 @@ impl PhotoJobs {
             albums_refreshing: Arc::new(AtomicBool::new(false)),
             album_reads: Default::default(),
             similar_hashing: Arc::new(AtomicBool::new(false)),
+            similar_missed: Arc::new(Mutex::new(None)),
             thumb_gen: Arc::new(Mutex::new(HashSet::new())),
             thumb_gen_budget: Arc::new(tokio::sync::Semaphore::new(THUMB_GEN_CONCURRENCY)),
             file_thumb_generation: Arc::new(AtomicU64::new(0)),
