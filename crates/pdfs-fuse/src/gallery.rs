@@ -181,7 +181,9 @@ impl Gallery {
             biased;
             _ = self.cancel.cancelled() => Err(CoreError::remote("The Gallery session expired")),
             result = tokio::time::timeout(Duration::from_secs(20), async {
-                app.refresh_gallery_configuration(false).await.map_err(gallery_error)?;
+                // Boxed, as `link::bounded_by` does and for the same reason: every
+                // request that needs the visibility awaits this one (B473).
+                Box::pin(app.refresh_gallery_configuration(false)).await.map_err(gallery_error)?;
                 self.read_visibility(app).await
             }) => result.unwrap_or_else(|_| Err(CoreError::remote("Gallery visibility check timed out"))),
         };
@@ -743,5 +745,24 @@ impl Core {
             gallery.require_access(access)?;
             Ok(Response::GalleryThumbnail { data })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn future_size<A, B, C, F>(_: impl FnOnce(A, B, C) -> F) -> usize {
+        size_of::<F>()
+    }
+
+    /// Every request that needs the visibility awaits this. The call to Drive
+    /// in it is large, and overflowed the stack of a debug build (B473).
+    #[test]
+    fn what_awaits_the_visibility_stays_small() {
+        let size = future_size(|gallery: &'static Gallery, app: &'static App, force| {
+            gallery.ensure_visibility(app, force)
+        });
+        assert!(size < 4000, "{size}");
     }
 }
