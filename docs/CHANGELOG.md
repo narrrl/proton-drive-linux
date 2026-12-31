@@ -58,7 +58,6 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A file changed in part** can be changed again offline before the first change is sent. It gave `Input/output error`
   when the rest of the file had never been read here, and `truncate` gave it online too (B428).
 - **The client builds on musl**, which Alpine Linux uses.
-- Excluded Files and the choice for identical conflict copies go back when they could not be saved (B482).
 - **The tray icon keeps answering** after a D-Bus message with a flag or header field it does not know. One such message
   from any program of the session cut it off until it was started again (RUSTSEC-2026-0724, fixed with `ksni` 0.4).
 - **One D-Bus message can no longer cut off the tray icon** or make it use gigabytes of memory (RUSTSEC-2026-0740,
@@ -123,6 +122,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   place. The files came back with the next sync, but only if the network was still there (B436).
 - **A built-in pattern under Excluded Files can be turned off and on again** without overriding your own
   exceptions to it, such as `!keep.tmp` (B481).
+- Excluded Files and the choice for identical conflict copies go back when they could not be saved (B482).
 - **A synced folder follows a file that became a folder**, and a folder that became a file. The two sides used
   to stay different without a word (B391), or to stop for two minutes with a sync error (B402).
 - **A program no longer hangs for good after the daemon was killed** while it deleted, renamed or made a file.
