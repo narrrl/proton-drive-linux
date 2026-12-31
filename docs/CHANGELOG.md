@@ -106,7 +106,11 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   the rename was lost (B440).
 - **The client is no longer killed 15 seconds after its folder was unmounted from outside.** It mounts the folder
   again, but had told systemd that it was stopping (B438).
+- **When some of the selected files could not be kept offline, the app says so.** It told only of the others
+  (B470).
 - **An append after two crashes no longer writes zeros** over the start of a new file (B387).
+- **Search hits stay on screen** when one of them is opened, or made available offline, and when a transfer
+  ends. The folder took their place (B469). They also follow the sort order when it is changed (B471).
 - **A lost answer from Drive leaves no second copy.** A new file that was renamed, or saved as another file
   moved away, before its upload was confirmed is still known as your own (B388, B392). Deleting it no longer
   takes an empty file of another device with it (B390).

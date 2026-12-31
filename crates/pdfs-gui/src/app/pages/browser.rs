@@ -83,6 +83,9 @@ pub(crate) struct BrowserState {
     /// hits or nothing. Reloading this folder keeps the rows up and usable;
     /// loading any other greys them out until the new ones arrive.
     pub(crate) listed: RefCell<Option<String>>,
+    /// The search the model holds hits of, or `None` while it holds a folder's
+    /// rows or nothing. Asking the same again keeps the hits up and usable.
+    pub(crate) searched: RefCell<Option<SearchFor>>,
     /// The bulk-action bar, revealed once more than one entry is selected.
     pub(crate) bulk: gtk4::Revealer,
     pub(crate) bulk_label: gtk4::Label,
@@ -108,6 +111,13 @@ pub(crate) struct BrowserState {
     pub(crate) pending_uploads: RefCell<Vec<PendingUpload>>,
     /// Whether the timer that retires [`BrowserState::pending_uploads`] runs.
     pub(crate) pending_watch: Cell<bool>,
+}
+
+/// A search: the query, and the folder it is limited to.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SearchFor {
+    query: String,
+    scope: Option<String>,
 }
 
 /// Idle pause after the last keystroke before a search query is sent, so typing
@@ -755,13 +765,13 @@ pub(crate) fn run_bulk_pin(ui: &Rc<Ui>, entries: Vec<DirEntry>, pin: bool) {
             }
         }
         ui.busy_end();
-        load_browser(&ui);
-        match (done, failure) {
-            (0, Some(message)) => {
-                toast_error(&ui, &gettext("Couldn't change offline state"), &message)
-            }
-            (0, None) => {}
-            (n, _) => toast(
+        reload_browser_view(&ui);
+        if let Some(message) = failure {
+            toast_error(&ui, &gettext("Couldn't change offline state"), &message);
+        }
+        match done {
+            0 => {}
+            n => toast(
                 &ui,
                 &if pin && any_folder {
                     ngettext_f(
@@ -1245,10 +1255,10 @@ pub(crate) fn toggle_pin(ui: &Rc<Ui>, entry: &DirEntry) {
                     kind,
                 );
                 // The details switch may be showing the state we failed to reach.
-                load_browser(&ui);
+                reload_browser_view(&ui);
             }
             Ok(Ok(_)) => {
-                load_browser(&ui);
+                reload_browser_view(&ui);
                 toast(
                     &ui,
                     &if pinned {
@@ -1267,7 +1277,7 @@ pub(crate) fn toggle_pin(ui: &Rc<Ui>, entry: &DirEntry) {
                     &gettext("Couldn't change offline state"),
                     &gettext("The Proton Drive service didn't respond."),
                 );
-                load_browser(&ui);
+                reload_browser_view(&ui);
             }
         }
     });
@@ -1528,11 +1538,14 @@ pub(crate) fn set_files_view(ui: &Rc<Ui>, view: FilesView) {
     }
     if (old.sort, old.descending, old.folders_first)
         != (view.sort, view.descending, view.folders_first)
-        && ui.browser.search.text().trim().is_empty()
         && ui.browser.content.visible_child_name().as_deref() == Some("views")
     {
-        let listing = ui.browser.listing.borrow().clone();
-        repaint_browser(ui, &listing);
+        if ui.browser.search.text().trim().is_empty() {
+            let listing = ui.browser.listing.borrow().clone();
+            repaint_browser(ui, &listing);
+        } else {
+            reload_browser_view(ui);
+        }
     }
 }
 
@@ -2009,7 +2022,7 @@ pub(crate) fn run_mutation_then(
 /// listing pages is on screen, since that is the one the action was raised from.
 pub(crate) fn reload_listing(ui: &Rc<Ui>) {
     match ui.stack.visible_child_name().as_deref() {
-        Some("browser") => load_browser(ui),
+        Some("browser") => reload_browser_view(ui),
         Some("trash") => load_trash(ui),
         Some("sharedbyme") => load_shared_by_me(ui),
         _ => {}
@@ -3466,7 +3479,7 @@ pub(crate) fn browser_unreachable(ui: &Rc<Ui>) {
             ui.browser.summary.set_label(title);
             browser_status(ui, icon, title, description, retry);
         },
-        load_browser,
+        reload_browser_view,
     );
 }
 
@@ -3521,10 +3534,11 @@ pub(crate) fn repaint_browser(ui: &Rc<Ui>, entries: &[DirEntry]) {
     }
 }
 
-/// Forget which folder the rows belong to and drop the selection, before the
+/// Forget which folder or search the rows belong to and drop the selection, before the
 /// rows stop matching the folder on screen.
 fn forget_listing(ui: &Rc<Ui>) {
     ui.browser.listed.borrow_mut().take();
+    ui.browser.searched.borrow_mut().take();
     clear_selection(ui);
     clear_details(ui);
 }
@@ -3584,12 +3598,13 @@ fn search_scope(ui: &Rc<Ui>) -> Option<String> {
 /// (each hit carries its full path; see [`entry_rel`]).
 pub(crate) fn run_search(ui: &Rc<Ui>, query: &str) {
     cancel_file_thumbnails(ui);
-    // Hits carry their own paths, but the old rows may not: grey them out and
-    // drop the selection until the hits arrive.
-    forget_listing(ui);
+    let search = SearchFor {
+        query: query.to_string(),
+        scope: search_scope(ui),
+    };
     let ui_p = ui.clone();
     let looking_for = query.to_string();
-    let ticket = ui.browser.loader.replace(move || {
+    let placeholder = move || {
         ui_p.browser.files.model.remove_all();
         ui_p.browser.summary.set_label(&gettext("Searching…"));
         browser_status(
@@ -3599,16 +3614,23 @@ pub(crate) fn run_search(ui: &Rc<Ui>, query: &str) {
             &gettext_f("Looking for “{query}”.", &[("query", &looking_for)]),
             false,
         );
-    });
+    };
+    let ticket = if ui.browser.searched.borrow().as_ref() == Some(&search) {
+        ui.browser.loader.refresh(placeholder)
+    } else {
+        // Hits carry their own paths, but the old rows may not: grey them out
+        // and drop the selection until the hits arrive.
+        forget_listing(ui);
+        ui.browser.loader.replace(placeholder)
+    };
 
     ui.busy_begin();
-    let query = query.to_string();
     let rx = spawn_request(
         ui.dirs.control_socket(),
         Request::Search {
-            query: query.clone(),
+            query: search.query.clone(),
             limit: SEARCH_LIMIT,
-            scope: search_scope(ui),
+            scope: search.scope.clone(),
         },
     );
     let ui = ui.clone();
@@ -3618,11 +3640,11 @@ pub(crate) fn run_search(ui: &Rc<Ui>, query: &str) {
         // The box may have been cleared or typed past while the reply was in
         // flight; if the query no longer matches, a fresher load/search already
         // owns the model — drop this stale, possibly out-of-order result.
-        if !ticket.is_current() || ui.browser.search.text().trim() != query {
+        if !ticket.is_current() || ui.browser.search.text().trim() != search.query {
             return;
         }
         match result {
-            Ok(Ok(Response::SearchResults { hits })) => repaint_search(&ui, &hits),
+            Ok(Ok(Response::SearchResults { hits })) => repaint_search(&ui, search, &hits),
             Ok(Ok(Response::Error { message, kind })) => browser_failed(&ui, &message, kind),
             Ok(Ok(_)) => browser_failed(
                 &ui,
@@ -3637,7 +3659,8 @@ pub(crate) fn run_search(ui: &Rc<Ui>, query: &str) {
 /// Repopulate the model with search hits — folders first, then by name — mapping
 /// each [`SearchHit`] to a path-carrying [`DirEntry`] the existing renderers and
 /// handlers already understand.
-pub(crate) fn repaint_search(ui: &Rc<Ui>, hits: &[SearchHit]) {
+pub(crate) fn repaint_search(ui: &Rc<Ui>, search: SearchFor, hits: &[SearchHit]) {
+    let another_search = ui.browser.searched.replace(Some(search.clone())) != Some(search);
     show_location_column(ui, true);
     let counts = listing_summary(
         hits.iter().filter(|hit| !hit.is_dir).count(),
@@ -3698,9 +3721,10 @@ pub(crate) fn repaint_search(ui: &Rc<Ui>, hits: &[SearchHit]) {
         .collect();
     sort_entries(&mut entries, ui.browser.view.get());
     show_entries(ui, &ui.browser.files, &entries);
-    // Every search starts over (`run_search` forgets the listing), so its hits
-    // read from the first one.
-    ui.browser.files.scroll_to_top();
+    // A new search reads from its first hit.
+    if another_search {
+        ui.browser.files.scroll_to_top();
+    }
 }
 
 fn listing_summary(files: usize, folders: usize, file_bytes: u64) -> String {

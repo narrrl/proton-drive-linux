@@ -1067,7 +1067,7 @@ pub(crate) fn wire_retry(ui: &Rc<Ui>) {
     ui.browser
         .retry
         .clone()
-        .connect_clicked(move |_| restart_service_then(&ui_browser, load_browser));
+        .connect_clicked(move |_| restart_service_then(&ui_browser, reload_browser_view));
     let ui_gallery = ui.clone();
     ui.gallery
         .retry

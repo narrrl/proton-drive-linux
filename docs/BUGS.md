@@ -207,6 +207,7 @@ a live account since.
 | [B267](#b267--a-key-failure-at-a-start-from-a-warm-cache-shows-as-offline-for-good) | A key failure at a start from a warm cache shows as offline for good |
 | [B310](#b310--a-write-soon-after-a-create-landed-was-kept-as-a-conflict-copy-of-it) | A write soon after a create landed was kept as a conflict copy of it |
 | [B273](#b273--a-restore-proposes-another-computers-paths-when-the-two-share-a-hostname) | A restore proposes another computer's paths when the two share a hostname |
+| [B470](#b470--files-that-could-not-be-kept-offline-are-not-mentioned-when-others-could) | Files that could not be kept offline are not mentioned when others could |
 | [B199](#b199--a-stopped-share-stays-on-the-shared-by-me-page-for-minutes) | A stopped share stays on the Shared by me page for minutes |
 | [B313](#b313--a-change-on-drive-whose-apply-failed-was-skipped-when-it-came-back) | A change on Drive whose apply failed was skipped when it came back |
 | [B312](#b312--every-rescan-of-the-home-folder-rewrites-the-whole-local-index) | Every rescan of the home folder rewrites the whole local index |
@@ -319,9 +320,11 @@ a live account since.
 | [B204](#b204--a-write-over-a-partial-edit-whose-base-was-never-read-fails-with-eio) | A write over a partial edit whose base was never read fails with `EIO` |
 | [B203](#b203--pdfs-unlock-leaves-a-running-daemon-a-spent-refresh-token) | `pdfs unlock` leaves a running daemon a spent refresh token |
 | [B202](#b202--a-refused-session-shows-as-offline-forever-and-nothing-says-to-sign-in-again) | A refused session shows as offline forever, and nothing says to sign in again |
+| [B469](#b469--the-search-hits-give-way-to-the-folder-while-the-query-stays) | The search hits give way to the folder while the query stays |
 | [B201](#b201--after-signing-in-again-the-old-daemon-puts-its-spent-tokens-back) | After signing in again, the old daemon puts its spent tokens back |
 | [B200](#b200--offline-with-changes-queued-the-daemon-keeps-several-cores-busy) | Offline with changes queued, the daemon keeps several cores busy |
 | [B198](#b198--switching-to-online-only-deletes-local-files-that-never-reached-drive) | Switching to online-only deletes local files that never reached Drive |
+| [B471](#b471--a-new-sort-order-does-nothing-to-search-hits) | A new sort order does nothing to search hits |
 | [B197](#b197--switching-to-online-only-trashes-synced-files-that-became-ignored) | Switching to online-only trashes synced files that became ignored |
 | [B196](#b196--one-unreadable-folder-stops-the-whole-synced-folder-from-syncing) | One unreadable folder stops the whole synced folder from syncing |
 | [B195](#b195--the-app-crashes-when-proton-asks-for-a-captcha-on-secureblue) | The app crashes when Proton asks for a CAPTCHA on secureblue |
@@ -7518,6 +7521,26 @@ tray's `tests::a_refused_session_outranks_everything_else` and
 
 ---
 
+### B469 — The search hits give way to the folder while the query stays
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading My files
+**Where:** `reload_listing`, `toggle_pin` and `run_bulk_pin` in `crates/pdfs-gui/src/app/pages/browser.rs`
+
+**Repro:** Search in My files, and open a hit, or make one available offline. When that is done, the page shows the folder it
+was in before the search, with the query still in the box. The end of any transfer does the same.
+
+**Cause.** These read the folder again, whatever was on screen. A search that was run again also started over, without the
+selection and from its first hit.
+
+**Fix.** They read again what is shown. The same search in the same folder is a refresh, as it is for a folder: the hits, the
+selection and the place stay.
+
+**Test:** Looked at in the running app, against `demo_daemon`: the end of a transfer replaced the eight hits with the folder
+before, and leaves them and the selected one after.
+
+---
+
 ### B201 — After signing in again, the old daemon puts its spent tokens back
 
 **Status:** Fixed, not verified live
@@ -7574,6 +7597,23 @@ both.
 
 **Test:** `drain::tests::an_offline_worker_waits_the_idle_poll_for_a_past_due_op`,
 `db::tests::earliest_due_at_skips_an_op_held_behind_a_claimed_one`.
+
+---
+
+### B470 — Files that could not be kept offline are not mentioned when others could
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading My files
+**Where:** `run_bulk_pin` in `crates/pdfs-gui/src/app/pages/browser.rs`
+
+**Repro:** Select three files and choose Available offline, and have one of them refused. The app says that two files are now
+available offline, and nothing about the third.
+
+**Cause.** The error was shown only when no file at all was changed.
+
+**Fix.** It is always shown, and the number of files that were changed after it.
+
+**Test:** Looked at in the running app, against `demo_daemon` refusing one of three files.
 
 ---
 
@@ -7636,6 +7676,22 @@ stays for good and would hold the switch forever.
 `an_edit_after_the_last_pass_holds_the_switch_back`, `a_new_file_at_the_root_holds_the_switch_back`,
 `an_unreadable_folder_holds_the_switch_back` and `a_symlink_holds_the_switch_back`. The switch
 itself has not been driven against a live account.
+
+---
+
+### B471 — A new sort order does nothing to search hits
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading My files
+**Where:** `set_files_view` in `crates/pdfs-gui/src/app/pages/browser.rs`
+
+**Repro:** Search in My files, and choose another order in the view menu. The hits stay as they were until the next search.
+
+**Cause.** The rows were sorted again only for a folder, whose listing is kept.
+
+**Fix.** The search is run again, and its hits are sorted on the way in.
+
+**Test:** Looked at in the running app, against `demo_daemon`, with the order turned round.
 
 ---
 
