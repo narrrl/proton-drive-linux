@@ -150,6 +150,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   not confirmed yet (B405), and a file moved during its upload no longer shows in both folders (B409).
 - **A new file no longer becomes a conflict copy** when it takes a name that a file since deleted was renamed to, and Drive's
   answer to that rename was lost (B444).
+- **A large file is no longer reported as failed while it still downloads.** Saving an old version, or opening a
+  photo or a shared file, gave up after two minutes (B476).
 - **Correcting the date of a photo** with `pdfs redate-photos` keeps its location, tags, albums and the video of a live photo.
   They were lost, and only the original in the trash had them (B430).
 - **Find Duplicates keeps the copy that is a favorite.** It kept the first one, and the star went to the trash

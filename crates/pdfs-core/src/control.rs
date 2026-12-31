@@ -53,7 +53,8 @@ pub struct Pin {
 /// seconds. A 2s read bound timed those out and the GUI mistook the timeout for
 /// "no daemon" (showing "Mount Proton Drive…" on a live mount). Give reads a
 /// generous bound that still protects against a daemon that accepts but never
-/// answers.
+/// answers. A request that moves a whole file has no such bound: see
+/// [`Request::moves_a_whole_file`].
 const READ_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Cap on the read half for the requests front ends poll ([`Request::is_poll`]).
@@ -3235,7 +3236,27 @@ impl Request {
         )
     }
 
-    /// How long to wait for the daemon's reply to this request.
+    /// Whether the daemon answers this only once it has moved a whole file. That
+    /// takes as long as the file is large and the line is slow, so no fixed limit
+    /// fits: past [`Self::read_timeout`], [`send`] asks whether the daemon still
+    /// answers, and goes on waiting while it does (`docs/BUGS.md` B476).
+    pub fn moves_a_whole_file(&self) -> bool {
+        matches!(
+            self,
+            Request::OpenFile { .. }
+                | Request::OpenSharedFile { .. }
+                | Request::OpenPhoto { .. }
+                | Request::OpenGalleryImage { .. }
+                | Request::SaveRevisionAs { .. }
+                | Request::SaveRevisionAsByUid { .. }
+                | Request::ExportPendingOp { .. }
+                | Request::UploadPhoto { .. }
+        )
+    }
+
+    /// How long to wait for the daemon's reply to this request, or, if it
+    /// [moves a whole file](Self::moves_a_whole_file), between two looks at
+    /// whether the daemon still answers.
     pub fn read_timeout(&self) -> Duration {
         if self.is_poll() {
             POLL_READ_TIMEOUT
@@ -3362,6 +3383,72 @@ mod tests {
         let _ = std::fs::remove_file(&socket);
         assert!(err.is_timeout(), "{err}");
         assert!(started.elapsed() < READ_TIMEOUT);
+    }
+
+    /// A daemon that answers a [`Request::Diagnostics`] at once if `alive`, and
+    /// any other request after `work`.
+    fn working_daemon(name: &str, work: Duration, alive: bool) -> std::path::PathBuf {
+        let socket = std::env::temp_dir().join(format!("pdfs-{name}-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&socket);
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut reader = BufReader::new(stream.unwrap());
+                std::thread::spawn(move || {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    let probe =
+                        matches!(serde_json::from_str(line.trim()), Ok(Request::Diagnostics));
+                    if !probe {
+                        std::thread::sleep(work);
+                    } else if !alive {
+                        std::thread::sleep(Duration::from_secs(60));
+                    }
+                    let answer = Response::Ok {
+                        message: "done".into(),
+                    };
+                    let mut answer = serde_json::to_vec(&answer).unwrap();
+                    answer.push(b'\n');
+                    // The client may have given up.
+                    let _ = reader.get_mut().write_all(&answer);
+                });
+            }
+        });
+        socket
+    }
+
+    fn save_a_version() -> Request {
+        Request::SaveRevisionAs {
+            path: "film.mkv".into(),
+            revision_id: "rev-1".into(),
+            dest: "/tmp/film.mkv".into(),
+        }
+    }
+
+    /// B476: a file that takes longer than the read limit to move used to be
+    /// reported as a daemon that does not respond, while it was still moving.
+    #[test]
+    fn a_whole_file_is_waited_for_while_the_daemon_answers() {
+        let limit = Duration::from_millis(100);
+        let socket = working_daemon("long-move", limit * 8, true);
+        let moved = client::send_within(&socket, &save_a_version(), limit, limit * 10);
+        let other = client::send_within(&socket, &Request::PhotoAlbums, limit, limit * 10);
+        let _ = std::fs::remove_file(&socket);
+        assert!(matches!(moved, Ok(Response::Ok { .. })), "{moved:?}");
+        // Any other request keeps its limit.
+        assert!(other.unwrap_err().is_timeout());
+    }
+
+    /// A daemon that stopped answering is still given up on, whole file or not.
+    #[test]
+    fn a_whole_file_is_not_waited_for_when_the_daemon_is_stuck() {
+        let limit = Duration::from_millis(100);
+        let socket = working_daemon("stuck-move", Duration::from_secs(60), false);
+        let started = std::time::Instant::now();
+        let moved = client::send_within(&socket, &save_a_version(), limit, limit);
+        let _ = std::fs::remove_file(&socket);
+        assert!(moved.unwrap_err().is_timeout());
+        assert!(started.elapsed() < Duration::from_secs(30));
     }
 
     #[test]

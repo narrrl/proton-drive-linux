@@ -6,7 +6,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
-use super::{Event, Feed, Request, Response};
+use super::{Event, Feed, POLL_READ_TIMEOUT, Request, Response};
 use crate::error::Result;
 
 /// Cap on the *write* half of a round-trip. A crashed daemon can leave its
@@ -22,11 +22,26 @@ const SUBSCRIBE_READ_TIMEOUT: Duration = Duration::from_secs(25);
 /// Send one [`Request`] to the daemon listening on `socket` and read its
 /// [`Response`]. Returns a crate [`crate::Error`] if no daemon is listening, and
 /// one for which [`crate::Error::is_timeout`] holds if the daemon took longer
-/// than [`Request::read_timeout`] to answer.
+/// than [`Request::read_timeout`] to answer. A request that
+/// [moves a whole file](Request::moves_a_whole_file) is waited for as long as
+/// the daemon answers others.
 ///
 /// Shared by the CLI and GUI so both speak the wire format identically.
 pub fn send(socket: &Path, req: &Request) -> Result<Response> {
-    send_with_timeout(socket, req, req.read_timeout())
+    send_within(socket, req, req.read_timeout(), POLL_READ_TIMEOUT)
+}
+
+/// [`send`] with its two limits: `limit` on the answer, and `probe` on the
+/// question whether the daemon is still there.
+pub(super) fn send_within(
+    socket: &Path,
+    req: &Request,
+    limit: Duration,
+    probe: Duration,
+) -> Result<Response> {
+    round_trip(socket, req, limit, || {
+        req.moves_a_whole_file() && send_with_timeout(socket, &Request::Diagnostics, probe).is_ok()
+    })
 }
 
 /// [`send`] with a caller-chosen limit on how long the daemon may take to
@@ -34,6 +49,17 @@ pub fn send(socket: &Path, req: &Request) -> Result<Response> {
 /// person waiting, such as shell completion, where a slow answer is worth less
 /// than none.
 pub fn send_with_timeout(socket: &Path, req: &Request, timeout: Duration) -> Result<Response> {
+    round_trip(socket, req, timeout, || false)
+}
+
+/// One request and its answer. Each time `timeout` passes without one,
+/// `keep_waiting` decides whether to wait as long again.
+fn round_trip(
+    socket: &Path,
+    req: &Request,
+    timeout: Duration,
+    keep_waiting: impl Fn() -> bool,
+) -> Result<Response> {
     let mut stream = UnixStream::connect(socket)?;
     stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(timeout.min(WRITE_TIMEOUT)))?;
@@ -42,9 +68,15 @@ pub fn send_with_timeout(socket: &Path, req: &Request, timeout: Duration) -> Res
     stream.write_all(&line)?;
     stream.flush()?;
     let mut reader = BufReader::new(stream);
-    let mut resp = String::new();
-    reader.read_line(&mut resp)?;
-    Ok(serde_json::from_str(resp.trim())?)
+    // Bytes, since what arrived before a timeout stays in the buffer.
+    let mut resp = Vec::new();
+    while let Err(e) = reader.read_until(b'\n', &mut resp) {
+        let e = crate::Error::Io(e);
+        if !(e.is_timeout() && keep_waiting()) {
+            return Err(e);
+        }
+    }
+    Ok(serde_json::from_slice(resp.trim_ascii())?)
 }
 
 /// An open [`Request::Subscribe`] connection. See [`subscribe`].
