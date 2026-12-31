@@ -110,6 +110,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A lost answer from Drive leaves no second copy.** A new file that was renamed, or saved as another file
   moved away, before its upload was confirmed is still known as your own (B388, B392). Deleting it no longer
   takes an empty file of another device with it (B390).
+- **The Share dialog shows the role somebody has** when Drive refuses to change it. It went on showing the new
+  one (B474).
 - **A file moved on another device leaves its old folder here too.** It stayed there when it went to a folder not opened
   on this computer yet (B434).
 - **"Start on login" goes back when the system refuses it.** The switch stayed on, and Proton Drive did not

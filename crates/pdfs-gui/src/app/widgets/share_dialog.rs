@@ -182,8 +182,8 @@ fn group_button(label: &str) -> gtk4::Button {
     button
 }
 
-/// A section's only row while the share is being read.
-fn loading_row() -> adw::ActionRow {
+/// A section's only row while what it lists is being read.
+pub(crate) fn loading_row() -> adw::ActionRow {
     let row = adw::ActionRow::builder().title(gettext("Loading…")).build();
     row.add_prefix(&spinner());
     row
@@ -447,7 +447,8 @@ pub(crate) fn open_share_dialog_over(ui: &Rc<Ui>, entry: &DirEntry, parent: Opti
     // Check the addresses as they are typed: a malformed one marks the row as
     // an error and keeps the Invite button off, so a typo never reaches the
     // server as a failed invitation.
-    let btn = invite_btn.clone();
+    // Weak: the button's handler holds this row.
+    let btn = invite_btn.downgrade();
     email_row.connect_changed(move |row| {
         let parsed = parse_emails(&row.text());
         match &parsed {
@@ -464,14 +465,20 @@ pub(crate) fn open_share_dialog_over(ui: &Rc<Ui>, entry: &DirEntry, parent: Opti
                 row.set_tooltip_text(None);
             }
         }
-        btn.set_sensitive(parsed.is_ok_and(|emails| !emails.is_empty()));
+        if let Some(btn) = btn.upgrade() {
+            btn.set_sensitive(parsed.is_ok_and(|emails| !emails.is_empty()));
+        }
     });
 
     // Enter in either free-text field sends the invitations, no mouse needed.
-    let btn = invite_btn.clone();
-    email_row.connect_entry_activated(move |_| btn.emit_clicked());
-    let btn = invite_btn.clone();
-    message_row.connect_entry_activated(move |_| btn.emit_clicked());
+    for row in [&email_row, &message_row] {
+        let btn = invite_btn.downgrade();
+        row.connect_entry_activated(move |_| {
+            if let Some(btn) = btn.upgrade() {
+                btn.emit_clicked();
+            }
+        });
+    }
 
     // Invite button.
     let state_inv = state.clone();
@@ -1131,9 +1138,9 @@ fn link_settings_row(
             }
         });
     }
-    let (state_w, expander_w, link) = (Rc::downgrade(state), expander.clone(), link.clone());
+    let (state_w, expander_w, link) = (Rc::downgrade(state), expander.downgrade(), link.clone());
     save.connect_clicked(move |_| {
-        let Some(state) = state_w.upgrade() else {
+        let (Some(state), Some(expander)) = (state_w.upgrade(), expander_w.upgrade()) else {
             return;
         };
         let Ok(Some(edit)) = link_edit(&link, &draft.borrow(), glib::real_time() / 1_000_000)
@@ -1144,7 +1151,7 @@ fn link_settings_row(
             state
                 .target
                 .update_link(link.id.clone(), edit.role, edit.password, edit.expires);
-        share_dialog_update_link(&state, request, &expander_w);
+        share_dialog_update_link(&state, request, &expander);
     });
     (expander, expiry_drop)
 }
@@ -1209,7 +1216,7 @@ pub(crate) fn share_dialog_create_link(
     });
 }
 
-/// Run a Share-dialog mutation, then reload the dialog on success. `on_success`
+/// Run a Share-dialog mutation, then reload the dialog. `on_success`
 /// runs an extra UI tweak (e.g. clearing the invite fields) before the reload;
 /// `busy` keeps the button that started it spinning until the reply arrives.
 pub(crate) fn share_dialog_op(
@@ -1234,10 +1241,13 @@ pub(crate) fn share_dialog_op(
                 toast(&state.ui, &done);
                 share_dialog_reload(&state);
             }
-            Ok(Ok(Response::Error { message, .. })) => toast_error(&state.ui, &failed, &message),
+            // A role dropdown already shows what was asked for, and some of the
+            // invitations may have gone out: show what Drive has.
+            Ok(Ok(Response::Error { message, .. })) => {
+                toast_error(&state.ui, &failed, &message);
+                share_dialog_reload(&state);
+            }
             _ => {
-                // A role dropdown that failed is now out of sync with the server;
-                // reload to snap it back.
                 toast_error(
                     &state.ui,
                     &failed,

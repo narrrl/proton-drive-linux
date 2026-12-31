@@ -121,6 +121,9 @@ pub(crate) fn open_versions_dialog(ui: &Rc<Ui>, entry: &DirEntry) {
         ))
         .build();
 
+    let loading = loading_row();
+    group.add(&loading);
+
     let content = gtk4::Box::new(gtk4::Orientation::Vertical, 18);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -147,10 +150,14 @@ pub(crate) fn open_versions_dialog(ui: &Rc<Ui>, entry: &DirEntry) {
         target,
         name: entry.name.clone(),
         group,
-        rows: RefCell::new(Vec::new()),
+        rows: RefCell::new(vec![loading.upcast()]),
     });
 
     versions_dialog_reload(&state);
+    // The rows' handlers hold the state weakly, so the dialog keeps it.
+    dialog.connect_closed(move |_| {
+        let _ = &state;
+    });
     dialog.present(ui_window(ui).as_ref());
 }
 
@@ -162,15 +169,30 @@ pub(crate) fn versions_dialog_reload(state: &Rc<VersionsDialog>) {
         match rx.recv().await {
             Ok(Ok(Response::Revisions { items })) => repaint_versions(&state, &items),
             Ok(Ok(Response::Error { message, .. })) => {
+                versions_unread(&state);
                 toast_error(&state.ui, &gettext("Couldn't load versions"), &message)
             }
-            _ => toast_error(
-                &state.ui,
-                &gettext("Couldn't load versions"),
-                &gettext("The Proton Drive service didn't respond."),
-            ),
+            _ => {
+                versions_unread(&state);
+                toast_error(
+                    &state.ui,
+                    &gettext("Couldn't load versions"),
+                    &gettext("The Proton Drive service didn't respond."),
+                )
+            }
         }
     });
+}
+
+/// The versions couldn't be read: the rows, still loading or by now stale, give
+/// way to one line that says so.
+fn versions_unread(state: &VersionsDialog) {
+    for row in state.rows.borrow_mut().drain(..) {
+        state.group.remove(&row);
+    }
+    let row = dim_row(&gettext("Couldn't load versions"));
+    state.group.add(&row);
+    state.rows.borrow_mut().push(row.upcast());
 }
 
 /// Rebuild the version rows from a fresh listing.
@@ -228,9 +250,15 @@ fn repaint_versions(state: &Rc<VersionsDialog>, items: &[RevisionInfo]) {
             .valign(gtk4::Align::Center)
             .build();
         save.add_css_class("flat");
-        let state_save = state.clone();
+        // Weak, here and below: the rows belong to a group the state holds,
+        // and a strong handle would keep each closed dialog in memory.
+        let state_save = Rc::downgrade(state);
         let id = item.id.clone();
-        save.connect_clicked(move |_| prompt_save_version(&state_save, &id));
+        save.connect_clicked(move |_| {
+            if let Some(state) = state_save.upgrade() {
+                prompt_save_version(&state, &id);
+            }
+        });
         row.add_suffix(&save);
 
         if !item.is_active {
@@ -240,9 +268,13 @@ fn repaint_versions(state: &Rc<VersionsDialog>, items: &[RevisionInfo]) {
                 .valign(gtk4::Align::Center)
                 .build();
             restore.add_css_class("flat");
-            let state_restore = state.clone();
+            let state_restore = Rc::downgrade(state);
             let id = item.id.clone();
-            restore.connect_clicked(move |_| prompt_restore_version(&state_restore, &id));
+            restore.connect_clicked(move |_| {
+                if let Some(state) = state_restore.upgrade() {
+                    prompt_restore_version(&state, &id);
+                }
+            });
             row.add_suffix(&restore);
 
             let delete = gtk4::Button::builder()
@@ -251,9 +283,13 @@ fn repaint_versions(state: &Rc<VersionsDialog>, items: &[RevisionInfo]) {
                 .valign(gtk4::Align::Center)
                 .build();
             delete.add_css_class("flat");
-            let state_delete = state.clone();
+            let state_delete = Rc::downgrade(state);
             let id = item.id.clone();
-            delete.connect_clicked(move |_| prompt_delete_version(&state_delete, &id));
+            delete.connect_clicked(move |_| {
+                if let Some(state) = state_delete.upgrade() {
+                    prompt_delete_version(&state, &id);
+                }
+            });
             row.add_suffix(&delete);
         }
 
