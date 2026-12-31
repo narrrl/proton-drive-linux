@@ -380,12 +380,14 @@ a live account since.
 | [B118](#b118--creating-a-file-or-folder-through-the-mount-can-fail-with-enoent-although-it-was-made) | Creating a file or folder through the mount can fail with `ENOENT` although it was made |
 | [B112](#b112--folders-shared-by-the-same-person-disappear-from-shared-with-me) | Folders shared by the same person disappear from Shared with me |
 | [B110](#b110--a-read-that-settles-a-provisional-size-deadlocks-on-its-own-page-lock) | A read that settles a provisional size deadlocks on its own page lock |
+| [B483](#b483--half-a-street-map-tile-stays-in-the-cache-as-a-hole-in-the-map) | Half a street map tile stays in the cache as a hole in the map |
 | [B109](#b109--a-re-listing-shrinks-a-file-that-is-open-for-writing-and-sqlite-reads-it-as-malformed) | A re-listing shrinks a file that is open for writing, and SQLite reads it as malformed |
 | [B108](#b108--a-file-deleted-during-a-mirror-pass-puts-the-sync-folder-in-error) | A file deleted during a mirror pass puts the sync folder in `error` |
 | [B107](#b107--one-read-on-a-stalled-connection-hangs-the-reading-program-for-half-an-hour) | One read on a stalled connection hangs the reading program for half an hour |
 | [B106](#b106--saving-over-a-file-that-was-just-read-fails-with-already-exists) | Saving over a file that was just read fails with "already exists" |
 | [B105](#b105--a-file-deleted-while-its-upload-is-in-flight-comes-back-as-a-conflict-copy) | A file deleted while its upload is in flight comes back as a conflict copy |
 | [B104](#b104--reading-a-file-that-was-replaced-by-a-rename-fails-with-eio) | Reading a file that was replaced by a rename fails with `EIO` |
+| [B484](#b484--tiles-of-the-other-map-stay-after-switching-between-the-online-and-the-offline-map) | Tiles of the other map stay after switching between the online and the offline map |
 | [B103](#b103--one-stuck-trash-refresh-freezes-the-trash-listing-until-the-daemon-restarts) | One stuck trash refresh freezes the trash listing until the daemon restarts |
 | [B99](#b99--conflict-copies-in-synced-folders-are-logged-again-on-every-start-and-shown-as-resolved) | Conflict copies in synced folders are logged again on every start and shown as "Resolved" |
 | [B97](#b97--photo-refreshes-stack-up-on-the-control-socket-and-shutdown-turns-the-resolve-pass-into-a-burst-of-undecryptable-photo-warnings) | Photo refreshes stack up on the control socket, and shutdown turns the resolve pass into a burst of "undecryptable photo" warnings |
@@ -10005,6 +10007,26 @@ needs a restart.
 
 ---
 
+### B483 — Half a street map tile stays in the cache as a hole in the map
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-31, reading the map of the Photos page
+**Where:** `Worker::load` in `crates/pdfs-gui/src/app/pages/map/tiles.rs`
+
+**Repro:** Turn on the online map and let the disk run full, or stop the app, while tiles come in. The tile being written
+stays half on disk and is used until OpenFreeMap publishes its next build. It draws as nothing, or as empty land.
+
+**Cause.** The file was written in place, so another reader could see part of it, and a write that did not finish left that
+part behind. Past zoom 14 a whole screen of tiles is drawn from the same few files. Up to six of them asked for one file at
+once, and each fetched it from OpenFreeMap and wrote it.
+
+**Fix.** A tile is written to a temporary file and renamed. One request at a time loads a file, and the others then find it
+in the cache.
+
+**Test:** `map::tiles::tests::tiles_drawn_from_one_file_fetch_it_once_and_whole`, against a local server.
+
+---
+
 ### B109 — A re-listing shrinks a file that is open for writing, and SQLite reads it as malformed
 
 **Status:** Fixed (unverified).
@@ -10152,6 +10174,24 @@ did not.
 an unlinked entry, and leaves its cache and reader to the final close. That applies both to a
 node the server knows and to one whose create is still queued. Its queued ops at first also
 waited for the final close; B106 moved them back to the trash.
+
+---
+
+### B484 — Tiles of the other map stay after switching between the online and the offline map
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-31, reading the map of the Photos page
+**Where:** `PlacesMap::start_tiles` in `crates/pdfs-gui/src/app/pages/map/mod.rs`
+
+**Repro:** Turn the online map off in Preferences while its tiles are still coming in. Those under way are shown on the
+offline map.
+
+**Cause.** The tile worker finishes what it has begun after the map has let go of it, and its tiles went to whichever map was
+shown by then.
+
+**Fix.** What an earlier worker still finishes is dropped.
+
+**Test:** None. Read in the code.
 
 ---
 

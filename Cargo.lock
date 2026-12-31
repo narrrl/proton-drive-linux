@@ -3838,6 +3838,7 @@ dependencies = [
  "libadwaita",
  "pangocairo",
  "pdfs-core",
+ "proton-base-rs",
  "proton-gallery-rs",
  "proton-map-rs",
  "reqwest",
