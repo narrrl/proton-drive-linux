@@ -21,7 +21,8 @@
 
 use std::path::Path;
 
-use pdfs_core::control::{ActivityKind, RevisionInfo};
+use pdfs_core::control::{ActivityKind, RevisionInfo, TransferDirection};
+use pdfs_core::transfers::{CountingWriter, TransferRegistry};
 use pdfs_core::{CoreError, CoreResult};
 use proton_drive_rs::Revision;
 use proton_drive_rs::proton_sdk::ids::NodeUid;
@@ -59,6 +60,7 @@ fn revision_info(revision: Revision) -> RevisionInfo {
 pub struct Revisions {
     drive: Arc<dyn DriveApi>,
     rt: tokio::runtime::Handle,
+    transfers: Arc<TransferRegistry>,
     host: Arc<dyn RevisionsHost>,
 }
 
@@ -78,9 +80,15 @@ impl Revisions {
     pub fn new(
         drive: Arc<dyn DriveApi>,
         rt: tokio::runtime::Handle,
+        transfers: Arc<TransferRegistry>,
         host: Arc<dyn RevisionsHost>,
     ) -> Self {
-        Self { drive, rt, host }
+        Self {
+            drive,
+            rt,
+            transfers,
+            host,
+        }
     }
 
     pub fn list(&self, uid: &NodeUid) -> CoreResult<Vec<RevisionInfo>> {
@@ -206,9 +214,22 @@ impl Revisions {
                 dest.display()
             )));
         }
+        // Only for the progress a front-end shows, so 0 (unknown) will do.
+        let size = self
+            .rt
+            .block_on(self.drive.enumerate_revisions(uid))
+            .ok()
+            .and_then(|revisions| {
+                let saved = revisions.iter().find(|r| r.revision_id == revision_id)?;
+                u64::try_from(saved.claimed_size?).ok()
+            })
+            .unwrap_or(0);
+        let guard = self
+            .transfers
+            .begin(name, uid.to_string(), TransferDirection::Download, size);
         let file = std::fs::File::create(dest)
             .map_err(|e| CoreError::internal(format!("create {}: {e}", dest.display())))?;
-        let mut out = std::io::BufWriter::new(file);
+        let mut out = CountingWriter::new(std::io::BufWriter::new(file), &guard);
         let written = match self
             .rt
             .block_on(self.drive.download_revision_to(uid, revision_id, &mut out))
