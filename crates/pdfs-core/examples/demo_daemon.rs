@@ -1076,6 +1076,7 @@ impl Demo {
                 size: *size,
                 modified: self.now - (i as i64 * 5 + 1) * DAY,
                 pinned: i == 0,
+                pinned_by_folder: false,
                 cached: i == 0,
                 uid: format!("demo-files~/{path}"),
                 mounted_path: Some(format!("{MOUNTPOINT}/{path}")),

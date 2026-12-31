@@ -1673,7 +1673,14 @@ pub struct SearchHit {
     pub is_dir: bool,
     pub size: u64,
     pub modified: i64,
+    /// Whether the node is pinned to this device, on its own or through a
+    /// pinned folder above it.
     pub pinned: bool,
+    /// Whether the node is kept on this device because a folder above it is
+    /// pinned. Such a node cannot be unpinned on its own. Legacy daemons omit
+    /// it.
+    #[serde(default)]
+    pub pinned_by_folder: bool,
     /// Whether a valid copy of the content is in the local cache. Legacy
     /// daemons omit it; clients then treat the file as online-only.
     #[serde(default)]
@@ -3767,6 +3774,7 @@ mod tests {
                 size: 12,
                 modified: 123,
                 pinned: true,
+                pinned_by_folder: true,
                 cached: false,
                 uid: "vol~link".into(),
                 mounted_path: Some("/home/me/Videos/report.pdf".into()),

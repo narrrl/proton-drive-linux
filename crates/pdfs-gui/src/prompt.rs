@@ -565,6 +565,7 @@ mod tests {
                 size: 1,
                 modified: 1,
                 pinned: false,
+                pinned_by_folder: false,
                 cached: false,
                 uid: "v~a".into(),
                 mounted_path: None,

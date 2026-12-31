@@ -321,6 +321,7 @@ mod tests {
             size: 1,
             modified: 1,
             pinned: false,
+            pinned_by_folder: false,
             cached: false,
             uid: format!("v~{name}"),
             mounted_path: None,

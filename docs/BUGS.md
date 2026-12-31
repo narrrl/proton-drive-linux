@@ -325,6 +325,7 @@ a live account since.
 | [B197](#b197--switching-to-online-only-trashes-synced-files-that-became-ignored) | Switching to online-only trashes synced files that became ignored |
 | [B196](#b196--one-unreadable-folder-stops-the-whole-synced-folder-from-syncing) | One unreadable folder stops the whole synced folder from syncing |
 | [B195](#b195--the-app-crashes-when-proton-asks-for-a-captcha-on-secureblue) | The app crashes when Proton asks for a CAPTCHA on secureblue |
+| [B472](#b472--a-search-hit-in-a-folder-kept-offline-offers-to-be-made-online-only) | A search hit in a folder kept offline offers to be made online only |
 | [B193](#b193--deleting-a-file-whose-create-failed-can-trash-a-file-of-the-users-on-drive) | Deleting a file whose create failed can trash a file of the user's on Drive |
 | [B191](#b191--a-file-deleted-after-its-create-failed-and-was-written-again-can-stay-on-drive) | A file deleted after its create failed and was written again can stay on Drive |
 | [B190](#b190--a-file-saved-just-before-the-daemon-stops-can-keep-its-old-content-on-drive) | A file saved just before the daemon stops can keep its old content on Drive |
@@ -7757,6 +7758,25 @@ directories owner-only (B6).
 **Verified:** 2026-10-08, `pdfs-tray` with `XDG_STATE_HOME`, `XDG_CONFIG_HOME` and
 `XDG_CACHE_HOME` pointing at an empty directory. It exited with the error before the fix, and
 afterwards ran with `tray.sock` in a `0700` state directory.
+
+---
+
+### B472 — A search hit in a folder kept offline offers to be made online only
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading My files
+**Where:** `Search` in `crates/pdfs-vfs/src/search.rs`, `repaint_search` in `crates/pdfs-gui/src/app/pages/browser.rs`
+
+**Repro:** Make a folder available offline, search in My files for a file in it, and turn Available offline off for the hit.
+It is refused: a folder above it is kept offline. In the folder itself the switch is locked, and says why.
+
+**Cause.** A folder listing says of each file whether it is kept through a folder above it. A search hit did not, and the app
+took it as no.
+
+**Fix.** The daemon says it of hits too, and the app shows it as it does in a folder. An older app or daemon works as before.
+
+**Test:** `sim::daemon::tests::a_pinned_folder_keeps_every_file_under_it_until_it_is_unpinned` searches for the files as
+well.
 
 ---
 
