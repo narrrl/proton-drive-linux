@@ -104,6 +104,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A daemon that was killed during an upload no longer holds up every shutdown** until you log out (B441).
 - **A new file under the name of one just renamed and moved on** no longer lands as a conflict copy when Drive's answer to
   the rename was lost (B440).
+- **The photo timeline keeps its place when the library changes** while more than 1,000 photos are loaded
+  (B468).
 - **The client is no longer killed 15 seconds after its folder was unmounted from outside.** It mounts the folder
   again, but had told systemd that it was stopping (B438).
 - **An append after two crashes no longer writes zeros** over the start of a new file (B387).

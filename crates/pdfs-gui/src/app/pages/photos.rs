@@ -4588,7 +4588,7 @@ fn load_gallery_page(ui: &Rc<Ui>, append: bool, keep_scroll: Option<f64>) {
         0
     };
     let limit = if keep_scroll.is_some() {
-        (ui.gallery.model.n_items() as usize).clamp(PHOTOS_PAGE, 1000)
+        (ui.gallery.model.n_items() as usize).clamp(PHOTOS_PAGE, JUMP_PAGE)
     } else if ui.gallery.burst.replace(false) {
         JUMP_PAGE
     } else {
@@ -4598,24 +4598,64 @@ fn load_gallery_page(ui: &Rc<Ui>, append: bool, keep_scroll: Option<f64>) {
     ui.gallery.pager.set_visible(append);
 
     ui.busy_begin();
-    let request = match (album, &place) {
-        (Some(uid), _) => Request::AlbumPhotos { uid, offset, limit },
-        (None, Some(scope)) => Request::PhotosByUid {
-            uids: scope.page(offset, limit),
-        },
-        (None, None) => Request::PhotosTimeline {
-            offset,
-            limit,
-            kind: ui.gallery.kind.get(),
-            range: ui.gallery.range.get(),
-            favorites: ui.gallery.favorites.get(),
-            not_in_album: ui.gallery.not_in_album.get(),
-        },
+    let request = {
+        let place = place.clone();
+        let kind = ui.gallery.kind.get();
+        let range = ui.gallery.range.get();
+        let favorites = ui.gallery.favorites.get();
+        let not_in_album = ui.gallery.not_in_album.get();
+        move |offset, limit| match (&album, &place) {
+            (Some(uid), _) => Request::AlbumPhotos {
+                uid: uid.clone(),
+                offset,
+                limit,
+            },
+            (None, Some(scope)) => Request::PhotosByUid {
+                uids: scope.page(offset, limit),
+            },
+            (None, None) => Request::PhotosTimeline {
+                offset,
+                limit,
+                kind,
+                range,
+                favorites,
+                not_in_album,
+            },
+        }
     };
-    let rx = spawn_request(ui.dirs.control_socket(), request);
+    // Whether there may be more after a page.
+    let has_more = move |offset: usize, limit: usize, items: &[PhotoItem]| match &place {
+        Some(scope) => scope.settle(offset, limit, items),
+        None => items.len() == limit,
+    };
+    let held = ui.gallery.model.n_items() as usize;
+    let rx = spawn_request(ui.dirs.control_socket(), request(offset, limit));
     let ui = ui.clone();
     glib::spawn_future_local(async move {
-        let result = rx.recv().await;
+        let mut result = rx.recv().await;
+        let mut more = match &result {
+            Ok(Ok(Response::Photos { items, .. })) => has_more(offset, limit, items),
+            _ => false,
+        };
+        // One reply holds no more than a long page. A refresh reads on until it
+        // has as many as the grid, which would otherwise end above the photos
+        // on screen.
+        while keep_scroll.is_some()
+            && more
+            && let Ok(Ok(Response::Photos { items, .. })) = &mut result
+            && items.len() < held
+        {
+            let offset = items.len();
+            let limit = (held - offset).clamp(PHOTOS_PAGE, JUMP_PAGE);
+            let page = spawn_request(ui.dirs.control_socket(), request(offset, limit));
+            match page.recv().await {
+                Ok(Ok(Response::Photos { items: next, .. })) => {
+                    more = has_more(offset, limit, &next) && !next.is_empty();
+                    items.extend(next);
+                }
+                failed => result = failed,
+            }
+        }
         ui.busy_end();
         ui.gallery.loading.set(false);
         ui.gallery.pager.set_visible(false);
@@ -4661,10 +4701,7 @@ fn load_gallery_page(ui: &Rc<Ui>, append: bool, keep_scroll: Option<f64>) {
                     );
                     return;
                 }
-                ui.gallery.has_more.set(match &place {
-                    Some(scope) => scope.settle(offset, limit, &items),
-                    None => items.len() == limit,
-                });
+                ui.gallery.has_more.set(more);
                 // Label the filter tabs with live per-kind counts.
                 if let Some(counts) = counts {
                     update_gallery_tabs(&ui, counts);

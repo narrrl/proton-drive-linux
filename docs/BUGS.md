@@ -315,6 +315,7 @@ a live account since.
 | [B208](#b208--a-file-landing-while-its-folder-is-pinned-is-kept-but-not-available-offline) | A file landing while its folder is pinned is kept but not available offline |
 | [B207](#b207--a-move-between-locations-goes-ahead-under-a-file-opened-just-after-its-create-landed) | A move between locations goes ahead under a file opened just after its create landed |
 | [B206](#b206--an-upgrade-leaves-the-old-daemon-running-and-nothing-says-so) | An upgrade leaves the old daemon running, and nothing says so |
+| [B468](#b468--the-photo-timeline-loses-its-place-when-the-library-changes) | The photo timeline loses its place when the library changes |
 | [B205](#b205--a-photo-upload-the-sdk-refuses-says-youre-offline) | A photo upload the SDK refuses says "You're offline" |
 | [B204](#b204--a-write-over-a-partial-edit-whose-base-was-never-read-fails-with-eio) | A write over a partial edit whose base was never read fails with `EIO` |
 | [B203](#b203--pdfs-unlock-leaves-a-running-daemon-a-spent-refresh-token) | `pdfs unlock` leaves a running daemon a spent refresh token |
@@ -7393,6 +7394,25 @@ front-end is the stale one, and restarting the service would not help.
 
 **Test:** `control::tests::only_an_older_daemon_is_outdated`;
 `tests::a_daemon_older_than_the_tray_needs_a_restart` in `pdfs-tray`.
+
+---
+
+### B468 — The photo timeline loses its place when the library changes
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-30, reading the photos page
+**Where:** `load_gallery_page` in `crates/pdfs-gui/src/app/pages/photos.rs`
+
+**Repro:** Scroll down past more than 1,000 photos, and have a photo uploaded or a favorite changed on another device. The
+timeline ends above the photos on screen, and shows others.
+
+**Cause.** A change reads the listing again, with as many photos as the grid has, and one reply holds 1,000 at most. The rest
+was dropped from the grid.
+
+**Fix.** The listing is read on until it has as many as the grid had. If a page of it fails, the grid stays as it is.
+
+**Test:** Looked at in the running app, against `demo_daemon` with 1,843 photos and a change while scrolled to photo 1,469:
+photo 1,372 was at the top after the change before, with 1,400 photos loaded, and photo 1,469 still is after.
 
 ---
 
