@@ -51,8 +51,6 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   when the answer to its upload was lost (B423).
 - **A damaged database is refused at start** when a table or column is missing, with an error that says which.
   It used to open and fail later (B56).
-- **A built-in pattern under Excluded Files can be turned off and on again** without overriding your own
-  exceptions to it, such as `!keep.tmp` (B481).
 - **A new file deleted while it uploads** no longer waits five seconds more to reach Drive's trash after a lost answer,
   and neither does what is saved under its name next (B425).
 - **A Drive that Proton refuses to open** is tried again less and less often, up to every half hour, instead of
@@ -123,6 +121,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   that there was no other computer (B455).
 - **A synced folder no longer deletes what it just uploaded** when the client starts and Drive's event feed has lost its
   place. The files came back with the next sync, but only if the network was still there (B436).
+- **A built-in pattern under Excluded Files can be turned off and on again** without overriding your own
+  exceptions to it, such as `!keep.tmp` (B481).
 - **A synced folder follows a file that became a folder**, and a folder that became a file. The two sides used
   to stay different without a word (B391), or to stop for two minutes with a sync error (B402).
 - **A program no longer hangs for good after the daemon was killed** while it deleted, renamed or made a file.
