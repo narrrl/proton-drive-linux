@@ -65,6 +65,19 @@ impl Core {
         resolved.map_err(|e| self.errno_error(e, &format!("could not resolve {}", rel.display())))
     }
 
+    /// [`resolve`](Self::resolve) for a request that asks Drive about the node.
+    /// Until its create lands, a node has a uid only this machine knows, which
+    /// must not be sent (`docs/BUGS.md` B477).
+    pub(super) fn resolve_uploaded(&self, rel: &Path) -> CoreResult<(u64, NodeUid)> {
+        let (ino, uid) = self.resolve(rel)?;
+        if is_local_uid(&uid) {
+            return Err(CoreError::conflict(
+                "it is not uploaded yet; wait for the upload to finish",
+            ));
+        }
+        Ok((ino, uid))
+    }
+
     /// Resolve a wire-format uid only when one of this daemon's locations
     /// proves that it owns the node.
     ///

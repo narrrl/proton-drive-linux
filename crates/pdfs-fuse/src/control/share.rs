@@ -74,7 +74,7 @@ impl Target {
     fn path(core: &Core, mountpoint: &Path, path: String) -> CoreResult<Self> {
         let (routed, rel) = route_read(core, mountpoint, &path)?;
         Ok(Self {
-            node: routed.resolve(&rel).map(|(_ino, uid)| uid),
+            node: routed.resolve_uploaded(&rel).map(|(_ino, uid)| uid),
             label: path,
         })
     }

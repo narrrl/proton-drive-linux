@@ -168,6 +168,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A file deleted just as its upload is confirmed stays deleted** when the daemon is killed at that moment (B420).
 - **Next and Previous go on from the same place** after looking at the RAW of a photo. They started from the
   newest one (B465).
+- **A file that is still uploading says so** when you ask for its versions, share it or move it to the trash.
+  The error was "Invalid ID" (B477).
 - **A new file under the name of one deleted before its upload was confirmed** no longer lands as a conflict copy, with
   the deleted one left on Drive. While it waited it was also tried about a thousand times a second (B421).
 
