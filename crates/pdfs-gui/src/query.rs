@@ -32,7 +32,7 @@ pub(crate) fn mountpoint(socket: &Path, dirs: &AppDirs) -> PathBuf {
 /// Pinned files — the same "you asked to keep these" set the GTK prompt opens
 /// with, and the only listing the daemon offers without a query.
 pub(crate) fn pins(socket: &Path) -> Result<Vec<Hit>, String> {
-    let Response::Pins { pins } = request(socket, Request::ListPins)? else {
+    let Response::Pins { pins } = listed(socket, Request::ListPins)? else {
         return Ok(Vec::new());
     };
     Ok(pins
@@ -55,7 +55,7 @@ pub(crate) fn pins(socket: &Path) -> Result<Vec<Hit>, String> {
 }
 
 pub(crate) fn search(socket: &Path, query: &str, limit: usize) -> Result<Vec<Hit>, String> {
-    let reply = request(
+    let reply = listed(
         socket,
         Request::SearchV2 {
             query: query.to_string(),
@@ -161,6 +161,15 @@ pub(crate) fn open(
     }
 }
 
+/// A list from the daemon. One it could not read is an error, not an empty
+/// list, which reads as "no matches".
+fn listed(socket: &Path, asked: Request) -> Result<Response, String> {
+    match request(socket, asked)? {
+        Response::Error { message, .. } => Err(message),
+        reply => Ok(reply),
+    }
+}
+
 /// One control-socket round-trip, with the daemon-is-down case phrased for a
 /// terminal rather than a status page.
 pub(crate) fn request(socket: &Path, request: Request) -> Result<Response, String> {
@@ -190,6 +199,28 @@ mod tests {
             mounted_path: None,
             score: 0,
         })
+    }
+
+    /// B479: "no matches" was shown for a search that failed.
+    #[test]
+    fn a_search_that_failed_is_not_an_empty_one() {
+        use std::io::{BufRead, BufReader, Write};
+        let socket = std::env::temp_dir().join(format!("pdfs-query-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&socket);
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(2) {
+                let mut stream = BufReader::new(stream.unwrap());
+                stream.read_line(&mut String::new()).unwrap();
+                let answer = b"{\"Error\":{\"message\":\"the index is damaged\"}}\n";
+                stream.get_mut().write_all(answer).unwrap();
+            }
+        });
+        let answers = [search(&socket, "notes", 5), pins(&socket)];
+        let _ = std::fs::remove_file(&socket);
+        for answer in answers {
+            assert_eq!(answer.err().as_deref(), Some("the index is damaged"));
+        }
     }
 
     #[test]

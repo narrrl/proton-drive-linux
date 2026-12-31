@@ -490,6 +490,7 @@ a live account since.
 | [B162](#b162--a-folder-removed-and-made-again-at-once-loses-what-goes-into-it) | A folder removed and made again at once loses what goes into it |
 | [B161](#b161--a-file-moved-while-it-was-being-created-shows-up-under-its-old-name) | A file moved while it was being created shows up under its old name |
 | [B160](#b160--a-new-folder-reaches-drive-only-half-a-minute-later) | A new folder reaches Drive only half a minute later |
+| [B479](#b479--a-hit-found-in-pdfs-prompt---fzf-opens-as-if-it-were-a-pinned-file) | A hit found in `pdfs-prompt --fzf` opens as if it were a pinned file |
 | [B133](#b133--a-file-deleted-while-its-upload-is-in-flight-can-still-come-back-as-a-recovered-copy) | A file deleted while its upload is in flight can still come back as a recovered copy |
 | [B132](#b132--a-folder-whose-mkdir-is-still-queued-is-gone-after-a-restart) | A folder whose mkdir is still queued is gone after a restart |
 | [B130](#b130--a-read-of-a-file-that-a-remote-change-invalidates-can-hang-the-daemon) | A read of a file that a remote change invalidates can hang the daemon |
@@ -9221,6 +9222,29 @@ op gone. The mark is asked before the queue, so the two cannot both miss it.
 
 **Test:** `a_file_deleted_while_the_drain_checks_its_write_leaves_no_copy`, 6 of 6 with the fix.
 
+---
+
+### B479 — A hit found in `pdfs-prompt --fzf` opens as if it were a pinned file
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-31, reading the launcher front ends
+**Where:** `interactive` in `crates/pdfs-gui/src/fzf.rs`, `search` and `pins` in `query.rs`, `interpret` in
+`crates/pdfs-core/src/menu.rs`
+
+**Repro:** Run `pdfs-prompt --fzf`, type a name and choose a Drive file that the mount does not have, such as one a stale row
+names. The path in the mount is opened, where nothing is, instead of the daemon downloading the file. Also, a search that the
+daemon answers with an error shows an empty list, and `--dmenu` says "no matches". In `--dmenu`, a file with a line break in
+its name, or in a folder whose name ends in a space, cannot be chosen: its label is searched for.
+
+**Cause.** A pinned file is opened at its place in the mount without a look. Whether the row was a pinned one was taken from
+the query that fzf was started with, but each keystroke lists anew. An error in the answer was taken as no hits. The line
+that the launcher hands back was compared with the label from before it was put on one line.
+
+**Fix.** Each line says which list it came from. An error is shown in the list, or ends `--dmenu` with its message. The
+built-in window did the first right already. The label is compared as the launcher got it.
+
+**Test:** `fzf::tests::a_line_says_which_list_it_came_from`, `query::tests::a_search_that_failed_is_not_an_empty_one` and
+`menu::tests::a_label_is_matched_as_the_launcher_got_it`.
 ---
 
 ### B133 — A file deleted while its upload is in flight can still come back as a recovered copy

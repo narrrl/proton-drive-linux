@@ -326,10 +326,16 @@ fn interpret(selected: &str, items: &[MenuItem]) -> MenuChoice {
     if selected.is_empty() {
         return MenuChoice::Cancelled;
     }
-    match items.iter().position(|item| item.label == selected) {
+    let shown = |item: &MenuItem| on_one_line(&item.label).trim_end() == selected;
+    match items.iter().position(shown) {
         Some(index) => MenuChoice::Item(index),
         None => MenuChoice::Custom(selected.to_string()),
     }
+}
+
+/// A label as the launcher gets it, and hands it back.
+fn on_one_line(label: &str) -> String {
+    label.replace(['\n', '\r'], " ")
 }
 
 /// The stdin payload. Labels are stripped of newlines rather than escaped —
@@ -338,8 +344,7 @@ fn interpret(selected: &str, items: &[MenuItem]) -> MenuChoice {
 fn render(items: &[MenuItem], icons: bool) -> String {
     let mut out = String::new();
     for item in items {
-        let label = item.label.replace(['\n', '\r'], " ");
-        out.push_str(&label);
+        out.push_str(&on_one_line(&item.label));
         if icons && let Some(icon) = &item.icon {
             out.push_str(ICON_SEPARATOR);
             out.push_str(icon);
@@ -418,6 +423,23 @@ mod tests {
             MenuChoice::Custom("invoice".into())
         );
         assert_eq!(interpret("", &items), MenuChoice::Cancelled);
+    }
+
+    /// B479: choosing such a file searched for its label instead.
+    #[test]
+    fn a_label_is_matched_as_the_launcher_got_it() {
+        for label in [
+            "two\nlines.txt   ·   My files",
+            "a.txt   ·   My files / Docs ",
+        ] {
+            let items = [MenuItem::new(label, None)];
+            let line = render(&items, false);
+            assert_eq!(
+                interpret(line.trim_end_matches('\n'), &items),
+                MenuChoice::Item(0),
+                "{label:?}"
+            );
+        }
     }
 
     #[test]
