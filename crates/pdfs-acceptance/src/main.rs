@@ -870,6 +870,13 @@ fn finish(
     if let Some(baseline) = baseline {
         let lines = metrics::compare_with_baseline(baseline, &runs, args.warn_ratio);
         heading(&format!("Against the baseline ({} warnings)", lines.len()));
+        // Times from another link compare links, not versions.
+        if let (Some(now), Some(then)) = (
+            metrics::answer_ms(&runs),
+            metrics::answer_ms(&baseline.runs),
+        ) {
+            println!("  Drive answered a small read in {now} ms on average, {then} ms before");
+        }
         if lines.is_empty() {
             println!("  nothing slower than {}x the baseline", args.warn_ratio);
         }

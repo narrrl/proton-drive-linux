@@ -61,6 +61,40 @@ fn read(daemon: &Daemon) -> Option<Diagnostics> {
     }
 }
 
+/// The counted call that never leaves the machine: dropping the SDK's caches
+/// for an event, once for each event another case caused.
+const LOCAL_CALL: &str = "invalidate_caches_for_event";
+
+/// The requests to Drive in `metrics`. Counted from the calls by kind, since
+/// the total in reports before 4.6.0 has the local call in it.
+fn drive_requests(metrics: &BTreeMap<String, Value>) -> u64 {
+    let Some(calls) = metrics.get("drive_calls").and_then(Value::as_object) else {
+        return 0;
+    };
+    calls
+        .iter()
+        .filter(|(call, _)| *call != LOCAL_CALL)
+        .filter_map(|(_, stat)| stat["count"].as_u64())
+        .sum()
+}
+
+/// How long Drive took to answer a small read on average over `runs`, in
+/// milliseconds: what says whether two reports were made on a like link.
+pub fn answer_ms(runs: &[crate::report::Run]) -> Option<u64> {
+    let (mut count, mut ms) = (0, 0);
+    for result in runs.iter().flat_map(|run| &run.results) {
+        if let Some(stat) = result
+            .metrics
+            .get("drive_calls")
+            .and_then(|calls| calls.get("enumerate_nodes"))
+        {
+            count += stat["count"].as_u64().unwrap_or(0);
+            ms += stat["ms"].as_u64().unwrap_or(0);
+        }
+    }
+    (count > 0).then(|| ms / count)
+}
+
 fn delta(before: &Diagnostics, after: &Diagnostics, prefix: &str) -> BTreeMap<String, Value> {
     let mut out = BTreeMap::new();
     if after.uptime_secs < before.uptime_secs {
@@ -77,7 +111,9 @@ fn delta(before: &Diagnostics, after: &Diagnostics, prefix: &str) -> BTreeMap<St
         }
         let failed = stat.errors.saturating_sub(old.map_or(0, |s| s.errors));
         let ms = stat.total_ms.saturating_sub(old.map_or(0, |s| s.total_ms));
-        total += count;
+        if stat.call != LOCAL_CALL {
+            total += count;
+        }
         errors += failed;
         calls.insert(
             stat.call.clone(),
@@ -242,8 +278,11 @@ pub fn compare_with_baseline(
                 ));
             }
             for key in ["cpu_ms", "drive_call_total"] {
-                let now = result.metrics.get(key).and_then(Value::as_u64).unwrap_or(0);
-                let then = before.metrics.get(key).and_then(Value::as_u64).unwrap_or(0);
+                let of = |metrics: &BTreeMap<String, Value>| match key {
+                    "drive_call_total" => drive_requests(metrics),
+                    _ => metrics.get(key).and_then(Value::as_u64).unwrap_or(0),
+                };
+                let (now, then) = (of(&result.metrics), of(&before.metrics));
                 // Small counts move by a call or two without meaning anything,
                 // and the daemon spends CPU on its own schedule too (the local
                 // index, event polling), so a second or less says nothing.
@@ -334,6 +373,34 @@ mod tests {
         assert!(compare_with_baseline(&baseline, &runs(), 1.5).is_empty());
         let slower = [report_with(2.0, 0), report_with(40.0, 0)];
         assert_eq!(compare_with_baseline(&baseline, &slower, 1.5).len(), 1);
+    }
+
+    #[test]
+    fn cache_drops_are_no_requests_to_drive() {
+        let run = |reads: u64, drops: u64| {
+            let mut run = report_with(2.0, 0);
+            run.results[0].metrics = BTreeMap::from([(
+                "drive_calls".into(),
+                json!({
+                    "enumerate_nodes": { "count": reads, "errors": 0, "ms": reads * 70 },
+                    (LOCAL_CALL): { "count": drops, "errors": 0, "ms": 0 },
+                }),
+            )]);
+            run
+        };
+        let baseline = Report {
+            suite: BTreeMap::new(),
+            runs: vec![run(25, 0)],
+        };
+        assert!(compare_with_baseline(&baseline, &[run(25, 90)], 1.5).is_empty());
+        let lines = compare_with_baseline(&baseline, &[run(60, 90)], 1.5);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(
+            lines[0].contains("used 60 Drive calls, 25 before"),
+            "{lines:?}"
+        );
+        assert_eq!(answer_ms(&[run(25, 90)]), Some(70));
+        assert_eq!(answer_ms(&[report_with(2.0, 0)]), None);
     }
 
     #[test]
