@@ -28,7 +28,7 @@ struct Target {
 
 impl Target {
     fn path(core: &Core, rel: &Path) -> CoreResult<Self> {
-        let (_ino, uid) = core.resolve(rel)?;
+        let (_ino, uid) = core.resolve_uploaded(rel)?;
         let name = rel
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())

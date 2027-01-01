@@ -344,12 +344,7 @@ impl Core {
     ) -> CoreResult<NodeUid> {
         match source {
             Place::Mounted { core, rel } => {
-                let (ino, uid) = core.resolve(rel)?;
-                if is_local_uid(&uid) {
-                    return Err(CoreError::conflict(
-                        "it is not uploaded yet; wait for the upload to finish",
-                    ));
-                }
+                let (ino, uid) = core.resolve_uploaded(rel)?;
                 let old_parent = core.source_parent_uid(ino, rel)?;
                 for authority in [&uid, &old_parent] {
                     core.require_uid_writable(authority)

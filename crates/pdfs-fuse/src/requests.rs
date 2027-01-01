@@ -73,7 +73,7 @@ impl Core {
     /// when a fresh blob already exists). Lets a front-end open the file with
     /// the user's default application without pinning it.
     pub(super) fn open_file(&self, rel: &Path) -> CoreResult<PathBuf> {
-        let (ino, uid) = self.resolve(rel)?;
+        let (ino, uid) = self.resolve_uploaded(rel)?;
         let (name, mtime, size) = {
             let st = self.state();
             let e = st
@@ -527,9 +527,11 @@ impl Core {
     }
 
     /// Trash a file or folder. `rel` is mountpoint-relative. Forgets the node,
-    /// evicts any cached content, and invalidates the parent listing.
+    /// evicts any cached content, and invalidates the parent listing. One that is
+    /// not uploaded yet is refused: Drive's trash cannot hold it, and dropping
+    /// it would lose it.
     pub(super) fn delete(&self, rel: &Path) -> CoreResult<String> {
-        let (ino, uid) = self.resolve(rel)?;
+        let (ino, uid) = self.resolve_uploaded(rel)?;
         let parent_uid = self.source_parent_uid(ino, rel)?;
         require_node_parent_access(
             |authority| self.require_uid_writable(authority),

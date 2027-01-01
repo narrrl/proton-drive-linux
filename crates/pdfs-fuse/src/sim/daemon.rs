@@ -9575,6 +9575,41 @@ mod tests {
 
     #[test]
     #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn drive_is_not_asked_about_a_file_that_is_not_uploaded_yet() {
+        // Its versions, its shares and its content were asked for, and it was
+        // trashed, by the uid it has only on this machine. Drive answered
+        // "Invalid ID" (B477).
+        let drive = FakeDrive::new();
+        let dir = scratch("not-uploaded-yet");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let landing = daemon.client.hold_next_create();
+        let file = daemon.mountpoint.join("new.txt");
+        std::fs::write(&file, b"on its way").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || landing.reached()));
+
+        let path = file.to_string_lossy().into_owned();
+        let requests = [
+            Request::ListRevisions { path: path.clone() },
+            Request::ListShare { path: path.clone() },
+            Request::Delete { path: path.clone() },
+            Request::OpenFile { path, uid: None },
+        ];
+        let answers = requests.map(|request| {
+            let answer = daemon.request(&request);
+            format!("{request:?}: {answer:?}")
+        });
+        drop(landing);
+        for answer in answers {
+            assert!(answer.contains("not uploaded yet"), "{answer}");
+        }
+        assert_eq!(std::fs::read(&file).unwrap(), b"on its way");
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
     fn a_file_opens_whatever_size_it_claims() {
         // Opening a file shared with the account made a buffer of the size the
         // file claims, and held the whole content in it (B432).

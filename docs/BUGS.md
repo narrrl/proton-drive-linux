@@ -372,6 +372,7 @@ a live account since.
 | [B148](#b148--a-folder-pinned-before-it-has-reached-drive-loses-its-pin) | A folder pinned before it has reached Drive loses its pin |
 | [B147](#b147--a-new-file-made-under-a-name-just-renamed-away-can-share-the-first-files-node) | A new file made under a name just renamed away can share the first file's node |
 | [B146](#b146--a-file-renamed-just-as-its-upload-lands-can-go-back-to-its-old-name) | A file renamed just as its upload lands can go back to its old name |
+| [B477](#b477--drive-is-asked-about-a-file-that-is-not-uploaded-yet) | Drive is asked about a file that is not uploaded yet |
 | [B145](#b145--renaming-a-just-made-download-to-its-final-name-can-fail-with-device-or-resource-busy) | Renaming a just-made download to its final name can fail with "Device or resource busy" |
 | [B144](#b144--a-rename-can-land-under-a-conflict-name-although-its-target-was-freed) | A rename can land under a conflict name although its target was freed |
 | [B143](#b143--a-write-to-a-file-whose-create-landed-as-the-link-went-down-lands-as-a-conflict-copy) | A write to a file whose create landed as the link went down lands as a conflict copy |
@@ -9130,6 +9131,26 @@ metadata, which still had the old name, put it back.
 by the time it holds the lock, a rename came in between, and the tree keeps it.
 
 **Test:** none. The window is between two statements and is not hit on purpose.
+
+---
+
+### B477 — Drive is asked about a file that is not uploaded yet
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-31, on a test account while a 40 MB file uploaded
+**Where:** `Core::resolve` in `crates/pdfs-fuse/src/resolve.rs`
+
+**Repro:** Save a large file in the mount and run `pdfs versions list` on it while it uploads. It fails with `proton api
+error InvalidEncryptedIdFormat (http 400): Invalid ID`. Its share list, `pdfs rm` and Open in the app fail the same way.
+
+**Cause.** A new file has a uid that only this machine knows until its upload lands. These requests sent it to Drive. Moving
+a file to another location checked for it, and so did copying one.
+
+**Fix.** The check is in one place, `resolve_uploaded`, for every request by path that asks Drive about the node. The answer
+is "it is not uploaded yet; wait for the upload to finish". `pdfs rm` is refused too: Drive's trash cannot hold the file, and
+dropping it would lose it.
+
+**Test:** `sim::daemon::tests::drive_is_not_asked_about_a_file_that_is_not_uploaded_yet`.
 
 ---
 
