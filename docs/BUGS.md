@@ -410,6 +410,7 @@ a live account since.
 | [B486](#b486--similar-photos-are-never-shown-while-a-photo-has-no-thumbnail-on-drive) | Similar photos are never shown while a photo has no thumbnail on Drive |
 | [B487](#b487--a-file-removed-with-pdfs-rm-right-after-its-upload-is-listed-again) | A file removed with `pdfs rm` right after its upload is listed again |
 | [B488](#b488--a-file-deleted-here-and-restored-on-another-device-stays-missing) | A file deleted here and restored on another device stays missing |
+| [B489](#b489--a-file-moved-with-pdfs-move-into-a-folder-just-made-disappears-for-a-while) | A file moved with `pdfs move` into a folder just made disappears for a while |
 | [B92](#b92--refreshing-the-gallery-reported-resource-temporarily-unavailable) | Refreshing the gallery reported "Resource temporarily unavailable" |
 | [B90](#b90--the-local-file-indexer-walks-into-foreign-fuse-mounts-and-a-dead-one-makes-the-daemon-unkillable) | The local-file indexer walks into foreign FUSE mounts, and a dead one makes the daemon unkillable |
 | [B85](#b85--the-read-path-assumes-4-mib-blocks-some-revisions-do-not-have-them) | The read path assumes 4 MiB blocks; some revisions do not have them |
@@ -10965,6 +10966,27 @@ there into a full request and a 50-uid tail.
 **Still open.** `invalidate_albums()` drives the same pattern per album
 (`crates/pdfs-fuse/src/albums.rs:96` and `:191`). It is bounded by album size rather than library
 size, so it is nowhere near as expensive, but the technique that fixed this would apply there too.
+
+---
+
+### B489 — A file moved with `pdfs move` into a folder just made disappears for a while
+
+**Status:** Fixed (unverified)
+**Found:** 2027-01-01, the simulation `a_pdfs_rename_after_a_queued_rename_is_not_undone` failed in a full local run, and
+then in 13 of 200 runs at 14 at a time, on `main` as well
+**Where:** `relocate_in_mount` in `crates/pdfs-fuse/src/lib.rs`
+
+**Repro:** Make a folder in the mount, and at once `pdfs move` a file into it, or move it there in the app, just as the
+folder reaches Drive. The file is in neither folder. The move itself is queued and lands.
+
+**Cause.** The move reads the folder's uid, queues the change and then moves the file in the tree. When the folder's create
+landed in between, the tree had the folder under the uid Drive gave it. The one the move had read was not found, which was
+taken for a folder no mount has, and the file was dropped from the tree. The same for the moved file itself: it then
+stayed at its old place.
+
+**Fix.** `State::ino_of` finds a node by its stand-in after it landed too, since its inode stays the same.
+
+**Test:** `tests::a_control_move_finds_what_landed_meanwhile`, and the simulation above, repeated under load.
 
 ---
 

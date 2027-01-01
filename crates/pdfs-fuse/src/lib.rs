@@ -1101,11 +1101,19 @@ fn relocate_in_mount(
     name: &str,
     queued: bool,
 ) -> Option<(String, bool)> {
-    let ino = *st.by_uid.get(uid)?;
+    // Either may have landed since its uid was read. A file moved into a folder
+    // whose create landed meanwhile was dropped from the tree, as if no mount
+    // had the folder (`docs/BUGS.md` B489).
+    let ino = st.ino_of(uid)?;
     let entry = st.entries.get(&ino)?;
+    let uid = &entry.uid.clone();
     let (from_parent, from_name) = (entry.parent, entry.node.name.clone());
-    match st.by_uid.get(new_parent).copied() {
+    match st.ino_of(new_parent) {
         Some(to_parent) => {
+            let new_parent = &st
+                .entries
+                .get(&to_parent)
+                .map_or_else(|| new_parent.clone(), |entry| entry.uid.clone());
             if queued {
                 // Listing again would ask Drive, which still has the old name;
                 // the kernel's pages of both folders go instead.
@@ -3838,6 +3846,36 @@ mod tests {
             notice,
             KernelNotice::InvalEntry { parent, name } if *parent == src && name == "a.txt"
         )));
+    }
+
+    /// A move whose folder, and then the file itself, landed after their uids
+    /// were read finds both (B489).
+    #[test]
+    fn a_control_move_finds_what_landed_meanwhile() {
+        use super::{NotifyBatch, relocate_in_mount};
+
+        let (mut state, _dir) = state_test_helper();
+        let src = state.intern(0, node_helper("src", "none", "src", true));
+        let stand_in = |ino: u64| {
+            let lid = pdfs_vfs::tree::ino_lid(ino).unwrap();
+            pdfs_drive::parse_uid(&pdfs_store::db::local_uid(lid)).unwrap()
+        };
+        let dst = state.intern(0, node_helper("dst", "none", "dst", true));
+        let ino = state.intern(src, node_helper("moved", "src", "a.txt", false));
+        state.children.insert(src, vec![ino].into());
+        state.children.insert(dst, vec![].into());
+        let (file, folder) = (stand_in(ino), stand_in(dst));
+
+        let mut notify = NotifyBatch::default();
+        let outcome = relocate_in_mount(&mut state, &mut notify, &file, &folder, "b.txt", true);
+        assert_eq!(outcome, Some(("a.txt".to_string(), true)));
+        assert!(state.children[&src].is_empty());
+        assert_eq!(state.children[&dst], vec![ino]);
+        // The row names the folder as Drive does.
+        assert_eq!(
+            state.entries[&ino].node.parent_uid,
+            Some(state.entries[&dst].uid.clone())
+        );
     }
 
     #[test]
