@@ -205,6 +205,22 @@ const MOVES_FROM_SENT: &str = "kind = ?1 AND json_valid(sent_to)
                 WHERE json_extract(sent.value, '$[1]') = ?2
                   AND (name <> ?2 OR parent_uid <> json_extract(sent.value, '$[0]')))";
 
+/// The renames, `?1` being [`OP_RENAME`], queued behind another one of the same
+/// node that was sent with the name `?2`, and taking the node on from there.
+///
+/// A rename on the wire keeps its row, and the one behind it learns where the
+/// node is when the first is done ([`Db::finish_rename`]). Drive has the node
+/// under the name before that (`docs/BUGS.md` B493).
+const MOVES_ON_FROM_SENT: &str = "SELECT 1 FROM pending_op AS earlier
+     CROSS JOIN json_each(CASE WHEN json_valid(earlier.sent_to)
+                               THEN earlier.sent_to ELSE '[]' END) AS sent
+     CROSS JOIN pending_op AS later
+     WHERE earlier.kind = ?1
+       AND json_extract(sent.value, '$[1]') = ?2
+       AND later.id > earlier.id AND later.kind = ?1
+       AND (later.uid = earlier.uid OR later.lid = earlier.lid)
+       AND (later.name <> ?2 OR later.parent_uid <> json_extract(sent.value, '$[0]'))";
+
 /// [`Db::wake_ops_waiting_for`] within a transaction.
 pub(super) fn wake_ops_waiting_for_tx(tx: &rusqlite::Transaction<'_>, name: &str) -> Result<()> {
     tx.execute(
@@ -227,7 +243,8 @@ pub(super) fn wake_ops_waiting_for_tx(tx: &rusqlite::Transaction<'_>, name: &str
                      AND EXISTS(
                        SELECT 1 FROM json_each(other.sent_to) AS sent
                        WHERE json_extract(sent.value, '$[1]') = ?2))
-               AND NOT EXISTS (SELECT 1 FROM pending_op WHERE {MOVES_FROM_SENT})"
+               AND NOT EXISTS (SELECT 1 FROM pending_op WHERE {MOVES_FROM_SENT})
+               AND NOT EXISTS ({MOVES_ON_FROM_SENT})"
         ),
         params![OP_RENAME, name, OP_CREATE, OP_MKDIR, PARK_UNTIL, OP_TRASH],
     )?;
@@ -960,13 +977,15 @@ impl Db {
     ///
     /// The node may also have the name from an earlier rename whose answer was
     /// lost. A new file of the name took it for someone else's then, and landed
-    /// as a conflict copy (`docs/BUGS.md` B440).
+    /// as a conflict copy (`docs/BUGS.md` B440). The same goes for one whose
+    /// answer is still on its way (B493).
     pub fn has_pending_move_from(&self, name: &str, except: i64) -> Result<bool> {
         let conn = self.read()?;
         conn.query_row(
             &format!(
                 "SELECT EXISTS(SELECT 1 FROM pending_op
-                               WHERE id <> ?3 AND (({MOVES_FROM}) OR ({MOVES_FROM_SENT})))"
+                               WHERE id <> ?3 AND (({MOVES_FROM}) OR ({MOVES_FROM_SENT})))
+                     OR EXISTS({MOVES_ON_FROM_SENT} AND later.id <> ?3)"
             ),
             params![OP_RENAME, name, except],
             |row| row.get(0),

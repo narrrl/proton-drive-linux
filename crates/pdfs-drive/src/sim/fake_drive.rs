@@ -497,6 +497,7 @@ impl FakeDrive {
             hold_create_reply: Mutex::new(None),
             lose_move_reply: AtomicBool::new(false),
             lose_rename_reply: AtomicBool::new(false),
+            hold_rename_reply: Mutex::new(None),
             hold_move_reply: Mutex::new(None),
             hold_create: Mutex::new(None),
             hold_revision: Mutex::new(None),
@@ -888,6 +889,8 @@ struct ClientInner {
     lose_move_reply: AtomicBool,
     /// Set by [`FakeClient::lose_reply_to_next_rename`].
     lose_rename_reply: AtomicBool,
+    /// The rename [`FakeClient::hold_reply_to_next_rename`] is waiting for.
+    hold_rename_reply: Mutex<Option<Arc<HoldState>>>,
     /// The move [`FakeClient::hold_reply_to_next_move`] is waiting for.
     hold_move_reply: Mutex<Option<Arc<HoldState>>>,
     /// The create [`FakeClient::land_next_create_late`] is waiting for.
@@ -1050,6 +1053,18 @@ impl FakeClient {
     /// Make the next rename within a folder on Drive and lose its answer.
     pub fn lose_reply_to_next_rename(&self) {
         self.0.lose_rename_reply.store(true, Ordering::SeqCst);
+    }
+
+    /// Make the next rename within a folder on Drive, then hold its answer
+    /// until the answer is dropped.
+    pub fn hold_reply_to_next_rename(&self) -> Held {
+        let state = Arc::new(HoldState {
+            uid: self.0.drive.root(),
+            reached: AtomicBool::new(false),
+            released: AtomicBool::new(false),
+        });
+        *self.0.hold_rename_reply.lock() = Some(state.clone());
+        Held(state)
     }
 
     /// Make the next move to another folder on Drive, then hold its answer
@@ -2194,6 +2209,10 @@ impl DriveApi for FakeClient {
             self.rename_or_move(server, uid, None, Some(new_name), new_media_type)
         })
         .await?;
+        let held = self.0.hold_rename_reply.lock().take();
+        if let Some(state) = held {
+            wait_until_released(&state).await;
+        }
         match self.0.lose_rename_reply.swap(false, Ordering::SeqCst) {
             true => Err(no_answer()),
             false => Ok(()),
