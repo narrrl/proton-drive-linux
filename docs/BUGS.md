@@ -336,8 +336,10 @@ a live account since.
 | [B193](#b193--deleting-a-file-whose-create-failed-can-trash-a-file-of-the-users-on-drive) | Deleting a file whose create failed can trash a file of the user's on Drive |
 | [B191](#b191--a-file-deleted-after-its-create-failed-and-was-written-again-can-stay-on-drive) | A file deleted after its create failed and was written again can stay on Drive |
 | [B190](#b190--a-file-saved-just-before-the-daemon-stops-can-keep-its-old-content-on-drive) | A file saved just before the daemon stops can keep its old content on Drive |
+| [B474](#b474--a-role-change-that-drive-refuses-stays-on-screen-as-if-it-was-made) | A role change that Drive refuses stays on screen as if it was made |
 | [B189](#b189--a-change-that-failed-on-a-short-outage-waits-out-its-retry-long-after-the-link-is-back) | A change that failed on a short outage waits out its retry long after the link is back |
 | [B188](#b188--a-restart-can-leave-a-queued-write-retrying-forever-on-a-file-deleted-while-open) | A restart can leave a queued write retrying forever on a file deleted while open |
+| [B475](#b475--closed-share-and-versions-dialogs-stay-in-memory) | Closed Share and Versions dialogs stay in memory |
 | [B187](#b187--an-uploaded-file-can-leave-a-copy-of-itself-in-the-cache-until-the-next-start) | An uploaded file can leave a copy of itself in the cache until the next start |
 | [B186](#b186--a-file-deleted-offline-while-open-fails-a-partial-write-with-inputoutput-error) | A file deleted offline while open fails a partial write with "Input/output error" |
 | [B185](#b185--a-new-file-written-again-just-as-it-starts-uploading-waits-out-a-retry) | A new file written again just as it starts uploading waits out a retry |
@@ -8005,6 +8007,25 @@ in `crates/pdfs-fuse/src/sim/daemon.rs`.
 
 ---
 
+### B474 — A role change that Drive refuses stays on screen as if it was made
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-31, reading the Share dialog
+**Where:** `share_dialog_op` in `crates/pdfs-gui/src/app/widgets/share_dialog.rs`
+
+**Repro:** Change somebody from Editor to Viewer in the Share dialog, and have Drive refuse it. An error is shown for a
+moment, and the role stays at Viewer. That person can still edit.
+
+**Cause.** The list was read again only when the daemon did not answer at all, not when it answered with an error.
+
+**Fix.** It is read again after any failure. The rows then show what Drive has, also after invitations of which only some
+were sent.
+
+**Test:** Looked at in the running app, against `demo_daemon` refusing the change: the role stayed at Viewer before, and goes
+back to Editor after.
+
+---
+
 ### B189 — A change that failed on a short outage waits out its retry long after the link is back
 
 **Status:** Fixed (unverified).
@@ -8045,6 +8066,26 @@ a blob that was gone. B186's fix brought this in, so no release has it.
 **Fix.** The scan at mount discards staged bytes whose node has a queued trash, as the trash would
 have. Test `a_restart_does_not_bring_back_the_write_of_a_file_deleted_while_open` in
 `crates/pdfs-fuse/src/sim/daemon.rs`.
+
+---
+
+### B475 — Closed Share and Versions dialogs stay in memory
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-31, reading the dialogs
+**Where:** `open_share_dialog_over` and `link_settings_row` in `crates/pdfs-gui/src/app/widgets/share_dialog.rs`, `repaint_versions` in `versions_dialog.rs`
+
+**Repro:** Open and close the Share dialog, or the Versions dialog, many times and watch the app's memory.
+
+**Cause.** What B241 fixed in part. The invite button and the address field held each other, and the first holds the state of
+the dialog. So did the button that saves the link settings and the row it is in. The Versions dialog's rows held its state,
+which holds them.
+
+**Fix.** One side of each pair holds the other weakly. The Versions dialog also says that it is loading, and that the
+versions could not be read. It was empty then.
+
+**Test:** Looked at in the running app, with weak handles to the state: of two dialogs of each kind, opened and closed, all
+four were alive before, and none is after.
 
 ---
 
