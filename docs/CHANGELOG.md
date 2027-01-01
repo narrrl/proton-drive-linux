@@ -135,6 +135,9 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   that there was no other computer (B455).
 - **A synced folder no longer deletes what it just uploaded** when the client starts and Drive's event feed has lost its
   place. The files came back with the next sync, but only if the network was still there (B436).
+- **A built-in pattern under Excluded Files can be turned off and on again** without overriding your own
+  exceptions to it, such as `!keep.tmp` (B481).
+- Excluded Files and the choice for identical conflict copies go back when they could not be saved (B482).
 - **A synced folder follows a file that became a folder**, and a folder that became a file. The two sides used
   to stay different without a word (B391), or to stop for two minutes with a sync error (B402).
 - **A program no longer hangs for good after the daemon was killed** while it deleted, renamed or made a file.

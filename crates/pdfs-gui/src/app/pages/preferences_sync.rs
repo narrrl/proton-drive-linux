@@ -8,7 +8,7 @@
 
 use crate::*;
 use pdfs_core::config::SweepMode;
-use pdfs_core::syncignore::{DEFAULT_IGNORE_PATTERNS, check_pattern};
+use pdfs_core::syncignore::{DEFAULT_IGNORE_PATTERNS, add_global_pattern, check_pattern};
 
 /// The widgets of the Sync page, built with the rest of the dialog and wired
 /// once the app's state exists.
@@ -93,15 +93,7 @@ pub(crate) fn wire_sync_prefs(ui: &Rc<Ui>, widgets: SyncPrefs) {
         paint_patterns(&ui_map, &w_map, &rows_map, &config);
     });
 
-    let mode = config.conflict_sweep.unwrap_or_default();
-    let suppress = ui.status.settings_suppress.replace(true);
-    widgets.sweep_row.set_selected(
-        SWEEP_MODES
-            .iter()
-            .position(|m| *m == mode)
-            .unwrap_or_default() as u32,
-    );
-    ui.status.settings_suppress.set(suppress);
+    show_sweep_mode(ui, &widgets.sweep_row, &config);
 
     widgets.add_row.connect_changed(|row| {
         let text = row.text();
@@ -130,9 +122,7 @@ pub(crate) fn wire_sync_prefs(ui: &Rc<Ui>, widgets: SyncPrefs) {
             return;
         }
         let added = change_patterns(&ui_add, &w_add, &rows_add, |list| {
-            if !list.contains(&pattern) {
-                list.push(pattern.clone());
-            }
+            add_global_pattern(list, &pattern);
         });
         if added {
             row.set_text("");
@@ -169,18 +159,30 @@ pub(crate) fn wire_sync_prefs(ui: &Rc<Ui>, widgets: SyncPrefs) {
             .update_config(|config| config.conflict_sweep = stored)
         {
             Ok(()) => offer_restart(&ui_sweep),
-            Err(e) => prefs_toast(
-                &ui_sweep,
-                &gettext_f(
-                    "{what}: {detail}",
-                    &[
-                        ("what", &gettext("Couldn't save the setting")),
-                        ("detail", &e.to_string()),
-                    ],
-                ),
-            ),
+            Err(e) => {
+                show_sweep_mode(&ui_sweep, row, &ui_sweep.dirs.load_config());
+                prefs_toast(
+                    &ui_sweep,
+                    &gettext_f(
+                        "{what}: {detail}",
+                        &[
+                            ("what", &gettext("Couldn't save the setting")),
+                            ("detail", &e.to_string()),
+                        ],
+                    ),
+                );
+            }
         }
     });
+}
+
+/// Show the sweep mode in `config`, without saving it again.
+fn show_sweep_mode(ui: &Rc<Ui>, row: &adw::ComboRow, config: &pdfs_core::config::AppConfig) {
+    let mode = config.conflict_sweep.unwrap_or_default();
+    let at = SWEEP_MODES.iter().position(|m| *m == mode);
+    let suppress = ui.status.settings_suppress.replace(true);
+    row.set_selected(at.unwrap_or_default() as u32);
+    ui.status.settings_suppress.set(suppress);
 }
 
 fn default_patterns() -> Vec<String> {
@@ -206,6 +208,8 @@ fn change_patterns(
             true
         }
         Err(e) => {
+            // The switch that was pressed goes back to what still applies.
+            paint_patterns(ui, widgets, rows, &ui.dirs.load_config());
             prefs_toast(
                 ui,
                 &gettext_f(
@@ -273,9 +277,10 @@ fn paint_patterns(
             let (ui, w, r) = (ui.clone(), w.clone(), r.clone());
             glib::idle_add_local_once(move || {
                 change_patterns(&ui, &w, &r, move |list| {
-                    list.retain(|p| p != pattern);
                     if active {
-                        list.push((*pattern).to_string());
+                        add_global_pattern(list, pattern);
+                    } else {
+                        list.retain(|p| p != pattern);
                     }
                 });
             });

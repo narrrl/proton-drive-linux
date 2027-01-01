@@ -458,6 +458,7 @@ a live account since.
 | [B101](#b101--a-shrunk-file-written-past-its-end-gets-old-bytes-back-or-fails-with-eio-a-write-during-a-creates-upload-is-lost) | A shrunk file written past its end gets old bytes back, or fails with `EIO`; a write during a create's upload is lost |
 | [B102](#b102--removing-a-folder-leaves-the-queued-uploads-of-the-files-inside-it) | Removing a folder leaves the queued uploads of the files inside it |
 | [B111](#b111--renaming-a-file-back-right-after-renaming-it-fails-with-eio) | Renaming a file back right after renaming it fails with EIO |
+| [B481](#b481--a-built-in-pattern-turned-off-and-on-again-overrides-the-users-exceptions) | A built-in pattern turned off and on again overrides the user's exceptions |
 | [B121](#b121--a-move-right-after-a-rename-fails-with-eio-and-a-rename-across-folders-takes-seconds) | A move right after a rename fails with `EIO`, and a rename across folders takes seconds |
 | [B320](#b320--a-write-after-one-whose-answer-was-lost-was-a-conflict-copy-of-the-users-own-file) | A write after one whose answer was lost was a conflict copy of the user's own file |
 | [B386](#b386--a-crash-during-a-rename-over-a-file-loses-that-file) | A crash during a rename over a file loses that file |
@@ -515,6 +516,7 @@ a live account since.
 | [B119](#b119--reading-a-file-just-written-through-the-mount-needs-the-network) | Reading a file just written through the mount needs the network |
 | [B117](#b117--an-upload-queued-for-a-file-pdfs-move-moved-is-listed-by-its-raw-id-and-put-off-once) | An upload queued for a file `pdfs move` moved is listed by its raw id and put off once |
 | [B116](#b116--trashing-a-folder-keeps-the-queued-creates-in-its-subfolders) | Trashing a folder keeps the queued creates in its subfolders |
+| [B482](#b482--a-setting-that-could-not-be-saved-looks-changed) | A setting that could not be saved looks changed |
 | [B115](#b115--pdfs-ls-shows-a-files-encrypted-size) | `pdfs ls` shows a file's encrypted size |
 | [B114](#b114--a-name-pdfs-rm-or-pdfs-rename-took-away-still-resolves-for-up-to-30-seconds) | A name `pdfs rm` or `pdfs rename` took away still resolves for up to 30 seconds |
 | [B113](#b113--a-new-file-moved-before-its-upload-drains-lands-as-a-conflict-copy-of-itself) | A new file moved before its upload drains lands as a conflict copy of itself |
@@ -9893,6 +9895,26 @@ and the drain uses it in place of its own `move_renaming`.
 
 ---
 
+### B481 — A built-in pattern turned off and on again overrides the user's exceptions
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-31, reading the Sync page of the settings
+**Where:** `add_global_pattern` in `crates/pdfs-core/src/syncignore.rs`
+
+**Repro:** In Preferences → Sync → Excluded Files, add `!keep.tmp`. Turn the built-in `*.tmp` off and on again. `keep.tmp` is
+not synced any more. `pdfs sync ignore remove` and `add` do the same.
+
+**Cause.** The last pattern that matches a file decides, and a pattern that was turned on went to the end of the list, after
+the exception. The list also no longer equalled the built-in one, so it was saved, and patterns that a later release adds
+would not have applied.
+
+**Fix.** A built-in pattern goes back to its place among the built-in ones. The settings, **Add Pattern** on the Sync page
+and `pdfs sync ignore add` share the code for it.
+
+**Test:** `syncignore::tests::a_built_in_pattern_turned_off_and_on_leaves_exceptions_in_force`.
+
+---
+
 ### B121 — A move right after a rename fails with `EIO`, and a rename across folders takes seconds
 
 **Status:** Fixed (verified 2026-12-27: "regression B121" passed in My files and in an on-demand folder on
@@ -10116,6 +10138,24 @@ acceptance case "regression B116", which replays the due case. With sync paused,
 queued and due. It then trashes the folder with `pdfs rm` and expects the create gone. It restores
 the folder before sync resumes, so a create that wrongly stayed lands where the file was written,
 and fails if the file shows up in the root anyway.
+
+---
+
+### B482 — A setting that could not be saved looks changed
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-31, reading the Sync page of the settings
+**Where:** `change_patterns` and `wire_sync_prefs` in `crates/pdfs-gui/src/app/pages/preferences_sync.rs`
+
+**Repro:** Make `config.json` unreadable as JSON, or its folder read-only. In Preferences → Sync, turn a built-in pattern
+off, or change what happens to identical conflict copies. A message says that it was not saved, but the control stays on the
+new choice.
+
+**Cause.** The controls were set from the file when the page was opened, and not after a failed save.
+
+**Fix.** They go back to what still applies.
+
+**Test:** None. Read in the code.
 
 ---
 

@@ -10,7 +10,7 @@
 //! before a folder is switched to Synced, and says why they do nothing yet.
 
 use crate::*;
-use pdfs_core::syncignore::{FolderRules, add_folder_pattern, check_pattern};
+use pdfs_core::syncignore::{FolderRules, add_folder_pattern, add_global_pattern, check_pattern};
 
 pub(crate) struct ExclusionsState {
     pub(crate) group: adw::PreferencesGroup,
@@ -357,10 +357,7 @@ fn add_pattern(
                 let mut added = false;
                 ui.dirs
                     .change_ignore_patterns(|list| {
-                        if !list.contains(&pattern) {
-                            list.push(pattern.clone());
-                            added = true;
-                        }
+                        added = add_global_pattern(list, &pattern);
                     })
                     .map(|_| added)
                     .map_err(|e| e.to_string())

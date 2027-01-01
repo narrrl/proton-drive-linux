@@ -295,6 +295,29 @@ impl FolderRules {
     }
 }
 
+/// Add `pattern` to `list`, the rules for every synced folder. Says whether it
+/// added it: a pattern already there is left alone.
+///
+/// The last rule that matches a path decides, so the order counts. A built-in
+/// pattern goes back to its place among the built-in ones, where the user's
+/// own `!pattern` after them still has the last word (`docs/BUGS.md` B481).
+/// Any other pattern goes last.
+pub fn add_global_pattern(list: &mut Vec<String>, pattern: &str) -> bool {
+    if list.iter().any(|p| p == pattern) {
+        return false;
+    }
+    let place = |p: &str| DEFAULT_IGNORE_PATTERNS.iter().position(|d| *d == p);
+    let at = match place(pattern) {
+        Some(own) => list
+            .iter()
+            .rposition(|p| place(p).is_some_and(|other| other < own))
+            .map_or(0, |before| before + 1),
+        None => list.len(),
+    };
+    list.insert(at, pattern.to_string());
+    true
+}
+
 /// How often [`add_folder_pattern`] and [`remove_folder_pattern`] read the
 /// rules again when they changed between the read and the write.
 const RULES_RETRIES: usize = 3;
@@ -770,6 +793,36 @@ mod tests {
         let rules = FolderRules::read(dir.path()).unwrap();
         write(dir.path(), ".pdfsignore", "b/\n");
         assert!(matches!(rules.write("c/"), Err(WriteRulesError::Changed)));
+    }
+
+    #[test]
+    fn a_built_in_pattern_turned_off_and_on_leaves_exceptions_in_force() {
+        let defaults: Vec<String> = DEFAULT_IGNORE_PATTERNS
+            .iter()
+            .map(|p| (*p).to_string())
+            .collect();
+        for pattern in DEFAULT_IGNORE_PATTERNS {
+            let mut list = defaults.clone();
+            list.retain(|p| p != pattern);
+            assert!(add_global_pattern(&mut list, pattern));
+            assert_eq!(list, defaults, "{pattern}");
+            assert!(!add_global_pattern(&mut list, pattern));
+        }
+
+        let mut list = defaults.clone();
+        assert!(add_global_pattern(&mut list, "!keep.tmp"));
+        let before = list.clone();
+        list.retain(|p| p != "*.tmp");
+        assert!(add_global_pattern(&mut list, "*.tmp"));
+        assert_eq!(list, before);
+        let rules = IgnoreRules::load(Path::new("/nonexistent"), &list);
+        assert!(!rules.is_ignored("keep.tmp", false));
+        assert!(rules.is_ignored("other.tmp", false));
+
+        // With every other built-in pattern off, and only the user's own left.
+        let mut list = vec!["!keep.tmp".to_string()];
+        assert!(add_global_pattern(&mut list, "*.tmp"));
+        assert_eq!(list, ["*.tmp", "!keep.tmp"]);
     }
 
     #[test]
