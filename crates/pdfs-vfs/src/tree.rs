@@ -1384,6 +1384,17 @@ impl State {
         gone
     }
 
+    /// The inode of `uid`, also when `uid` is the stand-in of a node whose
+    /// create has landed since the caller read it. The tree has the node under
+    /// Drive's uid then, at the same inode, which is that of the stand-in's
+    /// local id.
+    pub fn ino_of(&self, uid: &NodeUid) -> Option<u64> {
+        self.by_uid.get(uid).copied().or_else(|| {
+            let ino = lid_ino(pdfs_store::db::local_lid(&uid.to_string())?);
+            self.entries.contains_key(&ino).then_some(ino)
+        })
+    }
+
     /// Move a node to a new parent and/or name within the tree, writing it
     /// through like any other mutation.
     ///
