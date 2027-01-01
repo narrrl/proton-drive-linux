@@ -1798,9 +1798,11 @@ daemon killed right after the upload went by the description.
 or, in many terminals, set the clipboard. The names in `pdfs invitations list` and `pdfs shared-with-me` are chosen by others.
 
 **Fix.** Everything the CLI prints passes one writer that shows a control character the way a string literal writes it, `\u{1b}`. Line
-breaks and tabs stay. Errors take the same way. The launcher for fzf leaves them out. JSON output already escaped them.
+breaks and tabs stay. Errors take the same way. The launcher for fzf leaves them out. JSON output already escaped most of them, and
+now escapes the rest (U+007F to U+009F) in the form that JSON has for it.
 
-**Tests:** `plain::tests::a_name_cannot_send_codes_to_the_terminal`, `plain::tests::other_text_is_printed_as_it_is`.
+**Tests:** `plain::tests::a_name_cannot_send_codes_to_the_terminal`, `plain::tests::other_text_is_printed_as_it_is`,
+`plain::tests::json_stays_json`.
 
 ---
 

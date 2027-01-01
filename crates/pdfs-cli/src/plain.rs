@@ -6,7 +6,11 @@
 //! screen, or set the clipboard. So everything this binary prints passes here,
 //! through the `print!` macros of `main.rs`, and a control character is shown
 //! the way a string literal writes it, `\u{1b}`.
+//!
+//! JSON has its own way to write one, `\u009b`. serde_json escapes only those
+//! below a space, so with `--json` the rest is escaped here, in that form.
 
+use std::borrow::Cow;
 use std::io::{self, Write};
 
 /// A writer that shows control characters instead of sending them, except for
@@ -21,24 +25,33 @@ impl<W: Write> Write for Plain<W> {
 
     fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
         let text = String::from_utf8_lossy(bytes);
-        let sent = |c: char| !c.is_control() || matches!(c, '\n' | '\t');
-        if text.chars().all(sent) {
-            return self.0.write_all(text.as_bytes());
-        }
-        let mut plain = String::with_capacity(text.len() + 16);
-        for c in text.chars() {
-            if sent(c) {
-                plain.push(c);
-            } else {
-                plain.extend(c.escape_default());
-            }
-        }
+        let plain = escaped(&text, crate::json_enabled());
         self.0.write_all(plain.as_bytes())
     }
 
     fn flush(&mut self) -> io::Result<()> {
         self.0.flush()
     }
+}
+
+/// `text` with its control characters written out, except for line breaks and
+/// tabs. `json`: as JSON writes them, where they can only be inside a string.
+fn escaped(text: &str, json: bool) -> Cow<'_, str> {
+    let sent = |c: char| !c.is_control() || matches!(c, '\n' | '\t');
+    if text.chars().all(sent) {
+        return Cow::Borrowed(text);
+    }
+    let mut plain = String::with_capacity(text.len() + 16);
+    for c in text.chars() {
+        if sent(c) {
+            plain.push(c);
+        } else if json {
+            plain.push_str(&format!("\\u{:04x}", u32::from(c)));
+        } else {
+            plain.extend(c.escape_default());
+        }
+    }
+    Cow::Owned(plain)
 }
 
 #[cfg(test)]
@@ -62,6 +75,18 @@ mod tests {
         );
         assert_eq!(plain("safe\rfake"), "safe\\rfake  [7]\n");
         assert_eq!(plain("\u{9b}2J"), "\\u{9b}2J  [7]\n");
+    }
+
+    #[test]
+    fn json_stays_json() {
+        let name = "a\u{9b}2J\u{7f}\u{1b}[31m";
+        let json = serde_json::to_string_pretty(&[name]).unwrap();
+        let printed = escaped(&json, true);
+        assert!(!printed.contains(|c: char| c.is_control() && c != '\n'));
+        assert_eq!(
+            serde_json::from_str::<Vec<String>>(&printed).unwrap(),
+            [name]
+        );
     }
 
     #[test]
