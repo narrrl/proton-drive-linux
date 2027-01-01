@@ -216,10 +216,12 @@ impl BashQuote {
             Self::None => {
                 let mut quoted = String::with_capacity(value.len());
                 for (at, c) in value.char_indices() {
+                    // bash also expands a `~` after these two, as in `a=~`.
+                    let home = at == 0 || value[..at].ends_with(['=', ':']);
                     let plain = c.is_ascii_alphanumeric()
                         || !c.is_ascii()
                         || "_./:=@%+,-".contains(c)
-                        || (c == '~' && (at > 0 || tilde));
+                        || (c == '~' && (!home || (at == 0 && tilde)));
                     if !plain {
                         quoted.push('\\');
                     }
@@ -837,7 +839,7 @@ mod tests {
         }
     }
 
-    const NAMES: [&str; 10] = [
+    const NAMES: [&str; 11] = [
         "plain.txt",
         "two words",
         "x$(touch y)",
@@ -847,6 +849,7 @@ mod tests {
         "back\\slash",
         "*[a]?{b,c}#",
         "~home",
+        "a=~:~",
         "räksmörgås ’touch y’",
     ];
 

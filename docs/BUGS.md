@@ -1869,6 +1869,7 @@ folder.
 
 **Fix.** For these two shells `pdfs` writes each candidate so that the shell reads it back as the name, also inside quotes the user has
 opened. A name with a control character is not offered. A script from an older release is protected as well.
+A `~` after `=` or `:` is quoted too, since bash expands it there.
 
 **Tests:** `complete::tests::bash_reads_a_completed_name_as_the_name`,
 `complete::tests::powershell_reads_a_completed_name_as_the_name`.
