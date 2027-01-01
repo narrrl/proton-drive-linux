@@ -69,7 +69,7 @@ The script runs `pdfs` from `PATH` on every Tab, so it keeps working after an up
 |---|---|
 | `pdfs login [-u EMAIL] [--remember]` | Sign in (password, then a 2FA code if the account has one) and store the session in the system keyring. Restarts the service if it is running. `--remember` keeps a two-password account unlocked across logins. |
 | `pdfs unlock [--remember]` | Enter the mailbox password of a two-password account, so the service can open your files. Needed once per login session, or once with `--remember`. |
-| `pdfs lock` | Forget the unlock held in memory; the account is locked again. |
+| `pdfs lock [--forget]` | Forget the unlock held in memory; the account is locked again. `--forget` also removes an unlock kept in the keyring with `--remember`. |
 | `pdfs logout [--yes]` | End the session on Proton and remove the stored session. Asks first while changes are still queued; they stay on this computer and are sent after the next sign-in. |
 | `pdfs status` | Account, mount, queue and cache state. |
 | `pdfs quota` | Storage used across all Proton products. |
@@ -202,7 +202,7 @@ commands are for scripts and for cases where the mount is not available.
 | `pdfs album UID` | List an album's photos. |
 | `pdfs new-album NAME` | Create an album and print its UID. |
 | `pdfs rename-album UID NAME` | Rename an album. |
-| `pdfs delete-album UID` | Delete an album. Its photos stay in the timeline. |
+| `pdfs delete-album UID [--with-photos]` | Delete an album. Its photos stay in the timeline. Photos that are only in this album, saved from someone else's, are not in the timeline: Drive refuses to delete such an album without `--with-photos`, which deletes them too. |
 | `pdfs add-to-album UID PHOTOS...` | Add photos to an album. |
 | `pdfs remove-from-album UID PHOTOS...` | Take photos out of an album. |
 | `pdfs import-google-photos ARCHIVES... [--dry-run] [--wait]` | Import a Google Takeout export. Pass every `.zip` of the export. |
