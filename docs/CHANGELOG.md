@@ -109,6 +109,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   rename is now finished at the next start (B386).
 - **A Drive gallery stays where it is when more photos load.** It jumped to the top at each 150 (B466).
 - **A daemon that was killed during an upload no longer holds up every shutdown** until you log out (B441).
+- Ctrl+F on the sign-in page no longer opens an empty My files (B485).
 - **A new file under the name of one just renamed and moved on** no longer lands as a conflict copy when Drive's answer to
   the rename was lost (B440).
 - **The photo timeline keeps its place when the library changes** while more than 1,000 photos are loaded
