@@ -130,7 +130,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A daemon that was killed during an upload no longer holds up every shutdown** until you log out (B441).
 - Ctrl+F on the sign-in page no longer opens an empty My files (B485).
 - **A new file under the name of one just renamed and moved on** no longer lands as a conflict copy when Drive's answer to
-  the rename was lost (B440).
+  the rename was lost or is still on its way (B440, B493).
 - **The photo timeline keeps its place when the library changes** while more than 1,000 photos are loaded
   (B468).
 - **The client is no longer killed 15 seconds after its folder was unmounted from outside.** It mounts the folder

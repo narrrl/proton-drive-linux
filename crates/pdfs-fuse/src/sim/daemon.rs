@@ -7388,6 +7388,48 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// As above, with the answer to the rename still on its way. The move on from
+    /// the name was queued on its own behind the rename, and did not know the
+    /// name until that was done (B493).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_new_file_waits_for_the_name_a_rename_on_the_wire_gave_away() {
+        let drive = FakeDrive::new();
+        let dir = scratch("rename-on-the-wire-new-file");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let path = |name: &str| daemon.mountpoint.join(name);
+        let idle = || daemon.pending().is_ok_and(|items| items.is_empty());
+        std::fs::create_dir(path("x")).unwrap();
+        daemon.write_new(&path("d"), b"first").unwrap();
+        assert!(wait_until(Duration::from_secs(30), idle));
+
+        let rename = daemon.client.hold_reply_to_next_rename();
+        std::fs::rename(path("d"), path("b.txt")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || rename.reached()));
+        std::fs::rename(path("b.txt"), path("x/d")).unwrap();
+        daemon.write_new(&path("b.txt"), b"new").unwrap();
+        // The new file is sent while the first one still has the name.
+        std::thread::sleep(Duration::from_secs(3));
+        drop(rename);
+        assert!(
+            wait_until(Duration::from_secs(60), idle),
+            "{:?}",
+            daemon.pending()
+        );
+        assert_eq!(
+            crate::sim::run::contents(drive.tree()),
+            [
+                ("b.txt".to_string(), Some(b"new".to_vec())),
+                ("x".to_string(), None),
+                ("x/d".to_string(), Some(b"first".to_vec())),
+            ]
+            .into()
+        );
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Wait until Drive has got the create `late` is for and the daemon knows
     /// that its answer is lost.
     fn goes_unanswered(daemon: &Daemon, late: &LateCreate) -> bool {

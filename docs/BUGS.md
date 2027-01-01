@@ -84,6 +84,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B493](#b493--a-new-file-under-a-name-a-rename-on-its-way-gave-away-lands-as-a-conflict-copy) | A new file under a name a rename on its way gave away lands as a conflict copy |
 | [B308](#b308--a-write-opened-over-a-queued-edit-took-the-trees-older-size) | A write opened over a queued edit took the tree's older size |
 | [B440](#b440--a-new-file-under-a-name-an-unanswered-rename-gave-away-lands-as-a-conflict-copy) | A new file under a name an unanswered rename gave away lands as a conflict copy |
 | [B441](#b441--the-shutdown-block-of-a-killed-daemon-stays) | The shutdown block of a killed daemon stays |
@@ -593,6 +594,29 @@ a live account since.
 ## Entries
 
 Newest first.
+
+### B493 — A new file under a name a rename on its way gave away lands as a conflict copy
+
+**Status:** Fixed (unverified)
+**Found:** 2027-01-01, CI on #513, `a_daemon_killed_as_drive_makes_a_change_loses_nothing`, profile `kill-once` seed 6.
+#513 changes only the CLI and the search prompt
+**Where:** `Db::has_pending_move_from` and `Db::wake_ops_waiting_for` in `crates/pdfs-store/src/db/ops.rs`
+
+**Repro:** Rename `d` to `b.txt`. Before Drive's answer arrives, move `b.txt` to `x/d` and make a new `b.txt`. The new file
+lands as `b (sync-conflict …).txt`. Its content is right.
+
+**Cause.** What B440 left. A rename on the wire keeps its row, and the move after it is a row of its own, which learns where the
+file is when the first one is done (B326). Until then the move knew only the name from before both, `d`, and only the first
+row knew that `b.txt` was sent. Neither alone says that `b.txt` will be free again, so the new file took the name for
+another device's.
+
+**Fix.** A name also counts as held while a rename sent with it has another one of the same file behind it that takes the
+file on from there.
+
+**Test:** `sim::daemon::tests::a_new_file_waits_for_the_name_a_rename_on_the_wire_gave_away` and
+`db::tests::a_name_a_rename_on_the_wire_was_sent_with_is_held_for_the_rename_behind_it`. Both fail without the fix.
+
+---
 
 ### B427 — A folder read right after a change shows it as it was before
 
