@@ -366,6 +366,7 @@ a live account since.
 | [B153](#b153--an-op-waiting-for-a-name-sat-out-its-backoff-after-the-name-was-free) | An op waiting for a name sat out its backoff after the name was free |
 | [B152](#b152--a-rename-made-as-its-create-landed-was-undone-in-the-tree) | A rename made as its create landed was undone in the tree |
 | [B151](#b151--a-file-deleted-after-its-create-lost-its-answer-stays-on-drive) | A file deleted after its create lost its answer stays on Drive |
+| [B476](#b476--a-large-file-is-reported-as-failed-while-it-still-downloads) | A large file is reported as failed while it still downloads |
 | [B150](#b150--a-conflict-copy-whose-folder-is-gone-retries-forever) | A conflict copy whose folder is gone retries forever |
 | [B149](#b149--pdfs-rename-or-pdfs-move-right-after-a-rename-through-the-mount-is-undone) | `pdfs rename` or `pdfs move` right after a rename through the mount is undone |
 | [B148](#b148--a-folder-pinned-before-it-has-reached-drive-loses-its-pin) | A folder pinned before it has reached Drive loses its pin |
@@ -8999,6 +9000,30 @@ create would have adopted (B127): made around when it was queued, and empty or h
 blob's bytes. It trashes that node, and then discards the blob. A new create of the same name in
 that folder waits for the trash. Sim test
 `a_file_deleted_after_its_create_lost_its_answer_leaves_drive`.
+
+---
+
+### B476 — A large file is reported as failed while it still downloads
+
+**Status:** Fixed (verified on a test account 2026-12-31)
+**Found:** 2026-12-31, reading the control client
+**Where:** `send` in `crates/pdfs-core/src/control/client.rs` and `pipe.rs`
+
+**Repro:** Save an old version of a large file, from **Versions** or with `pdfs versions save`, on a line where that takes
+more than two minutes. After 120 s it fails: the app says that the Proton Drive service didn't respond, the command `Resource
+temporarily unavailable`. The daemon goes on, and the file is there some time later.
+
+**Cause.** The daemon answers once the file has been moved, and a front end waited 120 s for any answer. That is the limit
+for a daemon that is stuck, but one that moves a large file is not. Opening a file that is not in the mount, a shared file or
+a photo, uploading a photo and exporting a queued change had the same limit.
+
+**Fix.** For those requests the client asks the daemon for its diagnostics each time the limit passes, on a connection of its
+own, and goes on waiting while it answers. A daemon that is stuck or gone is still reported. A transfer that stands still
+ends in the daemon, since the SDK limits each block. Every other request keeps its limit.
+
+**Test:** `control::tests::a_whole_file_is_waited_for_while_the_daemon_answers` and
+`a_whole_file_is_not_waited_for_when_the_daemon_is_stuck`. On a test account, with a 38 MB version and a download limit of
+520 KB/s: the old command failed after 122 s and its file was whole later. The new one waited 148 s and had the whole file.
 
 ---
 

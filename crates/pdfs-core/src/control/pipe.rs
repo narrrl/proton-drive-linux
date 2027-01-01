@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use super::{Request, Response};
+use super::{POLL_READ_TIMEOUT, Request, Response};
 use crate::error::{Error, Result};
 
 /// `ERROR_PIPE_BUSY`: every instance of the pipe is taken.
@@ -48,11 +48,25 @@ fn round_trip(pipe: &Path, line: &[u8]) -> Result<Response> {
 /// Send one [`Request`] to the host listening on `pipe` and read its
 /// [`Response`]; as on Unix.
 pub fn send(pipe: &Path, req: &Request) -> Result<Response> {
-    send_with_timeout(pipe, req, req.read_timeout())
+    wait_for_answer(pipe, req, req.read_timeout(), || {
+        req.moves_a_whole_file()
+            && send_with_timeout(pipe, &Request::Diagnostics, POLL_READ_TIMEOUT).is_ok()
+    })
 }
 
 /// [`send`] with a caller-chosen limit on how long the host may take.
 pub fn send_with_timeout(pipe: &Path, req: &Request, timeout: Duration) -> Result<Response> {
+    wait_for_answer(pipe, req, timeout, || false)
+}
+
+/// One request and its answer. Each time `timeout` passes without one,
+/// `keep_waiting` decides whether to wait as long again.
+fn wait_for_answer(
+    pipe: &Path,
+    req: &Request,
+    timeout: Duration,
+    keep_waiting: impl Fn() -> bool,
+) -> Result<Response> {
     let mut line = serde_json::to_vec(req)?;
     line.push(b'\n');
     let pipe = pipe.to_path_buf();
@@ -62,11 +76,16 @@ pub fn send_with_timeout(pipe: &Path, req: &Request, timeout: Duration) -> Resul
         .spawn(move || {
             let _ = done.send(round_trip(&pipe, &line));
         })?;
-    match answer.recv_timeout(timeout) {
-        Ok(result) => result,
-        Err(_) => Err(Error::Io(std::io::Error::new(
-            std::io::ErrorKind::TimedOut,
-            "the host did not answer in time",
-        ))),
+    loop {
+        match answer.recv_timeout(timeout) {
+            Ok(result) => return result,
+            Err(mpsc::RecvTimeoutError::Timeout) if keep_waiting() => {}
+            Err(_) => {
+                return Err(Error::Io(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "the host did not answer in time",
+                )));
+            }
+        }
     }
 }

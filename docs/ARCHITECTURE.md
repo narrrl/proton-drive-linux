@@ -500,7 +500,8 @@ Front ends talk to the daemon over a Unix socket, `control.sock` in the state di
 - **Limits.** A request is at most 1 MiB, must end with a newline, and must arrive within 10 s. At
   most 64 handlers run at once.
 - **Client timeouts.** 2 s to write a request; 120 s to read the answer; 5 s for a status poll,
-  which is what the app shows as "Not responding".
+  which is what the app shows as "Not responding". A request that moves a whole file has no
+  fixed limit: every 120 s the client asks whether the daemon still answers, and waits on while it does.
 - **Errors.** `Response::Error { message, kind }`. The `kind` is machine-readable, and
   `pdfs --json` passes it through.
 - **Compatibility.** After an upgrade the old daemon runs until the service restarts, so a front
