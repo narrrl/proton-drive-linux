@@ -528,6 +528,7 @@ fn build_window(app: &adw::Application) {
             search_source: RefCell::new(None),
             loader: Loader::new(&browser_widgets.content),
             listed: RefCell::new(None),
+            searched: RefCell::new(None),
             bulk: browser_widgets.bulk.clone(),
             bulk_label: browser_widgets.bulk_label.clone(),
             bulk_trash: browser_widgets.bulk_trash.clone(),
