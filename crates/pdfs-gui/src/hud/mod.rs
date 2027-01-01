@@ -649,6 +649,7 @@ impl Ui {
                         size: 0,
                         modified: 0,
                         pinned: true,
+                        pinned_by_folder: false,
                         cached: pin.cached,
                         uid: pin.uid,
                         mounted_path: None,

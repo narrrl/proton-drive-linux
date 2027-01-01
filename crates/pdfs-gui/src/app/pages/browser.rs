@@ -3705,7 +3705,7 @@ pub(crate) fn repaint_search(ui: &Rc<Ui>, search: SearchFor, hits: &[SearchHit])
             size: h.size,
             modified: h.modified,
             pinned: h.pinned,
-            pinned_by_folder: false,
+            pinned_by_folder: h.pinned_by_folder,
             cached: h.cached,
             uid: h.uid.clone(),
             path: h.path.clone(),

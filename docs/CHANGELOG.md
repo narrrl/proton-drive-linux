@@ -89,6 +89,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **A file made under the name of one just renamed and deleted** no longer becomes a conflict copy (B419).
 - **Making a file available offline while its upload finishes** no longer fails now and then, and cannot leave the
   content of an older revision in the cache (B383).
+- **A search hit in a folder that is available offline** shows that it is kept through that folder, as it does
+  in the folder. It offered to turn that off, and was then refused (B472).
 - **A save on a full disk works at the first try** when the cache can make room for it. It failed, and only the next one
   worked (B447).
 - **A new computer leaves out the same files as the old one.** Restoring a computer's folders now brings its

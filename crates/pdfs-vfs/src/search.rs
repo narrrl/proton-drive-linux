@@ -12,6 +12,15 @@ use pdfs_core::{CoreError, CoreResult};
 use pdfs_drive::node_size;
 use pdfs_store::cache::ContentCache;
 use pdfs_store::db::Db;
+use proton_drive_rs::Node;
+
+/// Whether a folder above `node` is among the `pinned` uids. They are expanded
+/// through pinned folders, so the folder it is in says it for all of them.
+fn in_pinned_folder(pinned: &HashSet<String>, node: &Node) -> bool {
+    node.parent_uid
+        .as_ref()
+        .is_some_and(|parent| pinned.contains(&parent.to_string()))
+}
 
 /// Search over the database's node and home indexes. Holds the database, the
 /// content cache (to say whether a hit is on this computer), which on-demand
@@ -104,6 +113,7 @@ impl Search {
                 size: node_size(&h.node),
                 modified: h.node.modification_time,
                 pinned: pinned.contains(&h.node.uid.to_string()),
+                pinned_by_folder: in_pinned_folder(&pinned, &h.node),
                 cached: !h.node.is_folder()
                     && self.cache.is_cached(
                         &h.node.uid,
@@ -177,6 +187,7 @@ impl Search {
                         size: node_size(&hit.node),
                         modified: hit.node.modification_time,
                         pinned: is_pinned,
+                        pinned_by_folder: in_pinned_folder(&pinned, &hit.node),
                         cached: !hit.node.is_folder()
                             && self.cache.is_cached(
                                 &hit.node.uid,

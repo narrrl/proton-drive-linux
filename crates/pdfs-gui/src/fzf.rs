@@ -270,6 +270,7 @@ mod tests {
             size: 7,
             modified: 9,
             pinned: false,
+            pinned_by_folder: false,
             cached: false,
             uid: "uid~1".into(),
             mounted_path: None,

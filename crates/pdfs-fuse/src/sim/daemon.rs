@@ -8229,6 +8229,18 @@ mod tests {
         let a = entry("Docs", "a.txt").unwrap();
         assert!(a.pinned && a.pinned_by_folder);
         assert!(entry("", "Docs").is_some_and(|e| e.pinned && !e.pinned_by_folder));
+        // A search says the same of its hits (B472).
+        let hit = |name: &str| match daemon.request(&Request::Search {
+            query: name.into(),
+            limit: 10,
+            scope: None,
+        }) {
+            Ok(Response::SearchResults { hits }) => hits.into_iter().find(|h| h.name == name),
+            _ => None,
+        };
+        assert!(hit("Docs").is_some_and(|h| h.pinned && !h.pinned_by_folder));
+        assert!(hit("a.txt").is_some_and(|h| h.pinned && h.pinned_by_folder));
+        assert!(hit("b.txt").is_some_and(|h| h.pinned && h.pinned_by_folder));
         assert!(
             daemon
                 .request(&Request::Unpin {
