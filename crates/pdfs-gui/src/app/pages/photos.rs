@@ -1682,6 +1682,26 @@ pub(crate) fn wire_gallery(
         ui_tab.gallery.range.set(None);
         load_gallery(&ui_tab, false);
     });
+
+    // Each switch restricts the timeline on its own, next to the kind and the
+    // month, which both stay as they are.
+    let ui_favorites = ui.clone();
+    ui.gallery.favorites_row.connect_active_notify(move |row| {
+        if ui_favorites.gallery.favorites.replace(row.is_active()) != row.is_active() {
+            load_gallery(&ui_favorites, false);
+        }
+    });
+    let ui_unfiled = ui.clone();
+    ui.gallery
+        .not_in_album_row
+        .connect_active_notify(move |row| {
+            if ui_unfiled.gallery.not_in_album.replace(row.is_active()) != row.is_active() {
+                load_gallery(&ui_unfiled, false);
+            }
+        });
+
+    // Back to the whole timeline in one reload: the state goes first, so the
+    // handler of each widget finds nothing to change.
     let ui_clear = ui.clone();
     ui.gallery.clear_filters.connect_clicked(move |_| {
         let gallery = &ui_clear.gallery;

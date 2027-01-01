@@ -17,7 +17,7 @@
 //! started on (`PDFS_DEMO_OUTER_BUS`), so the fake session only ever lands in a
 //! private keyring.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -366,13 +366,20 @@ impl Demo {
                 limit,
                 kind,
                 favorites,
+                not_in_album,
                 ..
             } => {
+                let filed: HashSet<&str> = (0..self.albums().len())
+                    .filter(|_| *not_in_album)
+                    .flat_map(|album| self.album_photos(album))
+                    .map(|photo| photo.uid.as_str())
+                    .collect();
                 let items: Vec<PhotoItem> = self
                     .photos
                     .iter()
                     .filter(|p| kind.is_none_or(|k| p.kind == k))
                     .filter(|p| !favorites || p.favorite)
+                    .filter(|p| !filed.contains(p.uid.as_str()))
                     .skip(*offset)
                     .take(*limit)
                     .cloned()
