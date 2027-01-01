@@ -17,7 +17,8 @@
 //!   this per keystroke and kills the one it superseded.
 //!
 //! A line is `display\tpayload`, shown through `--with-nth=1` so only the left
-//! half is visible. The payload is the JSON [`Hit`], which is what makes the
+//! half is visible. The payload is the JSON of the [`Hit`] and the list it came
+//! from ([`Row`]), which is what makes the
 //! selection unambiguous: unlike the dmenu path, identity does not have to be
 //! recovered from the label, so [`crate::dmenu::label_all`]'s uniquifying
 //! suffix has no counterpart here. JSON escapes tabs and newlines, so no file
@@ -40,6 +41,15 @@ const FIELD: char = '\t';
 /// What the launcher prompt reads, matching the dmenu front end's wording.
 // Translators: the launcher prompt; keep the trailing space, the input follows it directly.
 const PROMPT: &str = gettext_noop("Search Drive › ");
+
+/// What one line of the list stands for.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Row {
+    hit: Hit,
+    /// Whether it was listed as pinned, with nothing typed. Each keystroke
+    /// lists anew, so the query fzf was started with does not tell.
+    from_pins: bool,
+}
 
 pub(crate) struct Options {
     /// Search for this immediately instead of opening on the pinned files.
@@ -126,7 +136,10 @@ fn interactive(query: Option<String>) -> Result<(), String> {
 
     // Written on a worker for the same reason the dmenu path does it: fzf reads
     // stdin only once its UI is up, and a full pipe buffer would deadlock us.
-    let payload: String = initial.iter().map(encode_line).collect();
+    let payload: String = initial
+        .iter()
+        .map(|hit| encode_line(hit, query.is_none()))
+        .collect();
     let mut stdin = child
         .stdin
         .take()
@@ -152,13 +165,11 @@ fn interactive(query: Option<String>) -> Result<(), String> {
 
     // Escape, or Enter on the "cannot reach the daemon" row, which carries no
     // payload — neither is an error.
-    let Some(hit) = decode_line(&selected) else {
+    let Some(row) = decode_line(&selected) else {
         return Ok(());
     };
     let mountpoint = query::mountpoint(&socket, &dirs);
-    // Only the no-query screen is the pin list, and only there does a row's
-    // `is_dir` mean pin policy rather than node kind.
-    query::open(&socket, &mountpoint, &policy, &hit, query.is_none())
+    query::open(&socket, &mountpoint, &policy, &row.hit, row.from_pins)
 }
 
 /// `--feed`: one round-trip, printed for fzf to swallow.
@@ -177,8 +188,8 @@ pub(crate) fn feed(query: Option<&str>) {
 
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
-    for line in hits(&socket, query, limit).iter().map(encode_line) {
-        let _ = out.write_all(line.as_bytes());
+    for hit in hits(&socket, query, limit) {
+        let _ = out.write_all(encode_line(&hit, query.is_none()).as_bytes());
     }
 }
 
@@ -234,16 +245,20 @@ fn fzf_argv(exe: &std::path::Path, query: Option<&str>) -> Vec<String> {
 
 /// `display\tpayload\n`. The display half is scrubbed of the delimiter and of
 /// newlines; the payload is JSON, which escapes both.
-fn encode_line(hit: &Hit) -> String {
+fn encode_line(hit: &Hit, from_pins: bool) -> String {
     let display =
         format!("{}   ·   {}", hit.name(), hit.location()).replace(['\n', '\r', FIELD], " ");
-    let payload = serde_json::to_string(hit).unwrap_or_default();
+    let payload = serde_json::to_string(&Row {
+        hit: hit.clone(),
+        from_pins,
+    })
+    .unwrap_or_default();
     format!("{display}{FIELD}{payload}\n")
 }
 
-/// The hit a selected line stands for, or `None` for a line that carries no
+/// What a selected line stands for, or `None` for a line that carries no
 /// payload — the error/empty row, or an empty selection (Escape).
-fn decode_line(line: &str) -> Option<Hit> {
+fn decode_line(line: &str) -> Option<Row> {
     let (_, payload) = line.trim_end_matches('\n').rsplit_once(FIELD)?;
     serde_json::from_str(payload).ok()
 }
@@ -281,9 +296,9 @@ mod tests {
     #[test]
     fn a_line_round_trips_through_the_payload() {
         let hit = drive("notes.md", "Docs/notes.md");
-        let line = encode_line(&hit);
+        let line = encode_line(&hit, false);
         assert!(line.ends_with('\n'));
-        let back = decode_line(&line).expect("payload decodes");
+        let back = decode_line(&line).expect("payload decodes").hit;
         assert_eq!(back.name(), "notes.md");
         assert_eq!(back.key(), hit.key());
         assert_eq!(back.score(), 42);
@@ -299,7 +314,9 @@ mod tests {
             modified: 2,
             score: 3,
         });
-        let back = decode_line(&encode_line(&hit)).expect("payload decodes");
+        let back = decode_line(&encode_line(&hit, false))
+            .expect("payload decodes")
+            .hit;
         assert!(matches!(back, Hit::Local(_)));
         assert_eq!(back.key(), hit.key());
     }
@@ -307,13 +324,24 @@ mod tests {
     #[test]
     fn a_name_with_a_tab_or_newline_stays_one_line() {
         let hit = drive("two\tparts\nfile.md", "Docs/two\tparts\nfile.md");
-        let line = encode_line(&hit);
+        let line = encode_line(&hit, false);
         assert_eq!(line.matches('\n').count(), 1, "{line:?}");
         assert_eq!(line.matches(FIELD).count(), 1, "{line:?}");
         assert_eq!(
-            decode_line(&line).expect("payload decodes").name(),
+            decode_line(&line).expect("payload decodes").hit.name(),
             "two\tparts\nfile.md"
         );
+    }
+
+    /// B479: a hit found by typing was opened as a pinned one, at its place in
+    /// the mount whether or not the mount had it.
+    #[test]
+    fn a_line_says_which_list_it_came_from() {
+        let hit = drive("notes.md", "Docs/notes.md");
+        for from_pins in [false, true] {
+            let row = decode_line(&encode_line(&hit, from_pins)).expect("payload decodes");
+            assert_eq!(row.from_pins, from_pins);
+        }
     }
 
     #[test]
