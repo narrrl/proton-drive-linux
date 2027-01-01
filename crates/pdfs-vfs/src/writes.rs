@@ -34,8 +34,13 @@ pub struct WriteState {
     /// revision; and the drain worker, which performs the uploads.
     pub pending: Arc<Mutex<HashMap<NodeUid, PendingRevision>>>,
     /// Nodes removed through this daemon which a briefly stale remote listing
-    /// may still return. Uids are not reused; an explicit restore clears one.
+    /// may still return. Uids are not reused; a restore clears one, made here
+    /// or reported by the event feed.
     hidden: Arc<Mutex<HashSet<NodeUid>>>,
+    /// Those of `hidden` the event feed has reported in the trash. The feed is
+    /// in order, so one it reports live after that was restored, while one it
+    /// reports live before is an older change of ours.
+    seen_trashed: Arc<Mutex<HashSet<NodeUid>>>,
     /// Nodes this daemon changed on the remote itself, and how many echoes of
     /// those changes the event feed still owes us.
     ///
@@ -83,6 +88,7 @@ impl WriteState {
         Self {
             pending: Arc::new(Mutex::new(HashMap::new())),
             hidden: Arc::new(Mutex::new(HashSet::new())),
+            seen_trashed: Arc::new(Mutex::new(HashSet::new())),
             self_changes: Arc::new(Mutex::new(HashMap::new())),
             landings: Arc::new(AtomicU64::new(0)),
             sealed: Arc::new(Mutex::new(HashMap::new())),
@@ -262,6 +268,31 @@ impl WriteState {
     /// List `uid` again: it was restored or put back.
     pub fn unhide(&self, uid: &NodeUid) {
         self.hidden.lock().remove(uid);
+        self.seen_trashed.lock().remove(uid);
+    }
+
+    /// The event feed reports `uid` in the trash.
+    pub fn reported_trashed(&self, uid: &NodeUid) {
+        if self.is_hidden(uid) {
+            self.seen_trashed.lock().insert(uid.clone());
+        }
+    }
+
+    /// Whether `uid` was removed here and the event feed has not reported it in
+    /// the trash yet.
+    pub fn awaits_trash_report(&self, uid: &NodeUid) -> bool {
+        self.is_hidden(uid) && !self.seen_trashed.lock().contains(uid)
+    }
+
+    /// The event feed reports `uid` live. Lists it again if it was removed here
+    /// and reported in the trash before, so that someone restored it. Returns
+    /// whether that was so.
+    pub fn reported_live(&self, uid: &NodeUid) -> bool {
+        let restored = self.seen_trashed.lock().contains(uid);
+        if restored {
+            self.unhide(uid);
+        }
+        restored
     }
 
     /// Record that this daemon just changed `uid` on Drive, so the event
@@ -415,6 +446,27 @@ mod tests {
         let mut behind = vec![file_at("f", Some("r1"), 5)];
         writes.lay_sealed_over(&mut behind);
         assert_eq!(listed_size(&behind[0]), Some(18));
+    }
+
+    #[test]
+    fn only_a_node_reported_in_the_trash_is_taken_for_restored() {
+        let writes = WriteState::new();
+        let uid = NodeUid::new(VolumeId::from("vol"), LinkId::from("f"));
+        writes.hide(&uid);
+        // The late report of a change from before the removal.
+        assert!(!writes.reported_live(&uid));
+        assert!(writes.is_hidden(&uid));
+        assert!(writes.awaits_trash_report(&uid));
+        writes.reported_trashed(&uid);
+        assert!(!writes.awaits_trash_report(&uid));
+        // The drain hides it again as it retires the trash.
+        writes.hide(&uid);
+        assert!(writes.reported_live(&uid));
+        assert!(!writes.is_hidden(&uid));
+        // Removed once more, the report from the first time does not count.
+        writes.hide(&uid);
+        assert!(!writes.reported_live(&uid));
+        assert!(writes.is_hidden(&uid));
     }
 
     /// An event feed carries no revision id, so the only thing that tells a

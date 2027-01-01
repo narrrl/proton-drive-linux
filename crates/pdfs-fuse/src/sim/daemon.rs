@@ -557,6 +557,176 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    fn listed(daemon: &Daemon, folder: &Path) -> Vec<String> {
+        let path = folder.to_string_lossy().into_owned();
+        let Ok(Response::Entries { entries }) = daemon.request(&Request::ListDir { path }) else {
+            panic!("the daemon did not list {}", folder.display());
+        };
+        entries.into_iter().map(|entry| entry.name).collect()
+    }
+
+    /// `pdfs rm` of a file whose landed create is still being read back: the
+    /// answer does not bring the file's row back, for the folder's next
+    /// listing to show (B487).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_removed_by_path_as_its_create_is_read_back_stays_removed() {
+        let drive = FakeDrive::new();
+        let dir = scratch("rm-as-adopted");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        std::fs::create_dir(mnt.join("d")).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()
+            && drive.lookup("d").is_some()));
+
+        let landing = daemon.client.hold_next_landing_of_any();
+        daemon.write_new(&mnt.join("d/note.txt"), b"note").unwrap();
+        assert!(wait_until(Duration::from_secs(30), || landing.reached()));
+        let uid = drive.lookup("d/note.txt").unwrap();
+        let read_back = daemon.client.hold_answer_to_next_read(&uid);
+        drop(landing);
+        assert!(wait_until(Duration::from_secs(30), || read_back.reached()));
+        // No event may tidy up before the folder is listed.
+        let poll = daemon.client.hold_next_event_poll();
+        let path = mnt.join("d/note.txt").to_string_lossy().into_owned();
+        daemon.request(&Request::Delete { path }).unwrap();
+        assert_eq!(drive.lookup("d/note.txt"), None);
+        drop(read_back);
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()));
+        assert_eq!(listed(&daemon, &mnt.join("d")), Vec::<String>::new());
+        drop(poll);
+
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file removed here, through the mount or by `pdfs rm`, and restored by
+    /// another device is listed again (B488).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_removed_here_and_restored_elsewhere_is_listed_again() {
+        let drive = FakeDrive::new();
+        let dir = scratch("restored-elsewhere");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        std::fs::create_dir(mnt.join("d")).unwrap();
+        let names = ["d/by mount", "d/by path"];
+        for name in names {
+            daemon.write_new(&mnt.join(name), b"x").unwrap();
+        }
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()
+            && names.iter().all(|name| drive.lookup(name).is_some())));
+        let uids = names.map(|name| drive.lookup(name).unwrap());
+        std::fs::remove_file(mnt.join(names[0])).unwrap();
+        let path = mnt.join(names[1]).to_string_lossy().into_owned();
+        daemon.request(&Request::Delete { path }).unwrap();
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()
+            && names.iter().all(|name| drive.lookup(name).is_none())));
+        // The feed's reports of the removals come first.
+        std::thread::sleep(crate::POLL_INTERVAL + Duration::from_secs(3));
+        assert_eq!(listed(&daemon, &mnt.join("d")), Vec::<String>::new());
+
+        for uid in &uids {
+            drive.device().restore(uid);
+        }
+        let mut found = Vec::new();
+        assert!(
+            wait_until(Duration::from_secs(20), || {
+                found = listed(&daemon, &mnt.join("d"));
+                found.sort();
+                found == ["by mount", "by path"]
+            }),
+            "{found:?}"
+        );
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same when it all happens between two polls of a feed that then only
+    /// reports the file live (B488).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_restored_before_its_removal_is_reported_is_listed_again() {
+        let drive = FakeDrive::new();
+        let dir = scratch("restored-between-polls");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        for name in ["back", "gone"] {
+            daemon.write_new(&mnt.join(name), b"x").unwrap();
+        }
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()
+            && ["back", "gone"]
+                .iter()
+                .all(|name| drive.lookup(name).is_some())));
+        let [back, gone] = ["back", "gone"].map(|name| drive.lookup(name).unwrap());
+        let poll = daemon.client.hold_next_event_poll();
+        assert!(wait_until(Duration::from_secs(30), || poll.reached()));
+        for name in ["back", "gone"] {
+            std::fs::remove_file(mnt.join(name)).unwrap();
+        }
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()
+            && drive.lookup("back").is_none()
+            && drive.lookup("gone").is_none()));
+        drive.device().restore(&back);
+        drive.device().report_as_live(&back);
+        drive.device().report_as_live(&gone);
+        drop(poll);
+        assert!(wait_until(Duration::from_secs(40), || {
+            listed(&daemon, &mnt).contains(&"back".to_owned())
+        }));
+        assert!(!listed(&daemon, &mnt).contains(&"gone".to_owned()));
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same for a folder removed with `rm -r`, which is trashed in one go:
+    /// what was in it is back with it, though no event names it (B488).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_folder_removed_here_and_restored_elsewhere_has_its_files_again() {
+        let drive = FakeDrive::new();
+        let dir = scratch("folder-restored-elsewhere");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        std::fs::create_dir(mnt.join("d")).unwrap();
+        for name in ["d/a", "d/b"] {
+            daemon.write_new(&mnt.join(name), b"x").unwrap();
+        }
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()
+            && ["d/a", "d/b"]
+                .iter()
+                .all(|name| drive.lookup(name).is_some())));
+        let uid = drive.lookup("d").unwrap();
+        // Paused, so the trashes of the files are still queued when the
+        // folder's own takes them in.
+        daemon
+            .request(&Request::SetSyncPaused {
+                paused: true,
+                until: None,
+            })
+            .unwrap();
+        std::fs::remove_dir_all(mnt.join("d")).unwrap();
+        daemon
+            .request(&Request::SetSyncPaused {
+                paused: false,
+                until: None,
+            })
+            .unwrap();
+        assert!(wait_until(Duration::from_secs(60), || daemon.drained()
+            && drive.lookup("d").is_none()));
+        std::thread::sleep(crate::POLL_INTERVAL + Duration::from_secs(3));
+
+        drive.device().restore(&uid);
+        assert!(wait_until(Duration::from_secs(20), || {
+            listed(&daemon, &mnt).contains(&"d".to_owned())
+        }));
+        let mut found = listed(&daemon, &mnt.join("d"));
+        found.sort();
+        assert_eq!(found, ["a", "b"]);
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The same for a file another device moves to another folder: the folder
     /// it was made in does not take it back from its own row (B427, B434).
     #[test]

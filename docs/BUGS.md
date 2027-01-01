@@ -408,6 +408,8 @@ a live account since.
 | [B96](#b96--staged-bytes-that-name-no-node-are-never-retired-and-are-re-announced-on-every-boot) | Staged bytes that name no node are never retired, and are re-announced on every boot |
 | [B93](#b93--a-photo-whose-node-would-not-resolve-lost-its-name-and-with-it-its-tab-and-its-group) | A photo whose node would not resolve lost its name, and with it its tab and its group |
 | [B486](#b486--similar-photos-are-never-shown-while-a-photo-has-no-thumbnail-on-drive) | Similar photos are never shown while a photo has no thumbnail on Drive |
+| [B487](#b487--a-file-removed-with-pdfs-rm-right-after-its-upload-is-listed-again) | A file removed with `pdfs rm` right after its upload is listed again |
+| [B488](#b488--a-file-deleted-here-and-restored-on-another-device-stays-missing) | A file deleted here and restored on another device stays missing |
 | [B92](#b92--refreshing-the-gallery-reported-resource-temporarily-unavailable) | Refreshing the gallery reported "Resource temporarily unavailable" |
 | [B90](#b90--the-local-file-indexer-walks-into-foreign-fuse-mounts-and-a-dead-one-makes-the-daemon-unkillable) | The local-file indexer walks into foreign FUSE mounts, and a dead one makes the daemon unkillable |
 | [B85](#b85--the-read-path-assumes-4-mib-blocks-some-revisions-do-not-have-them) | The read path assumes 4 MiB blocks; some revisions do not have them |
@@ -10966,6 +10968,54 @@ size, so it is nowhere near as expensive, but the technique that fixed this woul
 
 ---
 
+### B488 — A file deleted here and restored on another device stays missing
+
+**Status:** Fixed (unverified)
+**Found:** 2027-01-01, checking what else hides a deleted file while fixing B487
+**Where:** `WriteState` in `crates/pdfs-vfs/src/writes.rs`, `apply_update` in `crates/pdfs-fuse/src/background.rs`,
+`Drain::queue_trash_authorized` in `crates/pdfs-vfs/src/drain/enqueue.rs`
+
+**Repro:** Delete a file through the mount and wait for it to reach Drive's trash. Restore it in the web app. Its folder
+does not list it until the daemon restarts.
+
+**Cause.** A node deleted here is left out of every listing, since Drive can list it for a moment longer. Only a restore
+made by this client ended that. The files in a folder removed with `rm -r` were each left out the same way, although only
+the folder is trashed on Drive.
+
+**Fix.** The event feed is in order: a node it reports live after it reported it in the trash was restored, and is listed
+again. A live report before that is a late one of an older change, and changes nothing. What a folder's trash takes along
+is no longer left out by itself, as the folder is.
+
+A file trashed and restored between two polls may be reported live only. Drive is asked about a file deleted here that is
+reported live, unless its trash is reported within 30 seconds.
+
+**Test:** `writes::tests::only_a_node_reported_in_the_trash_is_taken_for_restored`, and the simulations
+`a_file_removed_here_and_restored_elsewhere_is_listed_again`,
+`a_file_restored_before_its_removal_is_reported_is_listed_again` and
+`a_folder_removed_here_and_restored_elsewhere_has_its_files_again`.
+
+---
+
+### B487 — A file removed with `pdfs rm` right after its upload is listed again
+
+**Status:** Fixed (unverified)
+**Found:** 2027-01-01, the acceptance case "regression B88" failed on one of nine locations, on a fast link
+**Where:** `Core::delete` in `crates/pdfs-fuse/src/requests.rs`
+
+**Repro:** Write a file, and run `pdfs rm` on it, or delete it in the app, in the moment after its upload landed. The file
+is in Drive's trash, but its folder lists it again, under the name it was uploaded with.
+
+**Cause.** After a create lands, the drain reads the node back from Drive and writes its row. B355 keeps it from doing that
+for a file deleted meanwhile, which it tells by the mark a delete through the mount sets. `pdfs rm` and the app send their
+delete to Drive at once and never set the mark. The row was back, and the next listing took the file from it, since a
+file made here moments ago may be missing from Drive's answer (B427).
+
+**Fix.** `Core::delete` sets the mark before it asks Drive, and takes it back if Drive refuses.
+
+**Test:** the simulation `a_file_removed_by_path_as_its_create_is_read_back_stays_removed`.
+
+---
+
 ### B486 — Similar photos are never shown while a photo has no thumbnail on Drive
 
 **Status:** Fixed (unverified)
@@ -15137,6 +15187,21 @@ edge for other callers. See B4.
 ## Acceptance harness findings
 
 Defects in `scripts/fuse-acceptance.py` itself, not in the client. Numbered separately.
+
+### T5 — Baseline warnings counted cache drops as Drive calls
+
+**Status:** Fixed (2027-01-01)
+**Found:** the run on `195e1317`, which warned about 13 cases against the 4.4.3 run
+**Where:** `crates/pdfs-acceptance/src/metrics.rs`
+
+**Cause.** The total of Drive calls included `invalidate_caches_for_event`, which never leaves the machine and runs once
+for every event of the cases before. The report also did not say how fast Drive answered: small reads took 112 ms on
+average and 282 ms in the 4.4.3 run, so its faster cases said nothing about the version.
+
+**Fix.** The total and the comparison leave that call out, also for older reports. The comparison shows how long a small
+read took in both runs.
+
+---
 
 ### T1 — Managed acceptance raced daemon startup
 

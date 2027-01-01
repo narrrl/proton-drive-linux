@@ -241,6 +241,18 @@ fn apply_update(
     // even for a trash, so an echo we no longer care about does not
     // linger to suppress a later foreign change.
     let echo = core.take_self_change(node_uid);
+    // Removed here and restored by another device, it was left out of every
+    // listing until the daemon restarted (`docs/BUGS.md` B488). Where our own
+    // changes put it says nothing any more.
+    if is_trashed {
+        core.writes.reported_trashed(node_uid);
+    } else if core.writes.reported_live(node_uid) {
+        if let Err(e) = core.db.forget_landed_places(&node_uid.to_string()) {
+            warn!(uid = %node_uid, error = %e, "db forget_landed_places failed");
+        }
+    } else if core.writes.awaits_trash_report(node_uid) {
+        dirty.maybe_restored.insert(node_uid.clone());
+    }
     let ours = !is_trashed && (echo || core.writes.is_queued(node_uid));
     if ours {
         debug!(uid = %node_uid, "ignoring remote event for a node with a queued write");
@@ -331,6 +343,9 @@ struct DirtyParents {
     /// Checked per mount — a mount that already lists every one of those
     /// children under that parent keeps its listing.
     ours: HashMap<NodeUid, HashSet<NodeUid>>,
+    /// Nodes removed here that the batch reports live, without having reported
+    /// them in the trash ([`list_restored`]).
+    maybe_restored: HashSet<NodeUid>,
     /// Pinned files and folders the batch changed, for the pin keeper to
     /// check once the listings above are dropped (`keeper`).
     kept: HashSet<NodeUid>,
@@ -408,6 +423,60 @@ fn flush_dirty_parents(core: &Core, dirty: &DirtyParents) {
     });
 }
 
+/// How long a node removed here may be reported live before Drive is asked
+/// about it. Mostly the report is a late one of an older change, and the trash
+/// is reported by then.
+const RESTORE_CHECK_DELAY: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 30 });
+
+/// List the nodes of `maybe` again that Drive has live although they were
+/// removed here, once they are due.
+///
+/// One removed here and restored by another device between two polls may be
+/// reported live only. Nothing then told it from a node whose removal is still
+/// to be reported, and it was left out until the daemon restarted
+/// (`docs/BUGS.md` B488).
+async fn list_restored(
+    core: &Core,
+    client: &Arc<dyn DriveApi>,
+    maybe: &mut HashMap<NodeUid, Instant>,
+) {
+    maybe.retain(|uid, _| core.writes.awaits_trash_report(uid));
+    let now = Instant::now();
+    let due: Vec<NodeUid> = maybe
+        .iter()
+        .filter(|(_, at)| **at <= now)
+        .map(|(uid, _)| uid.clone())
+        // Its removal is still to be sent.
+        .filter(|uid| matches!(core.db.has_any_op(&uid.to_string()), Ok(false)))
+        .collect();
+    if due.is_empty() {
+        return;
+    }
+    let nodes = match link::bounded(client.enumerate_nodes_light(&due)).await {
+        Ok(nodes) => nodes,
+        Err(e) => {
+            debug!(error = %e, "asking about nodes that may be restored failed; asking again");
+            return;
+        }
+    };
+    for uid in &due {
+        maybe.remove(uid);
+    }
+    let mut dirty = DirtyParents::default();
+    for node in nodes.into_iter().filter(|node| !node.trashed) {
+        info!(uid = %node.uid, "a node removed here was restored elsewhere");
+        core.writes.unhide(&node.uid);
+        if let Err(e) = core.db.forget_landed_places(&node.uid.to_string()) {
+            warn!(uid = %node.uid, error = %e, "db forget_landed_places failed");
+        }
+        dirty.foreign.extend(node.parent_uid);
+    }
+    if !dirty.foreign.is_empty() {
+        flush_dirty_parents(core, &dirty);
+        core.events.publish(&[Topic::Files, Topic::Trash]);
+    }
+}
+
 /// Poll the remote event cursor forever, applying each batch to the shared
 /// state. Resumes from the cursor persisted in the DB so changes made while
 /// unmounted are applied; only a first-ever mount seeds from the server head.
@@ -423,7 +492,7 @@ pub(super) async fn run_event_sync(
     core: Core,
 ) {
     let db = core.db.clone();
-    let mut changes = match Changes::open(client, db.clone(), scope) {
+    let mut changes = match Changes::open(client.clone(), db.clone(), scope) {
         Ok(changes) => changes,
         Err(e) => {
             error!(error = %e, "read persisted cursor failed; live sync disabled");
@@ -485,6 +554,7 @@ pub(super) async fn run_event_sync(
         }
     }
     info!(cursor = ?changes.cursor(), "event sync started");
+    let mut maybe_restored = HashMap::new();
 
     let mut access_lost = false;
     loop {
@@ -505,6 +575,7 @@ pub(super) async fn run_event_sync(
         } else {
             access_lost = false;
         }
+        list_restored(&core, &client, &mut maybe_restored).await;
         if events.is_empty() {
             core.sync
                 .events_read_at
@@ -543,6 +614,10 @@ pub(super) async fn run_event_sync(
         flush_dirty_parents(&core, &dirty);
         for uid in &dirty.kept {
             core.recheck_pinned(uid);
+        }
+        let due = Instant::now() + RESTORE_CHECK_DELAY;
+        for uid in std::mem::take(&mut dirty.maybe_restored) {
+            maybe_restored.insert(uid, due);
         }
         for &id in &dirty.synced {
             let _ = core.sync.tx.send(crate::sync::SyncMsg::Reconcile(id));
