@@ -1,6 +1,6 @@
 name: Wiki
 
-# docs/ is the source of the GitHub wiki (docs/DEVELOPMENT.md#common-changes).
+# docs/ is the source of the GitHub wiki (docs/development/README.md#common-changes).
 # Every change to the documentation checks its links; release.yml calls this
 # once the release is published, so the wiki documents the latest release. Run
 # it from the Actions tab to publish main in between.

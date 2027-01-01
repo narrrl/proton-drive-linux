@@ -5,7 +5,7 @@
 Fixes land on the latest release. Please reproduce on the most recent version before reporting.
 
 For what the client protects and what it does not, written for users, see the
-[security model](docs/SECURITY_MODEL.md).
+[security model](docs/reference/security.md).
 
 ## Reporting a vulnerability
 
@@ -34,7 +34,7 @@ the interesting boundaries are:
   or the wrong key material to Proton.
 
 What the client deliberately keeps in plaintext on disk, and why, is documented in the
-[threat model](docs/ARCHITECTURE.md#10-threat-model-what-this-client-writes-to-disk-in-plaintext).
+[threat model](docs/reference/security.md#in-detail).
 Behaviour described there is known and not a vulnerability by itself; a way to make it worse
 than described is.
 

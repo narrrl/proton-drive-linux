@@ -1416,7 +1416,7 @@ ALTER TABLE trash ADD COLUMN trashed_at INTEGER;
 ";
 
 /// Schema v36: every node row has a local id (`lid`); see
-/// docs/ARCHITECTURE.md §2.
+/// docs/development/architecture.md §2.
 ///
 /// The `uid` was the row's key, so a node had no identity until Drive minted
 /// one, and a create that landed moved its row to a new key. The `lid` is given
@@ -1669,7 +1669,7 @@ UPDATE album_photos SET resolved=1 WHERE name IS NOT NULL;
 
 /// Schema 49: a complete walk of Drive stays, as the picture of Drive the
 /// next pass starts from, and only the folders marked dirty since are listed
-/// again (`docs/SYNC_ENGINE.md`).
+/// again (`docs/development/sync-engine.md`).
 ///
 /// - `sync_walk.complete`: the walk reached every folder once.
 /// - `sync_walk.seq`: the last dirty mark made when the walk began. Marks up
@@ -1693,7 +1693,7 @@ ALTER TABLE sync_walk ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;
 
 /// Schema v50: the deletions a mirror folder made lately, so the wipe guard
 /// sees a tree lost a little at a time, and not only one lost in a single pass
-/// (`docs/SYNC_ENGINE.md`).
+/// (`docs/development/sync-engine.md`).
 ///
 /// One row a folder: when the window began, how many paths the folder
 /// tracked then, and how many deletions it has made since. A change to what
@@ -1720,7 +1720,7 @@ END;
 ";
 
 /// Schema v51: an intent for each effect a mirror pass sends, written before
-/// it is sent and removed once its result is in (`docs/SYNC_ENGINE.md`).
+/// it is sent and removed once its result is in (`docs/development/sync-engine.md`).
 ///
 /// One row a folder, path and kind of effect. A row left `issued` was sent by
 /// a daemon that stopped before it heard back: the effect may or may not have

@@ -432,7 +432,7 @@ fn isolate_from_the_developer() {
             let path = home.join(sub);
             std::fs::create_dir_all(&path).expect("create a simulation XDG directory");
             // SAFETY: the simulations run one at a time (`--test-threads=1`,
-            // docs/TESTING.md), and this runs before the first of them starts a
+            // docs/development/testing.md), and this runs before the first of them starts a
             // daemon, so no other thread reads the environment meanwhile.
             unsafe { std::env::set_var(var, &path) };
         }

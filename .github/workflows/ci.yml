@@ -79,7 +79,7 @@ jobs:
 
   # The mounted-files service and the crates under it build and pass their
   # tests on Windows, where a native adapter (Cloud Files) will sit on them.
-  # See docs/WINDOWS.md.
+  # See docs/development/windows.md.
   windows-core:
     runs-on: windows-2025
     steps:
@@ -104,9 +104,9 @@ jobs:
         run: cargo test -p pdfs-vfs --locked
 
   # Real Proton credentials and /dev/fuse deliberately do not run on pull
-  # requests. Follow docs/TESTING.md on a dedicated test-account runner.
+  # requests. Follow docs/development/testing.md on a dedicated test-account runner.
 
-  # The seeded simulation runs (docs/TESTING.md): real FUSE
+  # The seeded simulation runs (docs/development/testing.md): real FUSE
   # daemons against an in-memory Drive, so they need /dev/fuse but no account.
   # They run on pull requests too: most data-loss fixes are only exercised
   # here, and a change that breaks one should not reach main first.

@@ -385,7 +385,7 @@ pub fn delete_window(open: Option<DeleteWindow>, tracked: usize, now: i64) -> De
 ///
 /// The per-pass guards see one pass. A tree lost a little at a time, by a
 /// failing disk or a script, passes each of them in turn, and the passes
-/// between delete the rest of the tree in batches (`docs/SYNC_ENGINE.md`).
+/// between delete the rest of the tree in batches (`docs/development/sync-engine.md`).
 /// Measured against the whole folder, a user emptying one large subfolder of
 /// a healthy tree still passes.
 pub fn guard_delete_window(window: &DeleteWindow, planned: usize) -> Result<(), String> {

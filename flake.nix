@@ -3,7 +3,7 @@
 
   # CI pushes every build of `main` and of each release tag here, so installing
   # downloads the client instead of compiling it. Nix asks before it uses a
-  # flake's caches unless the user trusts them (docs/INSTALL.md).
+  # flake's caches unless the user trusts them (docs/guide/install.md).
   nixConfig = {
     extra-substituters = [ "https://proton-drive-linux.cachix.org" ];
     extra-trusted-public-keys = [

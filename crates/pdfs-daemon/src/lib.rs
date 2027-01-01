@@ -6,7 +6,7 @@
 //! external unmount remounts, and a failure is recorded and retried with a
 //! backoff. The mount itself, and the services it starts, are `pdfs-fuse`.
 //!
-//! Step 3 of `docs/ARCHITECTURE.md` moves the building of those services
+//! Step 3 of `docs/development/services.md` moves the building of those services
 //! here, one at a time.
 
 use std::path::PathBuf;

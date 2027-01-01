@@ -1,7 +1,7 @@
 //! The mounted-files service: what a file open through a mount is, and what
 //! happens to its bytes between `open` and `close`.
 //!
-//! Step 5 of the 4.0 plan in `docs/ARCHITECTURE.md` moves the mount's
+//! Step 5 of the 4.0 plan in `docs/development/services.md` moves the mount's
 //! state here, slice by slice, so that it can be built and tested without a
 //! kernel. Nothing in this crate knows about `fuser` or errno: the FUSE
 //! adapter in `pdfs-fuse` maps the typed errors at the boundary.

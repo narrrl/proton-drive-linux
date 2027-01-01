@@ -4,7 +4,7 @@
 //! Read-only apart from "retry now", which only moves a row's next-attempt time,
 //! "export", which copies a staged blob out, and "discard". Only a discard the
 //! user asks for drops a queued op: its staged blob is the only copy of the
-//! user's write (see `docs/RECOVERY.md`), so it is the user's call, made after
+//! user's write (see `docs/guide/recovery.md`), so it is the user's call, made after
 //! an export or for a change with no content.
 
 use super::*;

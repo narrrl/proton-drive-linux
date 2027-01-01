@@ -1,4 +1,4 @@
-//! An in-memory Drive for the simulation tests (`docs/TESTING.md`).
+//! An in-memory Drive for the simulation tests (`docs/development/testing.md`).
 //!
 //! [`FakeDrive`] is the server: one tree of nodes with uids, revisions and
 //! names, and an event log. Each simulated daemon reaches it through its own

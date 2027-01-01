@@ -58,42 +58,39 @@ HOME = ("README.md", "Home")
 
 # Sidebar sections: docs/ file -> wiki page name, in order.
 SECTIONS = [
-    ("Start here", [
-        ("GETTING_STARTED.md", "Getting-Started"),
-        ("INSTALL.md", "Installation"),
-        ("FAQ.md", "FAQ"),
-    ]),
-    ("Using it", [
-        ("USER_GUIDE.md", "User-Guide"),
-        ("FILES.md", "Files-and-Offline"),
-        ("SYNCED_FOLDERS.md", "Synced-Folders"),
-        ("PHOTOS.md", "Photos"),
-        ("SHARING.md", "Sharing"),
-        ("COMPUTERS.md", "Computers"),
-        ("LAUNCHER_AND_TRAY.md", "Launcher-and-Tray"),
+    ("Guide", [
+        ("guide/getting-started.md", "Getting-Started"),
+        ("guide/install.md", "Installation"),
+        ("guide/files.md", "Files-and-Offline"),
+        ("guide/synced-folders.md", "Synced-Folders"),
+        ("guide/photos.md", "Photos"),
+        ("guide/sharing.md", "Sharing"),
+        ("guide/computers.md", "Computers"),
+        ("guide/launcher-and-tray.md", "Launcher-and-Tray"),
+        ("guide/faq.md", "FAQ"),
+        ("guide/troubleshooting.md", "Troubleshooting"),
+        ("guide/recovery.md", "Recovery"),
     ]),
     ("Reference", [
-        ("CLI.md", "Command-Line-Reference"),
-        ("CONFIGURATION.md", "Configuration"),
-        ("SECURITY_MODEL.md", "Security-Model"),
+        ("reference/cli.md", "Command-Line-Reference"),
+        ("reference/configuration.md", "Configuration"),
+        ("reference/security.md", "Security-Model"),
     ]),
-    ("When something goes wrong", [
-        ("TROUBLESHOOTING.md", "Troubleshooting"),
-        ("RECOVERY.md", "Recovery"),
-    ]),
-    ("Contributing", [
-        ("DEVELOPMENT.md", "Development"),
-        ("ARCHITECTURE.md", "Architecture"),
-        ("SYNC_ENGINE.md", "Sync-Engine"),
-        ("WINDOWS.md", "Windows"),
-        ("TESTING.md", "Testing"),
-        ("TRANSLATING.md", "Translating"),
-        ("ROADMAP.md", "Roadmap"),
+    ("Development", [
+        ("development/README.md", "Development"),
+        ("development/architecture.md", "Architecture"),
+        ("development/services.md", "Services"),
+        ("development/sync-engine.md", "Sync-Engine"),
+        ("development/windows.md", "Windows"),
+        ("development/testing.md", "Testing"),
+        ("development/translating.md", "Translating"),
+        ("development/roadmap.md", "Roadmap"),
     ]),
 ]
 
-# Too long or too internal for the wiki; links to them go to GitHub.
-EXCLUDED = {"BUGS.md", "CHANGELOG.md", "ISSUE-78.md"}
+# Too long or too internal for the wiki; links to them go to GitHub. A folder
+# stands for every page in it.
+EXCLUDED = ("BUGS.md", "CHANGELOG.md", "bugs/", "changelog/")
 
 # Files outside docs/ whose links are checked but not published.
 CHECKED = ["README.md", "CONTRIBUTING.md", "SECURITY.md"]
@@ -170,8 +167,8 @@ def rewrite(source, target):
     anchor = f"#{anchor}" if anchor else ""
     if not path:
         return anchor
-    if relative.parent == pathlib.Path("docs") and relative.name in PAGES:
-        return PAGES[relative.name] + anchor
+    if resolved.is_relative_to(docs) and str(resolved.relative_to(docs)) in PAGES:
+        return PAGES[str(resolved.relative_to(docs))] + anchor
     if relative.parts[0] == "images":
         images.add(relative)
         return f"{images_url}/{relative}"
@@ -207,14 +204,19 @@ def without_title(text):
     return "".join(lines)
 
 
-for name in sorted(p.name for p in docs.glob("*.md")):
-    if name not in PAGES and name not in EXCLUDED:
+unpublished = []
+for name in sorted(str(p.relative_to(docs)) for p in docs.rglob("*.md")):
+    if name.startswith(EXCLUDED):
+        unpublished.append(name)
+    elif name not in PAGES:
         errors.append(f"docs/{name}: add it to SECTIONS or EXCLUDED in scripts/publish-wiki.sh")
 
 converted = {source: convert(docs / source) for source in PAGES}
 published_images = set(images)
 for name in CHECKED:
     convert(root / name)
+for name in unpublished:
+    convert(docs / name)
 
 if errors:
     print("Broken documentation links:", file=sys.stderr)

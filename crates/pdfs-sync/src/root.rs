@@ -1,5 +1,5 @@
 //! The root reducer: what a mirror folder's sync knows about its coverage,
-//! as one state machine per folder (`docs/SYNC_ENGINE.md`).
+//! as one state machine per folder (`docs/development/sync-engine.md`).
 //!
 //! [`step`] is pure: it takes the state and one input and returns the next
 //! state. Time, the watcher, the event stream and the passes stay outside, as

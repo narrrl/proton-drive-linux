@@ -1,4 +1,4 @@
-//! The simulation runs described in `docs/TESTING.md`.
+//! The simulation runs described in `docs/development/testing.md`.
 //!
 //! A run starts one or more daemons on a shared [`FakeDrive`], each owning a
 //! folder `c<n>` that only it writes, so there is one writer per file. A seed

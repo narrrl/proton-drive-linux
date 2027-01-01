@@ -1,4 +1,4 @@
-//! Runs of a mirrored folder (`docs/TESTING.md`, "Mirror runs").
+//! Runs of a mirrored folder (`docs/development/testing.md`, "Mirror runs").
 //!
 //! A mirror is a plain folder on disk, so nothing here goes through a mount:
 //! programs change `local/` whenever they like, other devices change its folder
