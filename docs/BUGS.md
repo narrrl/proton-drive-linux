@@ -84,6 +84,15 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B308](#b308--a-write-opened-over-a-queued-edit-took-the-trees-older-size) | A write opened over a queued edit took the tree's older size |
+| [B440](#b440--a-new-file-under-a-name-an-unanswered-rename-gave-away-lands-as-a-conflict-copy) | A new file under a name an unanswered rename gave away lands as a conflict copy |
+| [B441](#b441--the-shutdown-block-of-a-killed-daemon-stays) | The shutdown block of a killed daemon stays |
+| [B446](#b446--clearing-the-cache-can-delete-files-kept-offline) | Clearing the cache can delete files kept offline |
+| [B447](#b447--a-save-on-a-full-disk-fails-although-the-cache-then-gives-way) | A save on a full disk fails although the cache then gives way |
+| [B479](#b479--a-hit-found-in-pdfs-prompt---fzf-opens-as-if-it-were-a-pinned-file) | A hit found in `pdfs-prompt --fzf` opens as if it were a pinned file |
+| [B480](#b480--selecting-a-file-asks-drive-about-it-while-the-details-pane-is-closed) | Selecting a file asks Drive about it while the details pane is closed |
+| [B481](#b481--a-built-in-pattern-turned-off-and-on-again-overrides-the-users-exceptions) | A built-in pattern turned off and on again overrides the user's exceptions |
+| [B482](#b482--a-setting-that-could-not-be-saved-looks-changed) | A setting that could not be saved looks changed |
 | [B427](#b427--a-folder-read-right-after-a-change-shows-it-as-it-was-before) | A folder read right after a change shows it as it was before |
 | [B422](#b422--a-new-revision-whose-size-was-not-read-back-cannot-be-opened-for-writing-offline) | A new revision whose size was not read back cannot be opened for writing offline |
 | [B426](#b426--a-deleted-file-comes-back-when-drive-finishes-its-upload-late) | A deleted file comes back when Drive finishes its upload late |
@@ -101,7 +110,6 @@ a live account since.
 | [B429](#b429--the-takeout-import-leaves-out-a-photo-with-the-name-and-size-of-another) | The Takeout import leaves out a photo with the name and size of another |
 | [B418](#b418--two-new-files-become-one-on-drive-after-a-lost-answer) | Two new files become one on Drive after a lost answer |
 | [B430](#b430--correcting-a-photos-date-loses-its-place-its-video-and-some-of-its-albums) | Correcting a photo's date loses its place, its video and some of its albums |
-| [B453](#b453--a-file-name-can-send-codes-to-the-terminal) | A file name can send codes to the terminal |
 | [B384](#b384--a-crash-between-two-steps-of-a-save-loses-a-synced-write) | A crash between two steps of a save loses a synced write |
 | [B385](#b385--a-crash-during-an-upload-makes-the-next-save-a-conflict-copy) | A crash during an upload makes the next save a conflict copy |
 | [B387](#b387--an-append-after-two-crashes-writes-zeros-over-the-file) | An append after two crashes writes zeros over the file |
@@ -234,13 +242,11 @@ a live account since.
 | [B289](#b289--the-takeout-import-mixes-in-other-services-and-drops-location-and-live-photos) | The Takeout import mixes in other services and drops location and live photos |
 | [B445](#b445--the-takeout-import-says-it-is-complete-when-a-favorite-or-album-photo-is-refused) | The Takeout import says it is complete when a favorite or album photo is refused |
 | [B288](#b288--an-interrupted-takeout-import-reads-as-finished-and-one-error-ends-it) | An interrupted Takeout import reads as finished, and one error ends it |
-| [B448](#b448--a-photo-that-is-a-favorite-already-cannot-be-marked-as-one) | A photo that is a favorite already cannot be marked as one |
 | [B287](#b287--a-photo-draft-left-by-an-interrupted-upload-blocks-that-name) | A photo draft left by an interrupted upload blocks that name |
 | [B286](#b286--resuming-a-takeout-import-fails-on-a-draft-with-no-content-hash) | Resuming a Takeout import fails on a draft with no content hash |
 | [B285](#b285--a-restarted-secret-service-leaves-the-process-on-a-dead-session) | A restarted Secret Service leaves the process on a dead session |
 | [B451](#b451--a-folder-with-an-ampersand-in-its-path-is-not-shown-in-the-settings) | A folder with an ampersand in its path is not shown in the settings |
 | [B284](#b284--a-keyring-entry-reported-missing-discards-refreshed-session-tokens) | A keyring entry reported missing discards refreshed session tokens |
-| [B449](#b449--pdfs-sync-flush-shows-nothing-while-it-waits) | pdfs sync flush shows nothing while it waits |
 | [B283](#b283--videos-have-no-thumbnail-outside-photos-and-a-ts-recording-looks-like-source-code) | Videos have no thumbnail outside Photos, and a `.ts` recording looks like source code |
 | [B282](#b282--a-file-kept-offline-is-downloaded-again-after-a-change-made-elsewhere) | A file kept offline is downloaded again after a change made elsewhere |
 | [B281](#b281--a-file-in-a-synced-folder-cannot-be-kept-offline) | A file in a synced folder cannot be kept offline |
@@ -456,6 +462,9 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B448](#b448--a-photo-that-is-a-favorite-already-cannot-be-marked-as-one) | A photo that is a favorite already cannot be marked as one |
+| [B449](#b449--pdfs-sync-flush-shows-nothing-while-it-waits) | pdfs sync flush shows nothing while it waits |
+| [B453](#b453--a-file-name-can-send-codes-to-the-terminal) | A file name can send codes to the terminal |
 | [B452](#b452--tab-in-bash-can-put-a-command-from-a-file-name-on-the-command-line) | Tab in bash can put a command from a file name on the command line |
 | [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
 | [B419](#b419--a-file-renamed-and-deleted-as-it-lands-makes-the-next-one-a-conflict-copy) | A file renamed and deleted as it lands makes the next one a conflict copy |
@@ -470,7 +479,6 @@ a live account since.
 | [B101](#b101--a-shrunk-file-written-past-its-end-gets-old-bytes-back-or-fails-with-eio-a-write-during-a-creates-upload-is-lost) | A shrunk file written past its end gets old bytes back, or fails with `EIO`; a write during a create's upload is lost |
 | [B102](#b102--removing-a-folder-leaves-the-queued-uploads-of-the-files-inside-it) | Removing a folder leaves the queued uploads of the files inside it |
 | [B111](#b111--renaming-a-file-back-right-after-renaming-it-fails-with-eio) | Renaming a file back right after renaming it fails with EIO |
-| [B481](#b481--a-built-in-pattern-turned-off-and-on-again-overrides-the-users-exceptions) | A built-in pattern turned off and on again overrides the user's exceptions |
 | [B121](#b121--a-move-right-after-a-rename-fails-with-eio-and-a-rename-across-folders-takes-seconds) | A move right after a rename fails with `EIO`, and a rename across folders takes seconds |
 | [B320](#b320--a-write-after-one-whose-answer-was-lost-was-a-conflict-copy-of-the-users-own-file) | A write after one whose answer was lost was a conflict copy of the user's own file |
 | [B386](#b386--a-crash-during-a-rename-over-a-file-loses-that-file) | A crash during a rename over a file loses that file |
@@ -485,16 +493,11 @@ a live account since.
 | [B379](#b379--a-lookup-compares-the-name-with-every-file-of-the-folder) | A lookup compares the name with every file of the folder |
 | [B376](#b376--read-ahead-never-grows-past-two-blocks) | Read-ahead never grows past two blocks |
 | [B375](#b375--reading-files-from-the-mount-ignores-the-download-limit) | Reading files from the mount ignores the download limit |
-| [B446](#b446--clearing-the-cache-can-delete-files-kept-offline) | Clearing the cache can delete files kept offline |
 | [B357](#b357--a-new-file-that-is-written-slowly-is-uploaded-twice) | A new file that is written slowly is uploaded twice |
 | [B328](#b328--a-file-in-a-freshly-listed-large-folder-read-back-with-zeros-after-its-end) | A file in a freshly listed large folder read back with zeros after its end |
-| [B447](#b447--a-save-on-a-full-disk-fails-although-the-cache-then-gives-way) | A save on a full disk fails although the cache then gives way |
 | [B327](#b327--listing-a-shared-folder-after-its-owner-renamed-something-in-it-panicked) | Listing a shared folder after its owner renamed something in it panicked |
 | [B309](#b309--a-file-renamed-while-its-create-was-read-back-went-back-to-its-old-name) | A file renamed while its create was read back went back to its old name |
-| [B308](#b308--a-write-opened-over-a-queued-edit-took-the-trees-older-size) | A write opened over a queued edit took the tree's older size |
 | [B295](#b295--a-resize-the-scratch-file-refused-still-succeeded) | A resize the scratch file refused still succeeded |
-| [B441](#b441--the-shutdown-block-of-a-killed-daemon-stays) | The shutdown block of a killed daemon stays |
-| [B440](#b440--a-new-file-under-a-name-an-unanswered-rename-gave-away-lands-as-a-conflict-copy) | A new file under a name an unanswered rename gave away lands as a conflict copy |
 | [B438](#b438--systemd-kills-the-client-after-its-folder-was-unmounted-from-outside) | systemd kills the client after its folder was unmounted from outside |
 | [B293](#b293--a-large-trash-never-lists-and-empty-trash-never-empties-it) | A large trash never lists, and Empty Trash never empties it |
 | [B292](#b292--two-programs-changing-settings-at-once-lose-one-of-the-changes) | Two programs changing settings at once lose one of the changes |
@@ -516,20 +519,17 @@ a live account since.
 | [B162](#b162--a-folder-removed-and-made-again-at-once-loses-what-goes-into-it) | A folder removed and made again at once loses what goes into it |
 | [B161](#b161--a-file-moved-while-it-was-being-created-shows-up-under-its-old-name) | A file moved while it was being created shows up under its old name |
 | [B160](#b160--a-new-folder-reaches-drive-only-half-a-minute-later) | A new folder reaches Drive only half a minute later |
-| [B479](#b479--a-hit-found-in-pdfs-prompt---fzf-opens-as-if-it-were-a-pinned-file) | A hit found in `pdfs-prompt --fzf` opens as if it were a pinned file |
 | [B133](#b133--a-file-deleted-while-its-upload-is-in-flight-can-still-come-back-as-a-recovered-copy) | A file deleted while its upload is in flight can still come back as a recovered copy |
 | [B132](#b132--a-folder-whose-mkdir-is-still-queued-is-gone-after-a-restart) | A folder whose mkdir is still queued is gone after a restart |
 | [B130](#b130--a-read-of-a-file-that-a-remote-change-invalidates-can-hang-the-daemon) | A read of a file that a remote change invalidates can hang the daemon |
 | [B129](#b129--a-file-deleted-or-replaced-while-its-create-is-on-the-wire-stays-on-drive) | A file deleted or replaced while its create is on the wire stays on Drive |
 | [B128](#b128--a-file-created-offline-over-one-deleted-offline-can-be-lost) | A file created offline over one deleted offline can be lost |
-| [B480](#b480--selecting-a-file-asks-drive-about-it-while-the-details-pane-is-closed) | Selecting a file asks Drive about it while the details pane is closed |
 | [B127](#b127--a-file-created-offline-lands-twice-when-the-answer-to-its-upload-is-lost) | A file created offline lands twice when the answer to its upload is lost |
 | [B126](#b126--a-file-created-offline-under-a-name-an-offline-rename-freed-lands-as-a-conflict-copy) | A file created offline under a name an offline rename freed lands as a conflict copy |
 | [B125](#b125--a-folder-made-offline-fails-with-eio-once-its-listing-is-invalidated) | A folder made offline fails with `EIO` once its listing is invalidated |
 | [B119](#b119--reading-a-file-just-written-through-the-mount-needs-the-network) | Reading a file just written through the mount needs the network |
 | [B117](#b117--an-upload-queued-for-a-file-pdfs-move-moved-is-listed-by-its-raw-id-and-put-off-once) | An upload queued for a file `pdfs move` moved is listed by its raw id and put off once |
 | [B116](#b116--trashing-a-folder-keeps-the-queued-creates-in-its-subfolders) | Trashing a folder keeps the queued creates in its subfolders |
-| [B482](#b482--a-setting-that-could-not-be-saved-looks-changed) | A setting that could not be saved looks changed |
 | [B115](#b115--pdfs-ls-shows-a-files-encrypted-size) | `pdfs ls` shows a file's encrypted size |
 | [B114](#b114--a-name-pdfs-rm-or-pdfs-rename-took-away-still-resolves-for-up-to-30-seconds) | A name `pdfs rm` or `pdfs rename` took away still resolves for up to 30 seconds |
 | [B113](#b113--a-new-file-moved-before-its-upload-drains-lands-as-a-conflict-copy-of-itself) | A new file moved before its upload drains lands as a conflict copy of itself |
