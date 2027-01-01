@@ -95,6 +95,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   one made under its old name, only one reached Drive in rare cases (B418).
 - **Similar photos are shown** when a photo in the library has no thumbnail on Drive. The search never ended
   (B486).
+- **"Only favorites" and "Only photos not in an album" filter the Photos timeline again.** The switches did nothing
+  (B490).
 - **A file moved into a folder made a moment before** in the app or with `pdfs move` no longer disappears for a while
   (B489).
 - **A file restored on another device is back here too.** Deleted on this computer and restored in the web app, it stayed

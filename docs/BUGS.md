@@ -411,6 +411,7 @@ a live account since.
 | [B487](#b487--a-file-removed-with-pdfs-rm-right-after-its-upload-is-listed-again) | A file removed with `pdfs rm` right after its upload is listed again |
 | [B488](#b488--a-file-deleted-here-and-restored-on-another-device-stays-missing) | A file deleted here and restored on another device stays missing |
 | [B489](#b489--a-file-moved-with-pdfs-move-into-a-folder-just-made-disappears-for-a-while) | A file moved with `pdfs move` into a folder just made disappears for a while |
+| [B490](#b490--the-favorites-and-not-in-an-album-filters-of-photos-do-nothing) | The favorites and "not in an album" filters of Photos do nothing |
 | [B92](#b92--refreshing-the-gallery-reported-resource-temporarily-unavailable) | Refreshing the gallery reported "Resource temporarily unavailable" |
 | [B90](#b90--the-local-file-indexer-walks-into-foreign-fuse-mounts-and-a-dead-one-makes-the-daemon-unkillable) | The local-file indexer walks into foreign FUSE mounts, and a dead one makes the daemon unkillable |
 | [B85](#b85--the-read-path-assumes-4-mib-blocks-some-revisions-do-not-have-them) | The read path assumes 4 MiB blocks; some revisions do not have them |
@@ -10966,6 +10967,25 @@ there into a full request and a 50-uid tail.
 **Still open.** `invalidate_albums()` drives the same pattern per album
 (`crates/pdfs-fuse/src/albums.rs:96` and `:191`). It is bounded by album size rather than library
 size, so it is nowhere near as expensive, but the technique that fixed this would apply there too.
+
+---
+
+### B490 — The favorites and "not in an album" filters of Photos do nothing
+
+**Status:** Fixed, checked on 2027-01-01 in the running app against `demo_daemon`
+**Found:** 2027-01-01, issue #510
+**Where:** `wire_gallery` in `crates/pdfs-gui/src/app/pages/photos.rs`
+
+**Repro:** Open Photos, then Filters, and turn on "Only favorites" or "Only photos not in an album". The switch moves, and the
+timeline stays as it is. No count shows on the button, and "Clear filters" cannot be clicked.
+
+**Cause.** The change that made the kind tabs one switcher (d1865553) took out the handlers of the two switches with the code
+around them.
+
+**Fix.** The handlers are back. `demo_daemon` answers the "not in an album" filter now, so it can be seen to work.
+
+**Test:** Looked at in the running app: each switch filters the timeline and counts on the button, and "Clear filters" turns both
+off.
 
 ---
 
