@@ -514,6 +514,7 @@ a live account since.
 | [B130](#b130--a-read-of-a-file-that-a-remote-change-invalidates-can-hang-the-daemon) | A read of a file that a remote change invalidates can hang the daemon |
 | [B129](#b129--a-file-deleted-or-replaced-while-its-create-is-on-the-wire-stays-on-drive) | A file deleted or replaced while its create is on the wire stays on Drive |
 | [B128](#b128--a-file-created-offline-over-one-deleted-offline-can-be-lost) | A file created offline over one deleted offline can be lost |
+| [B480](#b480--selecting-a-file-asks-drive-about-it-while-the-details-pane-is-closed) | Selecting a file asks Drive about it while the details pane is closed |
 | [B127](#b127--a-file-created-offline-lands-twice-when-the-answer-to-its-upload-is-lost) | A file created offline lands twice when the answer to its upload is lost |
 | [B126](#b126--a-file-created-offline-under-a-name-an-offline-rename-freed-lands-as-a-conflict-copy) | A file created offline under a name an offline rename freed lands as a conflict copy |
 | [B125](#b125--a-folder-made-offline-fails-with-eio-once-its-listing-is-invalidated) | A folder made offline fails with `EIO` once its listing is invalidated |
@@ -9711,6 +9712,25 @@ queued trash puts it in, and the create waits for the trash to free the name (B1
 
 **Test:** the simulation runs fail on it. They counted it instead until the run on 812eb3d
 passed every profile on twelve seeds without the count.
+
+---
+
+### B480 — Selecting a file asks Drive about it while the details pane is closed
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-31, reading the details pane
+**Where:** `show_details` and `load_details_extras` in `crates/pdfs-gui/src/app/widgets/details.rs`
+
+**Repro:** In My files, with the details pane closed, hold the down arrow in a long folder. Each file on the way costs two
+requests to Drive, for its shares and its versions, and each folder two, for its shares and its size.
+
+**Cause.** Selecting an entry fills the pane whether or not it shows, and that included what only Drive knows.
+
+**Fix.** Drive is asked only while the pane shows, and when it is opened. It is asked about an entry that has been selected
+for 150 ms, so moving through a folder asks about the last one.
+
+**Test:** Measured in the running app against `demo_daemon`: 40 steps through a folder of 18 entries made 80 requests with
+the pane closed, and 80 with it open. They make none and two now. The pane shows the same as before at the end.
 
 ---
 

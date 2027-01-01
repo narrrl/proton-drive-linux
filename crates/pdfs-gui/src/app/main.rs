@@ -546,6 +546,7 @@ fn build_window(app: &adw::Application) {
             details: browser_widgets.details,
             details_entry: RefCell::new(None),
             details_suppress: Cell::new(false),
+            extras_asked: Cell::new(0),
             selection: browser_widgets.files.selection.clone(),
         },
         trash: TrashState {
