@@ -38,6 +38,20 @@ enum Row {
     Folder(GalleryFolder),
 }
 
+impl Row {
+    /// Whether `other` puts the same photos on screen, at the same sizes.
+    fn same_as(&self, other: &Row) -> bool {
+        match (self, other) {
+            (Row::Heading(a), Row::Heading(b)) => a == b,
+            (Row::Media(a), Row::Media(b)) => a
+                .iter()
+                .map(|(item, size)| (&item.uid, size))
+                .eq(b.iter().map(|(item, size)| (&item.uid, size))),
+            _ => false,
+        }
+    }
+}
+
 struct Place {
     album: GalleryAlbum,
     parent_offset: f64,
@@ -360,8 +374,12 @@ impl Browser {
                         String::new()
                     };
                     browser.status.set_label(&message);
-                    browser.rebuild();
-                    browser.restore_offset(generation, restore);
+                    if offset == 0 {
+                        browser.rebuild();
+                        browser.restore_offset(generation, restore);
+                    } else {
+                        browser.append_rows();
+                    }
                 }
                 Ok(Ok(Response::Error { message, .. })) => browser.status.set_label(&message),
                 _ => browser
@@ -574,15 +592,49 @@ impl Browser {
     }
 
     fn rebuild(&self) {
-        if self.chooser.borrow().is_some() {
-            return;
+        if self.chooser.borrow().is_none() {
+            let rows: Vec<_> = self
+                .plan_rows()
+                .into_iter()
+                .map(BoxedAnyObject::new)
+                .collect();
+            self.rows.splice(0, self.rows.n_items(), &rows);
         }
+    }
+
+    /// Show the page that came last, under the rows that stay as they are: the
+    /// list keeps its place only by rows it still has.
+    fn append_rows(&self) {
+        let rows = self.plan_rows();
+        let shown = |index: usize| {
+            self.rows
+                .item(index as u32)
+                .and_downcast::<BoxedAnyObject>()
+        };
+        let kept = rows
+            .iter()
+            .enumerate()
+            .take_while(|(index, row)| {
+                matches!(row, Row::Albums(..))
+                    || shown(*index).is_some_and(|old| row.same_as(&old.borrow::<Row>()))
+            })
+            .count();
+        let rows: Vec<_> = rows
+            .into_iter()
+            .skip(kept)
+            .map(BoxedAnyObject::new)
+            .collect();
+        let kept = kept as u32;
+        self.rows.splice(kept, self.rows.n_items() - kept, &rows);
+    }
+
+    fn plan_rows(&self) -> Vec<Row> {
         let width = self.width.get().max(240);
         let columns = ((width + 8) / 216).max(1);
         let card = (width - 8 * (columns - 1)) / columns;
         let mut rows = Vec::new();
         for albums in self.albums.borrow().chunks(columns as usize) {
-            rows.push(BoxedAnyObject::new(Row::Albums(albums.to_vec(), card)));
+            rows.push(Row::Albums(albums.to_vec(), card));
         }
         let items = self.items.borrow();
         let period = |item: &PhotoItem| {
@@ -593,19 +645,17 @@ impl Browser {
                 .unwrap_or_else(|| gettext("Unknown date"))
         };
         for section in items.chunk_by(|a, b| period(a) == period(b)) {
-            rows.push(BoxedAnyObject::new(Row::Heading(period(&section[0]))));
+            rows.push(Row::Heading(period(&section[0])));
             let ratios: Vec<_> = section
                 .iter()
                 .map(|item| item.ratio.unwrap_or(1.0))
                 .collect();
             let mut items = section.iter();
             for sizes in super::photos::plan_justified(&ratios, width, 180) {
-                rows.push(BoxedAnyObject::new(Row::Media(
-                    items.by_ref().cloned().zip(sizes).collect(),
-                )));
+                rows.push(Row::Media(items.by_ref().cloned().zip(sizes).collect()));
             }
         }
-        self.rows.splice(0, self.rows.n_items(), &rows);
+        rows
     }
 
     fn preview(self: &Rc<Self>, item: PhotoItem) {
