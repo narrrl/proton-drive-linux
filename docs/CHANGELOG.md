@@ -98,6 +98,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   (B454).
 - **A crash no longer loses a save that was synced to disk.** Killed at the wrong moment, the daemon went
   back to the save before (B384).
+- **A photo that could not be saved leaves no broken file.** On a full disk, a part of it was left under its
+  name (B467).
 - **A crash during an upload no longer makes a conflict copy** of your own next save (B385, B394).
 - **A crash while one file is renamed over another no longer loses a file.** Many programs save that way. The
   rename is now finished at the next start (B386).

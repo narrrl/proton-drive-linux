@@ -2027,15 +2027,32 @@ pub(crate) fn copy_without_overwrite(
             .create_new(true)
             .open(&candidate)
         {
-            Ok(mut out) => {
-                std::io::copy(&mut reader, &mut out)?;
-                return Ok(());
-            }
+            Ok(out) => return copy_whole(&mut reader, out, &candidate),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
         }
     }
     unreachable!("some numbered name is free")
+}
+
+/// Copy `reader` into `out`, the file at `dest`, and take the file away again
+/// when that fails: half a photo under the photo's name looks like the photo.
+fn copy_whole(
+    reader: &mut std::fs::File,
+    mut out: std::fs::File,
+    dest: &Path,
+) -> std::io::Result<()> {
+    std::io::copy(reader, &mut out).map(drop).inspect_err(|_| {
+        let _ = std::fs::remove_file(dest);
+    })
+}
+
+/// Copy `source` to `dest`, over the file there. That file is left alone when
+/// `source` cannot be opened, or `dest` cannot be written to.
+pub(crate) fn copy_over(source: &Path, dest: &Path) -> std::io::Result<()> {
+    let mut reader = std::fs::File::open(source)?;
+    let out = std::fs::File::create(dest)?;
+    copy_whole(&mut reader, out, dest)
 }
 
 /// How far the uploads from this computer have come: a count and a bar, so a
@@ -4812,9 +4829,10 @@ pub(crate) fn gallery_unreachable(ui: &Rc<Ui>) {
 mod tests {
     use super::{
         Grouping, PHOTOS_PAGE, ROW_DEFAULT, ROW_MAX, ROW_MIN, ROW_STEP, TEXTURE_CACHE_BYTES,
-        TILE_GAP, TILE_RATIO_MAX, TILE_RATIO_MIN, active_filters, copy_without_overwrite,
-        empty_timeline_text, grouping_for, memory_years, month_index, month_range, plan_grid,
-        plan_justified, section_heading, texture_bytes, tile_ratio, viewport_unfilled,
+        TILE_GAP, TILE_RATIO_MAX, TILE_RATIO_MIN, active_filters, copy_over,
+        copy_without_overwrite, empty_timeline_text, grouping_for, memory_years, month_index,
+        month_range, plan_grid, plan_justified, section_heading, texture_bytes, tile_ratio,
+        viewport_unfilled,
     };
     use pdfs_core::control::{PhotoItem, PhotoKind, PhotoMonth};
 
@@ -4944,6 +4962,26 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("photo (2).jpg")).unwrap(), b"new");
         assert_eq!(std::fs::read(dir.join("photo (3).jpg")).unwrap(), b"new");
         assert_eq!(std::fs::read(dir.join("escape")).unwrap(), b"new");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A copy that fails, on a full disk say, leaves nothing that looks like the
+    /// photo (B467).
+    #[test]
+    fn a_failed_copy_leaves_no_file() {
+        let dir = std::env::temp_dir().join(format!("pdfs-copy-failed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("folder")).unwrap();
+        // Opening a folder works, and reading it fails.
+        let source = dir.join("folder");
+        copy_without_overwrite(source.to_str().unwrap(), &dir, "photo.jpg").unwrap_err();
+        assert!(!dir.join("photo.jpg").exists());
+        copy_over(&source, &dir.join("chosen.jpg")).unwrap_err();
+        assert!(!dir.join("chosen.jpg").exists());
+        // Nothing was written yet, so what was there stays.
+        std::fs::write(dir.join("chosen.jpg"), b"old").unwrap();
+        copy_over(&dir.join("gone"), &dir.join("chosen.jpg")).unwrap_err();
+        assert_eq!(std::fs::read(dir.join("chosen.jpg")).unwrap(), b"old");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -924,8 +924,10 @@ pub(crate) fn save_photo_to_disk(viewer: &Rc<Viewer>, source: &str, name: &str) 
         };
         // A video can run to gigabytes; copy it off the GTK thread.
         glib::spawn_future_local(async move {
-            let copied =
-                gio::spawn_blocking(move || std::fs::copy(&source, &dest).map(|_| dest)).await;
+            let copied = gio::spawn_blocking(move || {
+                super::photos::copy_over(Path::new(&source), &dest).map(|()| dest)
+            })
+            .await;
             let message = match copied {
                 Ok(Ok(dest)) => {
                     let saved = dest.file_name().map_or_else(
