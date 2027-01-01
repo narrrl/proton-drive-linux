@@ -260,6 +260,7 @@ impl DriveHost {
         Revisions::new(
             self.0.drive.clone(),
             self.0.rt.clone(),
+            self.0.transfers.clone(),
             Arc::new(self.clone()),
         )
     }
@@ -1270,6 +1271,14 @@ mod tests {
         assert_eq!(versions.save_as(&uid, &old.id, "a.txt", &copy).unwrap(), 5);
         assert_eq!(std::fs::read(&copy).unwrap(), b"first");
         assert!(versions.save_as(&uid, &old.id, "a.txt", &copy).is_err());
+        // Saving one is a download, and keeps to the limit on those (B478).
+        let transfers = &f.host.0.transfers;
+        transfers.set_limits(0, 2);
+        let started = std::time::Instant::now();
+        let copy = f._dir.0.join("old-again.txt");
+        assert_eq!(versions.save_as(&uid, &old.id, "a.txt", &copy).unwrap(), 5);
+        assert!(started.elapsed() > Duration::from_secs(1));
+        transfers.set_limits(0, 0);
 
         versions.restore(&uid, &old.id, "a.txt").unwrap();
         assert_eq!(f.on_drive("a.txt"), file(b"first"));

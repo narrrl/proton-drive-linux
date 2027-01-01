@@ -55,6 +55,11 @@ impl RevisionsHost for Core {
 impl Core {
     /// The revisions service, with this daemon as its host.
     pub(crate) fn revisions(&self) -> Revisions {
-        Revisions::new(self.drive.clone(), self.rt.clone(), Arc::new(self.clone()))
+        Revisions::new(
+            self.drive.clone(),
+            self.rt.clone(),
+            self.transfers.clone(),
+            Arc::new(self.clone()),
+        )
     }
 }

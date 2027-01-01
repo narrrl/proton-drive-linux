@@ -182,6 +182,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   it out. Import the same archives again to try those again (B445).
 - **A photo that was marked as a favorite on another device** can be marked here too. It gave an error, and the star
   stayed empty (B448).
+- **Saving an old version keeps to the download limit** and shows its progress like any other download (B478).
 - **A file deleted just as its upload is confirmed stays deleted** when the daemon is killed at that moment (B420).
 - **Next and Previous go on from the same place** after looking at the RAW of a photo. They started from the
   newest one (B465).

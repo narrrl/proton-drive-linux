@@ -379,6 +379,7 @@ a live account since.
 | [B142](#b142--renaming-a-new-file-as-its-upload-lands-can-fail-with-device-or-resource-busy) | Renaming a new file as its upload lands can fail with "Device or resource busy" |
 | [B141](#b141--a-file-renamed-twice-in-a-row-can-end-up-under-the-first-name) | A file renamed twice in a row can end up under the first name |
 | [B140](#b140--files-in-a-folder-that-lands-as-the-daemon-stops-are-gone-after-a-restart) | Files in a folder that lands as the daemon stops are gone after a restart |
+| [B478](#b478--saving-an-old-version-ignores-the-download-limit) | Saving an old version ignores the download limit |
 | [B139](#b139--a-file-closed-while-its-first-upload-lands-keeps-its-last-write-in-staging) | A file closed while its first upload lands keeps its last write in staging |
 | [B138](#b138--a-file-created-where-another-is-leaving-lands-as-a-conflict-copy) | A file created where another is leaving lands as a conflict copy |
 | [B137](#b137--a-queued-change-can-be-deleted-by-an-older-one-landing) | A queued change can be deleted by an older one landing |
@@ -9295,6 +9296,25 @@ folder.
 
 **Test:** the unit test `a_landed_folder_hands_its_children_over_in_the_stored_node_too`. Seed 4
 of one-client-flaky passes ten replays in a row.
+
+---
+
+### B478 — Saving an old version ignores the download limit
+
+**Status:** Fixed (verified on a test account 2026-12-31)
+**Found:** 2026-12-31, on a test account
+**Where:** `Revisions::save_as` in `crates/pdfs-vfs/src/revisions.rs`
+
+**Repro:** Set a limit with `pdfs sync limit --down 520K` and save two copies of a 38 MB version with `pdfs versions save`.
+Both were done after 31 s instead of about two and a half minutes. `pdfs transfers` and the app showed nothing meanwhile.
+
+**Cause.** Every other download is registered as a transfer, which counts its bytes for the progress and holds them to the
+limit. This one was not.
+
+**Fix.** It is registered like the others, with the size the version claims.
+
+**Test:** `standalone::tests::versions_are_listed_saved_restored_and_deleted`, which fails without the fix. On a test
+account, two copies saved at once under the limit took 148 s, and `pdfs transfers` showed both.
 
 ---
 
