@@ -130,6 +130,7 @@ a live account since.
 | [B433](#b433--a-crash-of-the-app-can-save-the-password-in-a-core-dump) | A crash of the app can save the password in a core dump |
 | [B421](#b421--a-new-file-waiting-for-a-deleted-ones-name-kept-that-one-on-drive) | A new file waiting for a deleted one's name kept that one on Drive |
 | [B420](#b420--a-kill-as-a-file-is-deleted-while-it-lands-brings-its-first-content-back) | A kill as a file is deleted while it lands brings its first content back |
+| [B473](#b473--a-debug-build-overflows-its-stack-when-it-checks-the-galleries) | A debug build overflows its stack when it checks the galleries |
 | [B410](#b410--files-that-took-each-others-names-after-lost-answers-leave-conflict-copies) | Files that took each other's names after lost answers leave conflict copies |
 | [B431](#b431--a-debug-build-overflows-its-stack-at-start-with-a-photos-library) | A debug build overflows its stack at start with a photos library |
 | [B411](#b411--a-file-renamed-just-before-a-kill-keeps-its-old-name-in-the-mount) | A file renamed just before a kill keeps its old name in the mount |
@@ -1054,6 +1055,27 @@ it on the stack: 1.5 of the 2 MiB went to our seven frames above the SDK.
 release build too.
 
 **Test:** `link::tests::a_large_call_does_not_make_what_awaits_it_large`.
+
+---
+
+### B473 — A debug build overflows its stack when it checks the galleries
+
+**Status:** Fixed (unverified)
+**Found:** 2026-12-31, running a debug build on a test account
+**Where:** `Gallery::ensure_visibility` in `crates/pdfs-fuse/src/gallery.rs`
+
+**Repro:** Start `pdfs daemon` from a debug build and run `pdfs albums`. The daemon aborts with `thread 'pdfs-control-conn'
+has overflowed its stack`, or the same on a `tokio-rt-worker` a few seconds after the start. A release build has room: it ran
+with 384 KiB of the 2 MiB.
+
+**Cause.** As in B431, but this call does not go through `link::bounded`. The future that reads the gallery settings from
+Drive is 58 kB, and all that awaits it held it and moved it on the stack: 0.7 of the 2 MiB in our frames. Most of the rest is
+in `proton-gallery-app-rs`.
+
+**Fix.** The call is put in a box where it is made.
+
+**Test:** `gallery::tests::what_awaits_the_visibility_stays_small`. A debug build with it imported a Google Photos export on
+a test account; without it, it aborted before the first answer.
 
 ---
 
