@@ -1,6 +1,6 @@
 name: Nix
 
-# Builds the flake (docs/INSTALL.md#nixos-flake) whenever its recipe, the lock
+# Builds the flake (docs/guide/install.md#nixos-flake) whenever its recipe, the lock
 # files or the code change, so a NixOS user's `nix build` keeps working. Run it
 # from the Actions tab for any branch to get a build to try.
 on:

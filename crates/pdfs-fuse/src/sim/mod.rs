@@ -1,4 +1,4 @@
-//! The simulation tests of `docs/TESTING.md`: a fake Drive with
+//! The simulation tests of `docs/development/testing.md`: a fake Drive with
 //! the faults the real one has, and the tools to drive daemons against it.
 
 pub(crate) mod conformance;

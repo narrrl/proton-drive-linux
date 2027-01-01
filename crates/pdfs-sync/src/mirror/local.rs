@@ -6,7 +6,7 @@
 //! missing, unreadable or changed path the way the engine has to: as a fact to
 //! report, never as a deletion. Keeping them here, apart from the planning and
 //! the Drive calls, is the first step towards the `LocalFs` port in
-//! `docs/ARCHITECTURE.md`.
+//! `docs/development/architecture.md`.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

@@ -1,6 +1,6 @@
 //! Admission: when a runnable step of background work may start.
 //!
-//! Step 6 of the 4.0 plan in `docs/ARCHITECTURE.md` gives the daemon one
+//! Step 6 of the 4.0 plan in `docs/development/services.md` gives the daemon one
 //! account-wide admission policy for mirrors, reads and writeback
 //! (`SCHEDULER_AND_WORKERS.md`). This crate is its port. A service describes
 //! each step it is about to run as a [`Step`] and waits for a [`Permit`]

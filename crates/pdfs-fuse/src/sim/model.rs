@@ -1,4 +1,4 @@
-//! The reference file system of the simulation (`docs/TESTING.md`,
+//! The reference file system of the simulation (`docs/development/testing.md`,
 //! "Simulation runs", property 1): what each syscall a simulated client makes should
 //! answer, and the tree it should leave, on a POSIX file system.
 //!

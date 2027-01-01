@@ -7,7 +7,7 @@
 //! FUSE daemon does when it works local-first: every create, write, rename and
 //! trash is queued in the store, and drain workers ([`DriveHost::start_drain`])
 //! send the queue to Drive. The Cloud Files adapter's tests run on it, so what
-//! they write lands on the fake Drive (`docs/WINDOWS.md`, gap 6).
+//! they write lands on the fake Drive (`docs/development/windows.md`, gap 6).
 //!
 //! What a daemon adds is left out: the link is a flag the caller sets, there
 //! are no thumbnails, no recovery after an unclean stop, and the access a node has is what the tree and the store record. The Windows

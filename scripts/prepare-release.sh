@@ -42,7 +42,7 @@ replace packaging/proton-drive-linux.spec \
 pot="\"Project-Id-Version: proton-drive-linux"
 replace po/pdfs.pot "s/^$pot .*/$pot $version\\\\n\"/" "$pot $version\\n\""
 url="inputs.proton-drive-linux.url = \"github:narrrl/proton-drive-linux/"
-replace docs/INSTALL.md "s|^${url}v.*|${url}v$version\";|" "${url}v$version\";"
+replace docs/guide/install.md "s|^${url}v.*|${url}v$version\";|" "${url}v$version\";"
 replace docs/CHANGELOG.md "s/^## \[Unreleased\]\$/&\n\n## [$version] — $(date +%F)/" \
   "## [$version] — $(date +%F)"
 

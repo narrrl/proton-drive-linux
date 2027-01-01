@@ -1,6 +1,6 @@
 //! A stand-in daemon that serves made-up data, for the README screenshots.
 //!
-//! `scripts/screenshots.sh` runs it; see `docs/DEVELOPMENT.md`. It answers the
+//! `scripts/screenshots.sh` runs it; see `docs/development/README.md`. It answers the
 //! control socket the way the real daemon does, for the requests the captured
 //! pages send, with an invented account: no Proton login, no FUSE mount and
 //! nothing private. Every name, place and number below is made up.

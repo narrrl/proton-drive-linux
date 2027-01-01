@@ -25,7 +25,7 @@ scriptable CLI.
 > This is an **unofficial**, community-built client. It is not affiliated with, endorsed by, or
 > supported by Proton AG. "Proton" and "Proton Drive" are trademarks of Proton AG, used here only
 > to describe what the software talks to. Try it with data you have another copy of first, and
-> read [what survives a lost machine](docs/RECOVERY.md) before you rely on it.
+> read [what survives a lost machine](docs/guide/recovery.md) before you rely on it.
 
 ## Features
 
@@ -76,10 +76,10 @@ scriptable CLI.
 | Fedora 44 or newer | [`narl-rs/proton-drive-linux`](https://copr.fedorainfracloud.org/coprs/narl-rs/proton-drive-linux/) in COPR, updated with `dnf upgrade` |
 | Arch Linux | [`proton-drive-for-linux`](https://aur.archlinux.org/packages/proton-drive-for-linux) (also `-bin` and `-git`) in the AUR |
 | Debian, Ubuntu 24.04 or newer | `.deb` from the [latest release](https://github.com/narrrl/proton-drive-linux/releases/latest), installed once and updated with `apt upgrade` |
-| openSUSE Tumbleweed and Leap 16 | The same COPR repository: see [Installation → openSUSE](docs/INSTALL.md#opensuse-tumbleweed-and-leap-16) |
-| NixOS | The flake in this repository: see [Installation → NixOS](docs/INSTALL.md#nixos-flake) |
-| Fedora Atomic (Silverblue, Kinoite, Bazzite, Bluefin) | A home-directory tarball or a COPR package layered with `rpm-ostree`. See [Installation → Fedora Atomic](docs/INSTALL.md#fedora-atomic-silverblue-kinoite-bazzite-bluefin) |
-| Anything else, immutable ones included | `.tar.gz` from the [latest release](https://github.com/narrrl/proton-drive-linux/releases/latest), installed into your home folder by its `install.sh`: see [Installation → Other distributions](docs/INSTALL.md#other-distributions), or [build from source](docs/INSTALL.md#build-from-source) |
+| openSUSE Tumbleweed and Leap 16 | The same COPR repository: see [Installation → openSUSE](docs/guide/install.md#opensuse-tumbleweed-and-leap-16) |
+| NixOS | The flake in this repository: see [Installation → NixOS](docs/guide/install.md#nixos-flake) |
+| Fedora Atomic (Silverblue, Kinoite, Bazzite, Bluefin) | A home-directory tarball or a COPR package layered with `rpm-ostree`. See [Installation → Fedora Atomic](docs/guide/install.md#fedora-atomic-silverblue-kinoite-bazzite-bluefin) |
+| Anything else, immutable ones included | `.tar.gz` from the [latest release](https://github.com/narrrl/proton-drive-linux/releases/latest), installed into your home folder by its `install.sh`: see [Installation → Other distributions](docs/guide/install.md#other-distributions), or [build from source](docs/guide/install.md#build-from-source) |
 
 **Fedora**
 
@@ -102,7 +102,7 @@ sudo apt install ./proton-drive-linux_*_amd64.deb   # _arm64.deb on ARM
 ```
 
 Release packages are for x86_64 and ARM64. There is also an
-[AppImage](docs/INSTALL.md#appimage).
+[AppImage](docs/guide/install.md#appimage).
 
 Then open **Proton Drive** from your applications menu and sign in. The app starts the background
 service, and your files appear in `~/ProtonDrive`.
@@ -116,8 +116,8 @@ systemctl --user enable --now proton-drive.service
 pdfs status
 ```
 
-New to the client? [Getting started](docs/GETTING_STARTED.md) walks through the first steps.
-[Installation](docs/INSTALL.md) has the optional extras (tray on GNOME, RAW and video
+New to the client? [Getting started](docs/guide/getting-started.md) walks through the first steps.
+[Installation](docs/guide/install.md) has the optional extras (tray on GNOME, RAW and video
 thumbnails), updating, headless use and uninstalling.
 
 ### The Axion build
@@ -145,18 +145,18 @@ The documentation is in [`docs/`](docs/README.md) and on the
 
 | | |
 |---|---|
-| [Getting started](docs/GETTING_STARTED.md) | From installing to your first synced folder |
-| [User guide](docs/USER_GUIDE.md) | Everything the app, tray and launcher do |
-| [FAQ](docs/FAQ.md) | Short answers to common questions |
-| [Command-line reference](docs/CLI.md) | Every `pdfs` command, Tab completion and scripting with `--json` |
-| [Configuration](docs/CONFIGURATION.md) | `config.json`, file locations, environment variables, the service |
-| [Troubleshooting](docs/TROUBLESHOOTING.md) | Diagnosing problems and fixing common ones |
-| [Recovering on a new computer](docs/RECOVERY.md) | Getting your synced folders back after a reinstall or a lost machine |
-| [Security model](docs/SECURITY_MODEL.md) | What protects your files, what stays on this computer, what the client connects to |
+| [Getting started](docs/guide/getting-started.md) | From installing to your first synced folder |
+| [Guide](docs/README.md#guide) | Files, synced folders, photos, sharing, computers, the launcher and tray |
+| [FAQ](docs/guide/faq.md) | Short answers to common questions |
+| [Command-line reference](docs/reference/cli.md) | Every `pdfs` command, Tab completion and scripting with `--json` |
+| [Configuration](docs/reference/configuration.md) | `config.json`, file locations, environment variables, the service |
+| [Troubleshooting](docs/guide/troubleshooting.md) | Diagnosing problems and fixing common ones |
+| [Recovering on a new computer](docs/guide/recovery.md) | Getting your synced folders back after a reinstall or a lost machine |
+| [Security model](docs/reference/security.md) | What protects your files, what stays on this computer, what the client connects to |
 | [Changelog](docs/CHANGELOG.md) | What changed in each release |
 
-For contributors: [development guide](docs/DEVELOPMENT.md), [architecture](docs/ARCHITECTURE.md),
-[testing](docs/TESTING.md), [translating](docs/TRANSLATING.md), [roadmap](docs/ROADMAP.md) and the
+For contributors: [development guide](docs/development/README.md), [architecture](docs/development/architecture.md),
+[testing](docs/development/testing.md), [translating](docs/development/translating.md), [roadmap](docs/development/roadmap.md) and the
 [bug ledger](docs/BUGS.md). The [documentation index](docs/README.md) lists everything.
 
 ## Screenshots
@@ -194,8 +194,8 @@ keys before it leaves the machine, through a Rust implementation of Proton's Dri
 
 Files you open are decrypted into a local cache so programs can read them. What that means for
 the security of the machine is spelled out in the
-[security model](docs/SECURITY_MODEL.md#what-is-kept-on-this-computer), and in full detail in
-the [threat model](docs/ARCHITECTURE.md#10-threat-model-what-this-client-writes-to-disk-in-plaintext).
+[security model](docs/reference/security.md#what-is-kept-on-this-computer), and in full detail in
+the [threat model](docs/reference/security.md#in-detail).
 
 ## Contributing
 

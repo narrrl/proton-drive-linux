@@ -351,7 +351,7 @@ struct DirtyParents {
     kept: HashSet<NodeUid>,
     /// Mirror folders the batch changed on Drive. The batch marked the
     /// folders it touched dirty in their saved walk of Drive, and each gets a
-    /// pass, which lists those folders again (`docs/SYNC_ENGINE.md`).
+    /// pass, which lists those folders again (`docs/development/sync-engine.md`).
     synced: HashSet<i64>,
 }
 

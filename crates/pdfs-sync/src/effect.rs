@@ -1,6 +1,6 @@
 //! The effect reducer: where one effect a mirror pass sends stands, from the
 //! moment it is about to be sent until its result is in
-//! (`docs/SYNC_ENGINE.md`).
+//! (`docs/development/sync-engine.md`).
 //!
 //! An effect is an upload, a download, a folder made on Drive, and the other
 //! [`Pending`](crate::model::Pending) ops. Before one is sent, an intent for it

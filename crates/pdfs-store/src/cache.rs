@@ -2428,7 +2428,7 @@ fn sync_file(path: &Path) -> std::io::Result<()> {
 /// Windows cannot open a directory as a file, and NTFS logs a rename in its
 /// metadata journal, so there is nothing to sync there. Whether a rename on
 /// Windows is durable at return is still to be checked on a real volume
-/// (`MOVEFILE_WRITE_THROUGH`), see `docs/WINDOWS.md`.
+/// (`MOVEFILE_WRITE_THROUGH`), see `docs/development/windows.md`.
 fn sync_dir(dir: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
     {

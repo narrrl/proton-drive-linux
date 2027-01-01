@@ -6,8 +6,8 @@ deliberately high — everything else is ordinary Rust review.
 
 ## Before you start
 
-- Read [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for building, running and debugging from
-  source, and [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for how the daemon, front ends, and
+- Read [`docs/development/README.md`](docs/development/README.md) for building, running and debugging from
+  source, and [`docs/development/architecture.md`](docs/development/architecture.md) for how the daemon, front ends, and
   SDK fit together. [`docs/README.md`](docs/README.md) indexes the rest. The same pages are on
   the [wiki](https://github.com/narrrl/proton-drive-linux/wiki).
 - Check [`docs/BUGS.md`](docs/BUGS.md) — it is the authoritative issue ledger, and your problem may
@@ -24,8 +24,8 @@ cargo build --workspace
 ```
 
 GUI and FUSE targets need the GTK4, libadwaita, WebKitGTK 6, libsecret, D-Bus, and FUSE3
-development packages listed in [`docs/INSTALL.md`](docs/INSTALL.md#build-dependencies). Minimum
-supported Rust version is 1.99. [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md#running-from-source)
+development packages listed in [`docs/guide/install.md`](docs/guide/install.md#build-dependencies). Minimum
+supported Rust version is 1.99. [`docs/development/README.md`](docs/development/README.md#running-from-source)
 explains how to run your build next to, or instead of, the installed service.
 
 ## Quality gates
@@ -40,7 +40,7 @@ scripts/fuse-acceptance.sh --offline-only
 ```
 
 Changes to the FUSE layer, sync, or the queue should also pass the simulation runs and be
-exercised against a real mount before review — see [`docs/TESTING.md`](docs/TESTING.md). Live
+exercised against a real mount before review — see [`docs/development/testing.md`](docs/development/testing.md). Live
 runs are destructive: use a dedicated test account, never one holding data you cannot lose.
 
 ## Making changes
@@ -55,10 +55,10 @@ runs are destructive: use a dedicated test account, never one holding data you c
   them opportunistically.
 - **The GUI is fully translated.** Wrap every user-visible string in the helpers from
   `crates/pdfs-gui/src/i18n.rs`, run `po/update.sh`, and translate the new entries in every
-  catalog in `po/LINGUAS` in the same change. See [`docs/TRANSLATING.md`](docs/TRANSLATING.md).
+  catalog in `po/LINGUAS` in the same change. See [`docs/development/translating.md`](docs/development/translating.md).
   The CLI and daemon messages stay in English.
 - **Document what users see.** A new command, setting or behaviour belongs in the matching page
-  under `docs/` (a user guide topic, the CLI reference or configuration) and in the `[Unreleased]`
+  under `docs/` (a page of the guide, the CLI reference or configuration) and in the `[Unreleased]`
   section of [`docs/CHANGELOG.md`](docs/CHANGELOG.md). Each release publishes `docs/` to the
   wiki. A new page goes into `SECTIONS` in `scripts/publish-wiki.sh`, and
   `scripts/publish-wiki.sh --check` must pass. CI runs it on every change to `docs/`.

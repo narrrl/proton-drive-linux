@@ -1,4 +1,4 @@
-//! Runs that kill the daemon (`docs/TESTING.md`, "Kill runs").
+//! Runs that kill the daemon (`docs/development/testing.md`, "Kill runs").
 //!
 //! The daemon of such a run is a process of its own: this test binary, started
 //! again for [`tests::the_daemon_of_a_kill_run`]. It ends with `SIGKILL`, either

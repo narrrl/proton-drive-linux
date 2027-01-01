@@ -1,5 +1,5 @@
 //! The local dirty set: where a mirror folder changed on disk since a pass
-//! last looked, as the filesystem watcher reports it (`docs/SYNC_ENGINE.md`).
+//! last looked, as the filesystem watcher reports it (`docs/development/sync-engine.md`).
 //!
 //! The watcher marks each path an event names. A pass claims every mark made
 //! so far and, once it has applied what it found, retires them. Marks made

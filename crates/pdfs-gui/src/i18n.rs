@@ -6,7 +6,7 @@
 //!
 //! Messages with values use named placeholders (`{name}`) filled in by
 //! [`gettext_f`] and [`ngettext_f`], so translators can reorder them. `po/`
-//! holds the template and the catalogs; see `docs/TRANSLATING.md`.
+//! holds the template and the catalogs; see `docs/development/translating.md`.
 
 // Each binary includes this module and uses a different part of it.
 #![allow(dead_code)]

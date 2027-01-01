@@ -96,7 +96,7 @@ if [[ $uninstall -eq 1 ]]; then
     rmdir --ignore-fail-on-non-empty -- "$data_dir" 2>/dev/null || true
     systemctl_user daemon-reload
     say "Removed Proton Drive for Linux from $prefix."
-    say "Your settings, cache and sign-in stay; see the uninstall section of docs/INSTALL.md to remove them too."
+    say "Your settings, cache and sign-in stay; see the uninstall section of docs/guide/install.md to remove them too."
     exit 0
 fi
 
@@ -126,7 +126,7 @@ if [[ -n "$missing" ]]; then
 Install the missing libraries, then run this again:
   Fedora, Fedora Atomic  gtk4 libadwaita webkitgtk6.0 fuse3
                          (on Silverblue and its siblings, layer the COPR package
-                         instead: see docs/INSTALL.md)
+                         instead: see docs/guide/install.md)
   Debian, Ubuntu         libgtk-4-1 libadwaita-1-0 libwebkitgtk-6.0-4 fuse3
   Arch Linux             gtk4 libadwaita webkitgtk-6.0 fuse3
   openSUSE               libgtk-4-1 libadwaita-1-0 libwebkitgtk-6_0-4 fuse3

@@ -8,7 +8,7 @@
 //! ([`create`]) and revisions ([`revision`]), are here. Everything it needs that
 //! is not the store, the cache, Drive or the tree goes through [`DrainHost`], so
 //! a Cloud Files host can run the same drain with its own link state, its own
-//! views and no kernel. See `docs/WINDOWS.md`, gap 6.
+//! views and no kernel. See `docs/development/windows.md`, gap 6.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
