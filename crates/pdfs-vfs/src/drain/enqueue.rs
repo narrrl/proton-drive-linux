@@ -274,6 +274,10 @@ impl<H: DrainHost> Drain<'_, H> {
             Ok(folded) => {
                 for below in folded.iter().filter_map(|uid| parse_uid(uid)) {
                     self.let_go_of_trashed(&below);
+                    // Drive never trashes it by itself, so a restore of the
+                    // folder brings it back without naming it. The folder is
+                    // hidden until then (`docs/BUGS.md` B488).
+                    self.writes.unhide(&below);
                 }
             }
             Err(e) => warn!(%uid, error = %e, "folding the trashes in a folder failed"),

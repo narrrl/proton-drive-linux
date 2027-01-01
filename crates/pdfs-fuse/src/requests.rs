@@ -544,10 +544,21 @@ impl Core {
                 "wait for pending moves in or out of this folder to sync before trashing it",
             ));
         }
-        self.rt
+        // Hidden as an unlink through the mount hides it: a create that landed
+        // moments ago may still be read back, and wrote the file's row again
+        // after it was forgotten here (`docs/BUGS.md` B487). Before the request,
+        // so that the event feed cannot report the trash first.
+        self.writes.hide(&uid);
+        if let Err(e) = self
+            .rt
             .block_on(self.drive.trash_nodes(std::slice::from_ref(&uid)))
             .and_then(batch::into_unit)
-            .map_err(|e| CoreError::from_api(&e, "trash"))?;
+        {
+            self.writes.unhide(&uid);
+            // A listing taken meanwhile left it out.
+            self.invalidate_parent_listing(rel);
+            return Err(CoreError::from_api(&e, "trash"));
+        }
         // Uploads queued for the node or anything below it would now only fail
         // against the trash, forever, holding their bytes (`docs/BUGS.md` B102).
         if let Err(error) = self.discard_queued_ops(&uid) {

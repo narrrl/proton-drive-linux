@@ -707,6 +707,11 @@ impl Device<'_> {
         server.put(&uid, Some(remote));
     }
 
+    /// Take the node `uid` back out of the trash.
+    pub fn restore(&self, uid: &NodeUid) {
+        restore_one(&mut self.0.server.lock(), uid).expect("device restore");
+    }
+
     /// Rename the node at `path` in place.
     pub fn rename(&self, path: &str, new_name: &str) {
         let uid = self

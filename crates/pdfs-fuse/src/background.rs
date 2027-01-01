@@ -241,6 +241,16 @@ fn apply_update(
     // even for a trash, so an echo we no longer care about does not
     // linger to suppress a later foreign change.
     let echo = core.take_self_change(node_uid);
+    // Removed here and restored by another device, it was left out of every
+    // listing until the daemon restarted (`docs/BUGS.md` B488). Where our own
+    // changes put it says nothing any more.
+    if is_trashed {
+        core.writes.reported_trashed(node_uid);
+    } else if core.writes.reported_live(node_uid)
+        && let Err(e) = core.db.forget_landed_places(&node_uid.to_string())
+    {
+        warn!(uid = %node_uid, error = %e, "db forget_landed_places failed");
+    }
     let ours = !is_trashed && (echo || core.writes.is_queued(node_uid));
     if ours {
         debug!(uid = %node_uid, "ignoring remote event for a node with a queued write");
