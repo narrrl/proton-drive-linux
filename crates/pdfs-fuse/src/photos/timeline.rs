@@ -127,11 +127,14 @@ impl Photos {
     /// The sets of shots that look alike, as wire items (see
     /// [`db::Db::photo_similar`]), how far hashing has got while it runs, and
     /// how many shots couldn't be compared once it's done. Starts a hashing
-    /// pass for the shots not hashed yet unless one is running.
+    /// pass for the shots not hashed yet unless one is running, or the last
+    /// one just tried them all.
     pub(crate) fn photo_similar(
         &self,
     ) -> CoreResult<(Vec<Vec<PhotoItem>>, Option<MappingProgress>, usize)> {
-        self.spawn_similar_hashing();
+        if self.similar_hashing_due()? {
+            self.spawn_similar_hashing();
+        }
         let sets = self.db.photo_similar().map_err(CoreError::from)?;
         let (done, total) = self.db.similar_progress().map_err(CoreError::from)?;
         let hashing = self
@@ -145,6 +148,26 @@ impl Photos {
             .map(|set| set.into_iter().map(|p| self.photo_item(p)).collect())
             .collect();
         Ok((sets, hashing, uncompared))
+    }
+
+    /// Whether a hashing pass has something to try. A front-end asks again
+    /// until no pass runs, so one started by each question would never let it
+    /// see the end while a photo has no thumbnail (`docs/BUGS.md` B486).
+    fn similar_hashing_due(&self) -> CoreResult<bool> {
+        let missed = self.jobs.similar_missed.lock().clone();
+        let Some((ended, missed)) = missed else {
+            return Ok(true);
+        };
+        // One more than were missed: a shot among them that is new is enough.
+        let unhashed = self
+            .db
+            .photos_unhashed(missed.len() + 1)
+            .map_err(CoreError::from)?;
+        Ok(similar_pass_due(
+            ended.elapsed(),
+            &missed,
+            unhashed.iter().map(|photo| photo.uid.as_str()),
+        ))
     }
 
     pub(crate) fn spawn_similar_hashing(&self) {
@@ -169,6 +192,7 @@ impl Photos {
     /// rather than downloaded whole, and tried again on the next pass.
     pub(crate) fn hash_similar(&self) -> CoreResult<()> {
         let mut tried: HashSet<String> = HashSet::new();
+        let mut hashed: HashSet<String> = HashSet::new();
         loop {
             if self.shutdown.is_stopping() {
                 return Ok(());
@@ -185,6 +209,8 @@ impl Photos {
                 .filter_map(|photo| parse_uid(&photo.uid))
                 .collect();
             if chunk.is_empty() {
+                tried.retain(|uid| !hashed.contains(uid));
+                *self.jobs.similar_missed.lock() = Some((Instant::now(), tried));
                 return Ok(());
             }
             let paths: Vec<(String, PathBuf)> = self
@@ -196,6 +222,7 @@ impl Photos {
                 self.db
                     .photo_set_similar_hash(&uid, hash)
                     .map_err(CoreError::from)?;
+                hashed.insert(uid);
             }
         }
     }
@@ -555,6 +582,20 @@ impl Photos {
     }
 }
 
+/// How long the photos a similar-photo pass found no thumbnail for are left
+/// alone before another pass tries them again.
+const SIMILAR_RETRY: Duration = Duration::from_secs(60);
+
+/// Whether a similar-photo pass is worth starting `since` the last one ended,
+/// which found no thumbnail for `missed`, with `unhashed` still to compare.
+fn similar_pass_due<'a>(
+    since: Duration,
+    missed: &HashSet<String>,
+    mut unhashed: impl Iterator<Item = &'a str>,
+) -> bool {
+    since >= SIMILAR_RETRY || unhashed.any(|uid| !missed.contains(uid))
+}
+
 /// The pause before the next background timeline refresh after `failures`
 /// failed ones in a row: 30 s, doubling, at most [`TIMELINE_RETRY_MAX`].
 fn timeline_retry_pause(failures: u32) -> Duration {
@@ -566,6 +607,17 @@ fn timeline_retry_pause(failures: u32) -> Duration {
 #[cfg(test)]
 mod retry_tests {
     use super::*;
+
+    #[test]
+    fn a_photo_without_a_thumbnail_does_not_start_pass_after_pass() {
+        let missed = HashSet::from(["a".to_string(), "b".to_string()]);
+        let soon = Duration::from_secs(1);
+        assert!(!similar_pass_due(soon, &missed, ["b", "a"].into_iter()));
+        assert!(!similar_pass_due(soon, &missed, [].into_iter()));
+        // A new photo, or a while later.
+        assert!(similar_pass_due(soon, &missed, ["c", "a"].into_iter()));
+        assert!(similar_pass_due(SIMILAR_RETRY, &missed, ["a"].into_iter()));
+    }
 
     /// B347: a refresh that keeps failing is retried less and less often,
     /// instead of at every poll.
