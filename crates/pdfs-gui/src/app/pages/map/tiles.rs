@@ -20,9 +20,9 @@
 //! back as [`Label`]s for the map to set on top, where it can keep them
 //! upright, sharp, apart from each other and clear of the markers.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use gtk4::prelude::*;
@@ -313,6 +313,7 @@ impl Tiles {
                     language,
                     scale,
                     wanted: wanted.clone(),
+                    loading: Mutex::default(),
                     done: done_tx,
                 };
                 std::thread::Builder::new()
@@ -356,6 +357,8 @@ struct Worker {
     language: String,
     scale: i32,
     wanted: Arc<Mutex<HashSet<TileKey>>>,
+    /// The data tiles being loaded, each with the lock its loader holds.
+    loading: Mutex<HashMap<TileKey, Weak<tokio::sync::Mutex<()>>>>,
     done: async_channel::Sender<Done>,
 }
 
@@ -434,6 +437,20 @@ impl Worker {
         }
     }
 
+    /// The lock on loading data tile `key`. Every tile past [`DATA_MAX_ZOOM`]
+    /// is drawn from its ancestor there, so a whole screen of them wants the
+    /// same few files at once.
+    fn load_lock(&self, key: TileKey) -> Arc<tokio::sync::Mutex<()>> {
+        let mut loading = self.loading.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(lock) = loading.get(&key).and_then(Weak::upgrade) {
+            return lock;
+        }
+        loading.retain(|_, lock| lock.strong_count() > 0);
+        let lock = Arc::default();
+        loading.insert(key, Arc::downgrade(&lock));
+        lock
+    }
+
     /// The tile's data, from the disk cache or else from OpenFreeMap.
     async fn load(
         &self,
@@ -453,6 +470,8 @@ impl Worker {
             .join(key.z.to_string())
             .join(key.x.to_string())
             .join(format!("{}.pbf", key.y));
+        let lock = self.load_lock(key);
+        let _loading = lock.lock().await;
         if let Ok(data) = tokio::fs::read(&path).await {
             return Some(data);
         }
@@ -466,11 +485,7 @@ impl Worker {
             return None;
         }
         let data = reply.bytes().await.ok()?.to_vec();
-        if let Some(parent) = path.parent() {
-            let _ = tokio::fs::create_dir_all(parent).await;
-        }
-        let _ = tokio::fs::write(&path, &data).await;
-        Some(data)
+        Some(keep(path, data).await)
     }
 
     /// The URL template of OpenFreeMap's current build, remembered on disk so
@@ -491,8 +506,7 @@ impl Worker {
         };
         let template = tile_template(&json)?;
         if fresh {
-            let _ = tokio::fs::create_dir_all(&self.dir).await;
-            let _ = tokio::fs::write(&saved, &json).await;
+            keep(saved, json).await;
             let (dir, build) = (self.dir.clone(), build_name(&template)?);
             let _ = tokio::task::spawn_blocking(move || prune(&dir, &build)).await;
         }
@@ -502,6 +516,21 @@ impl Worker {
     fn build_dir(&self, template: &str) -> Option<PathBuf> {
         Some(self.dir.join(build_name(template)?))
     }
+}
+
+/// Write `data` to `path` in the cache, whole or not at all: what is there is
+/// used until the next build, so half a file would leave a hole in the map
+/// (`docs/BUGS.md` B483). Returns `data`, which is good without the cache too.
+async fn keep(path: PathBuf, data: Vec<u8>) -> Vec<u8> {
+    let bytes = Arc::new(data);
+    let written = bytes.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        if let Err(e) = proton_base_rs::atomic::write(&path, &written) {
+            tracing::debug!("map tiles: cannot keep {}: {e}", path.display());
+        }
+    })
+    .await;
+    Arc::unwrap_or_clone(bytes)
 }
 
 /// Where the basemap may be installed, most specific first.
@@ -1081,6 +1110,73 @@ mod tests {
             tile_template(br#"{"tiles":["http://plain.example/{z}"]}"#),
             None
         );
+    }
+
+    /// Six tiles of one street are drawn from one file. They used to fetch it
+    /// six times, and each could read it while another was writing it.
+    #[test]
+    fn tiles_drawn_from_one_file_fetch_it_once_and_whole() {
+        use std::io::{Read as _, Write as _};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let body = vec![7u8; 300_000];
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let fetches = Arc::new(AtomicUsize::new(0));
+        let (served, count) = (body.clone(), fetches.clone());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let (mut stream, body) = (stream.unwrap(), served.clone());
+                count.fetch_add(1, Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    let _ = stream.read(&mut [0; 4096]);
+                    std::thread::sleep(Duration::from_millis(50));
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = stream.write_all(head.as_bytes());
+                    let _ = stream.write_all(&body);
+                });
+            }
+        });
+
+        let dir = std::env::temp_dir().join(format!("pdfs-map-load-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let worker = Worker {
+            dir: dir.clone(),
+            language: "en".into(),
+            scale: 1,
+            wanted: Arc::default(),
+            loading: Mutex::default(),
+            done: async_channel::unbounded().0,
+        };
+        let key = TileKey {
+            z: 14,
+            x: 8_584,
+            y: 5_609,
+        };
+        let template = format!("http://{address}/build/{{z}}/{{x}}/{{y}}.pbf");
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let client = reqwest::Client::builder().no_proxy().build().unwrap();
+            let source = tokio::sync::Mutex::new(Some(template));
+            let load = || worker.load(&client, &source, key);
+            let (a, b, c, d, e, f) = tokio::join!(load(), load(), load(), load(), load(), load());
+            for data in [a, b, c, d, e, f] {
+                assert!(data.as_deref() == Some(&body[..]));
+            }
+        });
+        assert_eq!(fetches.load(Ordering::SeqCst), 1);
+        let kept: Vec<_> = std::fs::read_dir(dir.join("build/14/8584"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(kept, ["5609.pbf"]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

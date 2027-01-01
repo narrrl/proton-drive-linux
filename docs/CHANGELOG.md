@@ -83,9 +83,12 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
 - **Going online-only keeps what is not on Drive.** A file saved in the folder while it switched was deleted
   with the local copy (B415).
 - **A video keeps playing** when the client is out of file handles for a moment. It had to be opened again (B450).
+- **The online map keeps no half tiles**, which showed as a hole for days, and fetches each one once when you
+  zoom in far (B483).
 - **An open album shows what changed on another device.** It kept its old photos, often until it was opened again.
   It is also read from Drive once then, and not once per page (B435).
 - **A Proton Drive folder with `&` in its path** is shown in the settings. The path was empty (B451).
+- Switching between the online and the offline map no longer mixes their tiles (B484).
 - **Two new files no longer become one on Drive** after a lost answer. Of a file moved into a new folder and another
   one made under its old name, only one reached Drive in rare cases (B418).
 - **A file made under the name of one just renamed and deleted** no longer becomes a conflict copy (B419).

@@ -155,6 +155,9 @@ pub(crate) struct PlacesMap {
     /// Counts [`Self::set_points`] calls, so a slow grouping of an older
     /// library never replaces a newer one.
     generation: Cell<u64>,
+    /// Counts the tile workers started: what an earlier one still finishes
+    /// belongs to a map that is gone.
+    tile_worker: Cell<u64>,
 }
 
 impl PlacesMap {
@@ -227,6 +230,7 @@ impl PlacesMap {
             flight: RefCell::default(),
             settling: RefCell::default(),
             generation: Cell::new(0),
+            tile_worker: Cell::new(0),
         });
 
         let weak = Rc::downgrade(&map);
@@ -451,12 +455,17 @@ impl PlacesMap {
         let (tiles, done) = Tiles::start(source, self.canvas.scale_factor().max(1));
         let dark = adw::StyleManager::default().is_dark();
         self.state.borrow_mut().tiles = Some(TileLayer::new(tiles, online, dark));
+        let worker = self.tile_worker.get().wrapping_add(1);
+        self.tile_worker.set(worker);
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             while let Ok(done) = done.recv().await {
                 let Some(map) = weak.upgrade() else {
                     break;
                 };
+                if map.tile_worker.get() != worker {
+                    break;
+                }
                 map.tile_done(done);
             }
         });
