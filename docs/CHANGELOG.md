@@ -53,6 +53,7 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   It used to open and fail later (B56).
 - **A new file deleted while it uploads** no longer waits five seconds more to reach Drive's trash after a lost answer,
   and neither does what is saved under its name next (B425).
+- **A file name can no longer send codes to your terminal** from `pdfs ls` and the other commands (B453).
 - **A Drive that Proton refuses to open** is tried again less and less often, up to every half hour, instead of
   every two minutes for good. Signing in or **Retry** still tries at once (B263).
 - **A file changed in part** can be changed again offline before the first change is sent. It gave `Input/output error`
@@ -66,6 +67,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   fixed with `zbus` 6.11).
 - **The tray icon can no longer hang** when another program reads its state while it changes (RUSTSEC-2026-0752,
   fixed with `zbus` 6.12).
+- **Tab in bash and PowerShell quotes file names.** A name with `$(…)` in it could run a command when you pressed Enter
+  after Tab, and one with a space became two arguments (B452).
 - **A file that is not what its author signed is refused** with an error. Drive's servers could have handed out other
   content before, and the client would have opened it. The signature is now checked before any of the file is used, so a
   file over 200 MB takes longer to open for the first time (proton-sdk 0.20).

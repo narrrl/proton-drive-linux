@@ -101,6 +101,7 @@ a live account since.
 | [B429](#b429--the-takeout-import-leaves-out-a-photo-with-the-name-and-size-of-another) | The Takeout import leaves out a photo with the name and size of another |
 | [B418](#b418--two-new-files-become-one-on-drive-after-a-lost-answer) | Two new files become one on Drive after a lost answer |
 | [B430](#b430--correcting-a-photos-date-loses-its-place-its-video-and-some-of-its-albums) | Correcting a photo's date loses its place, its video and some of its albums |
+| [B453](#b453--a-file-name-can-send-codes-to-the-terminal) | A file name can send codes to the terminal |
 | [B384](#b384--a-crash-between-two-steps-of-a-save-loses-a-synced-write) | A crash between two steps of a save loses a synced write |
 | [B385](#b385--a-crash-during-an-upload-makes-the-next-save-a-conflict-copy) | A crash during an upload makes the next save a conflict copy |
 | [B387](#b387--an-append-after-two-crashes-writes-zeros-over-the-file) | An append after two crashes writes zeros over the file |
@@ -455,6 +456,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B452](#b452--tab-in-bash-can-put-a-command-from-a-file-name-on-the-command-line) | Tab in bash can put a command from a file name on the command line |
 | [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
 | [B419](#b419--a-file-renamed-and-deleted-as-it-lands-makes-the-next-one-a-conflict-copy) | A file renamed and deleted as it lands makes the next one a conflict copy |
 | [B48](#b48--successful-unlink-can-reappear-from-a-stale-remote-listing) | Successful unlink can reappear from a stale remote listing |
@@ -1784,6 +1786,26 @@ daemon killed right after the upload went by the description.
 
 ---
 
+### B453 — A file name can send codes to the terminal
+
+**Status:** Fixed, checked on 2026-12-30 on a live account
+**Found:** 2026-12-30, reading the CLI
+**Where:** the `print!` macros of `crates/pdfs-cli/src/main.rs`, `encode_line` in `crates/pdfs-gui/src/fzf.rs`
+
+**Repro:** Make a folder whose name holds an escape character, such as `a\u{1b}[31mb`, and run `pdfs ls`. The rest of the line is red.
+
+**Cause.** The CLI printed names as they are. A terminal acts on control characters: a name can hide or rewrite lines, change the title
+or, in many terminals, set the clipboard. The names in `pdfs invitations list` and `pdfs shared-with-me` are chosen by others.
+
+**Fix.** Everything the CLI prints passes one writer that shows a control character the way a string literal writes it, `\u{1b}`. Line
+breaks and tabs stay. Errors take the same way. The launcher for fzf leaves them out. JSON output already escaped most of them, and
+now escapes the rest (U+007F to U+009F) in the form that JSON has for it.
+
+**Tests:** `plain::tests::a_name_cannot_send_codes_to_the_terminal`, `plain::tests::other_text_is_printed_as_it_is`,
+`plain::tests::json_stays_json`.
+
+---
+
 ### B384 — A crash between two steps of a save loses a synced write
 
 **Status:** Fixed (unverified)
@@ -1831,6 +1853,28 @@ another revision is removed before the content is replaced.
 
 **Verified:** with the shared name the file test fails in 3 of 3 runs. Without the lock the block test fails in
 4 of 10, with it in none of 10.
+
+---
+
+### B452 — Tab in bash can put a command from a file name on the command line
+
+**Status:** Fixed, checked on 2026-12-30 in bash and PowerShell on a live account
+**Found:** 2026-12-30, reading `complete.rs`
+**Where:** `crates/pdfs-cli/src/complete.rs`
+
+**Repro:** Make a folder called `zq$(touch PWNED)` in My files. In bash, type `pdfs du zq`, press Tab and then Enter. The file
+`PWNED` is there. A name with a space becomes two arguments.
+
+**Cause.** bash and PowerShell put a candidate on the command line as it is, and the scripts of `clap_complete` leave the quoting to
+the program. zsh, fish and elvish quote what they insert. Names on Drive can come from someone else who can add files to a shared
+folder.
+
+**Fix.** For these two shells `pdfs` writes each candidate so that the shell reads it back as the name, also inside quotes the user has
+opened. A name with a control character is not offered. A script from an older release is protected as well.
+A `~` after `=` or `:` is quoted too, since bash expands it there.
+
+**Tests:** `complete::tests::bash_reads_a_completed_name_as_the_name`,
+`complete::tests::powershell_reads_a_completed_name_as_the_name`.
 
 ---
 
