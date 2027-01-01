@@ -101,6 +101,7 @@ a live account since.
 | [B429](#b429--the-takeout-import-leaves-out-a-photo-with-the-name-and-size-of-another) | The Takeout import leaves out a photo with the name and size of another |
 | [B418](#b418--two-new-files-become-one-on-drive-after-a-lost-answer) | Two new files become one on Drive after a lost answer |
 | [B430](#b430--correcting-a-photos-date-loses-its-place-its-video-and-some-of-its-albums) | Correcting a photo's date loses its place, its video and some of its albums |
+| [B453](#b453--a-file-name-can-send-codes-to-the-terminal) | A file name can send codes to the terminal |
 | [B384](#b384--a-crash-between-two-steps-of-a-save-loses-a-synced-write) | A crash between two steps of a save loses a synced write |
 | [B385](#b385--a-crash-during-an-upload-makes-the-next-save-a-conflict-copy) | A crash during an upload makes the next save a conflict copy |
 | [B387](#b387--an-append-after-two-crashes-writes-zeros-over-the-file) | An append after two crashes writes zeros over the file |
@@ -1782,6 +1783,24 @@ partial write are filled, the description beside its bytes says that it is whole
 daemon killed right after the upload went by the description.
 
 **Test:** `uploads_are_noted_until_their_revision_is_known`, and the kill runs.
+
+---
+
+### B453 — A file name can send codes to the terminal
+
+**Status:** Fixed, checked on 2026-12-30 on a live account
+**Found:** 2026-12-30, reading the CLI
+**Where:** the `print!` macros of `crates/pdfs-cli/src/main.rs`, `encode_line` in `crates/pdfs-gui/src/fzf.rs`
+
+**Repro:** Make a folder whose name holds an escape character, such as `a\u{1b}[31mb`, and run `pdfs ls`. The rest of the line is red.
+
+**Cause.** The CLI printed names as they are. A terminal acts on control characters: a name can hide or rewrite lines, change the title
+or, in many terminals, set the clipboard. The names in `pdfs invitations list` and `pdfs shared-with-me` are chosen by others.
+
+**Fix.** Everything the CLI prints passes one writer that shows a control character the way a string literal writes it, `\u{1b}`. Line
+breaks and tabs stay. Errors take the same way. The launcher for fzf leaves them out. JSON output already escaped them.
+
+**Tests:** `plain::tests::a_name_cannot_send_codes_to_the_terminal`, `plain::tests::other_text_is_printed_as_it_is`.
 
 ---
 

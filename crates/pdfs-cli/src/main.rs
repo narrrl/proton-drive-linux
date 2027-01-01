@@ -30,7 +30,7 @@ use pdfs_core::service;
 macro_rules! println {
     ($($arg:tt)*) => {{
         use std::io::Write as _;
-        $crate::stdout_written(writeln!(std::io::stdout(), $($arg)*))
+        $crate::stdout_written(writeln!($crate::plain::Plain(std::io::stdout()), $($arg)*))
     }};
 }
 
@@ -38,7 +38,17 @@ macro_rules! println {
 macro_rules! print {
     ($($arg:tt)*) => {{
         use std::io::Write as _;
-        $crate::stdout_written(write!(std::io::stdout(), $($arg)*))
+        $crate::stdout_written(write!($crate::plain::Plain(std::io::stdout()), $($arg)*))
+    }};
+}
+
+/// `eprintln!` for this binary, shadowing std's: the messages of the daemon
+/// that end up here name files too.
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        // As std's, except that a closed stderr is no reason to panic.
+        let _ = writeln!($crate::plain::Plain(std::io::stderr()), $($arg)*);
     }};
 }
 
@@ -60,6 +70,7 @@ mod diagnose;
 mod files;
 mod journal;
 mod photos;
+mod plain;
 mod sharing;
 mod status;
 mod sync;
@@ -1132,7 +1143,19 @@ fn cli_error(kind: ErrorKind, message: &str) -> String {
     }
 }
 
-fn main() -> Result<()> {
+/// Errors are printed here rather than by returning them from `main`, which
+/// would print a name in one as it is.
+fn main() -> std::process::ExitCode {
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Error: {error:?}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<()> {
     // A bad `PDFS_INSTANCE` is refused before anything reads a path or the
     // keyring; falling back to the default instance would touch the user's
     // own account.
@@ -1452,7 +1475,7 @@ fn cmd_open_document(path: &Path) -> Result<()> {
 fn cmd_completions(shell: complete::ShellArg) -> Result<()> {
     let mut script = Vec::new();
     complete::write_script(shell, &mut script)?;
-    print!("{}", String::from_utf8_lossy(&script));
+    stdout_written(std::io::stdout().write_all(&script));
     Ok(())
 }
 
