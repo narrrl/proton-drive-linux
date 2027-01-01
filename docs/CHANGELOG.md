@@ -66,6 +66,8 @@ scratch (user data in `staging/` and `recovery/` is never touched by this).
   fixed with `zbus` 6.11).
 - **The tray icon can no longer hang** when another program reads its state while it changes (RUSTSEC-2026-0752,
   fixed with `zbus` 6.12).
+- **Tab in bash and PowerShell quotes file names.** A name with `$(…)` in it could run a command when you pressed Enter
+  after Tab, and one with a space became two arguments (B452).
 - **A file that is not what its author signed is refused** with an error. Drive's servers could have handed out other
   content before, and the client would have opened it. The signature is now checked before any of the file is used, so a
   file over 200 MB takes longer to open for the first time (proton-sdk 0.20).

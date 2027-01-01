@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use clap::CommandFactory;
 use clap_complete::engine::{CompletionCandidate, PathCompleter, ValueCompleter};
-use clap_complete::env::{Bash, CompleteEnv, Elvish, EnvCompleter, Fish, Powershell, Zsh};
+use clap_complete::env::{Bash, CompleteEnv, Elvish, EnvCompleter, Fish, Powershell, Shells, Zsh};
 use pdfs_core::control::{
     AlbumInfo, BookmarkInfo, ConflictInfo, DeviceInfo, DirEntry, InvitationInfo, PendingOpInfo,
     PublicLinkInfo, Request, Response, RevisionInfo, ShareEntry, ShareEntryKind, SyncFolderInfo,
@@ -46,6 +46,13 @@ const CACHE_TTL: Duration = Duration::from_secs(30);
 pub fn handle_request() {
     CompleteEnv::with_factory(crate::Cli::command)
         .var(VAR)
+        .shells(Shells(&[
+            &QuotingBash,
+            &Elvish,
+            &Fish,
+            &QuotingPowershell,
+            &Zsh,
+        ]))
         .complete();
 }
 
@@ -62,11 +69,11 @@ pub enum ShellArg {
 impl ShellArg {
     fn completer(self) -> &'static dyn EnvCompleter {
         match self {
-            ShellArg::Bash => &Bash,
+            ShellArg::Bash => &QuotingBash,
             ShellArg::Zsh => &Zsh,
             ShellArg::Fish => &Fish,
             ShellArg::Elvish => &Elvish,
-            ShellArg::Powershell => &Powershell,
+            ShellArg::Powershell => &QuotingPowershell,
         }
     }
 }
@@ -90,6 +97,222 @@ pub fn write_script(shell: ShellArg, out: &mut dyn std::io::Write) -> std::io::R
         )?;
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Quoting
+//
+// bash and PowerShell put a candidate on the command line as it is. A file on
+// Drive can have any name, and others can name one in a folder that is shared
+// with them, so a file called `x$(command)` ran the command on Tab and Enter.
+// These two write each candidate as the shell reads it back. zsh, fish and
+// elvish quote what they insert themselves.
+
+/// Holds the word under the cursor as typed, with the quote that opens it. The
+/// stub's own `$2` leaves that quote out.
+const WORD_VAR: &str = "_PDFS_WORD";
+
+/// What separates the candidates in the answer to bash's stub.
+const IFS_VAR: &str = "_CLAP_IFS";
+
+struct QuotingBash;
+
+impl EnvCompleter for QuotingBash {
+    fn name(&self) -> &'static str {
+        Bash.name()
+    }
+
+    fn is(&self, name: &str) -> bool {
+        Bash.is(name)
+    }
+
+    fn write_registration(
+        &self,
+        var: &str,
+        name: &str,
+        bin: &str,
+        completer: &str,
+        buf: &mut dyn std::io::Write,
+    ) -> std::io::Result<()> {
+        let mut script = Vec::new();
+        Bash.write_registration(var, name, bin, completer, &mut script)?;
+        let call = format!("        {IFS_VAR}=\"$IFS\" \\\n");
+        let word = format!("        {WORD_VAR}=\"${{COMP_WORDS[COMP_CWORD]}}\" \\\n");
+        let script = String::from_utf8_lossy(&script).replacen(&call, &format!("{call}{word}"), 1);
+        buf.write_all(script.as_bytes())
+    }
+
+    fn write_complete(
+        &self,
+        cmd: &mut clap::Command,
+        mut args: Vec<OsString>,
+        current_dir: Option<&Path>,
+        buf: &mut dyn std::io::Write,
+    ) -> std::io::Result<()> {
+        let index: usize = std::env::var("_CLAP_COMPLETE_INDEX")
+            .ok()
+            .and_then(|i| i.parse().ok())
+            .unwrap_or_default();
+        // A script from before this quoting does not say how the word opens.
+        let word = std::env::var(WORD_VAR).unwrap_or_default();
+        let quote = BashQuote::opening(&word);
+        let mut tilde = false;
+        if let Some(typed) = args.get_mut(index)
+            && let Some(text) = typed.to_str()
+        {
+            tilde = quote == BashQuote::None && text.starts_with('~');
+            *typed = quote.read(text).into();
+        }
+        let separator = std::env::var(IFS_VAR).unwrap_or_else(|_| "\n".to_owned());
+        let values: Vec<String> = clap_complete::engine::complete(cmd, args, index, current_dir)?
+            .iter()
+            .filter_map(|c| quote.write(&c.get_value().to_string_lossy(), tilde))
+            .collect();
+        buf.write_all(values.join(&separator).as_bytes())
+    }
+}
+
+/// The quote the word under the cursor is in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum BashQuote {
+    None,
+    Single,
+    Double,
+}
+
+impl BashQuote {
+    fn opening(word: &str) -> Self {
+        match word.chars().next() {
+            Some('\'') => Self::Single,
+            Some('"') => Self::Double,
+            _ => Self::None,
+        }
+    }
+
+    /// What the typed `text`, without its opening quote, stands for.
+    fn read(self, text: &str) -> String {
+        if self == Self::Single {
+            return text.to_owned();
+        }
+        let mut read = String::with_capacity(text.len());
+        let mut chars = text.chars().peekable();
+        while let Some(c) = chars.next() {
+            let escapes = |next: &char| self == Self::None || "$`\"\\".contains(*next);
+            match c {
+                '\\' => read.push(chars.next_if(escapes).unwrap_or(c)),
+                _ => read.push(c),
+            }
+        }
+        read
+    }
+
+    /// `value` as it is typed to stand for itself, or `None` if it cannot be.
+    /// `tilde`: the leading `~` is the user's own, for the home folder.
+    fn write(self, value: &str, tilde: bool) -> Option<String> {
+        if value.contains(char::is_control) {
+            return None;
+        }
+        match self {
+            Self::None => {
+                let mut quoted = String::with_capacity(value.len());
+                for (at, c) in value.char_indices() {
+                    let plain = c.is_ascii_alphanumeric()
+                        || !c.is_ascii()
+                        || "_./:=@%+,-".contains(c)
+                        || (c == '~' && (at > 0 || tilde));
+                    if !plain {
+                        quoted.push('\\');
+                    }
+                    quoted.push(c);
+                }
+                Some(quoted)
+            }
+            Self::Single => Some(value.replace('\'', r"'\''")),
+            // In these quotes nothing keeps `!` from history expansion.
+            Self::Double if value.contains('!') => None,
+            Self::Double => {
+                let mut quoted = String::with_capacity(value.len());
+                for c in value.chars() {
+                    if "$`\"\\".contains(c) {
+                        quoted.push('\\');
+                    }
+                    quoted.push(c);
+                }
+                Some(quoted)
+            }
+        }
+    }
+}
+
+struct QuotingPowershell;
+
+impl EnvCompleter for QuotingPowershell {
+    fn name(&self) -> &'static str {
+        Powershell.name()
+    }
+
+    fn is(&self, name: &str) -> bool {
+        Powershell.is(name)
+    }
+
+    fn write_registration(
+        &self,
+        var: &str,
+        name: &str,
+        bin: &str,
+        completer: &str,
+        buf: &mut dyn std::io::Write,
+    ) -> std::io::Result<()> {
+        Powershell.write_registration(var, name, bin, completer, buf)
+    }
+
+    fn write_complete(
+        &self,
+        cmd: &mut clap::Command,
+        args: Vec<OsString>,
+        current_dir: Option<&Path>,
+        buf: &mut dyn std::io::Write,
+    ) -> std::io::Result<()> {
+        // The line is cut at the cursor, so the word is the last one. The shell
+        // has read its quotes already.
+        let index = args.len().saturating_sub(1);
+        for candidate in clap_complete::engine::complete(cmd, args, index, current_dir)? {
+            let Some(value) = powershell_quoted(&candidate.get_value().to_string_lossy()) else {
+                continue;
+            };
+            write!(buf, "{value}")?;
+            if let Some(help) = candidate.get_help() {
+                let help = help.to_string().replace('\t', " ");
+                write!(buf, "\t{}", help.lines().next().unwrap_or_default())?;
+            }
+            writeln!(buf)?;
+        }
+        Ok(())
+    }
+}
+
+/// `value` as a PowerShell argument that stands for itself, or `None` if it
+/// cannot be one line.
+fn powershell_quoted(value: &str) -> Option<String> {
+    if value.contains(char::is_control) {
+        return None;
+    }
+    if value
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "_./~:=+-".contains(c))
+    {
+        return Some(value.to_owned());
+    }
+    // PowerShell takes the typographic quotes for the plain one, here too.
+    let mut quoted = String::from("'");
+    for c in value.chars() {
+        quoted.push(c);
+        if matches!(c, '\'' | '\u{2018}'..='\u{201b}') {
+            quoted.push(c);
+        }
+    }
+    quoted.push('\'');
+    Some(quoted)
 }
 
 // ---------------------------------------------------------------------------
@@ -612,6 +835,72 @@ mod tests {
             assert!(script.contains(VAR), "{script}");
             assert!(script.contains("pdfs"), "{script}");
         }
+    }
+
+    const NAMES: [&str; 10] = [
+        "plain.txt",
+        "two words",
+        "x$(touch y)",
+        "`touch y`",
+        "a;b&c|d>e<f",
+        "it's \"quoted\"",
+        "back\\slash",
+        "*[a]?{b,c}#",
+        "~home",
+        "räksmörgås ’touch y’",
+    ];
+
+    /// What `shell` makes of the single argument `word`.
+    fn read_by(shell: &str, args: &[&str], script: &str) -> Option<String> {
+        let out = std::process::Command::new(shell)
+            .args(args)
+            .arg(script)
+            .output()
+            .ok()?;
+        assert!(out.status.success(), "{script}: {out:?}");
+        Some(String::from_utf8(out.stdout).unwrap())
+    }
+
+    #[test]
+    fn bash_reads_a_completed_name_as_the_name() {
+        for name in NAMES {
+            for (quote, open) in [
+                (BashQuote::None, ""),
+                (BashQuote::Single, "'"),
+                (BashQuote::Double, "\""),
+            ] {
+                assert_eq!(BashQuote::opening(&format!("{open}x")), quote);
+                let word = quote.write(name, false).unwrap();
+                if quote != BashQuote::Single {
+                    assert_eq!(quote.read(&word), name);
+                }
+                let script = format!("printf %s {open}{word}{open}");
+                if let Some(read) = read_by("bash", &["-c"], &script) {
+                    assert_eq!(read, name, "{script}");
+                }
+            }
+        }
+        assert_eq!(BashQuote::None.write("a!b", false).unwrap(), "a\\!b");
+        assert_eq!(BashQuote::Double.write("a!b", false), None);
+        assert_eq!(BashQuote::None.write("a\nb", false), None);
+        assert_eq!(BashQuote::None.write("~/a b", true).unwrap(), "~/a\\ b");
+    }
+
+    #[test]
+    fn powershell_reads_a_completed_name_as_the_name() {
+        assert_eq!(powershell_quoted("Docs/a.txt").unwrap(), "Docs/a.txt");
+        assert_eq!(powershell_quoted("x$(y)").unwrap(), "'x$(y)'");
+        assert_eq!(powershell_quoted("it's").unwrap(), "'it''s'");
+        assert_eq!(powershell_quoted("a’;y;’").unwrap(), "'a’’;y;’’'");
+        assert_eq!(powershell_quoted("a\tb"), None);
+    }
+
+    #[test]
+    fn the_bash_script_passes_the_word_as_typed() {
+        let mut script = Vec::new();
+        write_script(ShellArg::Bash, &mut script).unwrap();
+        let script = String::from_utf8(script).unwrap();
+        assert!(script.contains(WORD_VAR), "{script}");
     }
 
     #[test]

@@ -455,6 +455,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B452](#b452--tab-in-bash-can-put-a-command-from-a-file-name-on-the-command-line) | Tab in bash can put a command from a file name on the command line |
 | [B382](#b382--a-restore-on-a-new-computer-syncs-what-the-old-one-left-out) | A restore on a new computer syncs what the old one left out |
 | [B419](#b419--a-file-renamed-and-deleted-as-it-lands-makes-the-next-one-a-conflict-copy) | A file renamed and deleted as it lands makes the next one a conflict copy |
 | [B48](#b48--successful-unlink-can-reappear-from-a-stale-remote-listing) | Successful unlink can reappear from a stale remote listing |
@@ -1831,6 +1832,27 @@ another revision is removed before the content is replaced.
 
 **Verified:** with the shared name the file test fails in 3 of 3 runs. Without the lock the block test fails in
 4 of 10, with it in none of 10.
+
+---
+
+### B452 — Tab in bash can put a command from a file name on the command line
+
+**Status:** Fixed, checked on 2026-12-30 in bash and PowerShell on a live account
+**Found:** 2026-12-30, reading `complete.rs`
+**Where:** `crates/pdfs-cli/src/complete.rs`
+
+**Repro:** Make a folder called `zq$(touch PWNED)` in My files. In bash, type `pdfs du zq`, press Tab and then Enter. The file
+`PWNED` is there. A name with a space becomes two arguments.
+
+**Cause.** bash and PowerShell put a candidate on the command line as it is, and the scripts of `clap_complete` leave the quoting to
+the program. zsh, fish and elvish quote what they insert. Names on Drive can come from someone else who can add files to a shared
+folder.
+
+**Fix.** For these two shells `pdfs` writes each candidate so that the shell reads it back as the name, also inside quotes the user has
+opened. A name with a control character is not offered. A script from an older release is protected as well.
+
+**Tests:** `complete::tests::bash_reads_a_completed_name_as_the_name`,
+`complete::tests::powershell_reads_a_completed_name_as_the_name`.
 
 ---
 
