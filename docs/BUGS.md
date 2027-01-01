@@ -10986,10 +10986,12 @@ the folder is trashed on Drive.
 again. A live report before that is a late one of an older change, and changes nothing. What a folder's trash takes along
 is no longer left out by itself, as the folder is.
 
-**Not covered.** A file trashed and restored between two polls of the feed, if Drive then reports only the restore.
+A file trashed and restored between two polls may be reported live only. Drive is asked about a file deleted here that is
+reported live, unless its trash is reported within 30 seconds.
 
 **Test:** `writes::tests::only_a_node_reported_in_the_trash_is_taken_for_restored`, and the simulations
-`a_file_removed_here_and_restored_elsewhere_is_listed_again` and
+`a_file_removed_here_and_restored_elsewhere_is_listed_again`,
+`a_file_restored_before_its_removal_is_reported_is_listed_again` and
 `a_folder_removed_here_and_restored_elsewhere_has_its_files_again`.
 
 ---

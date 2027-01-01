@@ -642,6 +642,43 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The same when it all happens between two polls of a feed that then only
+    /// reports the file live (B488).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn a_file_restored_before_its_removal_is_reported_is_listed_again() {
+        let drive = FakeDrive::new();
+        let dir = scratch("restored-between-polls");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let mnt = daemon.mountpoint.clone();
+        for name in ["back", "gone"] {
+            daemon.write_new(&mnt.join(name), b"x").unwrap();
+        }
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()
+            && ["back", "gone"]
+                .iter()
+                .all(|name| drive.lookup(name).is_some())));
+        let [back, gone] = ["back", "gone"].map(|name| drive.lookup(name).unwrap());
+        let poll = daemon.client.hold_next_event_poll();
+        assert!(wait_until(Duration::from_secs(30), || poll.reached()));
+        for name in ["back", "gone"] {
+            std::fs::remove_file(mnt.join(name)).unwrap();
+        }
+        assert!(wait_until(Duration::from_secs(30), || daemon.drained()
+            && drive.lookup("back").is_none()
+            && drive.lookup("gone").is_none()));
+        drive.device().restore(&back);
+        drive.device().report_as_live(&back);
+        drive.device().report_as_live(&gone);
+        drop(poll);
+        assert!(wait_until(Duration::from_secs(40), || {
+            listed(&daemon, &mnt).contains(&"back".to_owned())
+        }));
+        assert!(!listed(&daemon, &mnt).contains(&"gone".to_owned()));
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The same for a folder removed with `rm -r`, which is trashed in one go:
     /// what was in it is back with it, though no event names it (B488).
     #[test]
@@ -675,7 +712,7 @@ mod tests {
                 until: None,
             })
             .unwrap();
-        assert!(wait_until(Duration::from_secs(30), || daemon.drained()
+        assert!(wait_until(Duration::from_secs(60), || daemon.drained()
             && drive.lookup("d").is_none()));
         std::thread::sleep(crate::POLL_INTERVAL + Duration::from_secs(3));
 

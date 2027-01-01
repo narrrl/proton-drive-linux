@@ -707,6 +707,22 @@ impl Device<'_> {
         server.put(&uid, Some(remote));
     }
 
+    /// Report every change of `uid` so far as one to a live node, as a feed
+    /// that shows a node as it is now does after a restore.
+    pub fn report_as_live(&self, uid: &NodeUid) {
+        for logged in &mut self.0.server.lock().events {
+            if let DriveEvent::NodeUpdated {
+                node_uid,
+                is_trashed,
+                ..
+            } = &mut logged.event
+                && node_uid == uid
+            {
+                *is_trashed = false;
+            }
+        }
+    }
+
     /// Take the node `uid` back out of the trash.
     pub fn restore(&self, uid: &NodeUid) {
         restore_one(&mut self.0.server.lock(), uid).expect("device restore");

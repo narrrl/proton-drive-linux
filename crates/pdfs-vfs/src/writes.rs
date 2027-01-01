@@ -278,6 +278,12 @@ impl WriteState {
         }
     }
 
+    /// Whether `uid` was removed here and the event feed has not reported it in
+    /// the trash yet.
+    pub fn awaits_trash_report(&self, uid: &NodeUid) -> bool {
+        self.is_hidden(uid) && !self.seen_trashed.lock().contains(uid)
+    }
+
     /// The event feed reports `uid` live. Lists it again if it was removed here
     /// and reported in the trash before, so that someone restored it. Returns
     /// whether that was so.
@@ -450,7 +456,9 @@ mod tests {
         // The late report of a change from before the removal.
         assert!(!writes.reported_live(&uid));
         assert!(writes.is_hidden(&uid));
+        assert!(writes.awaits_trash_report(&uid));
         writes.reported_trashed(&uid);
+        assert!(!writes.awaits_trash_report(&uid));
         // The drain hides it again as it retires the trash.
         writes.hide(&uid);
         assert!(writes.reported_live(&uid));
