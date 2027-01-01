@@ -499,6 +499,38 @@ impl GalleryRow {
             _ => false,
         }
     }
+
+    /// Whether `self` holds the same photos in the same boxes as `other`, so
+    /// the row on screen can show `self` without being laid out again. What may
+    /// differ is what a tile says about its photo: a check, a star, a badge.
+    fn same_layout(&self, other: &GalleryRow) -> bool {
+        match (self, other) {
+            (GalleryRow::Memories, GalleryRow::Memories) => true,
+            (GalleryRow::Heading(a), GalleryRow::Heading(b)) => {
+                a.label == b.label && a.uids == b.uids
+            }
+            (
+                GalleryRow::Tiles {
+                    tiles: a,
+                    last: al,
+                    section: sa,
+                },
+                GalleryRow::Tiles {
+                    tiles: b,
+                    last: bl,
+                    section: sb,
+                },
+            ) => {
+                al == bl
+                    && sa == sb
+                    && a.len() == b.len()
+                    && a.iter().zip(b).all(|(x, y)| {
+                        x.photo.uid == y.photo.uid && x.width == y.width && x.height == y.height
+                    })
+            }
+            _ => false,
+        }
+    }
 }
 
 /// The widgets [`build_gallery_page`] hands back to [`build_window`].
@@ -2545,13 +2577,16 @@ impl TileWidget {
         // people already use for picking things, without having to find the
         // Select button first. Ctrl picks one photo; Shift picks everything
         // from the last photo clicked to this one, as in a file manager.
-        // Claimed in the capture phase so the click never also opens the photo
-        // it was picking.
+        // The button reports that click as well: `picked` has it ignored, or
+        // the photo would be dropped from the selection again, or open.
+        let picked = Rc::new(Cell::new(false));
         let modifier = gtk4::GestureClick::new();
         modifier.set_propagation_phase(gtk4::PropagationPhase::Capture);
         let ui_modifier = ui.clone();
         let modifier_uid = uid.clone();
+        let picks = picked.clone();
         modifier.connect_pressed(move |gesture, _, _, _| {
+            picks.set(false);
             let state = gesture.current_event_state();
             let shift = state.contains(gtk4::gdk::ModifierType::SHIFT_MASK);
             if !shift && !state.contains(gtk4::gdk::ModifierType::CONTROL_MASK) {
@@ -2561,6 +2596,7 @@ impl TileWidget {
                 return;
             };
             gesture.set_state(gtk4::EventSequenceState::Claimed);
+            picks.set(true);
             set_selection_mode(&ui_modifier, true);
             let anchor = ui_modifier.gallery.select_anchor.borrow().clone();
             match anchor {
@@ -2612,6 +2648,9 @@ impl TileWidget {
             let Some(uid) = uid() else {
                 return;
             };
+            if picked.replace(false) {
+                return;
+            }
             if ui_open.gallery.selecting.get() {
                 toggle_selected(&ui_open, &uid);
             } else {
@@ -2636,7 +2675,23 @@ impl TileWidget {
     pub(crate) fn bind(&self, ui: &Rc<Ui>, tile: &Tile) {
         self.button.set_size_request(tile.width, tile.height);
         self.picture.set_paintable(None::<&gtk4::gdk::Paintable>);
+        self.mark(tile);
+        want_thumb(ui, &tile.photo, &self.picture);
+    }
 
+    /// Show `tile`, of the photo the widget shows already. The picture stays,
+    /// unless it was still missing.
+    fn redraw(&self, ui: &Rc<Ui>, tile: &Tile) {
+        self.mark(tile);
+        if self.picture.paintable().is_none() {
+            ui.gallery
+                .release_thumb(&tile.photo.uid, |picture| picture == &self.picture);
+            want_thumb(ui, &tile.photo, &self.picture);
+        }
+    }
+
+    /// Everything a tile says about its photo, over the picture.
+    fn mark(&self, tile: &Tile) {
         // Under a day heading the clock time is enough; under a month or a
         // year the day is what the heading no longer says.
         self.caption.set_label(&match tile.grouping {
@@ -2687,7 +2742,6 @@ impl TileWidget {
         set_css_class(&self.button, "photo-tile-selected", tile.selected);
 
         *self.photo.borrow_mut() = Some(tile.photo.clone());
-        want_thumb(ui, &tile.photo, &self.picture);
     }
 
     /// Give up the claim on the thumbnail of the photo shown last, so it
@@ -2830,6 +2884,9 @@ fn wire_drag_select(ui: &Rc<Ui>) {
             out,
             ..DragSelect::default()
         };
+        // Denying ends the gesture at once, and its end handler takes the
+        // state too (`docs/BUGS.md` B492).
+        drop(drag);
         // Left to the tile's own drag source.
         if out {
             gesture.set_state(gtk4::EventSequenceState::Denied);
@@ -3789,6 +3846,7 @@ fn repaint_rows(ui: &Rc<Ui>, append_from: Option<u32>) {
     let before = store.n_items() - first_row;
     let after = rows.len() as u32;
     let mut matched = 0;
+    let mut redrawn = Vec::new();
     let objects: Vec<_> = rows
         .into_iter()
         .enumerate()
@@ -3796,8 +3854,19 @@ fn repaint_rows(ui: &Rc<Ui>, append_from: Option<u32>) {
             if let Some(old) = store
                 .item(first_row + index as u32)
                 .and_downcast::<BoxedAnyObject>()
-                && row.same_as(&old.borrow::<GalleryRow>())
             {
+                let same = row.same_as(&old.borrow::<GalleryRow>());
+                // Replacing the rows on screen costs the list its place, so a
+                // selection, which changes them all, is shown in the rows that
+                // are there (`docs/BUGS.md` B491).
+                let redraw =
+                    !same && before == after && row.same_layout(&old.borrow::<GalleryRow>());
+                if redraw {
+                    redrawn.push(first_row + index as u32);
+                    old.replace(row);
+                } else if !same {
+                    return (false, BoxedAnyObject::new(row));
+                }
                 matched += 1;
                 return (true, old);
             }
@@ -3837,6 +3906,46 @@ fn repaint_rows(ui: &Rc<Ui>, append_from: Option<u32>) {
             rows_after = after,
             "Updated Photos rows"
         );
+    }
+    redraw_rows(ui, &redrawn);
+}
+
+/// Show what the rows at `positions` hold now in the widgets they already
+/// have. A row that is not bound shows it when it is.
+fn redraw_rows(ui: &Rc<Ui>, positions: &[u32]) {
+    let rows: Vec<(gtk4::Box, BoxedAnyObject)> = {
+        let bound = ui.gallery.bound.borrow();
+        positions
+            .iter()
+            .filter_map(|position| {
+                let widget = bound.get(position)?.widget.clone();
+                let row = ui.gallery.groups.item(*position).and_downcast()?;
+                Some((widget, row))
+            })
+            .collect()
+    };
+    let pools = ui.gallery.tile_pools.borrow();
+    for (widget, row) in rows {
+        match &*row.borrow::<GalleryRow>() {
+            GalleryRow::Memories => {}
+            GalleryRow::Heading(heading) => {
+                while let Some(child) = widget.first_child() {
+                    widget.remove(&child);
+                }
+                widget.append(&section_heading_widget(ui, heading));
+            }
+            // A row without tiles is too far off the screen to have any yet.
+            GalleryRow::Tiles { tiles, .. } if widget.first_child().is_some() => {
+                for (shown, tile) in pools.get(&widget).into_iter().flatten().zip(tiles) {
+                    shown.redraw(ui, tile);
+                }
+            }
+            GalleryRow::Tiles { .. } => {}
+        }
+    }
+    drop(pools);
+    if !positions.is_empty() {
+        schedule_thumbs(ui);
     }
 }
 
@@ -4885,13 +4994,66 @@ pub(crate) fn gallery_unreachable(ui: &Rc<Ui>) {
 #[cfg(test)]
 mod tests {
     use super::{
-        Grouping, PHOTOS_PAGE, ROW_DEFAULT, ROW_MAX, ROW_MIN, ROW_STEP, TEXTURE_CACHE_BYTES,
-        TILE_GAP, TILE_RATIO_MAX, TILE_RATIO_MIN, active_filters, copy_over,
-        copy_without_overwrite, empty_timeline_text, grouping_for, memory_years, month_index,
-        month_range, plan_grid, plan_justified, section_heading, texture_bytes, tile_ratio,
-        viewport_unfilled,
+        GalleryRow, Grouping, PHOTOS_PAGE, ROW_DEFAULT, ROW_MAX, ROW_MIN, ROW_STEP, SectionHeading,
+        TEXTURE_CACHE_BYTES, TILE_GAP, TILE_RATIO_MAX, TILE_RATIO_MIN, Tile, active_filters,
+        copy_over, copy_without_overwrite, empty_timeline_text, grouping_for, memory_years,
+        month_index, month_range, plan_grid, plan_justified, section_heading, texture_bytes,
+        tile_ratio, viewport_unfilled,
     };
     use pdfs_core::control::{PhotoItem, PhotoKind, PhotoMonth};
+
+    /// A row replaced in the list costs the timeline its place, so a selection
+    /// must be one that the row on screen can show (B491).
+    #[test]
+    fn a_selection_changes_what_a_row_shows_but_not_its_layout() {
+        let tile = |uid: &str, selected: bool, width: i32| Tile {
+            photo: PhotoItem {
+                uid: uid.into(),
+                capture_time: 0,
+                thumb_path: None,
+                name: None,
+                ratio: None,
+                no_thumb: false,
+                kind: PhotoKind::Photo,
+                favorite: false,
+                group_size: 1,
+                has_raw: false,
+                place_id: None,
+            },
+            width,
+            height: 100,
+            selecting: selected,
+            selected,
+            grouping: Grouping::Day,
+        };
+        let row = |tiles: Vec<Tile>| GalleryRow::Tiles {
+            section: "Today".into(),
+            tiles,
+            last: false,
+        };
+        let shown = row(vec![tile("a", false, 90), tile("b", false, 90)]);
+        let picked = row(vec![tile("a", true, 90), tile("b", false, 90)]);
+        assert!(!picked.same_as(&shown));
+        assert!(picked.same_layout(&shown));
+        for other in [
+            row(vec![tile("a", false, 90), tile("c", false, 90)]),
+            row(vec![tile("a", false, 90), tile("b", false, 80)]),
+            row(vec![tile("a", false, 90)]),
+        ] {
+            assert!(!other.same_layout(&shown));
+        }
+
+        let heading = |uids: &[&str], selected| {
+            GalleryRow::Heading(SectionHeading {
+                label: "Today".into(),
+                uids: uids.iter().map(|uid| uid.to_string()).collect(),
+                selecting: selected,
+                selected,
+            })
+        };
+        assert!(heading(&["a"], true).same_layout(&heading(&["a"], false)));
+        assert!(!heading(&["a", "b"], false).same_layout(&heading(&["a"], false)));
+    }
 
     #[test]
     fn the_texture_cache_is_budgeted_by_decoded_pixels() {

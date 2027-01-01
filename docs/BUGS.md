@@ -412,6 +412,8 @@ a live account since.
 | [B488](#b488--a-file-deleted-here-and-restored-on-another-device-stays-missing) | A file deleted here and restored on another device stays missing |
 | [B489](#b489--a-file-moved-with-pdfs-move-into-a-folder-just-made-disappears-for-a-while) | A file moved with `pdfs move` into a folder just made disappears for a while |
 | [B490](#b490--the-favorites-and-not-in-an-album-filters-of-photos-do-nothing) | The favorites and "not in an album" filters of Photos do nothing |
+| [B491](#b491--the-photo-timeline-jumps-to-the-top-when-a-photo-is-selected) | The photo timeline jumps to the top when a photo is selected |
+| [B492](#b492--a-click-on-a-selected-photo-ends-the-app) | A click on a selected photo ends the app |
 | [B92](#b92--refreshing-the-gallery-reported-resource-temporarily-unavailable) | Refreshing the gallery reported "Resource temporarily unavailable" |
 | [B90](#b90--the-local-file-indexer-walks-into-foreign-fuse-mounts-and-a-dead-one-makes-the-daemon-unkillable) | The local-file indexer walks into foreign FUSE mounts, and a dead one makes the daemon unkillable |
 | [B85](#b85--the-read-path-assumes-4-mib-blocks-some-revisions-do-not-have-them) | The read path assumes 4 MiB blocks; some revisions do not have them |
@@ -10967,6 +10969,45 @@ there into a full request and a 50-uid tail.
 **Still open.** `invalidate_albums()` drives the same pattern per album
 (`crates/pdfs-fuse/src/albums.rs:96` and `:191`). It is bounded by album size rather than library
 size, so it is nowhere near as expensive, but the technique that fixed this would apply there too.
+
+---
+
+### B492 — A click on a selected photo ends the app
+
+**Status:** Fixed, checked on 2027-01-01 in the running app against `demo_daemon`
+**Found:** 2027-01-01, checking the fix of B491 in the running app
+**Where:** `wire_drag_select` in `crates/pdfs-gui/src/app/pages/photos.rs`
+
+**Repro:** Select a photo in the timeline, and click it again to take it out of the selection. The app is gone, with
+`RefCell already borrowed` on standard error.
+
+**Cause.** A press on a selected photo is left to the drag that carries photos out, so the drag that selects denies its own
+gesture. GTK ends the gesture within that call. The handler of the end took the state of the drag, which the handler of the
+start still held.
+
+**Fix.** The handler lets go of the state before it denies the gesture.
+
+**Test:** Looked at in the running app: a click on a selected photo takes it out of the selection, and the app goes on.
+
+---
+
+### B491 — The photo timeline jumps to the top when a photo is selected
+
+**Status:** Fixed, checked on 2027-01-01 in the running app against `demo_daemon`
+**Found:** 2027-01-01, issue #509
+**Where:** `repaint_rows` in `crates/pdfs-gui/src/app/pages/photos.rs`
+
+**Repro:** Scroll down in Photos, click Select and then a photo. The timeline is at the top again.
+
+**Cause.** Selecting changes what the rows show, so every row was replaced in the list. A list whose rows are all replaced has no
+place to keep.
+
+**Fix.** A row that holds the same photos in the same boxes stays in the list, and its tiles show their new check or star in
+place. The pictures stay too. Rows are still replaced when their photos or sizes change. A tile that stays also reports the click
+that picked it with Ctrl or Shift, which it did not live to do before, so that click is ignored.
+
+**Test:** `a_selection_changes_what_a_row_shows_but_not_its_layout`. Looked at in the running app, scrolled down: entering and
+leaving selection mode, single photos, a range, a whole day and everything.
 
 ---
 
