@@ -218,6 +218,8 @@ Older releases: [3.x](changelog/3.x.md), [2.x](changelog/2.x.md), [1.x](changelo
 
 ### Changed
 
+- **The app says more clearly that it is unofficial.** About names it as an unofficial client right under the
+  app's name, and the entry that opens Proton Docs documents is now called **Open Proton Docs** (#329).
 - **The documentation has a new layout.** `docs/` is split into a guide, a reference and development pages, and the
   wiki follows it. The bug ledger is an index now, with its entries in `docs/bugs/`, as GitHub no longer showed the one
   large file. Links to the old pages in `docs/` do not work any more.
