@@ -34,7 +34,7 @@ use pdfs_core::control::{
     ActivityEntry, ActivityKind, AlbumInfo, BookmarkInfo, DeviceInfo, DirEntry, Event,
     GalleryAction, GalleryAlbum, GalleryFolder, GalleryPlace, InvitationInfo, LocalHit,
     LocationReads, MapPoint, PhotoItem, PhotoKind, PhotoMonth, PhotoThumb, PublicLinkInfo, Request,
-    Response, SearchHit, SharedItem, SyncFolderInfo, Topic,
+    Response, SearchHit, SharedItem, SyncFolderInfo, Topic, WindowsName, WindowsNameProblem,
 };
 use pdfs_core::mounts::{MountAccess, MountKind, MountMode, MountSpec};
 
@@ -486,6 +486,32 @@ impl Demo {
             Request::ListSyncFolders => Response::SyncFolders {
                 items: self.sync_folders(),
             },
+            Request::ListWindowsNames { id } => {
+                let root = self
+                    .sync_folders()
+                    .into_iter()
+                    .find(|folder| id.is_none_or(|id| folder.id == id))
+                    .map(|folder| folder.local_path)
+                    .unwrap_or_default();
+                let items: Vec<WindowsName> = [
+                    (
+                        "Meetings/Review: first draft.md",
+                        WindowsNameProblem::Character,
+                    ),
+                    ("Notes/Plan.txt", WindowsNameProblem::SameButForCase),
+                    ("Notes/plan.txt", WindowsNameProblem::SameButForCase),
+                ]
+                .into_iter()
+                .map(|(rel, problem)| WindowsName {
+                    path: format!("{root}/{rel}"),
+                    problem,
+                })
+                .collect();
+                Response::WindowsNames {
+                    total: items.len() as u64,
+                    items,
+                }
+            }
             Request::ListLocations => Response::Locations {
                 items: self.locations(),
             },
