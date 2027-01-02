@@ -94,6 +94,16 @@ the same. Files that were only moved do not count. If you deleted them on purpos
 **Confirm Deletion…** in the folder's menu, or run `pdfs sync confirm-deletions ID`. It counts once, and
 only for the files that are missing at that moment: if more are gone at the next pass, you are asked again.
 
+## Names that don't work on Windows
+
+Linux and Proton Drive accept names that Windows cannot use: with one of `< > : " \ | ? *` in them, ending with
+a dot or a space, reserved ones such as `CON` or `aux.txt`, and two names in one folder that differ only in upper
+and lower case. A Windows computer that syncs the same folder may leave such files out.
+
+**Check Names for Windows…** in the folder's menu, or `pdfs sync windows-names`, lists them, so you can rename
+them. Nothing is changed for you. If your account has a Windows computer, the activity list also says when there
+are such names, each time the **Computers** page finds new ones.
+
 ## Excluding files with `.pdfsignore`
 
 Synced folders skip build output, dependency folders and editor leftovers. Two sets of rules

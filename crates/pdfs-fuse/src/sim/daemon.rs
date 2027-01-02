@@ -9305,6 +9305,68 @@ mod tests {
         }
     }
 
+    /// The activity feed speaks of names Windows cannot hold only when the
+    /// account has a Windows computer, and once for the same names.
+    #[test]
+    #[ignore = "mounts FUSE: run explicitly on an isolated fake Drive"]
+    fn names_windows_cannot_hold_are_listed_and_reported_for_a_windows_computer() {
+        use crate::drive::DriveApi;
+        use control::WindowsNameProblem::{Character, SameButForCase};
+        let drive = FakeDrive::new();
+        let dir = scratch("windows-names");
+        let daemon = Daemon::start(&dir, drive.client(1, Faults::lan())).unwrap();
+        let local = dir.join("local");
+        let id = attached_my_files(&daemon, &drive, &local);
+        std::fs::create_dir(local.join("sub")).unwrap();
+        for name in ["fine.txt", "a: b.txt", "sub/Notes", "sub/notes"] {
+            std::fs::write(local.join(name), name).unwrap();
+        }
+        daemon.request(&Request::SyncNow { id: Some(id) }).unwrap();
+        let listed = || match daemon.request(&Request::ListWindowsNames { id: Some(id) }) {
+            Ok(Response::WindowsNames { items, total }) => {
+                assert_eq!(items.len() as u64, total);
+                items
+            }
+            other => panic!("unexpected answer {other:?}"),
+        };
+        assert!(wait_until(Duration::from_secs(30), || listed().len() == 3));
+        let named = |name: &str, problem| control::WindowsName {
+            path: local.join(name).to_string_lossy().into_owned(),
+            problem,
+        };
+        assert_eq!(
+            listed(),
+            [
+                named("a: b.txt", Character),
+                named("sub/Notes", SameButForCase),
+                named("sub/notes", SameButForCase),
+            ]
+        );
+
+        let reports = || match daemon.request(&Request::ListActivity { limit: 100 }) {
+            Ok(Response::Activity { items }) => items
+                .iter()
+                .filter(|entry| entry.target.contains("Windows"))
+                .count(),
+            other => panic!("unexpected answer {other:?}"),
+        };
+        computers(&daemon);
+        assert_eq!(reports(), 0);
+        daemon
+            .rt
+            .as_ref()
+            .unwrap()
+            .block_on(
+                daemon
+                    .client
+                    .create_device("office", proton_drive_rs::DeviceType::Windows),
+            )
+            .unwrap();
+        computers(&daemon);
+        computers(&daemon);
+        assert_eq!(reports(), 1);
+    }
+
     #[test]
     #[ignore = "mounts FUSE: run explicitly on an isolated fake Drive"]
     fn attached_my_files_views_preserve_concurrent_edits() {

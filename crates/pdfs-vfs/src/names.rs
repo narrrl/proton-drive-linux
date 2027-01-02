@@ -5,7 +5,7 @@ mod platform;
 
 use std::ffi::OsStr;
 
-pub use platform::{Listing, Omitted, Platform, Unrepresentable};
+pub use platform::{Listing, Omitted, Platform, Unrepresentable, windows_problems};
 
 /// Why a pathname component cannot name a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
