@@ -14,7 +14,7 @@ use parking_lot::Mutex;
 use pdfs_core::batch;
 use pdfs_core::control::{
     ActivityKind, DeviceInfo, ErrorKind, HeldDeletions, JobItem, MountKind, MountSpec,
-    SyncFolderInfo, SyncPhase, SyncProgress,
+    SyncFolderInfo, SyncPhase, SyncProgress, WindowsName,
 };
 use pdfs_core::mounts::MountMode;
 use pdfs_core::profile::PROFILE_DIR_NAME;
@@ -1383,6 +1383,71 @@ impl Core {
             base_name(&folder.local_path),
             shown.on_drive + shown.here
         ))
+    }
+
+    /// What is in the mirror folders, or in folder `id` alone, under a name
+    /// Windows cannot hold. It goes by what was synced, so an excluded file is
+    /// not named, and nothing is read from disk or from Drive.
+    pub(crate) fn windows_names(&self, id: Option<i64>) -> CoreResult<Vec<WindowsName>> {
+        let db = |e| CoreError::internal(format!("db: {e:?}"));
+        let mut folders = self.db.sync_folder_list().map_err(db)?;
+        if let Some(id) = id {
+            folders.retain(|folder| folder.id == id);
+            match folders.first() {
+                None => {
+                    return Err(CoreError::not_found(format!(
+                        "no synced folder with id {id}"
+                    )));
+                }
+                Some(folder) if folder.mode != "mirror" => {
+                    return Err(CoreError::invalid(
+                        "only a folder with a full local copy can be checked",
+                    ));
+                }
+                Some(_) => {}
+            }
+        }
+        let mut names = Vec::new();
+        for folder in folders.iter().filter(|folder| folder.mode == "mirror") {
+            let entries = self.db.sync_entries(folder.id).map_err(db)?;
+            let root = Path::new(&folder.local_path);
+            names.extend(
+                pdfs_vfs::names::windows_problems(entries.keys().map(String::as_str))
+                    .into_iter()
+                    .map(|(rel, problem)| WindowsName {
+                        path: root.join(rel).to_string_lossy().into_owned(),
+                        problem,
+                    }),
+            );
+        }
+        Ok(names)
+    }
+
+    /// Say in the activity feed that the mirror folders hold names Windows
+    /// cannot, each time more or others are found. For an account with a
+    /// Windows computer: without one, such names are nobody's trouble.
+    pub(crate) fn report_windows_names(&self) {
+        static REPORTED: Mutex<Vec<WindowsName>> = Mutex::new(Vec::new());
+        let names = match self.windows_names(None) {
+            Ok(names) => names,
+            Err(error) => {
+                warn!(%error, "cannot check the synced folders' names for Windows");
+                return;
+            }
+        };
+        let before = std::mem::replace(&mut *REPORTED.lock(), names.clone());
+        if names.iter().all(|name| before.contains(name)) {
+            return;
+        }
+        self.log_activity(
+            ActivityKind::Sync,
+            format!(
+                "{} name(s) in synced folders don't work on Windows",
+                names.len()
+            ),
+            "a Windows computer may not sync them; `pdfs sync windows-names` lists them",
+            false,
+        );
     }
 
     /// Spawn a secondary FUSE session rooted at `root` over `local` from a

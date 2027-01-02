@@ -105,6 +105,23 @@ pub(super) fn cmd_sync(action: SyncCmd) -> Result<()> {
         }
         SyncCmd::Now { id } => ok_or_bail(control_request(CtlRequest::SyncNow { id })?)?,
         SyncCmd::Reset { id } => ok_or_bail(control_request(CtlRequest::ResetSyncFolder { id })?)?,
+        SyncCmd::WindowsNames { id } => {
+            match control_request(CtlRequest::ListWindowsNames { id })? {
+                CtlResponse::WindowsNames { items, .. } if items.is_empty() => {
+                    println!("Every name works on Windows.")
+                }
+                CtlResponse::WindowsNames { items, total } => {
+                    for item in &items {
+                        println!("{}  ({})", item.path, windows_problem_text(item.problem));
+                    }
+                    if total > items.len() as u64 {
+                        println!("and {} more", total - items.len() as u64);
+                    }
+                }
+                CtlResponse::Error { message, kind } => bail!("{}", cli_error(kind, &message)),
+                other => bail!("unexpected response: {other:?}"),
+            }
+        }
         SyncCmd::ConfirmDeletions { id, yes } => confirm_deletions(id, yes)?,
         SyncCmd::Pause {
             folder: Some(id), ..
@@ -155,6 +172,18 @@ pub(super) fn cmd_sync(action: SyncCmd) -> Result<()> {
         SyncCmd::Restore { yes, device } => return cmd_sync_restore(yes, device),
     }
     Ok(())
+}
+
+/// Why Windows cannot use a name, in words.
+fn windows_problem_text(problem: WindowsNameProblem) -> &'static str {
+    match problem {
+        WindowsNameProblem::Reserved => "reserved by Windows",
+        WindowsNameProblem::Character => "has a character Windows does not allow",
+        WindowsNameProblem::Ending => "ends with a dot or a space",
+        WindowsNameProblem::TooLong => "too long for Windows",
+        WindowsNameProblem::SameButForCase => "differs from another name only in case",
+        WindowsNameProblem::Unknown => "not usable on Windows",
+    }
 }
 
 /// What a confirmed deletion does on each side, in words.

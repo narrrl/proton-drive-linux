@@ -90,7 +90,8 @@ use pdfs_core::control::{
     JobItem, LinkChange, MappingProgress, PendingOpInfo, PhotoItem, PhotoKind, PhotoMonth,
     PublicLinkInfo, RefreshScope, Request, Response, RestorableFolder, RestoreItem, RevisionInfo,
     SearchHit, ShareEntry, ShareEntryKind, SharedItem, SyncFolderInfo, SyncIssue, SyncPhase,
-    SyncProgress, ThumbnailBuildStatus, Topic, TransferDirection, TransferItem, send,
+    SyncProgress, ThumbnailBuildStatus, Topic, TransferDirection, TransferItem, WindowsName,
+    WindowsNameProblem, send,
 };
 
 use pdfs_core::mounts::{MountAccess, MountKind, MountMode, MountSpec};

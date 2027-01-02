@@ -14,7 +14,7 @@ use pdfs_core::config::AppDirs;
 use pdfs_core::control::{
     ConflictKeep, ErrorKind, HeldDeletions, LinkChange, MountKind, RefreshScope,
     Request as CtlRequest, Response as CtlResponse, RestoreItem as CtlRestoreItem, ShareEntryKind,
-    SyncFolderInfo, SyncIssue, SyncPhase, daemon_outdated, pending_summary,
+    SyncFolderInfo, SyncIssue, SyncPhase, WindowsNameProblem, daemon_outdated, pending_summary,
 };
 use pdfs_core::service;
 
@@ -949,6 +949,14 @@ enum SyncCmd {
         /// Skip the confirmation prompt.
         #[arg(long)]
         yes: bool,
+    },
+    /// List files and folders whose names Windows cannot use. A Windows computer
+    /// that syncs the same folder may leave them out.
+    WindowsNames {
+        /// Synced-folder id (from `sync list`). Omit to check every folder with a
+        /// full local copy.
+        #[arg(add = ArgValueCandidates::new(complete::sync_folder_id))]
+        id: Option<i64>,
     },
     /// Pause syncing: queued uploads and mirror folders wait, reads keep working.
     Pause {

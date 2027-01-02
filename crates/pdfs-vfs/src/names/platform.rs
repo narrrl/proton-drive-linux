@@ -42,6 +42,8 @@
 use std::collections::HashMap;
 use std::fmt::Display;
 
+use pdfs_core::control::WindowsNameProblem;
+
 /// The quote character of the Windows escape: U+201B SINGLE HIGH-REVERSED-9
 /// QUOTATION MARK.
 const QUOTE: char = '\u{201B}';
@@ -281,6 +283,54 @@ impl<U: Clone + Eq + Display> Listing<U> {
     }
 }
 
+/// The paths of a tree that Windows cannot hold as they are, in path order.
+///
+/// `paths` are relative, with `/` between names, and hold every folder as a
+/// path of its own: each is judged by its last name. Of names that differ only
+/// in case, all are named.
+pub fn windows_problems<'a>(
+    paths: impl IntoIterator<Item = &'a str>,
+) -> Vec<(&'a str, WindowsNameProblem)> {
+    let mut problems = Vec::new();
+    let mut same: HashMap<(&str, String), Vec<&str>> = HashMap::new();
+    for path in paths {
+        let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+        if name.is_empty() {
+            continue;
+        }
+        if let Some(problem) = windows_problem(name) {
+            problems.push((path, problem));
+        } else {
+            same.entry((parent, Platform::Windows.fold(name)))
+                .or_default()
+                .push(path);
+        }
+    }
+    for group in same.into_values().filter(|group| group.len() > 1) {
+        problems.extend(
+            group
+                .into_iter()
+                .map(|path| (path, WindowsNameProblem::SameButForCase)),
+        );
+    }
+    problems.sort_unstable_by_key(|(path, _)| *path);
+    problems
+}
+
+fn windows_problem(name: &str) -> Option<WindowsNameProblem> {
+    if is_device(name) {
+        Some(WindowsNameProblem::Reserved)
+    } else if name.chars().any(|c| windows_replacement(c).is_some()) {
+        Some(WindowsNameProblem::Character)
+    } else if name.ends_with(['.', ' ']) {
+        Some(WindowsNameProblem::Ending)
+    } else if !Platform::Windows.fits(name) {
+        Some(WindowsNameProblem::TooLong)
+    } else {
+        None
+    }
+}
+
 /// The full-width or picture character the Windows escape puts in place of
 /// `c` anywhere in a name, if `c` needs one.
 fn windows_replacement(c: char) -> Option<char> {
@@ -398,6 +448,39 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_windows_cannot_hold_are_found_with_the_reason() {
+        use WindowsNameProblem::*;
+        let long = "x".repeat(256);
+        let paths = [
+            "notes.txt",
+            "a: b/fine.txt",
+            "a: b",
+            "sub/CON.txt",
+            "sub/ends.",
+            "sub/ends ",
+            "sub/Readme",
+            "sub/README",
+            "other/readme",
+            "console.txt",
+            // A full-width colon is a name like any other.
+            "a： b",
+            &long,
+        ];
+        assert_eq!(
+            windows_problems(paths),
+            [
+                ("a: b", Character),
+                ("sub/CON.txt", Reserved),
+                ("sub/README", SameButForCase),
+                ("sub/Readme", SameButForCase),
+                ("sub/ends ", Ending),
+                ("sub/ends.", Ending),
+                (long.as_str(), TooLong),
+            ]
+        );
+    }
 
     /// What Windows itself refuses, checked separately from the escape.
     fn windows_accepts(local: &str) -> bool {

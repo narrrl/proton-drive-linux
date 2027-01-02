@@ -654,6 +654,12 @@ pub enum Request {
         id: i64,
         shown: HeldDeletions,
     },
+    /// The names in the mirror folders that a Windows computer cannot hold:
+    /// of one folder by id, or of all when `id` is `None`. Replies with
+    /// [`Response::WindowsNames`].
+    ListWindowsNames {
+        id: Option<i64>,
+    },
     /// Force a reconcile pass: one folder by id, or all when `id` is `None`.
     /// Replies with [`Response::Ok`].
     SyncNow {
@@ -1261,6 +1267,34 @@ pub struct HeldDeletions {
     pub on_drive: u64,
     /// Files and folders gone from Drive, to be deleted on this computer.
     pub here: u64,
+}
+
+/// Why Windows cannot hold a name that Linux and Proton Drive can.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowsNameProblem {
+    /// A device name such as `CON` or `aux.txt`.
+    Reserved,
+    /// One of `<>:"\|?*`, or a control character.
+    Character,
+    /// It ends with a dot or a space.
+    Ending,
+    /// Longer than 255 UTF-16 units.
+    TooLong,
+    /// Another name in the same folder differs only in upper and lower case.
+    SameButForCase,
+    /// A reason a newer daemon knows.
+    #[serde(other)]
+    Unknown,
+}
+
+/// One file or folder whose name Windows cannot hold (in
+/// [`Response::WindowsNames`]).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct WindowsName {
+    /// Absolute local path.
+    pub path: String,
+    pub problem: WindowsNameProblem,
 }
 
 /// One device backup or attached My files mirror (in [`Response::SyncFolders`]).
@@ -3083,6 +3117,12 @@ pub enum Response {
     SyncFolders {
         items: Vec<SyncFolderInfo>,
     },
+    /// Names Windows cannot hold (reply to [`Request::ListWindowsNames`]).
+    /// `total` counts those left out of `items` too.
+    WindowsNames {
+        items: Vec<WindowsName>,
+        total: u64,
+    },
     /// The upload/change queue (reply to [`Request::ListPendingOps`]).
     PendingOps {
         items: Vec<PendingOpInfo>,
@@ -4099,6 +4139,7 @@ mod tests {
                 paused: true,
             },
             Request::ResetSyncFolder { id: 3 },
+            Request::ListWindowsNames { id: Some(3) },
             Request::ConfirmSyncDeletions {
                 id: 3,
                 shown: HeldDeletions {

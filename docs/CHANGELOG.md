@@ -15,6 +15,9 @@ Older releases: [3.x](changelog/3.x.md), [2.x](changelog/2.x.md), [1.x](changelo
 
 ### Added
 
+- **Names that don't work on Windows can be listed.** A file called `a: b.txt` syncs between Linux computers, but
+  Windows cannot hold it. **Check Names for Windows…** in a synced folder's menu, or `pdfs sync windows-names`,
+  lists such names. With a Windows computer in the account, the activity list mentions them too.
 - **A copied file keeps its modification time.** `cp -p`, `rsync -t`, `unzip` and file managers set a file's time
   when they copy it, and the mount ignored it, so the file showed the time of the upload and `rsync -a` sent
   everything again on each run. The time now goes with the upload, and the mount shows the time a file has on

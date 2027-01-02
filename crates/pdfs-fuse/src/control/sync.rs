@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The most names one [`CtlResponse::WindowsNames`] lists.
+const WINDOWS_NAMES_LISTED: usize = 500;
+
 /// The requests [`answer`] serves, as a pattern, so the control socket's match
 /// hands exactly these over and the compiler still checks that it covers every
 /// request.
@@ -22,6 +25,7 @@ macro_rules! request {
             | ::pdfs_core::control::Request::SetSyncFolderPaused { .. }
             | ::pdfs_core::control::Request::ResetSyncFolder { .. }
             | ::pdfs_core::control::Request::ConfirmSyncDeletions { .. }
+            | ::pdfs_core::control::Request::ListWindowsNames { .. }
             | ::pdfs_core::control::Request::SyncNow { .. }
             | ::pdfs_core::control::Request::SetSyncPaused { .. }
             | ::pdfs_core::control::Request::ListConflicts
@@ -45,7 +49,12 @@ pub(super) fn answer(ask: &Ask<'_>, request: CtlRequest) -> CtlResponse {
     } = *ask;
     match request {
         CtlRequest::ListDevices => match core.devices().list_devices() {
-            Ok(items) => CtlResponse::Devices { items },
+            Ok(items) => {
+                if items.iter().any(|device| device.device_type == "Windows") {
+                    core.report_windows_names();
+                }
+                CtlResponse::Devices { items }
+            }
             Err(e) => CtlResponse::error(e),
         },
         CtlRequest::ListLocations => match core.list_locations() {
@@ -200,6 +209,14 @@ pub(super) fn answer(ask: &Ask<'_>, request: CtlRequest) -> CtlResponse {
                 Err(e) => CtlResponse::error(e),
             }
         }
+        CtlRequest::ListWindowsNames { id } => match core.windows_names(id) {
+            Ok(mut items) => {
+                let total = items.len() as u64;
+                items.truncate(WINDOWS_NAMES_LISTED);
+                CtlResponse::WindowsNames { items, total }
+            }
+            Err(e) => CtlResponse::error(e),
+        },
         CtlRequest::SyncNow { id } => {
             core.sync_now(id);
             // Asked for by the app and `pdfs` once they changed the patterns.

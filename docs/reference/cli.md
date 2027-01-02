@@ -119,6 +119,7 @@ commands are for scripts and for cases where the mount is not available.
 | `pdfs sync now [ID]` | Start a sync pass now, for all folders or one. |
 | `pdfs sync reset ID` | Forget what a synced folder synced before and compare it with Proton Drive again. A file on one side only is copied to the other, and a file that differs keeps both versions. Nothing is deleted. |
 | `pdfs sync confirm-deletions ID [--yes]` | Make a large deletion that a synced folder stopped before. Files gone from this computer go to the trash on Proton Drive; files gone from Proton Drive are deleted here. Counts only for what is missing now. |
+| `pdfs sync windows-names [ID]` | List files and folders whose names Windows cannot use, in one synced folder or in all that keep a full local copy. A Windows computer that syncs the same folder may leave them out. |
 | `pdfs sync pause [--for 1h] [--folder ID]` | Pause uploads and synced folders. Reading files keeps working. `--for` ends the pause by itself (`30m`, `1h`, `2d`). |
 | `pdfs sync resume [--folder ID]` | Resume after a pause. |
 | `pdfs sync ignore list [--folder PATH]` | Print the patterns every synced folder leaves out; built-in ones are marked. With `--folder`, the own patterns of the synced folder holding `PATH`. |

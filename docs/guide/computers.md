@@ -44,8 +44,10 @@ Two or more computers can sync the same folders through one backup in Proton Dri
 
 From then on, both computers sync into that backup:
 
-- A folder you add later on either computer lands there too. A folder with the same name joins
-  the one already there.
+- A folder you add later on either computer goes into that backup too. A folder with the same name
+  joins the one already there.
+- The other computer doesn't sync a folder added later by itself. Add it there with **Restore
+  Folders…**, or with `pdfs sync restore`.
 - A change on one computer reaches the other within about two minutes.
 - When both computers change the same file within that time, each keeps the other's version under
   the original name, and its own as a conflict copy named after it. See

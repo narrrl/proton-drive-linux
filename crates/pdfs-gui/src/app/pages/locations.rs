@@ -1631,8 +1631,13 @@ fn add_device_items(ui: &Rc<Ui>, menu: &mut ActionMenu, spec: &MountSpec, id: i6
         if spec.mode == MountMode::Mirror {
             let ui = ui_ignore;
             let root = PathBuf::from(&spec.local_path);
+            let ui_names = ui.clone();
             menu.item(&gettext("Excluded Files…"), move || {
                 present_ignore_dialog(&ui, id, root.clone())
+            });
+            let root = PathBuf::from(&spec.local_path);
+            menu.item(&gettext("Check Names for Windows…"), move || {
+                check_windows_names(&ui_names, id, root.clone())
             });
         }
         menu.section();
@@ -1670,6 +1675,83 @@ fn confirm_reset_sync_folder(ui: &Rc<Ui>, id: i64, path: &str) {
         }
     });
     dialog.present(win.as_ref());
+}
+
+/// Look for names in a synced folder that Windows cannot use, and list them.
+fn check_windows_names(ui: &Rc<Ui>, id: i64, root: PathBuf) {
+    let request = Request::ListWindowsNames { id: Some(id) };
+    let rx = spawn_request(ui.dirs.control_socket(), request);
+    let ui = ui.clone();
+    glib::spawn_future_local(async move {
+        let failed = gettext("Couldn't check the names");
+        match rx.recv().await {
+            Ok(Ok(Response::WindowsNames { items, .. })) if items.is_empty() => {
+                toast(&ui, &gettext("Every name works on Windows"))
+            }
+            Ok(Ok(Response::WindowsNames { items, total })) => {
+                present_windows_names(&ui, &root, &items, total)
+            }
+            Ok(Ok(Response::Error { message, kind })) => {
+                toast_failure(&ui, &failed, &message, kind)
+            }
+            _ => toast_error(
+                &ui,
+                &failed,
+                &gettext("The Proton Drive service didn't respond."),
+            ),
+        }
+    });
+}
+
+fn present_windows_names(ui: &Rc<Ui>, root: &Path, items: &[WindowsName], total: u64) {
+    let list = gtk4::ListBox::builder()
+        .selection_mode(gtk4::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    for item in items {
+        let path = Path::new(&item.path);
+        let shown = path.strip_prefix(root).unwrap_or(path);
+        list.append(
+            &adw::ActionRow::builder()
+                .use_markup(false)
+                .title(shown.to_string_lossy())
+                .subtitle(windows_problem_text(item.problem))
+                .build(),
+        );
+    }
+    let scroll = gtk4::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Never)
+        .propagate_natural_height(true)
+        .max_content_height(360)
+        .child(&list)
+        .build();
+    let dialog = adw::AlertDialog::builder()
+        .heading(ngettext_f(
+            "{n} Name Doesn't Work on Windows",
+            "{n} Names Don't Work on Windows",
+            total,
+            &[],
+        ))
+        .body(gettext("A Windows computer that syncs this folder may leave these out. Rename them if you need them there."))
+        .extra_child(&scroll)
+        .build();
+    dialog.add_response("close", &gettext("Close"));
+    dialog.set_close_response("close");
+    dialog.present(ui_window(ui).as_ref());
+}
+
+/// Why Windows cannot use a name.
+fn windows_problem_text(problem: WindowsNameProblem) -> String {
+    match problem {
+        WindowsNameProblem::Reserved => gettext("Windows reserves this name"),
+        WindowsNameProblem::Character => gettext("Has a character Windows doesn't allow"),
+        WindowsNameProblem::Ending => gettext("Ends with a dot or a space"),
+        WindowsNameProblem::TooLong => gettext("Too long for Windows"),
+        WindowsNameProblem::SameButForCase => {
+            gettext("Another name here differs only in upper and lower case")
+        }
+        WindowsNameProblem::Unknown => gettext("Windows can't use this name"),
+    }
 }
 
 /// What confirming a held deletion does, for the dialog that asks.
