@@ -131,6 +131,8 @@ Older releases: [3.x](changelog/3.x.md), [2.x](changelog/2.x.md), [1.x](changelo
 - **A Drive gallery stays where it is when more photos load.** It jumped to the top at each 150 (B466).
 - **A daemon that was killed during an upload no longer holds up every shutdown** until you log out (B441).
 - Ctrl+F on the sign-in page no longer opens an empty My files (B485).
+- **An edit no longer vanishes when another computer deletes or renames the file at the same moment.** With two computers
+  on one synced folder, it could go to the trash on Proton Drive and disappear from both (B494).
 - **A new file under the name of one just renamed and moved on** no longer lands as a conflict copy when Drive's answer to
   the rename was lost or is still on its way (B440, B493).
 - **The photo timeline keeps its place when the library changes** while more than 1,000 photos are loaded

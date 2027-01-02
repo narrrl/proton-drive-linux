@@ -712,13 +712,32 @@ impl Syncer {
         streamed: LocalSig,
     ) -> Result<RemoteSeen, String> {
         let uid = std::slice::from_ref(&sealed.node_uid);
-        let node = match self.drive.enumerate_nodes(uid).await {
-            Ok(nodes) => nodes.into_iter().next(),
-            Err(e) => {
-                warn!(rel, error = %e, "sync: baseline refetch failed; using local mtime");
-                None
+        let mut waits = READ_BACK_WAITS.iter();
+        let node = loop {
+            let node = match self.drive.enumerate_nodes(uid).await {
+                Ok(nodes) => nodes.into_iter().next(),
+                Err(e) => {
+                    warn!(rel, error = %e, "sync: baseline refetch failed; using local mtime");
+                    None
+                }
+            };
+            // An answer from before the upload does not show a deletion from
+            // before it either (B494).
+            let behind = node.as_ref().is_some_and(|node| {
+                !node.trashed
+                    && replaced.is_some()
+                    && pdfs_drive::node_revision_id(node).as_deref() == replaced
+            });
+            match waits.next() {
+                Some(wait) if behind => tokio::time::sleep(*wait).await,
+                _ => break node,
             }
         };
+        // Deleted by another computer as this went up. The edit here outlives
+        // that, and the next pass uploads it as a new file (B494).
+        if node.as_ref().is_some_and(|node| node.trashed) {
+            return Err(gone_from_drive(rel));
+        }
         let current = node.as_ref().and_then(pdfs_drive::node_revision_id);
         let node = match node {
             Some(node) if current.is_some() && current.as_deref() != replaced => node,

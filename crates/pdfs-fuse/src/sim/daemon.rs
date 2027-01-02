@@ -4193,6 +4193,89 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Another device's edit can land after the check before a deletion and
+    /// before the deletion itself, which takes it to the trash. It is taken
+    /// out again, on its own and in a folder (B494).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn an_edit_that_lands_as_its_file_is_trashed_comes_back() {
+        let drive = FakeDrive::new();
+        let dir = scratch("trash-over-write");
+        let (daemon, folder, client) =
+            start_mirror(&drive, &dir, &[("a.txt", b"one"), ("kept.txt", b"two")]);
+        let local = dir.join("local");
+        std::fs::create_dir(local.join("sub")).unwrap();
+        std::fs::write(local.join("sub/b.txt"), b"three").unwrap();
+        std::fs::write(local.join("sub/gone.txt"), b"four").unwrap();
+        assert!(wait_until(Duration::from_secs(60), || {
+            drive.lookup("mirrored/sub/b.txt").is_some()
+                && drive.lookup("mirrored/sub/gone.txt").is_some()
+        }));
+        quiet_pass(&daemon, folder).expect("a quiet pass is traced");
+
+        for (removed, edited) in [("a.txt", "a.txt"), ("sub", "sub/b.txt")] {
+            let uid = drive.lookup(&format!("mirrored/{removed}")).unwrap();
+            let trash = client.hold_next_trash(&uid);
+            let path = local.join(removed);
+            match path.is_dir() {
+                true => std::fs::remove_dir_all(&path).unwrap(),
+                false => std::fs::remove_file(&path).unwrap(),
+            }
+            let _ = daemon.request(&Request::SyncNow { id: Some(folder) });
+            assert!(wait_until(Duration::from_secs(60), || trash.reached()));
+            drive
+                .device()
+                .write(&format!("mirrored/{edited}"), b"written meanwhile");
+            drop(trash);
+            assert!(
+                wait_until(Duration::from_secs(60), || {
+                    std::fs::read(local.join(edited)).is_ok_and(|b| b == b"written meanwhile")
+                }),
+                "{edited}: {:?}",
+                drive.tree().keys().collect::<Vec<_>>()
+            );
+        }
+        assert!(wait_until(Duration::from_secs(60), || {
+            drive.lookup("mirrored/sub/gone.txt").is_none()
+        }));
+        assert_eq!(
+            on_drive(&drive, "mirrored/a.txt").unwrap(),
+            b"written meanwhile"
+        );
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The other side of it: the edit made here goes up over a file another
+    /// device trashed meanwhile. It is uploaded again as a new file (B494).
+    #[test]
+    #[ignore = "mounts FUSE: run with `cargo test -p pdfs-fuse sim:: -- --ignored`"]
+    fn an_edit_sent_to_a_file_trashed_meanwhile_is_uploaded_again() {
+        let drive = FakeDrive::new();
+        let dir = scratch("write-over-trash");
+        let (daemon, folder, client) =
+            start_mirror(&drive, &dir, &[("a.txt", b"one"), ("kept.txt", b"two")]);
+        quiet_pass(&daemon, folder).expect("a quiet pass is traced");
+        let local = dir.join("local");
+        let old = drive.lookup("mirrored/a.txt").unwrap();
+        let upload = client.hold_next_revision(&old);
+        std::fs::write(local.join("a.txt"), b"edited here").unwrap();
+        let _ = daemon.request(&Request::SyncNow { id: Some(folder) });
+        assert!(wait_until(Duration::from_secs(60), || upload.reached()));
+        drive.device().trash("mirrored/a.txt");
+        drop(upload);
+        assert!(
+            wait_until(Duration::from_secs(60), || {
+                on_drive(&drive, "mirrored/a.txt").is_some_and(|b| b == b"edited here")
+            }),
+            "{:?}",
+            drive.tree().keys().collect::<Vec<_>>()
+        );
+        assert_eq!(std::fs::read(local.join("a.txt")).unwrap(), b"edited here");
+        assert!(matches!(daemon.stop(), Ok(MountOutcome::Shutdown)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A sync root moved away and made again in its place is a new folder
     /// on disk, which the old watch does not see. The engine watches it again
     /// once it is back, and walks it once more after, so a file written in
