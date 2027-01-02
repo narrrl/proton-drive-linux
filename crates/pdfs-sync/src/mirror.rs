@@ -98,7 +98,7 @@ use planner::{
     tracked_baseline, unchanged_remote_size,
 };
 use trace::{Call, Count, Phase};
-use trash::{Deletion, trash_targets};
+use trash::{Deletion, READ_BACK_WAITS, trash_targets};
 
 /// A pass that took at least this long is logged at info even when it changed
 /// nothing, so the journal says where a slow engine spends its time.

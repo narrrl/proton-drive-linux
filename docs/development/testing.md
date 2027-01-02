@@ -104,6 +104,22 @@ In some rounds the link is down or the daemon stopped. After each round both sid
 | `a_mirror_and_another_device_agree` | 3 | 3 | no |
 | `a_mirror_catches_up_after_an_outage` | 3 | 4 | yes |
 
+### Two computers
+
+In the mirror runs the other device follows a script and never reacts to this daemon. These runs
+(`sim/pair.rs`) have a daemon on both sides, each with a folder, database and link of its own, as after
+`pdfs devices join`. Programs change both folders in rounds. In some rounds one daemon is stopped or has no
+link. After each round both folders and Drive must be the same, and:
+
+- `one/` and `two/`, which only one computer writes, are what the model says, with no conflict copy.
+- In `shared/`, nothing written is lost when both computers write the same file, or one writes it while the
+  other renames or deletes it.
+
+| Test | Seeds | Rounds | Outages |
+|---|---|---|---|
+| `two_computers_agree` | 3 | 3 | no |
+| `two_computers_agree_after_an_outage` | 3 | 4 | yes |
+
 The tests mount FUSE, so they are ignored by default:
 
 ```bash

@@ -430,7 +430,9 @@ baseline therefore also records the active revision id each file was synced at (
   moved since the walk for the next pass, which classifies it as a conflict. A revision committed
   between that check and the SDK's own revision draft is not caught.
 - **A deletion checks first.** Before it trashes a file on Drive, the pass reads its revision, and
-  before a folder, it lists what is left in it. What changed since the walk stays.
+  before a folder, it lists what is left in it. What changed since the walk stays. Drive has no deletion
+  that depends on the revision, so the files are read again after it, and one that changed in between is
+  restored (B494).
 - **The baseline records what was transferred.** A download records the revision the pass
   planned to fetch, not a read-back that may already show a newer one. An upload records the
   read-back only when its SHA-1 is the one sent.

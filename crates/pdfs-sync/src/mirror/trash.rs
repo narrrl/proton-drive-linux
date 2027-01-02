@@ -11,6 +11,15 @@ use super::*;
 /// many deletions to be sent again.
 const TRASH_BATCH: usize = 100;
 
+/// How long to wait between reads of a node that Drive still answers for as it
+/// was before the change just made to it.
+pub(super) const READ_BACK_WAITS: [Duration; 4] = [
+    Duration::from_millis(100),
+    Duration::from_millis(200),
+    Duration::from_millis(400),
+    Duration::from_millis(800),
+];
+
 /// A path deleted here that is still on Drive.
 pub(super) struct Deletion {
     pub(super) rel: String,
@@ -24,6 +33,8 @@ pub(super) struct TrashTarget {
     rel: String,
     uid: NodeUid,
     below: usize,
+    /// The files that go with it, itself included, as the pass knows them.
+    files: Vec<(NodeUid, RemoteSeen)>,
 }
 
 /// The nodes to trash for `deletions`: each one whose folder is not trashed
@@ -43,12 +54,19 @@ pub(super) fn trash_targets(
     deletions.sort_by_key(|d| d.rel.matches('/').count());
     let mut targets: Vec<TrashTarget> = Vec::new();
     let mut at: HashMap<String, usize> = HashMap::new();
-    for Deletion { rel, uid, .. } in deletions {
+    for Deletion { rel, uid, file } in deletions {
+        let file = file.map(|seen| (uid.clone(), seen));
         if let Some(over) = ancestors(&rel).find_map(|dir| at.get(dir)) {
             targets[*over].below += 1;
+            targets[*over].files.extend(file);
         } else if !stays.contains(&rel) {
             at.insert(rel.clone(), targets.len());
-            targets.push(TrashTarget { rel, uid, below: 0 });
+            targets.push(TrashTarget {
+                rel,
+                uid,
+                below: 0,
+                files: file.into_iter().collect(),
+            });
         }
     }
     targets
@@ -203,11 +221,23 @@ impl Syncer {
                         .collect()
                 }
             };
+            let went: Vec<&TrashTarget> = batch
+                .iter()
+                .filter(|target| !failed.contains_key(&target.uid.to_string()))
+                .collect();
+            let back = self.restore_changed(&went);
             for (target, intent) in batch.iter().zip(&intents) {
                 let error = failed.get(&target.uid.to_string()).map(String::as_str);
                 self.settle_effect(intent.as_ref(), error);
                 match error {
                     Some(e) => self.trash_failed(target, e, outcome),
+                    // Its rows stay, so the next pass sees what changed.
+                    None if back.contains(&target.uid) => {
+                        if let Some(parent) = parent_uid(&target.rel) {
+                            self.invalidate_children_of(&parent);
+                        }
+                        outcome.deferred += 1;
+                    }
                     None => {
                         self.trashed(folder_id, target, parent_uid(&target.rel), outcome);
                         gone.push(target.rel.clone());
@@ -216,6 +246,91 @@ impl Syncer {
             }
         }
         gone
+    }
+
+    /// Wait, for a moment at most, until Drive answers that `targets` are in the
+    /// trash. An answer from before that does not show an edit from before it
+    /// either.
+    fn wait_until_trashed(&self, targets: &[&TrashTarget]) {
+        let mut left: Vec<NodeUid> = targets
+            .iter()
+            .filter(|target| !target.files.is_empty())
+            .map(|target| target.uid.clone())
+            .collect();
+        for wait in READ_BACK_WAITS {
+            if left.is_empty() {
+                return;
+            }
+            let step = Instant::now();
+            let nodes = self.rt.block_on(self.drive.enumerate_nodes_light(&left));
+            self.trace_call(Call::ReadNodes, step.elapsed());
+            let Ok(nodes) = nodes else { return };
+            left = nodes
+                .into_iter()
+                .filter(|node| !node.trashed)
+                .map(|node| node.uid)
+                .collect();
+            if !left.is_empty() {
+                std::thread::sleep(wait);
+            }
+        }
+    }
+
+    /// Take back out of the trash what another computer changed between the
+    /// check before the request and the request: Drive trashes a file whatever
+    /// revision it is at, and the other computer then deletes its own copy as
+    /// one removed on Drive (B494). Returns the targets that are back.
+    fn restore_changed(&self, trashed: &[&TrashTarget]) -> HashSet<NodeUid> {
+        self.wait_until_trashed(trashed);
+        let files: Vec<(&TrashTarget, &NodeUid, &RemoteSeen)> = trashed
+            .iter()
+            .flat_map(|target| target.files.iter().map(|(uid, seen)| (*target, uid, seen)))
+            .collect();
+        let mut changed: HashMap<NodeUid, &str> = HashMap::new();
+        for batch in files.chunks(TRASH_BATCH) {
+            let uids: Vec<NodeUid> = batch.iter().map(|(_, uid, _)| (*uid).clone()).collect();
+            let step = Instant::now();
+            let nodes = self.rt.block_on(self.drive.enumerate_nodes(&uids));
+            self.trace_call(Call::ReadNodesFull, step.elapsed());
+            let nodes: HashMap<NodeUid, Node> = match nodes {
+                Ok(nodes) => nodes.into_iter().map(|n| (n.uid.clone(), n)).collect(),
+                Err(e) => {
+                    warn!(files = batch.len(), error = %e, "sync: check after trashing failed");
+                    continue;
+                }
+            };
+            for (target, uid, seen) in batch {
+                if nodes
+                    .get(*uid)
+                    .is_some_and(|node| !seen.still_current(node))
+                {
+                    changed.insert(target.uid.clone(), &target.rel);
+                }
+            }
+        }
+        let mut back = HashSet::new();
+        for (uid, rel) in changed {
+            match self
+                .rt
+                .block_on(self.drive.restore_nodes(std::slice::from_ref(&uid)))
+                .and_then(batch::into_unit)
+            {
+                Ok(()) => {
+                    info!(rel, "sync: changed on Drive as it was trashed; restored it");
+                    back.insert(uid);
+                }
+                Err(e) => {
+                    warn!(rel, error = %e, "sync: changed on Drive as it was trashed, and cannot be restored");
+                    self.log_activity(
+                        ActivityKind::Trash,
+                        base_name(rel),
+                        format!("another computer's change went to the trash with it: {e}"),
+                        false,
+                    );
+                }
+            }
+        }
+        back
     }
 
     fn trash_failed(&self, target: &TrashTarget, error: &str, outcome: &mut Outcome) {

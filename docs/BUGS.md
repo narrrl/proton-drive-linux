@@ -84,6 +84,7 @@ a live account since.
 
 | Entry | Title |
 |---|---|
+| [B494](bugs/b451-b500.md#b494--an-edit-made-as-another-computer-deletes-or-renames-the-file-goes-to-the-trash) | An edit made as another computer deletes or renames the file goes to the trash |
 | [B493](bugs/b451-b500.md#b493--a-new-file-under-a-name-a-rename-on-its-way-gave-away-lands-as-a-conflict-copy) | A new file under a name a rename on its way gave away lands as a conflict copy |
 | [B308](bugs/b301-b350.md#b308--a-write-opened-over-a-queued-edit-took-the-trees-older-size) | A write opened over a queued edit took the tree's older size |
 | [B440](bugs/b401-b450.md#b440--a-new-file-under-a-name-an-unanswered-rename-gave-away-lands-as-a-conflict-copy) | A new file under a name an unanswered rename gave away lands as a conflict copy |
