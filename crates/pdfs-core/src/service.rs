@@ -878,7 +878,7 @@ fn autostart_text() -> String {
 [Desktop Entry]
 Type=Application
 Name=Proton Drive for Linux (background service)
-Comment=Mounts Proton Drive and keeps it in sync
+Comment=Mounts Proton Drive and keeps it in sync (unofficial client)
 {exec}
 Icon=io.narl.proton-drive-linux
 Terminal=false

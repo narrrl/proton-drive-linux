@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: proton-drive-linux 2.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/narrrl/proton-drive-linux/issues\n"
-"POT-Creation-Date: 2026-12-30 23:19+0100\n"
+"POT-Creation-Date: 2027-01-02 01:29+0100\n"
 "PO-Revision-Date: 2026-09-23 12:00+0200\n"
 "Last-Translator: Proton Drive for Linux contributors\n"
 "Language-Team: Spanish\n"
@@ -31,7 +31,7 @@ msgstr[1] "hace {n} min"
 #. Translators: strftime format for the time a photo was taken, shown on its tile, such as "14:05".
 #: crates/pdfs-gui/src/app/dates.rs:44
 #: crates/pdfs-gui/src/app/pages/activity.rs:918
-#: crates/pdfs-gui/src/app/pages/photos.rs:3973
+#: crates/pdfs-gui/src/app/pages/photos.rs:4119
 msgid "%H:%M"
 msgstr "%H:%M"
 
@@ -57,13 +57,13 @@ msgstr "%-d %b %Y"
 msgid "%A, %B %-d, %Y, %H:%M"
 msgstr "%A, %-d de %B de %Y, %H:%M"
 
-#: crates/pdfs-gui/src/app/main.rs:976
+#: crates/pdfs-gui/src/app/main.rs:978
 #: crates/pdfs-gui/src/app/pages/activity_text.rs:543
-#: crates/pdfs-gui/src/app/pages/browser.rs:926
-#: crates/pdfs-gui/src/app/pages/browser.rs:1307
-#: crates/pdfs-gui/src/app/pages/browser.rs:2296
-#: crates/pdfs-gui/src/app/pages/browser.rs:2375
-#: crates/pdfs-gui/src/app/pages/browser.rs:3119
+#: crates/pdfs-gui/src/app/pages/browser.rs:936
+#: crates/pdfs-gui/src/app/pages/browser.rs:1317
+#: crates/pdfs-gui/src/app/pages/browser.rs:2309
+#: crates/pdfs-gui/src/app/pages/browser.rs:2388
+#: crates/pdfs-gui/src/app/pages/browser.rs:3132
 #: crates/pdfs-gui/src/app/pages/locations.rs:1912
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:247
 #: crates/pdfs-gui/src/app/pages/trash.rs:278
@@ -71,39 +71,39 @@ msgstr "%A, %-d de %B de %Y, %H:%M"
 msgid "My files"
 msgstr "Mis archivos"
 
-#: crates/pdfs-gui/src/app/main.rs:977 crates/pdfs-gui/src/app/main.rs:1634
+#: crates/pdfs-gui/src/app/main.rs:979 crates/pdfs-gui/src/app/main.rs:1641
 #: crates/pdfs-gui/src/app/pages/albums.rs:653
-#: crates/pdfs-gui/src/app/pages/photos.rs:949
+#: crates/pdfs-gui/src/app/pages/photos.rs:981
 #: crates/pdfs-gui/src/app/pages/places.rs:754
 msgid "Photos"
 msgstr "Fotos"
 
-#: crates/pdfs-gui/src/app/main.rs:980
+#: crates/pdfs-gui/src/app/main.rs:982
 #: crates/pdfs-gui/src/app/pages/shared.rs:161
 #: crates/pdfs-gui/src/app/pages/shared.rs:189
 #: crates/pdfs-gui/src/app/pages/shared.rs:478
 msgid "Shared with me"
 msgstr "Compartido conmigo"
 
-#: crates/pdfs-gui/src/app/main.rs:985
+#: crates/pdfs-gui/src/app/main.rs:987
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:115
 msgid "Shared by me"
 msgstr "Compartido por mí"
 
-#: crates/pdfs-gui/src/app/main.rs:988
+#: crates/pdfs-gui/src/app/main.rs:990
 #: crates/pdfs-gui/src/app/pages/devices.rs:117
 #: crates/pdfs-gui/src/app/pages/devices.rs:506
 msgid "Computers"
 msgstr "Equipos"
 
-#: crates/pdfs-gui/src/app/main.rs:989
+#: crates/pdfs-gui/src/app/main.rs:991
 #: crates/pdfs-gui/src/app/pages/trash.rs:165
 #: crates/pdfs-gui/src/app/pages/trash.rs:854
 msgid "Trash"
 msgstr "Papelera"
 
 #. Translators: sidebar entry for the page listing this computer's synced folders.
-#: crates/pdfs-gui/src/app/main.rs:991
+#: crates/pdfs-gui/src/app/main.rs:993
 #: crates/pdfs-gui/src/app/pages/locations.rs:256
 #: crates/pdfs-gui/src/app/pages/preferences_sync.rs:66
 msgid "Sync"
@@ -112,13 +112,13 @@ msgstr "Sincronización"
 #. Translators: a failed action's toast. {what} says what failed, such as
 #. "Couldn't rename"; {detail} is the reason, usually untranslated text
 #. from the mount service.
-#: crates/pdfs-gui/src/app/main.rs:1307
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:960
+#: crates/pdfs-gui/src/app/main.rs:1309
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:962
 #: crates/pdfs-gui/src/app/pages/preferences_apps.rs:301
 #: crates/pdfs-gui/src/app/pages/preferences_apps.rs:363
-#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:175
-#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:212
-#: crates/pdfs-gui/src/app/pages/sync_exclusions.rs:401
+#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:167
+#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:216
+#: crates/pdfs-gui/src/app/pages/sync_exclusions.rs:398
 #: crates/pdfs-gui/src/app/pages/takeout.rs:989
 #: crates/pdfs-gui/src/app/widgets/ignore_dialog.rs:182
 #: crates/pdfs-gui/src/app/widgets/ignore_dialog.rs:289
@@ -126,31 +126,37 @@ msgstr "Sincronización"
 msgid "{what}: {detail}"
 msgstr "{what}: {detail}"
 
-#: crates/pdfs-gui/src/app/main.rs:1330
+#: crates/pdfs-gui/src/app/main.rs:1332
 msgid "You're offline"
 msgstr "Está sin conexión"
 
-#: crates/pdfs-gui/src/app/main.rs:1331
+#: crates/pdfs-gui/src/app/main.rs:1333
 msgid "That's not there any more"
 msgstr "Eso ya no existe"
 
-#: crates/pdfs-gui/src/app/main.rs:1332
+#: crates/pdfs-gui/src/app/main.rs:1334
 msgid "You don't have access to that"
 msgstr "No tiene acceso a eso"
 
-#: crates/pdfs-gui/src/app/main.rs:1333
+#: crates/pdfs-gui/src/app/main.rs:1335
 msgid "Something changed this first"
 msgstr "Algo lo cambió antes"
 
-#: crates/pdfs-gui/src/app/main.rs:1334
+#: crates/pdfs-gui/src/app/main.rs:1336
 msgid "Your Proton Drive is full"
 msgstr "Su Proton Drive está lleno"
 
-#: crates/pdfs-gui/src/app/main.rs:1430
+#: crates/pdfs-gui/src/app/main.rs:1432
 msgid "Proton Drive for Linux"
 msgstr "Proton Drive for Linux"
 
+#. Translators: {name} is the developer's name.
 #: crates/pdfs-gui/src/app/main.rs:1448
+#, rust-format
+msgid "Unofficial client by {name}"
+msgstr "Cliente no oficial de {name}"
+
+#: crates/pdfs-gui/src/app/main.rs:1455
 msgid ""
 "Files-on-demand Proton Drive for the Linux desktop.\n"
 "\n"
@@ -162,23 +168,23 @@ msgstr ""
 "Cliente no oficial: no está afiliado a Proton AG, ni respaldado ni mantenido "
 "por esta."
 
-#: crates/pdfs-gui/src/app/main.rs:1452
+#: crates/pdfs-gui/src/app/main.rs:1459
 msgid "Source Code"
 msgstr "Código fuente"
 
-#: crates/pdfs-gui/src/app/main.rs:1454
+#: crates/pdfs-gui/src/app/main.rs:1461
 msgid "Proton Terms of Service"
 msgstr "Condiciones del servicio de Proton"
 
-#: crates/pdfs-gui/src/app/main.rs:1458
+#: crates/pdfs-gui/src/app/main.rs:1465
 msgid "Proton Privacy Policy"
 msgstr "Política de privacidad de Proton"
 
-#: crates/pdfs-gui/src/app/main.rs:1463
+#: crates/pdfs-gui/src/app/main.rs:1470
 msgid "Disclaimer"
 msgstr "Aviso legal"
 
-#: crates/pdfs-gui/src/app/main.rs:1467
+#: crates/pdfs-gui/src/app/main.rs:1474
 msgid ""
 "This is an unofficial, community-built client. It is not affiliated with, "
 "endorsed by, or supported by Proton AG.\n"
@@ -201,7 +207,7 @@ msgstr ""
 "Este software se proporciona “tal cual”, sin garantía de ningún tipo. Guarde "
 "una copia de los datos que no pueda permitirse perder."
 
-#: crates/pdfs-gui/src/app/main.rs:1475
+#: crates/pdfs-gui/src/app/main.rs:1482
 msgid ""
 "Places are named with data from <a href=\"https://www.geonames.org/"
 "\">GeoNames</a>, licensed under <a href=\"https://creativecommons.org/"
@@ -211,7 +217,7 @@ msgstr ""
 "www.geonames.org/\">GeoNames</a>, con licencia <a href=\"https://"
 "creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a>."
 
-#: crates/pdfs-gui/src/app/main.rs:1483
+#: crates/pdfs-gui/src/app/main.rs:1490
 msgid ""
 "The places map is drawn from <a href=\"https://www.naturalearthdata.com/"
 "\">Natural Earth</a> land, water and borders, which are in the public domain."
@@ -220,7 +226,7 @@ msgstr ""
 "fronteras de <a href=\"https://www.naturalearthdata.com/\">Natural Earth</"
 "a>, que son de dominio público."
 
-#: crates/pdfs-gui/src/app/main.rs:1491
+#: crates/pdfs-gui/src/app/main.rs:1498
 msgid ""
 "The street map, when turned on, comes from <a href=\"https://openfreemap.org/"
 "\">OpenFreeMap</a> in the <a href=\"https://www.openmaptiles.org/"
@@ -236,15 +242,15 @@ msgstr ""
 
 #. Translators: replace with your name(s) and email address(es), one
 #. per line, to be credited in the About dialog.
-#: crates/pdfs-gui/src/app/main.rs:1502
+#: crates/pdfs-gui/src/app/main.rs:1509
 msgid "translator-credits"
 msgstr "Colaboradores de Proton Drive for Linux"
 
-#: crates/pdfs-gui/src/app/main.rs:1551
+#: crates/pdfs-gui/src/app/main.rs:1558
 msgid "Stop Proton Drive?"
 msgstr "¿Detener Proton Drive?"
 
-#: crates/pdfs-gui/src/app/main.rs:1552
+#: crates/pdfs-gui/src/app/main.rs:1559
 msgid ""
 "My files goes offline and nothing syncs until you connect again. Proton "
 "Drive starts again at your next login."
@@ -253,12 +259,12 @@ msgstr ""
 "a conectarse. Proton Drive se iniciará de nuevo en su próximo inicio de "
 "sesión."
 
-#: crates/pdfs-gui/src/app/main.rs:1554 crates/pdfs-gui/src/app/main.rs:1886
+#: crates/pdfs-gui/src/app/main.rs:1561 crates/pdfs-gui/src/app/main.rs:1897
 #: crates/pdfs-gui/src/app/pages/albums.rs:265
 #: crates/pdfs-gui/src/app/pages/albums.rs:452
-#: crates/pdfs-gui/src/app/pages/browser.rs:2046
-#: crates/pdfs-gui/src/app/pages/browser.rs:2168
-#: crates/pdfs-gui/src/app/pages/browser.rs:2669
+#: crates/pdfs-gui/src/app/pages/browser.rs:2059
+#: crates/pdfs-gui/src/app/pages/browser.rs:2181
+#: crates/pdfs-gui/src/app/pages/browser.rs:2682
 #: crates/pdfs-gui/src/app/pages/devices.rs:842
 #: crates/pdfs-gui/src/app/pages/devices.rs:1008
 #: crates/pdfs-gui/src/app/pages/devices.rs:1080
@@ -276,8 +282,8 @@ msgstr ""
 #: crates/pdfs-gui/src/app/pages/login.rs:586
 #: crates/pdfs-gui/src/app/pages/login.rs:700
 #: crates/pdfs-gui/src/app/pages/login.rs:746
-#: crates/pdfs-gui/src/app/pages/photos.rs:1038
-#: crates/pdfs-gui/src/app/pages/photos.rs:3048
+#: crates/pdfs-gui/src/app/pages/photos.rs:1070
+#: crates/pdfs-gui/src/app/pages/photos.rs:3142
 #: crates/pdfs-gui/src/app/pages/preferences_apps.rs:588
 #: crates/pdfs-gui/src/app/pages/shared.rs:944
 #: crates/pdfs-gui/src/app/pages/shared.rs:1153
@@ -290,223 +296,223 @@ msgstr ""
 #: crates/pdfs-gui/src/app/pages/trash.rs:1027
 #: crates/pdfs-gui/src/app/widgets/ignore_dialog.rs:75
 #: crates/pdfs-gui/src/app/widgets/ignore_dialog.rs:251
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:277
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:310
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:313
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:346
 msgid "Cancel"
 msgstr "Cancelar"
 
-#: crates/pdfs-gui/src/app/main.rs:1555
+#: crates/pdfs-gui/src/app/main.rs:1562
 #: crates/pdfs-gui/src/app/pages/places.rs:208
 msgctxt "verb"
 msgid "Stop"
 msgstr "Detener"
 
-#: crates/pdfs-gui/src/app/main.rs:1572
+#: crates/pdfs-gui/src/app/main.rs:1579
 msgid "Couldn't stop Proton Drive"
 msgstr "No se pudo detener Proton Drive"
 
-#: crates/pdfs-gui/src/app/main.rs:1573
+#: crates/pdfs-gui/src/app/main.rs:1580
 msgid "The Proton Drive service did not stop."
 msgstr "El servicio de Proton Drive no se detuvo."
 
-#: crates/pdfs-gui/src/app/main.rs:1609
+#: crates/pdfs-gui/src/app/main.rs:1616
 #: crates/pdfs-gui/src/app/pages/status.rs:301
 msgid "General"
 msgstr "General"
 
-#: crates/pdfs-gui/src/app/main.rs:1611
-#: crates/pdfs-gui/src/app/pages/browser.rs:293
+#: crates/pdfs-gui/src/app/main.rs:1618
+#: crates/pdfs-gui/src/app/pages/browser.rs:303
 msgid "Search Drive"
 msgstr "Buscar en Drive"
 
-#: crates/pdfs-gui/src/app/main.rs:1612
-#: crates/pdfs-gui/src/app/pages/browser.rs:1065
+#: crates/pdfs-gui/src/app/main.rs:1619
+#: crates/pdfs-gui/src/app/pages/browser.rs:1075
 #: crates/pdfs-gui/src/app/pages/devices.rs:572
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:949
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:999
 #: crates/pdfs-gui/src/app/pages/shared.rs:575
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:534
 #: crates/pdfs-gui/src/app/pages/trash.rs:378
 msgid "Refresh"
 msgstr "Actualizar"
 
-#: crates/pdfs-gui/src/app/main.rs:1613
+#: crates/pdfs-gui/src/app/main.rs:1620
 #: crates/pdfs-gui/src/app/pages/status.rs:445
 msgid "Preferences"
 msgstr "Preferencias"
 
-#: crates/pdfs-gui/src/app/main.rs:1614
+#: crates/pdfs-gui/src/app/main.rs:1621
 msgid "Keyboard shortcuts"
 msgstr "Atajos del teclado"
 
-#: crates/pdfs-gui/src/app/main.rs:1618
+#: crates/pdfs-gui/src/app/main.rs:1625
 msgid "Files"
 msgstr "Archivos"
 
-#: crates/pdfs-gui/src/app/main.rs:1620
-#: crates/pdfs-gui/src/app/pages/browser.rs:330
+#: crates/pdfs-gui/src/app/main.rs:1627
+#: crates/pdfs-gui/src/app/pages/browser.rs:340
 msgid "New folder"
 msgstr "Carpeta nueva"
 
-#: crates/pdfs-gui/src/app/main.rs:1621
-#: crates/pdfs-gui/src/app/pages/browser.rs:326
+#: crates/pdfs-gui/src/app/main.rs:1628
+#: crates/pdfs-gui/src/app/pages/browser.rs:336
 msgid "Upload files"
 msgstr "Subir archivos"
 
-#: crates/pdfs-gui/src/app/main.rs:1622
+#: crates/pdfs-gui/src/app/main.rs:1629
 msgid "Back / forward"
 msgstr "Atrás / adelante"
 
-#: crates/pdfs-gui/src/app/main.rs:1623
-#: crates/pdfs-gui/src/app/pages/browser.rs:2143
+#: crates/pdfs-gui/src/app/main.rs:1630
+#: crates/pdfs-gui/src/app/pages/browser.rs:2156
 msgid "Parent folder"
 msgstr "Carpeta superior"
 
-#: crates/pdfs-gui/src/app/main.rs:1624
+#: crates/pdfs-gui/src/app/main.rs:1631
 msgid "Grid / list"
 msgstr "Cuadrícula / lista"
 
-#: crates/pdfs-gui/src/app/main.rs:1625 crates/pdfs-gui/src/app/main.rs:1636
+#: crates/pdfs-gui/src/app/main.rs:1632 crates/pdfs-gui/src/app/main.rs:1643
 msgid "Larger thumbnails"
 msgstr "Miniaturas más grandes"
 
-#: crates/pdfs-gui/src/app/main.rs:1626 crates/pdfs-gui/src/app/main.rs:1637
+#: crates/pdfs-gui/src/app/main.rs:1633 crates/pdfs-gui/src/app/main.rs:1644
 msgid "Smaller thumbnails"
 msgstr "Miniaturas más pequeñas"
 
-#: crates/pdfs-gui/src/app/main.rs:1627 crates/pdfs-gui/src/app/main.rs:1638
+#: crates/pdfs-gui/src/app/main.rs:1634 crates/pdfs-gui/src/app/main.rs:1645
 msgid "Reset thumbnail size"
 msgstr "Restablecer el tamaño de las miniaturas"
 
-#: crates/pdfs-gui/src/app/main.rs:1628
+#: crates/pdfs-gui/src/app/main.rs:1635
 #: crates/pdfs-gui/src/app/pages/albums.rs:322
-#: crates/pdfs-gui/src/app/pages/browser.rs:2025
-#: crates/pdfs-gui/src/app/pages/browser.rs:2047
+#: crates/pdfs-gui/src/app/pages/browser.rs:2038
+#: crates/pdfs-gui/src/app/pages/browser.rs:2060
 #: crates/pdfs-gui/src/app/pages/devices.rs:1081
-#: crates/pdfs-gui/src/app/widgets/details.rs:161
+#: crates/pdfs-gui/src/app/widgets/details.rs:168
 msgid "Rename"
 msgstr "Renombrar"
 
-#: crates/pdfs-gui/src/app/main.rs:1629 crates/pdfs-gui/src/app/main.rs:1653
-#: crates/pdfs-gui/src/app/pages/browser.rs:406
-#: crates/pdfs-gui/src/app/pages/browser.rs:1005
-#: crates/pdfs-gui/src/app/pages/browser.rs:1040
-#: crates/pdfs-gui/src/app/pages/photos.rs:3049
+#: crates/pdfs-gui/src/app/main.rs:1636 crates/pdfs-gui/src/app/main.rs:1660
+#: crates/pdfs-gui/src/app/pages/browser.rs:416
+#: crates/pdfs-gui/src/app/pages/browser.rs:1015
+#: crates/pdfs-gui/src/app/pages/browser.rs:1050
+#: crates/pdfs-gui/src/app/pages/photos.rs:3143
 #: crates/pdfs-gui/src/app/pages/preferences_sync.rs:56
-#: crates/pdfs-gui/src/app/widgets/details.rs:164
+#: crates/pdfs-gui/src/app/widgets/details.rs:171
 msgid "Move to Trash"
 msgstr "Mover a la papelera"
 
-#: crates/pdfs-gui/src/app/main.rs:1630
+#: crates/pdfs-gui/src/app/main.rs:1637
 msgid "Clear the selection"
 msgstr "Anular la selección"
 
-#: crates/pdfs-gui/src/app/main.rs:1639
+#: crates/pdfs-gui/src/app/main.rs:1646
 msgid "Select all"
 msgstr "Seleccionar todo"
 
-#: crates/pdfs-gui/src/app/main.rs:1640
+#: crates/pdfs-gui/src/app/main.rs:1647
 #: crates/pdfs-gui/src/app/pages/devices.rs:81
 #: crates/pdfs-gui/src/app/pages/shared.rs:117
 #: crates/pdfs-gui/src/app/pages/trash.rs:126
 msgid "Back"
 msgstr "Atrás"
 
-#: crates/pdfs-gui/src/app/main.rs:1644
+#: crates/pdfs-gui/src/app/main.rs:1651
 msgid "Photo Viewer"
 msgstr "Visor de fotos"
 
-#: crates/pdfs-gui/src/app/main.rs:1646
+#: crates/pdfs-gui/src/app/main.rs:1653
 msgid "Previous / next photo"
 msgstr "Foto anterior / siguiente"
 
-#: crates/pdfs-gui/src/app/main.rs:1647
+#: crates/pdfs-gui/src/app/main.rs:1654
 msgid "First / last photo"
 msgstr "Primera / última foto"
 
-#: crates/pdfs-gui/src/app/main.rs:1648
+#: crates/pdfs-gui/src/app/main.rs:1655
 msgid "Show details"
 msgstr "Mostrar detalles"
 
-#: crates/pdfs-gui/src/app/main.rs:1649 crates/pdfs-gui/src/app/main.rs:1663
+#: crates/pdfs-gui/src/app/main.rs:1656 crates/pdfs-gui/src/app/main.rs:1670
 msgid "Fullscreen"
 msgstr "Pantalla completa"
 
-#: crates/pdfs-gui/src/app/main.rs:1650
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2044
+#: crates/pdfs-gui/src/app/main.rs:1657
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2046
 msgid "Slideshow"
 msgstr "Presentación"
 
 #. Translators: tooltip of a button that opens a menu of further actions.
-#: crates/pdfs-gui/src/app/main.rs:1651
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1429
-#: crates/pdfs-gui/src/app/pages/photos.rs:690
+#: crates/pdfs-gui/src/app/main.rs:1658
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1431
+#: crates/pdfs-gui/src/app/pages/photos.rs:722
 #: crates/pdfs-gui/src/app/widgets/menu.rs:140
 msgid "More"
 msgstr "Más"
 
 #. Translators: menu item that puts the photo on the clipboard as an image.
-#: crates/pdfs-gui/src/app/main.rs:1652
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2057
+#: crates/pdfs-gui/src/app/main.rs:1659
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2059
 msgid "Copy Image"
 msgstr "Copiar imagen"
 
-#: crates/pdfs-gui/src/app/main.rs:1654
+#: crates/pdfs-gui/src/app/main.rs:1661
 #: crates/pdfs-gui/src/app/pages/login.rs:883
 #: crates/pdfs-gui/src/app/pages/shared.rs:1127
 #: crates/pdfs-gui/src/app/pages/status.rs:1013
 msgid "Close"
 msgstr "Cerrar"
 
-#: crates/pdfs-gui/src/app/main.rs:1658
+#: crates/pdfs-gui/src/app/main.rs:1665
 msgid "Video Player"
 msgstr "Reproductor de vídeo"
 
-#: crates/pdfs-gui/src/app/main.rs:1660
+#: crates/pdfs-gui/src/app/main.rs:1667
 msgid "Play / pause"
 msgstr "Reproducir / pausar"
 
-#: crates/pdfs-gui/src/app/main.rs:1661
+#: crates/pdfs-gui/src/app/main.rs:1668
 msgid "Back / forward 10 seconds"
 msgstr "Atrás / adelante 10 segundos"
 
-#: crates/pdfs-gui/src/app/main.rs:1662
+#: crates/pdfs-gui/src/app/main.rs:1669
 msgid "Mute"
 msgstr "Silenciar"
 
-#: crates/pdfs-gui/src/app/main.rs:1794
+#: crates/pdfs-gui/src/app/main.rs:1805
 msgid "Select a single item to rename it"
 msgstr "Seleccione un único elemento para renombrarlo"
 
-#: crates/pdfs-gui/src/app/main.rs:1941
+#: crates/pdfs-gui/src/app/main.rs:1952
 #: crates/pdfs-gui/src/app/pages/activity.rs:544
-#: crates/pdfs-gui/src/app/pages/browser.rs:3420
-#: crates/pdfs-gui/src/app/pages/browser.rs:3629
+#: crates/pdfs-gui/src/app/pages/browser.rs:3433
+#: crates/pdfs-gui/src/app/pages/browser.rs:3651
 #: crates/pdfs-gui/src/app/pages/photo_viewer.rs:360
-#: crates/pdfs-gui/src/app/pages/photos.rs:4776
+#: crates/pdfs-gui/src/app/pages/photos.rs:4959
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:382
 #: crates/pdfs-gui/src/app/pages/trash.rs:491
 #: crates/pdfs-gui/src/app/pages/trash.rs:589
 msgid "Unexpected reply from the Proton Drive service."
 msgstr "Respuesta inesperada del servicio de Proton Drive."
 
-#: crates/pdfs-gui/src/app/main.rs:1962
+#: crates/pdfs-gui/src/app/main.rs:1973
 #: crates/pdfs-gui/src/app/pages/albums.rs:88
 #: crates/pdfs-gui/src/app/pages/places.rs:504
 #: crates/pdfs-gui/src/app/pages/status.rs:1752
 msgid "Not connected"
 msgstr "Sin conexión"
 
-#: crates/pdfs-gui/src/app/main.rs:1963
+#: crates/pdfs-gui/src/app/main.rs:1974
 msgid "The Proton Drive service isn't running."
 msgstr "El servicio de Proton Drive no está en ejecución."
 
-#: crates/pdfs-gui/src/app/main.rs:1983 crates/pdfs-gui/src/app/main.rs:1998
-#: crates/pdfs-gui/src/app/main.rs:2007
+#: crates/pdfs-gui/src/app/main.rs:1994 crates/pdfs-gui/src/app/main.rs:2009
+#: crates/pdfs-gui/src/app/main.rs:2018
 #: crates/pdfs-gui/src/app/pages/status.rs:1761
 msgid "Can't open your Drive"
 msgstr "No se puede abrir Proton Drive"
 
-#: crates/pdfs-gui/src/app/main.rs:1986
+#: crates/pdfs-gui/src/app/main.rs:1997
 #, rust-format
 msgid ""
 "“{path}” already has files in it, and My files would hide them. Proton Drive "
@@ -517,7 +523,7 @@ msgstr ""
 "vuelve a intentarlo por sí solo cuando la carpeta esté vacía. También puedes "
 "elegir otra carpeta para Mis archivos en Preferencias."
 
-#: crates/pdfs-gui/src/app/main.rs:2000
+#: crates/pdfs-gui/src/app/main.rs:2011
 #: crates/pdfs-gui/src/app/pages/status.rs:1764 crates/pdfs-gui/src/main.rs:217
 msgid ""
 "Your account keys could not open My Files. After recovering your keys, "
@@ -526,7 +532,7 @@ msgstr ""
 "Las claves de tu cuenta no pudieron abrir Mis archivos. Tras recuperarlas, "
 "selecciona Reintentar."
 
-#: crates/pdfs-gui/src/app/main.rs:2010
+#: crates/pdfs-gui/src/app/main.rs:2021
 #, rust-format
 msgid ""
 "The Proton Drive service keeps failing to start and tries again on its own. "
@@ -535,22 +541,22 @@ msgstr ""
 "El servicio de Proton Drive no consigue iniciarse y vuelve a intentarlo por "
 "sí solo. Último error: {error}"
 
-#: crates/pdfs-gui/src/app/main.rs:2018
+#: crates/pdfs-gui/src/app/main.rs:2029
 #: crates/pdfs-gui/src/app/pages/status.rs:393
 #: crates/pdfs-gui/src/hud/mod.rs:271 crates/pdfs-gui/src/hud/mod.rs:586
 #: crates/pdfs-gui/src/main.rs:513 crates/pdfs-gui/src/main.rs:555
 msgid "Connecting…"
 msgstr "Conectando…"
 
-#: crates/pdfs-gui/src/app/main.rs:2019
+#: crates/pdfs-gui/src/app/main.rs:2030
 msgid "Waiting for the Proton Drive service to start."
 msgstr "Esperando a que se inicie el servicio de Proton Drive."
 
-#: crates/pdfs-gui/src/app/main.rs:2037
+#: crates/pdfs-gui/src/app/main.rs:2048
 msgid "Your Proton Drive Folder Isn't Empty"
 msgstr "Tu carpeta de Proton Drive no está vacía"
 
-#: crates/pdfs-gui/src/app/main.rs:2041
+#: crates/pdfs-gui/src/app/main.rs:2052
 #, rust-format
 msgid ""
 "“{path}” already has {n} item in it. My files would hide it, so Proton Drive "
@@ -569,15 +575,15 @@ msgstr[1] ""
 "Proton Drive no se abre ahí. Mueve los elementos a otra carpeta o elige otra "
 "carpeta para Mis archivos."
 
-#: crates/pdfs-gui/src/app/main.rs:2047
+#: crates/pdfs-gui/src/app/main.rs:2058
 msgid "Not Now"
 msgstr "Ahora no"
 
-#: crates/pdfs-gui/src/app/main.rs:2048 crates/pdfs-gui/src/main.rs:520
+#: crates/pdfs-gui/src/app/main.rs:2059 crates/pdfs-gui/src/main.rs:520
 msgid "Open Folder"
 msgstr "Abrir carpeta"
 
-#: crates/pdfs-gui/src/app/main.rs:2049
+#: crates/pdfs-gui/src/app/main.rs:2060
 msgid "Choose Another Folder…"
 msgstr "Elegir otra carpeta…"
 
@@ -638,12 +644,12 @@ msgid "View Options"
 msgstr "Opciones de vista"
 
 #: crates/pdfs-gui/src/app/pages/activity.rs:516
-#: crates/pdfs-gui/src/app/pages/browser.rs:434
-#: crates/pdfs-gui/src/app/pages/browser.rs:2317
-#: crates/pdfs-gui/src/app/pages/browser.rs:3384
-#: crates/pdfs-gui/src/app/pages/browser.rs:3388
+#: crates/pdfs-gui/src/app/pages/browser.rs:444
+#: crates/pdfs-gui/src/app/pages/browser.rs:2330
+#: crates/pdfs-gui/src/app/pages/browser.rs:3397
+#: crates/pdfs-gui/src/app/pages/browser.rs:3401
 #: crates/pdfs-gui/src/app/pages/devices.rs:324
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:310
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:324
 #: crates/pdfs-gui/src/app/pages/locations.rs:203
 #: crates/pdfs-gui/src/app/pages/locations.rs:1269
 #: crates/pdfs-gui/src/app/pages/shared.rs:405
@@ -664,12 +670,12 @@ msgid "Couldn't read activity"
 msgstr "No se pudo leer la actividad"
 
 #: crates/pdfs-gui/src/app/pages/activity.rs:708
-#: crates/pdfs-gui/src/app/pages/photos.rs:3929
+#: crates/pdfs-gui/src/app/pages/photos.rs:4075
 msgid "Today"
 msgstr "Hoy"
 
 #: crates/pdfs-gui/src/app/pages/activity.rs:711
-#: crates/pdfs-gui/src/app/pages/photos.rs:3934
+#: crates/pdfs-gui/src/app/pages/photos.rs:4080
 msgid "Yesterday"
 msgstr "Ayer"
 
@@ -710,7 +716,7 @@ msgid "Resolve…"
 msgstr "Resolver…"
 
 #: crates/pdfs-gui/src/app/pages/activity.rs:1059
-#: crates/pdfs-gui/src/app/pages/photos.rs:2199
+#: crates/pdfs-gui/src/app/pages/photos.rs:2268
 #, rust-format
 msgid "Uploaded {n} item"
 msgid_plural "Uploaded {n} items"
@@ -1356,12 +1362,12 @@ msgid "Reading your Proton Drive albums."
 msgstr "Leyendo sus álbumes de Proton Drive."
 
 #: crates/pdfs-gui/src/app/pages/albums.rs:63
-#: crates/pdfs-gui/src/app/pages/photos.rs:4658
+#: crates/pdfs-gui/src/app/pages/photos.rs:4844
 msgid "No photo library"
 msgstr "No hay fototeca"
 
 #: crates/pdfs-gui/src/app/pages/albums.rs:64
-#: crates/pdfs-gui/src/app/pages/photos.rs:4659
+#: crates/pdfs-gui/src/app/pages/photos.rs:4845
 msgid "This Proton account doesn't have Photos enabled."
 msgstr "Esta cuenta de Proton no tiene Fotos activado."
 
@@ -1386,16 +1392,16 @@ msgstr "No se pudieron cargar los álbumes"
 #: crates/pdfs-gui/src/app/pages/albums.rs:411
 #: crates/pdfs-gui/src/app/pages/albums.rs:518
 #: crates/pdfs-gui/src/app/pages/albums.rs:586
-#: crates/pdfs-gui/src/app/pages/browser.rs:665
-#: crates/pdfs-gui/src/app/pages/browser.rs:753
-#: crates/pdfs-gui/src/app/pages/browser.rs:1134
-#: crates/pdfs-gui/src/app/pages/browser.rs:1218
-#: crates/pdfs-gui/src/app/pages/browser.rs:1268
-#: crates/pdfs-gui/src/app/pages/browser.rs:1763
-#: crates/pdfs-gui/src/app/pages/browser.rs:1801
-#: crates/pdfs-gui/src/app/pages/browser.rs:2002
-#: crates/pdfs-gui/src/app/pages/browser.rs:2629
-#: crates/pdfs-gui/src/app/pages/browser.rs:2949
+#: crates/pdfs-gui/src/app/pages/browser.rs:675
+#: crates/pdfs-gui/src/app/pages/browser.rs:763
+#: crates/pdfs-gui/src/app/pages/browser.rs:1144
+#: crates/pdfs-gui/src/app/pages/browser.rs:1228
+#: crates/pdfs-gui/src/app/pages/browser.rs:1278
+#: crates/pdfs-gui/src/app/pages/browser.rs:1776
+#: crates/pdfs-gui/src/app/pages/browser.rs:1814
+#: crates/pdfs-gui/src/app/pages/browser.rs:2015
+#: crates/pdfs-gui/src/app/pages/browser.rs:2642
+#: crates/pdfs-gui/src/app/pages/browser.rs:2962
 #: crates/pdfs-gui/src/app/pages/devices.rs:243
 #: crates/pdfs-gui/src/app/pages/devices.rs:745
 #: crates/pdfs-gui/src/app/pages/devices.rs:785
@@ -1414,13 +1420,13 @@ msgstr "No se pudieron cargar los álbumes"
 #: crates/pdfs-gui/src/app/pages/locations.rs:1761
 #: crates/pdfs-gui/src/app/pages/locations.rs:1868
 #: crates/pdfs-gui/src/app/pages/locations.rs:1888
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1868
-#: crates/pdfs-gui/src/app/pages/photos.rs:1883
-#: crates/pdfs-gui/src/app/pages/photos.rs:1969
-#: crates/pdfs-gui/src/app/pages/photos.rs:2168
-#: crates/pdfs-gui/src/app/pages/photos.rs:3129
-#: crates/pdfs-gui/src/app/pages/photos.rs:4476
-#: crates/pdfs-gui/src/app/pages/photos.rs:4782
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1870
+#: crates/pdfs-gui/src/app/pages/photos.rs:1935
+#: crates/pdfs-gui/src/app/pages/photos.rs:2021
+#: crates/pdfs-gui/src/app/pages/photos.rs:2237
+#: crates/pdfs-gui/src/app/pages/photos.rs:3223
+#: crates/pdfs-gui/src/app/pages/photos.rs:4622
+#: crates/pdfs-gui/src/app/pages/photos.rs:4965
 #: crates/pdfs-gui/src/app/pages/places.rs:505
 #: crates/pdfs-gui/src/app/pages/shared.rs:687
 #: crates/pdfs-gui/src/app/pages/shared.rs:1078
@@ -1430,30 +1436,30 @@ msgstr "No se pudieron cargar los álbumes"
 #: crates/pdfs-gui/src/app/pages/takeout.rs:508
 #: crates/pdfs-gui/src/app/pages/takeout.rs:530
 #: crates/pdfs-gui/src/app/pages/takeout.rs:754
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:538
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1171
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1206
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1244
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:170
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:381
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:545
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1178
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1213
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1254
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:180
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:417
 msgid "The Proton Drive service didn't respond."
 msgstr "El servicio de Proton Drive no respondió."
 
 #: crates/pdfs-gui/src/app/pages/albums.rs:227
-#: crates/pdfs-gui/src/app/pages/browser.rs:949
+#: crates/pdfs-gui/src/app/pages/browser.rs:959
 #: crates/pdfs-gui/src/app/pages/devices.rs:548
-#: crates/pdfs-gui/src/app/pages/photos.rs:4400
+#: crates/pdfs-gui/src/app/pages/photos.rs:4546
 #: crates/pdfs-gui/src/app/pages/shared.rs:530
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:484
-#: crates/pdfs-gui/src/app/widgets/details.rs:157
-#: crates/pdfs-gui/src/app/widgets/details.rs:413
+#: crates/pdfs-gui/src/app/widgets/details.rs:164
+#: crates/pdfs-gui/src/app/widgets/details.rs:425
 #: crates/pdfs-gui/src/hud/preview.rs:286
 msgctxt "verb"
 msgid "Open"
 msgstr "Abrir"
 
 #: crates/pdfs-gui/src/app/pages/albums.rs:233
-#: crates/pdfs-gui/src/app/pages/browser.rs:981
+#: crates/pdfs-gui/src/app/pages/browser.rs:991
 #: crates/pdfs-gui/src/app/pages/devices.rs:422
 #: crates/pdfs-gui/src/app/pages/devices.rs:469
 msgid "Rename…"
@@ -1468,7 +1474,7 @@ msgid "Album name"
 msgstr "Nombre del álbum"
 
 #: crates/pdfs-gui/src/app/pages/albums.rs:289
-#: crates/pdfs-gui/src/app/pages/browser.rs:2670
+#: crates/pdfs-gui/src/app/pages/browser.rs:2683
 msgid "Create"
 msgstr "Crear"
 
@@ -1535,7 +1541,7 @@ msgstr[0] "Elija un álbum para {n} foto."
 msgstr[1] "Elija un álbum para {n} fotos."
 
 #: crates/pdfs-gui/src/app/pages/albums.rs:453
-#: crates/pdfs-gui/src/app/pages/photos.rs:866
+#: crates/pdfs-gui/src/app/pages/photos.rs:898
 msgid "New Album…"
 msgstr "Álbum nuevo…"
 
@@ -1579,7 +1585,7 @@ msgstr[0] "{n} foto · compartido conmigo"
 msgstr[1] "{n} fotos · compartido conmigo"
 
 #: crates/pdfs-gui/src/app/pages/albums.rs:604
-#: crates/pdfs-gui/src/app/pages/map/mod.rs:958
+#: crates/pdfs-gui/src/app/pages/map/mod.rs:967
 #: crates/pdfs-gui/src/app/pages/places.rs:118
 #, rust-format
 msgid "{n} photo"
@@ -1587,145 +1593,145 @@ msgid_plural "{n} photos"
 msgstr[0] "{n} foto"
 msgstr[1] "{n} fotos"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:199
+#: crates/pdfs-gui/src/app/pages/browser.rs:209
 msgid "Back (Alt+Left)"
 msgstr "Atrás (Alt+Izquierda)"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:206
+#: crates/pdfs-gui/src/app/pages/browser.rs:216
 msgid "Forward (Alt+Right)"
 msgstr "Adelante (Alt+Derecha)"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:222
-#: crates/pdfs-gui/src/app/pages/browser.rs:2659
+#: crates/pdfs-gui/src/app/pages/browser.rs:232
+#: crates/pdfs-gui/src/app/pages/browser.rs:2672
 msgid "New Folder"
 msgstr "Carpeta nueva"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:224
-#: crates/pdfs-gui/src/app/pages/browser.rs:1056
+#: crates/pdfs-gui/src/app/pages/browser.rs:234
+#: crates/pdfs-gui/src/app/pages/browser.rs:1066
 msgid "Upload Files…"
 msgstr "Subir archivos…"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:226
-#: crates/pdfs-gui/src/app/pages/browser.rs:1057
+#: crates/pdfs-gui/src/app/pages/browser.rs:236
+#: crates/pdfs-gui/src/app/pages/browser.rs:1067
 msgid "Upload Folder…"
 msgstr "Subir carpeta…"
 
 #. Translators: tooltip of the menu button that creates a folder or uploads files.
-#: crates/pdfs-gui/src/app/pages/browser.rs:233
+#: crates/pdfs-gui/src/app/pages/browser.rs:243
 msgctxt "create"
 msgid "New"
 msgstr "Nuevo"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:242
+#: crates/pdfs-gui/src/app/pages/browser.rs:252
 msgctxt "layout"
 msgid "Grid"
 msgstr "Cuadrícula"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:243
+#: crates/pdfs-gui/src/app/pages/browser.rs:253
 msgctxt "layout"
 msgid "List"
 msgstr "Lista"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:246
+#: crates/pdfs-gui/src/app/pages/browser.rs:256
 #: crates/pdfs-gui/src/app/widgets/file_list.rs:407
 msgctxt "column"
 msgid "Name"
 msgstr "Nombre"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:247
-#: crates/pdfs-gui/src/app/pages/browser.rs:901
+#: crates/pdfs-gui/src/app/pages/browser.rs:257
+#: crates/pdfs-gui/src/app/pages/browser.rs:911
 #: crates/pdfs-gui/src/app/pages/devices.rs:161
 #: crates/pdfs-gui/src/app/pages/shared.rs:248
 #: crates/pdfs-gui/src/app/pages/trash.rs:222
-#: crates/pdfs-gui/src/app/widgets/details.rs:88
-#: crates/pdfs-gui/src/app/widgets/details.rs:380
+#: crates/pdfs-gui/src/app/widgets/details.rs:95
+#: crates/pdfs-gui/src/app/widgets/details.rs:392
 #: crates/pdfs-gui/src/hud/preview.rs:155
 msgctxt "column"
 msgid "Size"
 msgstr "Tamaño"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:249
+#: crates/pdfs-gui/src/app/pages/browser.rs:259
 msgid "Last Modified"
 msgstr "Última modificación"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:252
+#: crates/pdfs-gui/src/app/pages/browser.rs:262
 msgid "Sort By"
 msgstr "Ordenar por"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:254
+#: crates/pdfs-gui/src/app/pages/browser.rs:264
 msgid "Reversed Order"
 msgstr "Orden inverso"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:255
+#: crates/pdfs-gui/src/app/pages/browser.rs:265
 msgid "Folders First"
 msgstr "Carpetas primero"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:259
-#: crates/pdfs-gui/src/app/pages/browser.rs:1552
+#: crates/pdfs-gui/src/app/pages/browser.rs:269
+#: crates/pdfs-gui/src/app/pages/browser.rs:1565
 #: crates/pdfs-gui/src/app/widgets/file_list.rs:497
 msgid "Show as list (Ctrl+2)"
 msgstr "Mostrar como lista (Ctrl+2)"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:260
+#: crates/pdfs-gui/src/app/pages/browser.rs:270
 msgid "Sort and view options"
 msgstr "Opciones de orden y vista"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:269
-#: crates/pdfs-gui/src/app/pages/browser.rs:1067
+#: crates/pdfs-gui/src/app/pages/browser.rs:279
+#: crates/pdfs-gui/src/app/pages/browser.rs:1077
 msgid "Open in File Manager"
 msgstr "Abrir en el gestor de archivos"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:273
+#: crates/pdfs-gui/src/app/pages/browser.rs:283
 msgid "Build Thumbnails"
 msgstr "Generar miniaturas"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:278
+#: crates/pdfs-gui/src/app/pages/browser.rs:288
 msgid "Folder actions"
 msgstr "Acciones de la carpeta"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:287
+#: crates/pdfs-gui/src/app/pages/browser.rs:297
 msgid "Cancel thumbnail build"
 msgstr "Cancelar la generación de miniaturas"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:301
-#: crates/pdfs-gui/src/app/pages/browser.rs:3560
+#: crates/pdfs-gui/src/app/pages/browser.rs:311
+#: crates/pdfs-gui/src/app/pages/browser.rs:3574
 msgid "Search this folder only"
 msgstr "Buscar solo en esta carpeta"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:391
+#: crates/pdfs-gui/src/app/pages/browser.rs:401
 msgid "Make available offline"
 msgstr "Hacer disponible sin conexión"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:396
+#: crates/pdfs-gui/src/app/pages/browser.rs:406
 #: crates/pdfs-gui/src/app/pages/status.rs:1895
 msgid "Make online only"
 msgstr "Hacer solo en línea"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:401
+#: crates/pdfs-gui/src/app/pages/browser.rs:411
 msgid "Move to…"
 msgstr "Mover a…"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:412
+#: crates/pdfs-gui/src/app/pages/browser.rs:422
 msgid "Clear selection (Esc)"
 msgstr "Anular la selección (Esc)"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:450
-#: crates/pdfs-gui/src/app/pages/browser.rs:863
+#: crates/pdfs-gui/src/app/pages/browser.rs:460
+#: crates/pdfs-gui/src/app/pages/browser.rs:873
 #, rust-format
 msgid "Size: {n} pixel"
 msgid_plural "Size: {n} pixels"
 msgstr[0] "Tamaño: {n} píxel"
 msgstr[1] "Tamaño: {n} píxeles"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:456
+#: crates/pdfs-gui/src/app/pages/browser.rs:466
 msgid "Icon size"
 msgstr "Tamaño de los iconos"
 
 #. Translators: {n} is how many items are selected: files and folders in My Files, photos here.
-#: crates/pdfs-gui/src/app/pages/browser.rs:604
-#: crates/pdfs-gui/src/app/pages/browser.rs:1033
+#: crates/pdfs-gui/src/app/pages/browser.rs:614
+#: crates/pdfs-gui/src/app/pages/browser.rs:1043
 #: crates/pdfs-gui/src/app/pages/devices.rs:557
-#: crates/pdfs-gui/src/app/pages/photos.rs:2950
+#: crates/pdfs-gui/src/app/pages/photos.rs:3044
 #: crates/pdfs-gui/src/app/pages/shared.rs:554
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:515
 #: crates/pdfs-gui/src/app/pages/trash.rs:354
@@ -1735,25 +1741,25 @@ msgid_plural "{n} selected"
 msgstr[0] "{n} seleccionado"
 msgstr[1] "{n} seleccionados"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:636
-#: crates/pdfs-gui/src/app/pages/browser.rs:672
-#: crates/pdfs-gui/src/app/pages/photos.rs:3122
-#: crates/pdfs-gui/src/app/pages/photos.rs:3128
+#: crates/pdfs-gui/src/app/pages/browser.rs:646
+#: crates/pdfs-gui/src/app/pages/browser.rs:682
+#: crates/pdfs-gui/src/app/pages/photos.rs:3216
+#: crates/pdfs-gui/src/app/pages/photos.rs:3222
 msgid "Couldn't move to Trash"
 msgstr "No se pudo mover a la papelera"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:637
-#: crates/pdfs-gui/src/app/pages/browser.rs:1730
-#: crates/pdfs-gui/src/app/pages/browser.rs:1980
-#: crates/pdfs-gui/src/app/pages/browser.rs:2505
-#: crates/pdfs-gui/src/app/pages/browser.rs:2561
-#: crates/pdfs-gui/src/app/pages/browser.rs:2919
+#: crates/pdfs-gui/src/app/pages/browser.rs:647
+#: crates/pdfs-gui/src/app/pages/browser.rs:1743
+#: crates/pdfs-gui/src/app/pages/browser.rs:1993
+#: crates/pdfs-gui/src/app/pages/browser.rs:2518
+#: crates/pdfs-gui/src/app/pages/browser.rs:2574
+#: crates/pdfs-gui/src/app/pages/browser.rs:2932
 #: crates/pdfs-gui/src/app/widgets/share_dialog.rs:363
 #: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:91
 msgid "Proton Drive isn't connected."
 msgstr "Proton Drive no está conectado."
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:677
+#: crates/pdfs-gui/src/app/pages/browser.rs:687
 #, rust-format
 msgid "Moved {n} item to Trash — some couldn't be moved"
 msgid_plural "Moved {n} items to Trash — some couldn't be moved"
@@ -1761,147 +1767,147 @@ msgstr[0] "Se movió {n} elemento a la papelera; algunos no se pudieron mover"
 msgstr[1] ""
 "Se movieron {n} elementos a la papelera; algunos no se pudieron mover"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:682
+#: crates/pdfs-gui/src/app/pages/browser.rs:692
 #, rust-format
 msgid "Moved “{name}” to Trash"
 msgstr "Se movió “{name}” a la papelera"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:684
+#: crates/pdfs-gui/src/app/pages/browser.rs:694
 #, rust-format
 msgid "Moved {n} item to Trash"
 msgid_plural "Moved {n} items to Trash"
 msgstr[0] "Se movió {n} elemento a la papelera"
 msgstr[1] "Se movieron {n} elementos a la papelera"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:690
-#: crates/pdfs-gui/src/app/pages/photos.rs:3115
+#: crates/pdfs-gui/src/app/pages/browser.rs:700
+#: crates/pdfs-gui/src/app/pages/photos.rs:3209
 msgid "Undo"
 msgstr "Deshacer"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:704
+#: crates/pdfs-gui/src/app/pages/browser.rs:714
 msgid "Restored from Trash"
 msgstr "Restaurado de la papelera"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:707
+#: crates/pdfs-gui/src/app/pages/browser.rs:717
 #, rust-format
 msgid "Restored {n} item from Trash"
 msgid_plural "Restored {n} items from Trash"
 msgstr[0] "Se restauró {n} elemento de la papelera"
 msgstr[1] "Se restauraron {n} elementos de la papelera"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:713
+#: crates/pdfs-gui/src/app/pages/browser.rs:723
 msgid "Couldn't restore from Trash"
 msgstr "No se pudo restaurar de la papelera"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:761
-#: crates/pdfs-gui/src/app/pages/browser.rs:1243
-#: crates/pdfs-gui/src/app/pages/browser.rs:1267
+#: crates/pdfs-gui/src/app/pages/browser.rs:770
+#: crates/pdfs-gui/src/app/pages/browser.rs:1253
+#: crates/pdfs-gui/src/app/pages/browser.rs:1277
 msgid "Couldn't change offline state"
 msgstr "No se pudo cambiar el estado sin conexión"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:768
+#: crates/pdfs-gui/src/app/pages/browser.rs:778
 #, rust-format
 msgid "Making {n} item available offline…"
 msgid_plural "Making {n} items available offline…"
 msgstr[0] "Haciendo disponible sin conexión {n} elemento…"
 msgstr[1] "Haciendo disponibles sin conexión {n} elementos…"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:775
+#: crates/pdfs-gui/src/app/pages/browser.rs:785
 #, rust-format
 msgid "{n} file is now available offline"
 msgid_plural "{n} files are now available offline"
 msgstr[0] "{n} archivo ya está disponible sin conexión"
 msgstr[1] "{n} archivos ya están disponibles sin conexión"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:782
+#: crates/pdfs-gui/src/app/pages/browser.rs:792
 #, rust-format
 msgid "{n} item is now online only"
 msgid_plural "{n} items are now online only"
 msgstr[0] "{n} elemento ahora está solo en línea"
 msgstr[1] "{n} elementos ahora están solo en línea"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:789
+#: crates/pdfs-gui/src/app/pages/browser.rs:799
 #, rust-format
 msgid "{n} file is now online only"
 msgid_plural "{n} files are now online only"
 msgstr[0] "{n} archivo ahora está solo en línea"
 msgstr[1] "{n} archivos ahora están solo en línea"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:910
+#: crates/pdfs-gui/src/app/pages/browser.rs:920
 #: crates/pdfs-gui/src/app/pages/devices.rs:152
-#: crates/pdfs-gui/src/app/widgets/details.rs:93
+#: crates/pdfs-gui/src/app/widgets/details.rs:100
 #: crates/pdfs-gui/src/hud/preview.rs:156
 msgctxt "column"
 msgid "Modified"
 msgstr "Modificado"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:920
+#: crates/pdfs-gui/src/app/pages/browser.rs:930
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:147
 #: crates/pdfs-gui/src/app/pages/status.rs:204
-#: crates/pdfs-gui/src/app/widgets/details.rs:98
+#: crates/pdfs-gui/src/app/widgets/details.rs:105
 #: crates/pdfs-gui/src/hud/preview.rs:157
 msgid "Location"
 msgstr "Ubicación"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:953
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2060
+#: crates/pdfs-gui/src/app/pages/browser.rs:963
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2062
 #: crates/pdfs-gui/src/app/widgets/player.rs:232
 #: crates/pdfs-gui/src/app/widgets/player.rs:247
 msgid "Open With…"
 msgstr "Abrir con…"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:961
-#: crates/pdfs-gui/src/app/pages/browser.rs:964
-#: crates/pdfs-gui/src/app/pages/browser.rs:1020
+#: crates/pdfs-gui/src/app/pages/browser.rs:971
+#: crates/pdfs-gui/src/app/pages/browser.rs:974
+#: crates/pdfs-gui/src/app/pages/browser.rs:1030
 #: crates/pdfs-gui/src/app/pages/status.rs:363
-#: crates/pdfs-gui/src/app/widgets/details.rs:113
+#: crates/pdfs-gui/src/app/widgets/details.rs:120
 #: crates/pdfs-gui/src/hud/preview.rs:317
 msgid "Available offline"
 msgstr "Disponible sin conexión"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:971
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2063
-#: crates/pdfs-gui/src/app/pages/photos.rs:4427
-#: crates/pdfs-gui/src/app/widgets/details.rs:129
+#: crates/pdfs-gui/src/app/pages/browser.rs:981
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2065
+#: crates/pdfs-gui/src/app/pages/photos.rs:4573
+#: crates/pdfs-gui/src/app/widgets/details.rs:136
 msgid "Share…"
 msgstr "Compartir…"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:975
+#: crates/pdfs-gui/src/app/pages/browser.rs:985
 #: crates/pdfs-gui/src/app/pages/shared.rs:887
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:498
-#: crates/pdfs-gui/src/app/widgets/details.rs:130
+#: crates/pdfs-gui/src/app/widgets/details.rs:137
 msgid "Copy Link"
 msgstr "Copiar enlace"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:985
-#: crates/pdfs-gui/src/app/pages/browser.rs:1025
+#: crates/pdfs-gui/src/app/pages/browser.rs:995
+#: crates/pdfs-gui/src/app/pages/browser.rs:1035
 msgid "Move To…"
 msgstr "Mover a…"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:989
+#: crates/pdfs-gui/src/app/pages/browser.rs:999
 msgid "Make a Copy"
 msgstr "Hacer una copia"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:991
-#: crates/pdfs-gui/src/app/pages/browser.rs:1029
+#: crates/pdfs-gui/src/app/pages/browser.rs:1001
+#: crates/pdfs-gui/src/app/pages/browser.rs:1039
 msgid "Copy To…"
 msgstr "Copiar a…"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:996
-#: crates/pdfs-gui/src/app/widgets/details.rs:151
+#: crates/pdfs-gui/src/app/pages/browser.rs:1006
+#: crates/pdfs-gui/src/app/widgets/details.rs:158
 msgid "Versions…"
 msgstr "Versiones…"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1001
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1479
+#: crates/pdfs-gui/src/app/pages/browser.rs:1011
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1481
 msgid "Details"
 msgstr "Detalles"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1055
+#: crates/pdfs-gui/src/app/pages/browser.rs:1065
 msgid "New Folder…"
 msgstr "Carpeta nueva…"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1061
+#: crates/pdfs-gui/src/app/pages/browser.rs:1071
 #: crates/pdfs-gui/src/app/pages/devices.rs:568
 #: crates/pdfs-gui/src/app/pages/shared.rs:571
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:530
@@ -1909,95 +1915,95 @@ msgstr "Carpeta nueva…"
 msgid "Select All"
 msgstr "Seleccionar todo"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1082
-#: crates/pdfs-gui/src/app/pages/browser.rs:1094
-#: crates/pdfs-gui/src/app/pages/browser.rs:1213
-#: crates/pdfs-gui/src/app/pages/browser.rs:1217
+#: crates/pdfs-gui/src/app/pages/browser.rs:1092
+#: crates/pdfs-gui/src/app/pages/browser.rs:1104
+#: crates/pdfs-gui/src/app/pages/browser.rs:1223
+#: crates/pdfs-gui/src/app/pages/browser.rs:1227
 #: crates/pdfs-gui/src/app/pages/shared.rs:682
 #: crates/pdfs-gui/src/app/pages/shared.rs:686
 msgid "Couldn't open file"
 msgstr "No se pudo abrir el archivo"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1083
+#: crates/pdfs-gui/src/app/pages/browser.rs:1093
 msgid "Open With needs the Proton Drive service to be running."
 msgstr ""
 "«Abrir con» necesita que el servicio de Proton Drive esté en ejecución."
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1125
+#: crates/pdfs-gui/src/app/pages/browser.rs:1135
 #: crates/pdfs-gui/src/app/pages/shared.rs:889
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:210
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:500
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:774
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:781
 msgid "Link copied"
 msgstr "Enlace copiado"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1129
-#: crates/pdfs-gui/src/app/pages/browser.rs:1133
+#: crates/pdfs-gui/src/app/pages/browser.rs:1139
+#: crates/pdfs-gui/src/app/pages/browser.rs:1143
 msgid "Couldn't copy link"
 msgstr "No se pudo copiar el enlace"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1255
+#: crates/pdfs-gui/src/app/pages/browser.rs:1265
 #, rust-format
 msgid "“{name}” is now online only"
 msgstr "“{name}” ahora está solo en línea"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1258
+#: crates/pdfs-gui/src/app/pages/browser.rs:1268
 #, rust-format
 msgid "Making “{name}” available offline…"
 msgstr "Haciendo “{name}” disponible sin conexión…"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1260
+#: crates/pdfs-gui/src/app/pages/browser.rs:1270
 #, rust-format
 msgid "“{name}” is now available offline"
 msgstr "“{name}” ya está disponible sin conexión"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1527
+#: crates/pdfs-gui/src/app/pages/browser.rs:1537
 msgid "Couldn't save the view"
 msgstr "No se pudo guardar la vista"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1550
+#: crates/pdfs-gui/src/app/pages/browser.rs:1563
 #: crates/pdfs-gui/src/app/widgets/file_list.rs:495
 msgid "Show as grid (Ctrl+1)"
 msgstr "Mostrar como cuadrícula (Ctrl+1)"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1716
+#: crates/pdfs-gui/src/app/pages/browser.rs:1729
 #: crates/pdfs-gui/src/app/pages/trash.rs:578
 #: crates/pdfs-gui/src/app/pages/trash.rs:588
 msgid "Couldn't open the folder"
 msgstr "No se pudo abrir la carpeta"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1729
-#: crates/pdfs-gui/src/app/pages/browser.rs:1760
-#: crates/pdfs-gui/src/app/pages/browser.rs:1765
+#: crates/pdfs-gui/src/app/pages/browser.rs:1742
+#: crates/pdfs-gui/src/app/pages/browser.rs:1773
+#: crates/pdfs-gui/src/app/pages/browser.rs:1778
 msgid "Couldn't build thumbnails"
 msgstr "No se pudieron generar las miniaturas"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1744
+#: crates/pdfs-gui/src/app/pages/browser.rs:1757
 msgid "Starting thumbnail build…"
 msgstr "Iniciando la generación de miniaturas…"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1778
+#: crates/pdfs-gui/src/app/pages/browser.rs:1791
 msgid "Stopping thumbnail build…"
 msgstr "Deteniendo la generación de miniaturas…"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1791
-#: crates/pdfs-gui/src/app/pages/browser.rs:1800
+#: crates/pdfs-gui/src/app/pages/browser.rs:1804
+#: crates/pdfs-gui/src/app/pages/browser.rs:1813
 msgid "Couldn't cancel thumbnail build"
 msgstr "No se pudo cancelar la generación de miniaturas"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1831
-#: crates/pdfs-gui/src/app/pages/browser.rs:1837
+#: crates/pdfs-gui/src/app/pages/browser.rs:1844
+#: crates/pdfs-gui/src/app/pages/browser.rs:1850
 msgid "Thumbnail build stopped"
 msgstr "Generación de miniaturas detenida"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1838
+#: crates/pdfs-gui/src/app/pages/browser.rs:1851
 msgid "The Proton Drive service stopped reporting thumbnail progress."
 msgstr ""
 "El servicio de Proton Drive dejó de informar del progreso de las miniaturas."
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1858
-#: crates/pdfs-gui/src/app/pages/browser.rs:3707
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:249
+#: crates/pdfs-gui/src/app/pages/browser.rs:1871
+#: crates/pdfs-gui/src/app/pages/browser.rs:3731
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:263
 #, rust-format
 msgid "{n} folder"
 msgid_plural "{n} folders"
@@ -2005,8 +2011,8 @@ msgstr[0] "{n} carpeta"
 msgstr[1] "{n} carpetas"
 
 #. Translators: a count of images and videos that can have a thumbnail.
-#: crates/pdfs-gui/src/app/pages/browser.rs:1860
-#: crates/pdfs-gui/src/app/pages/browser.rs:3708
+#: crates/pdfs-gui/src/app/pages/browser.rs:1873
+#: crates/pdfs-gui/src/app/pages/browser.rs:3732
 #: crates/pdfs-gui/src/app/pages/duplicates.rs:498
 #: crates/pdfs-gui/src/i18n.rs:303
 #, rust-format
@@ -2015,24 +2021,24 @@ msgid_plural "{n} files"
 msgstr[0] "{n} archivo"
 msgstr[1] "{n} archivos"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1863
+#: crates/pdfs-gui/src/app/pages/browser.rs:1876
 #, rust-format
 msgid "Scanning {root}… {folders}, {images}"
 msgstr "Analizando {root}… {folders}, {images}"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1877
+#: crates/pdfs-gui/src/app/pages/browser.rs:1890
 #, rust-format
 msgid "Building thumbnails in {root}… {done} of {total}"
 msgstr "Generando miniaturas en {root}… {done} de {total}"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1890
+#: crates/pdfs-gui/src/app/pages/browser.rs:1903
 #, rust-format
 msgid "Thumbnails ready for {n} file in {root}"
 msgid_plural "Thumbnails ready for {n} files in {root}"
 msgstr[0] "Miniaturas listas para {n} archivo en {root}"
 msgstr[1] "Miniaturas listas para {n} archivos en {root}"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1897
+#: crates/pdfs-gui/src/app/pages/browser.rs:1910
 #, rust-format
 msgid "Thumbnails ready for {n} file in {root}; {failed} unavailable"
 msgid_plural "Thumbnails ready for {n} files in {root}; {failed} unavailable"
@@ -2041,88 +2047,88 @@ msgstr[0] ""
 msgstr[1] ""
 "Miniaturas listas para {n} archivos en {root}; {failed} no disponibles"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:1907
+#: crates/pdfs-gui/src/app/pages/browser.rs:1920
 #, rust-format
 msgid "{status}. {message}"
 msgstr "{status}. {message}"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2029
+#: crates/pdfs-gui/src/app/pages/browser.rs:2042
 #: crates/pdfs-gui/src/app/pages/devices.rs:1074
 msgid "New name"
 msgstr "Nombre nuevo"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2061
+#: crates/pdfs-gui/src/app/pages/browser.rs:2074
 #, rust-format
 msgid "Renamed to “{name}”"
 msgstr "Renombrado a “{name}”"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2069
+#: crates/pdfs-gui/src/app/pages/browser.rs:2082
 msgid "Couldn't rename"
 msgstr "No se pudo renombrar"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2116
+#: crates/pdfs-gui/src/app/pages/browser.rs:2129
 #, rust-format
 msgid "Move “{name}”"
 msgstr "Mover “{name}”"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2117
-#: crates/pdfs-gui/src/app/pages/browser.rs:2122
+#: crates/pdfs-gui/src/app/pages/browser.rs:2130
+#: crates/pdfs-gui/src/app/pages/browser.rs:2135
 msgid "Choose the folder to move into."
 msgstr "Elija la carpeta de destino."
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2118
-#: crates/pdfs-gui/src/app/pages/browser.rs:2123
+#: crates/pdfs-gui/src/app/pages/browser.rs:2131
+#: crates/pdfs-gui/src/app/pages/browser.rs:2136
 #: crates/pdfs-gui/src/app/pages/devices.rs:1386
 msgid "Move Here"
 msgstr "Mover aquí"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2121
+#: crates/pdfs-gui/src/app/pages/browser.rs:2134
 #, rust-format
 msgid "Move {n} item"
 msgid_plural "Move {n} items"
 msgstr[0] "Mover {n} elemento"
 msgstr[1] "Mover {n} elementos"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2126
+#: crates/pdfs-gui/src/app/pages/browser.rs:2139
 #, rust-format
 msgid "Copy “{name}”"
 msgstr "Copiar “{name}”"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2127
-#: crates/pdfs-gui/src/app/pages/browser.rs:2132
+#: crates/pdfs-gui/src/app/pages/browser.rs:2140
+#: crates/pdfs-gui/src/app/pages/browser.rs:2145
 msgid "Choose the folder to copy into."
 msgstr "Elija la carpeta donde copiar."
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2128
-#: crates/pdfs-gui/src/app/pages/browser.rs:2133
+#: crates/pdfs-gui/src/app/pages/browser.rs:2141
+#: crates/pdfs-gui/src/app/pages/browser.rs:2146
 msgid "Copy Here"
 msgstr "Copiar aquí"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2131
+#: crates/pdfs-gui/src/app/pages/browser.rs:2144
 #, rust-format
 msgid "Copy {n} item"
 msgid_plural "Copy {n} items"
 msgstr[0] "Copiar {n} elemento"
 msgstr[1] "Copiar {n} elementos"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2295
+#: crates/pdfs-gui/src/app/pages/browser.rs:2308
 msgid "Locations"
 msgstr "Ubicaciones"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2340
+#: crates/pdfs-gui/src/app/pages/browser.rs:2353
 msgid "Couldn't read this folder."
 msgstr "No se pudo leer esta carpeta."
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2368
+#: crates/pdfs-gui/src/app/pages/browser.rs:2381
 msgid "No folders here."
 msgstr "No hay carpetas aquí."
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2504
-#: crates/pdfs-gui/src/app/pages/browser.rs:2524
+#: crates/pdfs-gui/src/app/pages/browser.rs:2517
+#: crates/pdfs-gui/src/app/pages/browser.rs:2537
 msgid "Couldn't move"
 msgstr "No se pudo mover"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2531
+#: crates/pdfs-gui/src/app/pages/browser.rs:2544
 #, rust-format
 msgid "Moved {n} item to {place}, but not all"
 msgid_plural "Moved {n} items to {place}, but not all"
@@ -2130,24 +2136,24 @@ msgstr[0] "Se movió {n} elemento a {place}, pero no todos"
 msgstr[1] "Se movieron {n} elementos a {place}, pero no todos"
 
 #. Translators: {place} is a quoted folder name or "Proton Drive".
-#: crates/pdfs-gui/src/app/pages/browser.rs:2539
+#: crates/pdfs-gui/src/app/pages/browser.rs:2552
 #, rust-format
 msgid "Moved to {place}"
 msgstr "Movido a {place}"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2544
+#: crates/pdfs-gui/src/app/pages/browser.rs:2557
 #, rust-format
 msgid "Moved {n} item to {place}"
 msgid_plural "Moved {n} items to {place}"
 msgstr[0] "Se movió {n} elemento a {place}"
 msgstr[1] "Se movieron {n} elementos a {place}"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2560
-#: crates/pdfs-gui/src/app/pages/browser.rs:2580
+#: crates/pdfs-gui/src/app/pages/browser.rs:2573
+#: crates/pdfs-gui/src/app/pages/browser.rs:2593
 msgid "Couldn't copy"
 msgstr "No se pudo copiar"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2587
+#: crates/pdfs-gui/src/app/pages/browser.rs:2600
 #, rust-format
 msgid "Copied {n} item to {place}, but not all"
 msgid_plural "Copied {n} items to {place}, but not all"
@@ -2155,12 +2161,12 @@ msgstr[0] "Se copió {n} elemento a {place}, pero no todos"
 msgstr[1] "Se copiaron {n} elementos a {place}, pero no todos"
 
 #. Translators: {place} is a quoted folder name or "Proton Drive".
-#: crates/pdfs-gui/src/app/pages/browser.rs:2595
+#: crates/pdfs-gui/src/app/pages/browser.rs:2608
 #, rust-format
 msgid "Copied to {place}"
 msgstr "Copiado a {place}"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2600
+#: crates/pdfs-gui/src/app/pages/browser.rs:2613
 #, rust-format
 msgid "Copied {n} item to {place}"
 msgid_plural "Copied {n} items to {place}"
@@ -2168,134 +2174,134 @@ msgstr[0] "Se copió {n} elemento a {place}"
 msgstr[1] "Se copiaron {n} elementos a {place}"
 
 #. Translators: a folder name in quotes, filled in as {place} in "Moved to {place}".
-#: crates/pdfs-gui/src/app/pages/browser.rs:2644
+#: crates/pdfs-gui/src/app/pages/browser.rs:2657
 #, rust-format
 msgid "“{name}”"
 msgstr "“{name}”"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2660
+#: crates/pdfs-gui/src/app/pages/browser.rs:2673
 msgid "Create a folder in the current directory."
 msgstr "Crear una carpeta en la carpeta actual."
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2664
+#: crates/pdfs-gui/src/app/pages/browser.rs:2677
 msgid "Folder name"
 msgstr "Nombre de la carpeta"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2684
+#: crates/pdfs-gui/src/app/pages/browser.rs:2697
 #, rust-format
 msgid "Created “{name}”"
 msgstr "Se creó “{name}”"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2692
+#: crates/pdfs-gui/src/app/pages/browser.rs:2705
 msgid "Couldn't create folder"
 msgstr "No se pudo crear la carpeta"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2704
+#: crates/pdfs-gui/src/app/pages/browser.rs:2717
 msgid "Upload Files"
 msgstr "Subir archivos"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2725
+#: crates/pdfs-gui/src/app/pages/browser.rs:2738
 msgid "Upload Folder"
 msgstr "Subir carpeta"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2918
-#: crates/pdfs-gui/src/app/pages/browser.rs:2944
-#: crates/pdfs-gui/src/app/pages/browser.rs:2948
+#: crates/pdfs-gui/src/app/pages/browser.rs:2931
+#: crates/pdfs-gui/src/app/pages/browser.rs:2957
+#: crates/pdfs-gui/src/app/pages/browser.rs:2961
 msgid "Couldn't upload"
 msgstr "No se pudo subir"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2933
+#: crates/pdfs-gui/src/app/pages/browser.rs:2946
 #: crates/pdfs-gui/src/app/pages/takeout.rs:927
 #: crates/pdfs-gui/src/app/widgets/file_list.rs:552
 msgid "Uploading…"
 msgstr "Subiendo…"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2935
+#: crates/pdfs-gui/src/app/pages/browser.rs:2948
 #, rust-format
 msgid "Uploading {n} item…"
 msgid_plural "Uploading {n} items…"
 msgstr[0] "Subiendo {n} elemento…"
 msgstr[1] "Subiendo {n} elementos…"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:2938
-#: crates/pdfs-gui/src/app/pages/photos.rs:931
+#: crates/pdfs-gui/src/app/pages/browser.rs:2951
+#: crates/pdfs-gui/src/app/pages/photos.rs:963
 msgctxt "verb"
 msgid "View"
 msgstr "Ver"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3183
+#: crates/pdfs-gui/src/app/pages/browser.rs:3196
 msgid "Nothing here can go into this folder"
 msgstr "Nada de esto puede ir a esta carpeta"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3191
+#: crates/pdfs-gui/src/app/pages/browser.rs:3204
 #, rust-format
 msgid "Move {n} item to “{folder}”"
 msgid_plural "Move {n} items to “{folder}”"
 msgstr[0] "Mover {n} elemento a “{folder}”"
 msgstr[1] "Mover {n} elementos a “{folder}”"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3199
+#: crates/pdfs-gui/src/app/pages/browser.rs:3212
 #, rust-format
 msgid "Copy {n} item to “{folder}”"
 msgid_plural "Copy {n} items to “{folder}”"
 msgstr[0] "Copiar {n} elemento a “{folder}”"
 msgstr[1] "Copiar {n} elementos a “{folder}”"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3209
+#: crates/pdfs-gui/src/app/pages/browser.rs:3222
 #, rust-format
 msgid "Upload {n} item to “{folder}”"
 msgid_plural "Upload {n} items to “{folder}”"
 msgstr[0] "Subir {n} elemento a “{folder}”"
 msgstr[1] "Subir {n} elementos a “{folder}”"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3217
+#: crates/pdfs-gui/src/app/pages/browser.rs:3230
 #, rust-format
 msgid "{n} item can't go there and is left out"
 msgid_plural "{n} items can't go there and are left out"
 msgstr[0] "{n} elemento no puede ir ahí y se omite"
 msgstr[1] "{n} elementos no pueden ir ahí y se omiten"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3389
+#: crates/pdfs-gui/src/app/pages/browser.rs:3402
 #: crates/pdfs-gui/src/app/pages/devices.rs:255
 #: crates/pdfs-gui/src/app/pages/trash.rs:545
 msgid "Reading this folder."
 msgstr "Leyendo esta carpeta."
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3446
+#: crates/pdfs-gui/src/app/pages/browser.rs:3459
 msgid "Folder unavailable"
 msgstr "Carpeta no disponible"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3450
+#: crates/pdfs-gui/src/app/pages/browser.rs:3463
 msgid "Couldn't open this folder"
 msgstr "No se pudo abrir esta carpeta"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3497
+#: crates/pdfs-gui/src/app/pages/browser.rs:3510
 #: crates/pdfs-gui/src/app/pages/devices.rs:89
 #: crates/pdfs-gui/src/app/pages/shared.rs:449
 #: crates/pdfs-gui/src/app/pages/trash.rs:667
 msgid "This folder is empty"
 msgstr "Esta carpeta está vacía"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3498
+#: crates/pdfs-gui/src/app/pages/browser.rs:3511
 msgid "Drop files here, or upload a file or create a folder to get started."
 msgstr ""
 "Suelte archivos aquí, o suba un archivo o cree una carpeta para empezar."
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3558
+#: crates/pdfs-gui/src/app/pages/browser.rs:3572
 msgid "Search everywhere"
 msgstr "Buscar en todas partes"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3594
-#: crates/pdfs-gui/src/app/pages/browser.rs:3598
+#: crates/pdfs-gui/src/app/pages/browser.rs:3609
+#: crates/pdfs-gui/src/app/pages/browser.rs:3613
 msgid "Searching…"
 msgstr "Buscando…"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3599
+#: crates/pdfs-gui/src/app/pages/browser.rs:3614
 #, rust-format
 msgid "Looking for “{query}”."
 msgstr "Buscando “{query}”."
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3655
+#: crates/pdfs-gui/src/app/pages/browser.rs:3678
 #, rust-format
 msgid "{summary} — showing the first {n} search result"
 msgid_plural "{summary} — showing the first {n} search results"
@@ -2303,30 +2309,30 @@ msgstr[0] "{summary}: se muestra el primer resultado de búsqueda"
 msgstr[1] "{summary}: se muestran los primeros {n} resultados de búsqueda"
 
 #. Translators: {summary} counts the hits, such as "2 folders, 5 files (3.0 MB)".
-#: crates/pdfs-gui/src/app/pages/browser.rs:3662
+#: crates/pdfs-gui/src/app/pages/browser.rs:3685
 #, rust-format
 msgid "{summary} — search results"
 msgstr "{summary}: resultados de búsqueda"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3668
+#: crates/pdfs-gui/src/app/pages/browser.rs:3691
 msgid "No matches"
 msgstr "Sin coincidencias"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3669
+#: crates/pdfs-gui/src/app/pages/browser.rs:3692
 msgid "No files or folders match that search."
 msgstr "Ningún archivo ni carpeta coincide con esa búsqueda."
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3714
+#: crates/pdfs-gui/src/app/pages/browser.rs:3738
 #, rust-format
 msgid "{files} ({size})"
 msgstr "{files} ({size})"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3719
+#: crates/pdfs-gui/src/app/pages/browser.rs:3743
 #, rust-format
 msgid "{folders}, {files}"
 msgstr "{folders}, {files}"
 
-#: crates/pdfs-gui/src/app/pages/browser.rs:3724
+#: crates/pdfs-gui/src/app/pages/browser.rs:3748
 #, rust-format
 msgid "{folders}, {files} ({size})"
 msgstr "{folders}, {files} ({size})"
@@ -2695,9 +2701,9 @@ msgstr ""
 
 #: crates/pdfs-gui/src/app/pages/devices.rs:1133
 #: crates/pdfs-gui/src/app/pages/preferences_apps.rs:473
-#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:302
+#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:307
 #: crates/pdfs-gui/src/app/pages/shared.rs:1154
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:668
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:675
 msgid "Remove"
 msgstr "Quitar"
 
@@ -2847,19 +2853,19 @@ msgstr "Se movió la copia de seguridad de “{name}”"
 msgid "Couldn't move that backup"
 msgstr "No se pudo mover esa copia de seguridad"
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:187
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:201
 msgid "Loading galleries…"
 msgstr "Cargando galerías…"
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:212
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:226
 msgid "Couldn’t load Drive galleries."
 msgstr "No se pudieron cargar las galerías de Drive."
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:218
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:232
 msgid "No Drive galleries yet."
 msgstr "Aún no hay galerías de Drive."
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:247
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:261
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:433
 #: crates/pdfs-gui/src/app/pages/trash.rs:225
 #: crates/pdfs-gui/src/app/pages/trash.rs:646
@@ -2869,111 +2875,111 @@ msgid_plural "{n} items"
 msgstr[0] "{n} elemento"
 msgstr[1] "{n} elementos"
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:303
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:495
-#: crates/pdfs-gui/src/app/pages/photos.rs:894
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:317
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:513
+#: crates/pdfs-gui/src/app/pages/photos.rs:926
 msgid "Hidden albums"
 msgstr "Álbumes ocultos"
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:305
-#: crates/pdfs-gui/src/app/pages/photos.rs:904
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:319
+#: crates/pdfs-gui/src/app/pages/photos.rs:936
 msgid "Drive galleries"
 msgstr "Galerías de Drive"
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:352
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:366
 msgid "Choose a photo or video as the album cover."
 msgstr "Elige una foto o un vídeo como portada del álbum."
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:355
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:369
 msgid "No hidden albums."
 msgstr "No hay álbumes ocultos."
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:357
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:371
 msgid "This gallery is empty."
 msgstr "Esta galería está vacía."
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:369
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:416
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:474
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:527
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:387
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:434
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:492
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:545
 #: crates/pdfs-gui/src/app/pages/photo_viewer.rs:361
 msgid "Couldn't reach Proton Drive."
 msgstr "No se pudo contactar con Proton Drive."
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:384
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:402
 msgid "Choose a Drive folder"
 msgstr "Elegir una carpeta de Drive"
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:387
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:405
 msgid "Loading folders…"
 msgstr "Cargando carpetas…"
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:405
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:423
 msgid "Open a folder, then choose Add This Folder."
 msgstr "Abre una carpeta y luego elige “Añadir esta carpeta”."
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:442
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:460
 msgid "Updating gallery…"
 msgstr "Actualizando la galería…"
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:497
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:515
 msgid "Use your Linux sign-in to unlock Hidden albums."
 msgstr "Usa tu inicio de sesión de Linux para desbloquear los álbumes ocultos."
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:593
-#: crates/pdfs-gui/src/app/pages/photos.rs:3915
-#: crates/pdfs-gui/src/app/pages/photos.rs:3941
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:645
+#: crates/pdfs-gui/src/app/pages/photos.rs:4061
+#: crates/pdfs-gui/src/app/pages/photos.rs:4087
 msgid "Unknown date"
 msgstr "Fecha desconocida"
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:652
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:702
 msgid "Preview"
 msgstr "Vista previa"
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:685
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:735
 msgid "Couldn't open the photo."
 msgstr "No se pudo abrir la foto."
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:699
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2140
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:749
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2142
 msgid "Couldn't open the file."
 msgstr "No se pudo abrir el archivo."
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:720
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:770
 msgid "Add This Folder"
 msgstr "Añadir esta carpeta"
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:725
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:775
 msgid "Gallery Options"
 msgstr "Opciones de la galería"
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:727
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:777
 #: crates/pdfs-gui/src/app/pages/login.rs:587
 #: crates/pdfs-gui/src/app/pages/login.rs:640
 msgid "Unlock"
 msgstr "Desbloquear"
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:954
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:1004
 msgid "Lock Hidden Albums"
 msgstr "Bloquear álbumes ocultos"
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:960
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:1010
 msgid "Choose Cover"
 msgstr "Elegir portada"
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:966
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:1016
 msgid "Choose a photo or video from this album or a subfolder."
 msgstr "Elige una foto o un vídeo de este álbum o de una subcarpeta."
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:971
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:1021
 msgid "Public Link"
 msgstr "Enlace público"
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:988
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:1038
 msgid "Remove Gallery"
 msgstr "Quitar galería"
 
-#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:1000
+#: crates/pdfs-gui/src/app/pages/drive_galleries.rs:1050
 msgid "Unlock Hidden Albums"
 msgstr "Desbloquear álbumes ocultos"
 
@@ -3081,7 +3087,7 @@ msgstr[0] "{date}, {n} copia"
 msgstr[1] "{date}, {n} copias"
 
 #: crates/pdfs-gui/src/app/pages/duplicates.rs:329
-#: crates/pdfs-gui/src/app/pages/photos.rs:4179
+#: crates/pdfs-gui/src/app/pages/photos.rs:4325
 #, rust-format
 msgid "{date}, {n} photo"
 msgid_plural "{date}, {n} photos"
@@ -3463,7 +3469,7 @@ msgid "Couldn't export the file"
 msgstr "No se pudo exportar el archivo"
 
 #: crates/pdfs-gui/src/app/pages/locations.rs:867
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:352
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:388
 msgid "That location isn't a local file."
 msgstr "Esa ubicación no es un archivo local."
 
@@ -3879,7 +3885,7 @@ msgid "Email or username"
 msgstr "Correo electrónico o nombre de usuario"
 
 #: crates/pdfs-gui/src/app/pages/login.rs:53
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1048
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1055
 msgid "Password"
 msgstr "Contraseña"
 
@@ -4170,26 +4176,26 @@ msgstr ""
 msgid "Try Again"
 msgstr "Intentar de nuevo"
 
-#: crates/pdfs-gui/src/app/pages/map/mod.rs:170
+#: crates/pdfs-gui/src/app/pages/map/mod.rs:173
 msgid "Map of where your photos were taken"
 msgstr "Mapa de dónde se hicieron tus fotos"
 
-#: crates/pdfs-gui/src/app/pages/map/mod.rs:173
+#: crates/pdfs-gui/src/app/pages/map/mod.rs:176
 msgid "Zoom In"
 msgstr "Ampliar"
 
-#: crates/pdfs-gui/src/app/pages/map/mod.rs:174
+#: crates/pdfs-gui/src/app/pages/map/mod.rs:177
 msgid "Zoom Out"
 msgstr "Reducir"
 
-#: crates/pdfs-gui/src/app/pages/map/mod.rs:175
+#: crates/pdfs-gui/src/app/pages/map/mod.rs:178
 msgid "Show All Photos"
 msgstr "Mostrar todas las fotos"
 
 #. Translators: the credit on the street map. {openfreemap},
 #. {openmaptiles} and {openstreetmap} are the linked names of
 #. the projects, which stay as they are.
-#: crates/pdfs-gui/src/app/pages/map/mod.rs:1146
+#: crates/pdfs-gui/src/app/pages/map/mod.rs:1155
 #, rust-format
 msgid "{openfreemap} © {openmaptiles} Data from {openstreetmap}"
 msgstr "{openfreemap} © {openmaptiles} Datos de {openstreetmap}"
@@ -4197,7 +4203,7 @@ msgstr "{openfreemap} © {openmaptiles} Datos de {openstreetmap}"
 #. Translators: the credit on the offline map. {naturalearth} and
 #. {geonames} are the linked names of the projects, which stay as
 #. they are.
-#: crates/pdfs-gui/src/app/pages/map/mod.rs:1167
+#: crates/pdfs-gui/src/app/pages/map/mod.rs:1176
 #, rust-format
 msgid "Map data © {naturalearth} (public domain) and {geonames} (CC BY 4.0)"
 msgstr ""
@@ -4205,7 +4211,7 @@ msgstr ""
 
 #. Translators: badge on a photo tile whose shot includes a raw camera file.
 #: crates/pdfs-gui/src/app/pages/photo_viewer.rs:215
-#: crates/pdfs-gui/src/app/pages/photos.rs:2635
+#: crates/pdfs-gui/src/app/pages/photos.rs:2727
 msgid "RAW"
 msgstr "RAW"
 
@@ -4216,8 +4222,8 @@ msgid "Live"
 msgstr "Live"
 
 #: crates/pdfs-gui/src/app/pages/photo_viewer.rs:224
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1114
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1119
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1116
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1121
 #, rust-format
 msgid "{position} of {total}"
 msgstr "{position} de {total}"
@@ -4313,369 +4319,369 @@ msgid "Save a Copy"
 msgstr "Guardar una copia"
 
 #. Translators: {name} is the saved file's name.
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:936
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:938
 #, rust-format
 msgid "Saved “{name}”"
 msgstr "Se guardó “{name}”"
 
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:938
 #: crates/pdfs-gui/src/app/pages/photo_viewer.rs:940
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:942
 msgid "Couldn't save the copy"
 msgstr "No se pudo guardar la copia"
 
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:941
-#: crates/pdfs-gui/src/app/pages/photos.rs:1980
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:943
+#: crates/pdfs-gui/src/app/pages/photos.rs:2032
 msgid "The copy was interrupted."
 msgstr "Se interrumpió la copia."
 
 #. Translators: toast after the photo viewer put the photo on the clipboard.
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:977
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:979
 msgid "Image copied"
 msgstr "Imagen copiada"
 
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1124
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1126
 #, rust-format
 msgid "{position} of {loaded}+"
 msgstr "{position} de {loaded}+"
 
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1135
-#: crates/pdfs-gui/src/app/pages/photos.rs:3963
-#: crates/pdfs-gui/src/app/pages/photos.rs:3965
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1137
+#: crates/pdfs-gui/src/app/pages/photos.rs:4109
+#: crates/pdfs-gui/src/app/pages/photos.rs:4111
 msgid "Unknown Date"
 msgstr "Fecha desconocida"
 
 #. Translators: the line under the photo viewer's title, such as "Berlin · 12 of 340"; {place} is a town, {position} the counter.
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1158
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1160
 #, rust-format
 msgid "{place} · {position}"
 msgstr "{place} · {position}"
 
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1302
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1304
 msgid "Photo"
 msgstr "Foto"
 
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1351
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1353
 msgid "Previous (←)"
 msgstr "Anterior (←)"
 
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1365
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1367
 msgid "Next (→)"
 msgstr "Siguiente (→)"
 
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1403
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1405
 msgid "Details (i)"
 msgstr "Detalles (i)"
 
 #. Translators: tooltip of the star button that marks a photo as a favorite.
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1412
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1414
 msgctxt "verb"
 msgid "Favorite"
 msgstr "Marcar como favorita"
 
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1433
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1435
 msgid "Close (Esc)"
 msgstr "Cerrar (Esc)"
 
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1469
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1471
 msgid "Show on map"
 msgstr "Mostrar en el mapa"
 
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1487
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1489
 msgid "Hide details"
 msgstr "Ocultar detalles"
 
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1873
-#: crates/pdfs-gui/src/app/pages/photos.rs:4471
-#: crates/pdfs-gui/src/app/pages/photos.rs:4475
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:1875
+#: crates/pdfs-gui/src/app/pages/photos.rs:4617
+#: crates/pdfs-gui/src/app/pages/photos.rs:4621
 msgid "Couldn't change the favorite"
 msgstr "No se pudo cambiar el favorito"
 
 #. Translators: menu item of the video player that plays the file again
 #. and again.
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2047
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2049
 #: crates/pdfs-gui/src/app/widgets/player.rs:253
 msgid "Repeat"
 msgstr "Repetir"
 
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2059
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2061
 msgid "Save a Copy…"
 msgstr "Guardar una copia…"
 
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2068
-#: crates/pdfs-gui/src/app/pages/photos.rs:1054
-#: crates/pdfs-gui/src/app/pages/photos.rs:4418
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2070
+#: crates/pdfs-gui/src/app/pages/photos.rs:1086
+#: crates/pdfs-gui/src/app/pages/photos.rs:4564
 msgid "Add to Album…"
 msgstr "Añadir al álbum…"
 
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2073
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2075
 #: crates/pdfs-gui/src/app/pages/places.rs:573
 msgid "Show on Map"
 msgstr "Mostrar en el mapa"
 
-#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2077
-#: crates/pdfs-gui/src/app/pages/photos.rs:1058
-#: crates/pdfs-gui/src/app/pages/photos.rs:4440
+#: crates/pdfs-gui/src/app/pages/photo_viewer.rs:2079
+#: crates/pdfs-gui/src/app/pages/photos.rs:1090
+#: crates/pdfs-gui/src/app/pages/photos.rs:4586
 msgid "Move to Trash…"
 msgstr "Mover a la papelera…"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:596
+#: crates/pdfs-gui/src/app/pages/photos.rs:628
 msgid "Upload photos"
 msgstr "Subir fotos"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:601
+#: crates/pdfs-gui/src/app/pages/photos.rs:633
 #: crates/pdfs-gui/src/app/pages/takeout.rs:368
 msgid "Import from Google Photos"
 msgstr "Importar de Google Photos"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:642
+#: crates/pdfs-gui/src/app/pages/photos.rs:674
 msgid "Back to albums"
 msgstr "Volver a los álbumes"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:655
+#: crates/pdfs-gui/src/app/pages/photos.rs:687
 msgid "Import from Google Photos…"
 msgstr "Importar de Google Photos…"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:659
-#: crates/pdfs-gui/src/app/pages/photos.rs:1119
-#: crates/pdfs-gui/src/app/pages/photos.rs:1727
+#: crates/pdfs-gui/src/app/pages/photos.rs:691
+#: crates/pdfs-gui/src/app/pages/photos.rs:1151
+#: crates/pdfs-gui/src/app/pages/photos.rs:1779
 msgctxt "verb"
 msgid "Upload"
 msgstr "Subir"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:665
+#: crates/pdfs-gui/src/app/pages/photos.rs:697
 msgid "Upload photos and videos"
 msgstr "Subir fotos y vídeos"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:666
+#: crates/pdfs-gui/src/app/pages/photos.rs:698
 msgid "More ways to add photos"
 msgstr "Más formas de añadir fotos"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:677
+#: crates/pdfs-gui/src/app/pages/photos.rs:709
 msgid "Square Tiles"
 msgstr "Miniaturas cuadradas"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:681
+#: crates/pdfs-gui/src/app/pages/photos.rs:713
 msgid "Find Duplicates…"
 msgstr "Buscar duplicados…"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:706
-#: crates/pdfs-gui/src/app/pages/photos.rs:1035
-#: crates/pdfs-gui/src/app/pages/photos.rs:2948
+#: crates/pdfs-gui/src/app/pages/photos.rs:738
+#: crates/pdfs-gui/src/app/pages/photos.rs:1067
+#: crates/pdfs-gui/src/app/pages/photos.rs:3042
 msgid "Select photos"
 msgstr "Seleccionar fotos"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:724
+#: crates/pdfs-gui/src/app/pages/photos.rs:756
 msgid "Only favorites"
 msgstr "Solo favoritas"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:727
+#: crates/pdfs-gui/src/app/pages/photos.rs:759
 msgid "Only photos not in an album"
 msgstr "Solo fotos que no están en ningún álbum"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:732
+#: crates/pdfs-gui/src/app/pages/photos.rs:764
 msgid "Month"
 msgstr "Mes"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:733
-#: crates/pdfs-gui/src/app/pages/photos.rs:1211
+#: crates/pdfs-gui/src/app/pages/photos.rs:765
+#: crates/pdfs-gui/src/app/pages/photos.rs:1243
 msgid "All dates"
 msgstr "Todas las fechas"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:742
+#: crates/pdfs-gui/src/app/pages/photos.rs:774
 msgid "Clear filters"
 msgstr "Quitar filtros"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:759
+#: crates/pdfs-gui/src/app/pages/photos.rs:791
 msgid "Filters"
 msgstr "Filtros"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:784
+#: crates/pdfs-gui/src/app/pages/photos.rs:816
 msgid "Timeline"
 msgstr "Cronología"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:785
+#: crates/pdfs-gui/src/app/pages/photos.rs:817
 msgid "Albums"
 msgstr "Álbumes"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:786
+#: crates/pdfs-gui/src/app/pages/photos.rs:818
 msgid "Places"
 msgstr "Lugares"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:802
+#: crates/pdfs-gui/src/app/pages/photos.rs:834
 msgid "On this day"
 msgstr "Tal día como hoy"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:887
+#: crates/pdfs-gui/src/app/pages/photos.rs:919
 msgid "Add gallery"
 msgstr "Añadir galería"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:898
+#: crates/pdfs-gui/src/app/pages/photos.rs:930
 msgid "Proton albums"
 msgstr "Álbumes de Proton"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:930
+#: crates/pdfs-gui/src/app/pages/photos.rs:962
 msgid "Importing from Google Photos…"
 msgstr "Importando de Google Photos…"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:1039
+#: crates/pdfs-gui/src/app/pages/photos.rs:1071
 msgid "Leave selection (Esc)"
 msgstr "Salir de la selección (Esc)"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:1053
-#: crates/pdfs-gui/src/app/pages/photos.rs:2974
+#: crates/pdfs-gui/src/app/pages/photos.rs:1085
+#: crates/pdfs-gui/src/app/pages/photos.rs:3068
 msgid "Add to Favorites"
 msgstr "Añadir a favoritas"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:1055
-#: crates/pdfs-gui/src/app/pages/photos.rs:4434
+#: crates/pdfs-gui/src/app/pages/photos.rs:1087
+#: crates/pdfs-gui/src/app/pages/photos.rs:4580
 msgid "Remove from Album"
 msgstr "Quitar del álbum"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:1057
+#: crates/pdfs-gui/src/app/pages/photos.rs:1089
 msgid "Save Copies…"
 msgstr "Guardar copias…"
 
 #. Translators: strftime format for a month on its own, such as "June 2024". %OB is the month name in its standalone (nominative) form; use %B if your language has no separate form.
-#: crates/pdfs-gui/src/app/pages/photos.rs:1150
+#: crates/pdfs-gui/src/app/pages/photos.rs:1182
 msgid "%OB %Y"
 msgstr "%OB de %Y"
 
 #. Translators: a row of the date jump; {month} is a month such as "June 2024", {count} how many photos it holds.
-#: crates/pdfs-gui/src/app/pages/photos.rs:1218
+#: crates/pdfs-gui/src/app/pages/photos.rs:1250
 #, rust-format
 msgid "{month} ({count})"
 msgstr "{month} ({count})"
 
 #. Translators: a Photos filter tab that shows photos, videos and raw files together.
-#: crates/pdfs-gui/src/app/pages/photos.rs:1267
+#: crates/pdfs-gui/src/app/pages/photos.rs:1299
 msgctxt "photo filter"
 msgid "All"
 msgstr "Todo"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:1268
+#: crates/pdfs-gui/src/app/pages/photos.rs:1300
 msgctxt "photo filter"
 msgid "Photos"
 msgstr "Fotos"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:1269
+#: crates/pdfs-gui/src/app/pages/photos.rs:1301
 msgctxt "photo filter"
 msgid "Videos"
 msgstr "Vídeos"
 
 #. Translators: a Photos filter tab for raw camera files.
-#: crates/pdfs-gui/src/app/pages/photos.rs:1271
+#: crates/pdfs-gui/src/app/pages/photos.rs:1303
 msgctxt "photo filter"
 msgid "Raw"
 msgstr "RAW"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:1726
+#: crates/pdfs-gui/src/app/pages/photos.rs:1778
 msgid "Upload Photos and Videos"
 msgstr "Subir fotos y vídeos"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:1730
+#: crates/pdfs-gui/src/app/pages/photos.rs:1782
 msgid "Photos and videos"
 msgstr "Fotos y vídeos"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:1769
+#: crates/pdfs-gui/src/app/pages/photos.rs:1821
 msgid "Deselect these photos"
 msgstr "Deseleccionar estas fotos"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:1771
+#: crates/pdfs-gui/src/app/pages/photos.rs:1823
 msgid "Select these photos"
 msgstr "Seleccionar estas fotos"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:1893
+#: crates/pdfs-gui/src/app/pages/photos.rs:1945
 #, rust-format
 msgid "Couldn't change {failed} of {n} favorite"
 msgid_plural "Couldn't change {failed} of {n} favorites"
 msgstr[0] "No se pudo cambiar {failed} de {n} favorita"
 msgstr[1] "No se pudieron cambiar {failed} de {n} favoritas"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:1906
+#: crates/pdfs-gui/src/app/pages/photos.rs:1958
 #, rust-format
 msgid "Added {n} photo to Favorites"
 msgid_plural "Added {n} photos to Favorites"
 msgstr[0] "Se añadió {n} foto a favoritas"
 msgstr[1] "Se añadieron {n} fotos a favoritas"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:1913
+#: crates/pdfs-gui/src/app/pages/photos.rs:1965
 #, rust-format
 msgid "Removed {n} photo from Favorites"
 msgid_plural "Removed {n} photos from Favorites"
 msgstr[0] "Se quitó {n} foto de favoritas"
 msgstr[1] "Se quitaron {n} fotos de favoritas"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:1932
+#: crates/pdfs-gui/src/app/pages/photos.rs:1984
 msgid "Save Copies"
 msgstr "Guardar copias"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:1933
+#: crates/pdfs-gui/src/app/pages/photos.rs:1985
 msgid "Save Here"
 msgstr "Guardar aquí"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:1988
+#: crates/pdfs-gui/src/app/pages/photos.rs:2040
 #, rust-format
 msgid "Couldn't save {failed} of {n} copy"
 msgid_plural "Couldn't save {failed} of {n} copies"
 msgstr[0] "No se pudo guardar {failed} de {n} copia"
 msgstr[1] "No se pudieron guardar {failed} de {n} copias"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:1997
+#: crates/pdfs-gui/src/app/pages/photos.rs:2049
 #, rust-format
 msgid "Saved {n} copy"
 msgid_plural "Saved {n} copies"
 msgstr[0] "Se guardó {n} copia"
 msgstr[1] "Se guardaron {n} copias"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:2114
+#: crates/pdfs-gui/src/app/pages/photos.rs:2183
 #, rust-format
 msgid "Uploading {position} of {n} item…"
 msgid_plural "Uploading {position} of {n} items…"
 msgstr[0] "Subiendo {position} de {n} elemento…"
 msgstr[1] "Subiendo {position} de {n} elementos…"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:2129
+#: crates/pdfs-gui/src/app/pages/photos.rs:2198
 msgid "Only photos and videos can go into Photos"
 msgstr "Solo las fotos y los vídeos pueden ir a Fotos"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:2183
+#: crates/pdfs-gui/src/app/pages/photos.rs:2252
 msgid "Couldn't upload photo"
 msgstr "No se pudo subir la foto"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:2188
+#: crates/pdfs-gui/src/app/pages/photos.rs:2257
 #, rust-format
 msgid "Couldn't upload {failed} of {n} item"
 msgid_plural "Couldn't upload {failed} of {n} items"
 msgstr[0] "No se pudo subir {failed} de {n} elemento"
 msgstr[1] "No se pudieron subir {failed} de {n} elementos"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:2196
+#: crates/pdfs-gui/src/app/pages/photos.rs:2265
 msgid "Photo uploaded"
 msgstr "Foto subida"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:2972
+#: crates/pdfs-gui/src/app/pages/photos.rs:3066
 msgid "Remove from Favorites"
 msgstr "Quitar de favoritas"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:3023
+#: crates/pdfs-gui/src/app/pages/photos.rs:3117
 msgid "Move this photo to Trash?"
 msgstr "¿Mover esta foto a la papelera?"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:3025
+#: crates/pdfs-gui/src/app/pages/photos.rs:3119
 #, rust-format
 msgid "Move this photo to Trash? It is stored as {n} file."
 msgid_plural "Move this photo to Trash? It is stored as {n} files."
 msgstr[0] "¿Mover esta foto a la papelera? Está guardada como {n} archivo."
 msgstr[1] "¿Mover esta foto a la papelera? Está guardada como {n} archivos."
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:3031
+#: crates/pdfs-gui/src/app/pages/photos.rs:3125
 #, rust-format
 msgid "Move {n} photo to Trash?"
 msgid_plural "Move {n} photos to Trash?"
 msgstr[0] "¿Mover {n} foto a la papelera?"
 msgstr[1] "¿Mover {n} fotos a la papelera?"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:3038
+#: crates/pdfs-gui/src/app/pages/photos.rs:3132
 #, rust-format
 msgid "Move {n} photo to Trash? They are stored as {files} files."
 msgid_plural "Move {n} photos to Trash? They are stored as {files} files."
@@ -4683,19 +4689,19 @@ msgstr[0] "¿Mover {n} foto a la papelera? Está guardada como {files} archivos.
 msgstr[1] ""
 "¿Mover {n} fotos a la papelera? Están guardadas como {files} archivos."
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:3045
+#: crates/pdfs-gui/src/app/pages/photos.rs:3139
 msgid "Move to Trash?"
 msgstr "¿Mover a la papelera?"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:3098
+#: crates/pdfs-gui/src/app/pages/photos.rs:3192
 msgid "The server refused."
 msgstr "El servidor lo rechazó."
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:3101
+#: crates/pdfs-gui/src/app/pages/photos.rs:3195
 msgid "Some photos couldn't be moved to Trash"
 msgstr "No se pudieron mover algunas fotos a la papelera"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:3110
+#: crates/pdfs-gui/src/app/pages/photos.rs:3204
 #, rust-format
 msgid "Moved {n} photo to Trash"
 msgid_plural "Moved {n} photos to Trash"
@@ -4703,7 +4709,7 @@ msgstr[0] "Se movió {n} foto a la papelera"
 msgstr[1] "Se movieron {n} fotos a la papelera"
 
 #. Translators: the Photos page subtitle, such as "12 videos".
-#: crates/pdfs-gui/src/app/pages/photos.rs:3872
+#: crates/pdfs-gui/src/app/pages/photos.rs:4018
 #, rust-format
 msgid "{count} video"
 msgid_plural "{count} videos"
@@ -4711,7 +4717,7 @@ msgstr[0] "{count} vídeo"
 msgstr[1] "{count} vídeos"
 
 #. Translators: the Photos page subtitle, such as "12 raw photos".
-#: crates/pdfs-gui/src/app/pages/photos.rs:3874
+#: crates/pdfs-gui/src/app/pages/photos.rs:4020
 #, rust-format
 msgid "{count} raw photo"
 msgid_plural "{count} raw photos"
@@ -4719,7 +4725,7 @@ msgstr[0] "{count} foto RAW"
 msgstr[1] "{count} fotos RAW"
 
 #. Translators: the Photos page subtitle, such as "1,204 photos".
-#: crates/pdfs-gui/src/app/pages/photos.rs:3876
+#: crates/pdfs-gui/src/app/pages/photos.rs:4022
 #, rust-format
 msgid "{count} photo"
 msgid_plural "{count} photos"
@@ -4727,168 +4733,168 @@ msgstr[0] "{count} foto"
 msgstr[1] "{count} fotos"
 
 #. Translators: strftime format for a day heading in the photo timeline, such as "3 June 2026".
-#: crates/pdfs-gui/src/app/pages/photos.rs:3938
+#: crates/pdfs-gui/src/app/pages/photos.rs:4084
 msgid "%-d %B %Y"
 msgstr "%-d de %B de %Y"
 
 #. Translators: strftime format for a photo's capture date and time, such as "2026-06-03 14:05:09".
-#: crates/pdfs-gui/src/app/pages/photos.rs:3959
+#: crates/pdfs-gui/src/app/pages/photos.rs:4105
 msgid "%Y-%m-%d %H:%M:%S"
 msgstr "%d/%m/%Y %H:%M:%S"
 
 #. Translators: strftime format for the day a photo was taken, shown on its tile when the timeline is grouped by month or year, such as "3 Jun".
-#: crates/pdfs-gui/src/app/pages/photos.rs:3983
+#: crates/pdfs-gui/src/app/pages/photos.rs:4129
 msgid "%-d %b"
 msgstr "%-d %b"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4005
+#: crates/pdfs-gui/src/app/pages/photos.rs:4151
 msgid "Every photo is in an album"
 msgstr "Todas las fotos están en un álbum"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4006
+#: crates/pdfs-gui/src/app/pages/photos.rs:4152
 msgid "Turn off the album filter to see everything."
 msgstr "Desactive el filtro de álbumes para verlo todo."
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4011
+#: crates/pdfs-gui/src/app/pages/photos.rs:4157
 msgid "No photos yet"
 msgstr "Todavía no hay fotos"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4012
+#: crates/pdfs-gui/src/app/pages/photos.rs:4158
 msgid "Photos you upload to Proton Drive appear here."
 msgstr "Las fotos que suba a Proton Drive aparecerán aquí."
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4015
+#: crates/pdfs-gui/src/app/pages/photos.rs:4161
 msgid "No favorites yet"
 msgstr "Todavía no hay favoritas"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4016
+#: crates/pdfs-gui/src/app/pages/photos.rs:4162
 msgid "Star a photo in the viewer or from its menu to find it here."
 msgstr ""
 "Marque una foto como favorita en el visor o desde su menú para encontrarla "
 "aquí."
 
 #. Translators: {month} is a month and year, such as "June 2024".
-#: crates/pdfs-gui/src/app/pages/photos.rs:4021
+#: crates/pdfs-gui/src/app/pages/photos.rs:4167
 #, rust-format
 msgid "No favorite videos in {month}"
 msgstr "No hay vídeos favoritos en {month}"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4022
+#: crates/pdfs-gui/src/app/pages/photos.rs:4168
 msgid "No favorite videos"
 msgstr "No hay vídeos favoritos"
 
 #. Translators: {month} is a month and year, such as "June 2024".
-#: crates/pdfs-gui/src/app/pages/photos.rs:4024
+#: crates/pdfs-gui/src/app/pages/photos.rs:4170
 #, rust-format
 msgid "No favorite raw files in {month}"
 msgstr "No hay archivos RAW favoritos en {month}"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4025
+#: crates/pdfs-gui/src/app/pages/photos.rs:4171
 msgid "No favorite raw files"
 msgstr "No hay archivos RAW favoritos"
 
 #. Translators: {month} is a month and year, such as "June 2024".
-#: crates/pdfs-gui/src/app/pages/photos.rs:4027
+#: crates/pdfs-gui/src/app/pages/photos.rs:4173
 #, rust-format
 msgid "No favorite photos in {month}"
 msgstr "No hay fotos favoritas en {month}"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4028
+#: crates/pdfs-gui/src/app/pages/photos.rs:4174
 msgid "No favorite photos"
 msgstr "No hay fotos favoritas"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4030
+#: crates/pdfs-gui/src/app/pages/photos.rs:4176
 msgid "Turn off the favorites filter to see everything."
 msgstr "Desactive el filtro de favoritas para verlo todo."
 
 #. Translators: {month} is a month and year, such as "June 2024".
-#: crates/pdfs-gui/src/app/pages/photos.rs:4035
+#: crates/pdfs-gui/src/app/pages/photos.rs:4181
 #, rust-format
 msgid "No videos in {month}"
 msgstr "No hay vídeos en {month}"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4036
+#: crates/pdfs-gui/src/app/pages/photos.rs:4182
 msgid "No videos"
 msgstr "No hay vídeos"
 
 #. Translators: {month} is a month and year, such as "June 2024".
-#: crates/pdfs-gui/src/app/pages/photos.rs:4038
+#: crates/pdfs-gui/src/app/pages/photos.rs:4184
 #, rust-format
 msgid "No raw files in {month}"
 msgstr "No hay archivos RAW en {month}"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4039
+#: crates/pdfs-gui/src/app/pages/photos.rs:4185
 msgid "No raw files"
 msgstr "No hay archivos RAW"
 
 #. Translators: {month} is a month and year, such as "June 2024".
-#: crates/pdfs-gui/src/app/pages/photos.rs:4041
+#: crates/pdfs-gui/src/app/pages/photos.rs:4187
 #, rust-format
 msgid "No photos in {month}"
 msgstr "No hay fotos en {month}"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4042
+#: crates/pdfs-gui/src/app/pages/photos.rs:4188
 msgid "No photos"
 msgstr "No hay fotos"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4044
+#: crates/pdfs-gui/src/app/pages/photos.rs:4190
 msgid "Try another filter or month."
 msgstr "Pruebe con otro filtro u otro mes."
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4154
+#: crates/pdfs-gui/src/app/pages/photos.rs:4300
 #, rust-format
 msgid "{n} year ago"
 msgid_plural "{n} years ago"
 msgstr[0] "hace {n} año"
 msgstr[1] "hace {n} años"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4398
+#: crates/pdfs-gui/src/app/pages/photos.rs:4544
 msgctxt "verb"
 msgid "Play"
 msgstr "Reproducir"
 
 #. Translators: a check item in a photo's menu, on while the photo is a favorite.
-#: crates/pdfs-gui/src/app/pages/photos.rs:4407
+#: crates/pdfs-gui/src/app/pages/photos.rs:4553
 msgctxt "state"
 msgid "Favorite"
 msgstr "Favorita"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4412
+#: crates/pdfs-gui/src/app/pages/photos.rs:4558
 msgctxt "verb"
 msgid "Select"
 msgstr "Seleccionar"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4464
+#: crates/pdfs-gui/src/app/pages/photos.rs:4610
 msgid "Added to Favorites"
 msgstr "Añadida a favoritas"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4466
+#: crates/pdfs-gui/src/app/pages/photos.rs:4612
 msgid "Removed from Favorites"
 msgstr "Quitada de favoritas"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4565
+#: crates/pdfs-gui/src/app/pages/photos.rs:4711
 msgid "Loading photos…"
 msgstr "Cargando fotos…"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4566
+#: crates/pdfs-gui/src/app/pages/photos.rs:4712
 msgid "Reading your Proton Drive timeline."
 msgstr "Leyendo su cronología de Proton Drive."
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4719
+#: crates/pdfs-gui/src/app/pages/photos.rs:4902
 msgid "Empty album"
 msgstr "Álbum vacío"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4720
+#: crates/pdfs-gui/src/app/pages/photos.rs:4903
 msgid "This album has no photos in it."
 msgstr "Este álbum no tiene fotos."
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4763
-#: crates/pdfs-gui/src/app/pages/photos.rs:4781
+#: crates/pdfs-gui/src/app/pages/photos.rs:4946
+#: crates/pdfs-gui/src/app/pages/photos.rs:4964
 msgid "Couldn't load more photos"
 msgstr "No se pudieron cargar más fotos"
 
-#: crates/pdfs-gui/src/app/pages/photos.rs:4768
-#: crates/pdfs-gui/src/app/pages/photos.rs:4775
+#: crates/pdfs-gui/src/app/pages/photos.rs:4951
+#: crates/pdfs-gui/src/app/pages/photos.rs:4958
 msgid "Couldn't load photos"
 msgstr "No se pudieron cargar las fotos"
 
@@ -5133,7 +5139,7 @@ msgid "Couldn't clear recent files"
 msgstr "No se pudieron vaciar los archivos recientes"
 
 #: crates/pdfs-gui/src/app/pages/preferences_apps.rs:365
-#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:177
+#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:169
 msgid "Couldn't save the setting"
 msgstr "No se pudo guardar el ajuste"
 
@@ -5213,7 +5219,7 @@ msgid "“{program}” isn't installed."
 msgstr "“{program}” no está instalado."
 
 #: crates/pdfs-gui/src/app/pages/preferences_sync.rs:30
-#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:149
+#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:139
 msgid "Reset"
 msgstr "Restablecer"
 
@@ -5269,30 +5275,30 @@ msgstr "Desactivado"
 msgid "Conflict Copies"
 msgstr "Copias en conflicto"
 
-#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:126
+#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:118
 #, rust-format
 msgid "“{pattern}” isn't a valid pattern"
 msgstr "“{pattern}” no es un patrón válido"
 
-#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:147
+#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:137
 msgid "Reset Excluded Files?"
 msgstr "¿Restablecer los archivos excluidos?"
 
-#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:148
+#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:138
 msgid "Your own patterns are removed, and the built-in ones apply again."
 msgstr "Se quitan tus propios patrones y vuelven a aplicarse los integrados."
 
-#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:214
-#: crates/pdfs-gui/src/app/pages/sync_exclusions.rs:403
+#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:218
+#: crates/pdfs-gui/src/app/pages/sync_exclusions.rs:400
 #: crates/pdfs-gui/src/app/widgets/ignore_dialog.rs:291
 msgid "Couldn't save the patterns"
 msgstr "No se pudieron guardar los patrones"
 
-#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:253
+#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:257
 msgid "Built-in patterns"
 msgstr "Patrones integrados"
 
-#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:256
+#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:260
 #, rust-format
 msgid ""
 "{on} of {total} on: version control, dependency and build folders, and what "
@@ -5301,21 +5307,21 @@ msgstr ""
 "{on} de {total} activos: control de versiones, carpetas de dependencias y de "
 "compilación, y lo que dejan editores, descargas y sistemas"
 
-#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:318
+#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:323
 #: crates/pdfs-gui/src/app/pages/status.rs:1041
 msgid "Restart Proton Drive?"
 msgstr "¿Reiniciar Proton Drive?"
 
-#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:320
+#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:325
 msgid "The new setting applies after Proton Drive restarts."
 msgstr "El nuevo ajuste se aplica cuando Proton Drive se reinicie."
 
-#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:323
+#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:328
 #: crates/pdfs-gui/src/app/pages/status.rs:1048
 msgid "Later"
 msgstr "Más tarde"
 
-#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:324
+#: crates/pdfs-gui/src/app/pages/preferences_sync.rs:329
 #: crates/pdfs-gui/src/app/pages/status.rs:1049
 msgid "Restart Now"
 msgstr "Reiniciar ahora"
@@ -5596,7 +5602,7 @@ msgid "Link removed"
 msgstr "Enlace quitado"
 
 #: crates/pdfs-gui/src/app/pages/shared.rs:1168
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:803
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:810
 msgid "Couldn't remove the link"
 msgstr "No se pudo quitar el enlace"
 
@@ -5655,7 +5661,7 @@ msgid "People"
 msgstr "Personas"
 
 #: crates/pdfs-gui/src/app/pages/shared_by_me.rs:193
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:765
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:772
 msgid "Copy link"
 msgstr "Copiar enlace"
 
@@ -6280,7 +6286,7 @@ msgstr[0] "{n} cambio requiere atención"
 msgstr[1] "{n} cambios requieren atención"
 
 #: crates/pdfs-gui/src/app/pages/status.rs:1734
-#: crates/pdfs-gui/src/app/widgets/details.rs:110
+#: crates/pdfs-gui/src/app/widgets/details.rs:117
 msgctxt "state"
 msgid "Offline"
 msgstr "Sin conexión"
@@ -6470,12 +6476,12 @@ msgstr "“{pattern}” no es un patrón válido."
 msgid "all synced folders"
 msgstr "todas las carpetas sincronizadas"
 
-#: crates/pdfs-gui/src/app/pages/sync_exclusions.rs:382
+#: crates/pdfs-gui/src/app/pages/sync_exclusions.rs:379
 #, rust-format
 msgid "“{pattern}” is now excluded in {place}"
 msgstr "“{pattern}” ahora se excluye en {place}"
 
-#: crates/pdfs-gui/src/app/pages/sync_exclusions.rs:387
+#: crates/pdfs-gui/src/app/pages/sync_exclusions.rs:384
 #, rust-format
 msgid "“{pattern}” was already excluded in {place}"
 msgstr "“{pattern}” ya se excluía en {place}"
@@ -6875,7 +6881,7 @@ msgstr "Agrupar por carpeta original"
 #: crates/pdfs-gui/src/app/pages/trash.rs:337
 #: crates/pdfs-gui/src/app/pages/trash.rs:360
 #: crates/pdfs-gui/src/app/pages/trash.rs:421
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:278
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:314
 msgctxt "verb"
 msgid "Restore"
 msgstr "Restaurar"
@@ -6956,7 +6962,7 @@ msgid "Nothing else was in this folder when it was deleted."
 msgstr "No había nada más en esta carpeta cuando se eliminó."
 
 #: crates/pdfs-gui/src/app/pages/trash.rs:675
-#: crates/pdfs-gui/src/hud/mod.rs:229 crates/pdfs-gui/src/hud/mod.rs:868
+#: crates/pdfs-gui/src/hud/mod.rs:229 crates/pdfs-gui/src/hud/mod.rs:869
 msgid "No results"
 msgstr "No hay resultados"
 
@@ -7066,77 +7072,77 @@ msgstr "Verificación"
 msgid "Proton Drive {version} is available"
 msgstr "Proton Drive {version} está disponible"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:53
+#: crates/pdfs-gui/src/app/widgets/details.rs:60
 msgid "Details (Alt+Enter)"
 msgstr "Detalles (Alt+Intro)"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:58
-#: crates/pdfs-gui/src/app/widgets/details.rs:197
+#: crates/pdfs-gui/src/app/widgets/details.rs:65
+#: crates/pdfs-gui/src/app/widgets/details.rs:204
 msgid "Close details"
 msgstr "Cerrar los detalles"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:85
+#: crates/pdfs-gui/src/app/widgets/details.rs:92
 msgid "Info"
 msgstr "Información"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:115
-#: crates/pdfs-gui/src/app/widgets/details.rs:406
+#: crates/pdfs-gui/src/app/widgets/details.rs:122
+#: crates/pdfs-gui/src/app/widgets/details.rs:418
 msgid "Keep a copy on this computer, even without a connection."
 msgstr "Conservar una copia en este equipo, incluso sin conexión."
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:121
+#: crates/pdfs-gui/src/app/widgets/details.rs:128
 msgid "Sharing"
 msgstr "Compartición"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:124
+#: crates/pdfs-gui/src/app/widgets/details.rs:131
 msgid "Access"
 msgstr "Acceso"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:142
+#: crates/pdfs-gui/src/app/widgets/details.rs:149
 #: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:112
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:139
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:142
 msgid "Versions"
 msgstr "Versiones"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:145
+#: crates/pdfs-gui/src/app/widgets/details.rs:152
 msgid "History"
 msgstr "Historial"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:208
+#: crates/pdfs-gui/src/app/widgets/details.rs:215
 msgid "No item selected"
 msgstr "No hay ningún elemento seleccionado"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:209
+#: crates/pdfs-gui/src/app/widgets/details.rs:216
 msgid "Select a file or folder to see its details."
 msgstr "Seleccione un archivo o una carpeta para ver sus detalles."
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:367
+#: crates/pdfs-gui/src/app/widgets/details.rs:379
 msgid "Folder"
 msgstr "Carpeta"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:369
+#: crates/pdfs-gui/src/app/widgets/details.rs:381
 msgid "File"
 msgstr "Archivo"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:374
+#: crates/pdfs-gui/src/app/widgets/details.rs:386
 msgid "Size on Proton Drive"
 msgstr "Tamaño en Proton Drive"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:377
+#: crates/pdfs-gui/src/app/widgets/details.rs:389
 msgid "Counted by Proton Drive, including items in the trash."
 msgstr "Calculado por Proton Drive, incluidos los elementos de la papelera."
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:392
+#: crates/pdfs-gui/src/app/widgets/details.rs:404
 msgid "Proton Drive"
 msgstr "Proton Drive"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:400
+#: crates/pdfs-gui/src/app/widgets/details.rs:412
 msgid "Kept on this computer because a folder it is in is available offline."
 msgstr ""
 "Se conserva en este equipo porque una carpeta que lo contiene está "
 "disponible sin conexión."
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:403
+#: crates/pdfs-gui/src/app/widgets/details.rs:415
 msgid ""
 "Keep a copy of everything in this folder on this computer, even without a "
 "connection."
@@ -7144,68 +7150,69 @@ msgstr ""
 "Conservar una copia de todo el contenido de esta carpeta en este equipo, "
 "incluso sin conexión."
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:411
+#: crates/pdfs-gui/src/app/widgets/details.rs:423
 #: crates/pdfs-gui/src/hud/preview.rs:284
 msgid "Open folder"
 msgstr "Abrir carpeta"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:459
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:531
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:537
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:554
+#: crates/pdfs-gui/src/app/widgets/details.rs:484
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:538
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:544
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:561
 msgid "Couldn't load sharing"
 msgstr "No se pudo cargar la compartición"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:479
+#: crates/pdfs-gui/src/app/widgets/details.rs:504
 msgid "Couldn't load the size"
 msgstr "No se pudo cargar el tamaño"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:499
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:165
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:169
+#: crates/pdfs-gui/src/app/widgets/details.rs:524
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:173
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:179
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:193
 msgid "Couldn't load versions"
 msgstr "No se pudieron cargar las versiones"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:519
+#: crates/pdfs-gui/src/app/widgets/details.rs:544
 msgid "Only you"
 msgstr "Solo usted"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:520
+#: crates/pdfs-gui/src/app/widgets/details.rs:545
 msgid "Anyone with the link"
 msgstr "Cualquiera con el enlace"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:521
+#: crates/pdfs-gui/src/app/widgets/details.rs:546
 #, rust-format
 msgid "Shared with {n} person"
 msgid_plural "Shared with {n} people"
 msgstr[0] "Compartido con {n} persona"
 msgstr[1] "Compartido con {n} personas"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:523
+#: crates/pdfs-gui/src/app/widgets/details.rs:548
 #, rust-format
 msgid "Shared with {n} person · Public link"
 msgid_plural "Shared with {n} people · Public link"
 msgstr[0] "Compartido con {n} persona · Enlace público"
 msgstr[1] "Compartido con {n} personas · Enlace público"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:536
+#: crates/pdfs-gui/src/app/widgets/details.rs:561
 #, rust-format
 msgid "{size} · {n} item"
 msgid_plural "{size} · {n} items"
 msgstr[0] "{size} · {n} elemento"
 msgstr[1] "{size} · {n} elementos"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:547
+#: crates/pdfs-gui/src/app/widgets/details.rs:572
 msgid "No earlier versions"
 msgstr "No hay versiones anteriores"
 
 #. Translators: {date} is the date of the only version.
-#: crates/pdfs-gui/src/app/widgets/details.rs:549
+#: crates/pdfs-gui/src/app/widgets/details.rs:574
 #, rust-format
 msgid "1 version · {date}"
 msgstr "1 versión · {date}"
 
-#: crates/pdfs-gui/src/app/widgets/details.rs:552
+#: crates/pdfs-gui/src/app/widgets/details.rs:577
 #, rust-format
 msgid "{n} version · latest {date}"
 msgid_plural "{n} versions · latest {date}"
@@ -7375,94 +7382,94 @@ msgstr "Personas con acceso"
 msgid "Public link"
 msgstr "Enlace público"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:458
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:459
 #, rust-format
 msgid "“{text}” isn't an email address"
 msgstr "“{text}” no es una dirección de correo electrónico"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:497
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:504
 msgid "Invitations sent"
 msgstr "Invitaciones enviadas"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:498
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:505
 msgid "Couldn't send invitations"
 msgstr "No se pudieron enviar las invitaciones"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:566
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:573
 msgid "No one else has access yet."
 msgstr "Nadie más tiene acceso todavía."
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:577
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:584
 msgid "Invitation pending"
 msgstr "Invitación pendiente"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:578
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:585
 msgid "Invitation pending, no Proton account yet"
 msgstr "Invitación pendiente, aún sin cuenta de Proton"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:610
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:617
 msgid "Role updated"
 msgstr "Rol actualizado"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:611
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:618
 msgid "Couldn't update the role"
 msgstr "No se pudo actualizar el rol"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:621
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:628
 msgid "Send the invitation again"
 msgstr "Enviar la invitación de nuevo"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:635
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:642
 msgid "Invitation sent again"
 msgstr "Invitación enviada de nuevo"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:636
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:643
 msgid "Couldn't send the invitation"
 msgstr "No se pudo enviar la invitación"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:646
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:653
 msgid "Remove access"
 msgstr "Quitar el acceso"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:662
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:669
 msgid "Remove Access?"
 msgstr "¿Quitar el acceso?"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:665
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:672
 #, rust-format
 msgid "{email} will no longer be able to open this item."
 msgstr "{email} ya no podrá abrir este elemento."
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:673
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:680
 msgid "Access removed"
 msgstr "Acceso quitado"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:674
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:681
 msgid "Couldn't remove access"
 msgstr "No se pudo quitar el acceso"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:731
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:738
 msgid "Edit Expiry"
 msgstr "Editar caducidad"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:743
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:758
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:750
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:765
 msgid "Show link address"
 msgstr "Mostrar la dirección del enlace"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:756
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:763
 msgid "Hide link address"
 msgstr "Ocultar la dirección del enlace"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:781
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:788
 msgid "Remove link"
 msgstr "Quitar el enlace"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:795
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:802
 msgid "Remove Public Link?"
 msgstr "¿Quitar el enlace público?"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:796
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:803
 msgid ""
 "The link stops working for everyone who has it. A new link will have a "
 "different address."
@@ -7470,73 +7477,73 @@ msgstr ""
 "El enlace deja de funcionar para todas las personas que lo tienen. Un enlace "
 "nuevo tendrá una dirección distinta."
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:797
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:804
 msgid "Remove Link"
 msgstr "Quitar enlace"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:802
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:809
 msgid "Public link removed"
 msgstr "Enlace público quitado"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:820
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1028
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:827
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1035
 msgid "Link role"
 msgstr "Rol del enlace"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:822
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:829
 msgid "Password (optional)"
 msgstr "Contraseña (opcional)"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:826
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1034
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:833
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1041
 msgid "Expires"
 msgstr "Caduca"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:830
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:837
 msgid "The new link"
 msgstr "El enlace nuevo"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:835
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:842
 msgid "Create Public Link"
 msgstr "Crear enlace público"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:968
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:975
 msgid "Expired public link"
 msgstr "Enlace público caducado"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:969
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:976
 msgid "Public editor link"
 msgstr "Enlace público de edición"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:970
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:977
 msgid "Public viewer link"
 msgstr "Enlace público de lectura"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:977
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:984
 msgid "Anyone with the link can edit"
 msgstr "Cualquiera con el enlace puede editar"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:979
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:986
 msgid "Anyone with the link can view"
 msgstr "Cualquiera con el enlace puede ver"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:982
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:989
 msgid "password-protected"
 msgstr "protegido con contraseña"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:984
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:991
 msgid "no password"
 msgstr "sin contraseña"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:988
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:995
 msgid "never expires"
 msgstr "no caduca nunca"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1020
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1027
 msgid "Link settings"
 msgstr "Ajustes del enlace"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1022
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1029
 msgid ""
 "Change who can edit, the password or the expiry, then save. The link stays "
 "the same."
@@ -7544,61 +7551,61 @@ msgstr ""
 "Cambie quién puede editar, la contraseña o la caducidad y después guarde. El "
 "enlace no cambia."
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1040
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1047
 msgid "Require a password"
 msgstr "Pedir una contraseña"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1046
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1053
 msgid "New password (optional)"
 msgstr "Contraseña nueva (opcional)"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1056
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1077
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1063
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1084
 msgid "No changes"
 msgstr "Sin cambios"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1061
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1068
 msgid "Save Link Settings"
 msgstr "Guardar ajustes del enlace"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1082
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1089
 msgid "After saving"
 msgstr "Después de guardar"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1087
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1094
 msgid "Enter a password to save"
 msgstr "Escriba una contraseña para guardar"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1164
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1171
 msgid "Link updated"
 msgstr "Enlace actualizado"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1166
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1170
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1173
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1177
 msgid "Couldn't change the link"
 msgstr "No se pudo cambiar el enlace"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1197
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1204
 msgid "Public link created"
 msgstr "Enlace público creado"
 
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1201
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1205
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1208
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1212
 msgid "Couldn't create the link"
 msgstr "No se pudo crear el enlace"
 
 #. Translators: a public link past its expiry date.
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1257
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1267
 msgid "expired"
 msgstr "caducado"
 
 #. Translators: strftime format for a link's expiry date; "%x" is the locale's date, such as "09/23/26".
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1260
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1270
 msgid "%x"
 msgstr "%x"
 
 #. Translators: {date} is the date a public link stops working.
-#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1267
+#: crates/pdfs-gui/src/app/widgets/share_dialog.rs:1277
 #, rust-format
 msgid "expires {date}"
 msgstr "caduca el {date}"
@@ -7625,36 +7632,36 @@ msgstr ""
 "Proton Drive conserva las versiones anteriores de un archivo hasta que las "
 "elimine."
 
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:183
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:205
 msgid "No earlier versions."
 msgstr "No hay versiones anteriores."
 
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:202
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:224
 msgid "Current version"
 msgstr "Versión actual"
 
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:205
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:227
 #, rust-format
 msgid "{time} · {size}"
 msgstr "{time} · {size}"
 
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:227
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:249
 msgid "Save a copy…"
 msgstr "Guardar una copia…"
 
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:239
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:267
 msgid "Restore this version"
 msgstr "Restaurar esta versión"
 
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:250
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:282
 msgid "Delete this version permanently"
 msgstr "Eliminar esta versión permanentemente"
 
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:270
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:306
 msgid "Restore Version?"
 msgstr "¿Restaurar la versión?"
 
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:273
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:309
 #, rust-format
 msgid ""
 "Make this version the current content of “{name}”? The version it replaces "
@@ -7663,46 +7670,46 @@ msgstr ""
 "¿Hacer que esta versión sea el contenido actual de “{name}”? La versión que "
 "reemplaza permanece en el historial."
 
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:295
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:331
 msgid "Restoring that version"
 msgstr "Restaurando esa versión"
 
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:296
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:332
 msgid "Couldn't restore that version"
 msgstr "No se pudo restaurar esa versión"
 
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:305
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:341
 msgid "Delete Version?"
 msgstr "¿Eliminar la versión?"
 
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:307
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:343
 msgid "Delete this version permanently? Its content can't be recovered."
 msgstr ""
 "¿Eliminar esta versión permanentemente? Su contenido no se podrá recuperar."
 
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:311
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:347
 msgctxt "verb"
 msgid "Delete"
 msgstr "Eliminar"
 
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:326
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:362
 msgid "Version deleted"
 msgstr "Versión eliminada"
 
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:327
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:363
 msgid "Couldn't delete that version"
 msgstr "No se pudo eliminar esa versión"
 
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:341
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:377
 msgid "Save version"
 msgstr "Guardar versión"
 
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:351
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:360
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:387
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:396
 msgid "Couldn't save that version"
 msgstr "No se pudo guardar esa versión"
 
-#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:359
+#: crates/pdfs-gui/src/app/widgets/versions_dialog.rs:395
 msgid "Version saved"
 msgstr "Versión guardada"
 
@@ -7713,7 +7720,7 @@ msgid "Drive: {query} › "
 msgstr "Drive: {query} › "
 
 #. Translators: the launcher prompt; keep the trailing space, the input follows it directly.
-#: crates/pdfs-gui/src/dmenu.rs:96 crates/pdfs-gui/src/fzf.rs:42
+#: crates/pdfs-gui/src/dmenu.rs:96 crates/pdfs-gui/src/fzf.rs:43
 msgid "Search Drive › "
 msgstr "Buscar en Drive › "
 
@@ -7729,7 +7736,7 @@ msgid "(no pinned files — type to search)"
 msgstr "(no hay archivos anclados; escriba para buscar)"
 
 #. Translators: shown as a row in the search list. Keep the parentheses.
-#: crates/pdfs-gui/src/fzf.rs:171
+#: crates/pdfs-gui/src/fzf.rs:182
 msgid "(cannot resolve app dirs)"
 msgstr "(no se pueden resolver las carpetas de la aplicación)"
 
@@ -7772,60 +7779,60 @@ msgstr "Inicie Proton Drive para buscar en sus archivos."
 msgid "↑↓ navigate · ↵ open · Tab filter"
 msgstr "↑↓ navegar · ↵ abrir · Tab filtrar"
 
-#: crates/pdfs-gui/src/hud/mod.rs:870
+#: crates/pdfs-gui/src/hud/mod.rs:871
 msgid "Search your Drive"
 msgstr "Buscar en su Drive"
 
-#: crates/pdfs-gui/src/hud/mod.rs:875
+#: crates/pdfs-gui/src/hud/mod.rs:876
 msgid "Still indexing this computer — local results will fill in shortly."
 msgstr ""
 "Todavía se está indexando este equipo; los resultados locales aparecerán en "
 "breve."
 
-#: crates/pdfs-gui/src/hud/mod.rs:877
+#: crates/pdfs-gui/src/hud/mod.rs:878
 msgid "Try a different search, or another filter."
 msgstr "Pruebe con otra búsqueda u otro filtro."
 
-#: crates/pdfs-gui/src/hud/mod.rs:879
+#: crates/pdfs-gui/src/hud/mod.rs:880
 msgid "Start typing to search Proton Drive and the files on this computer."
 msgstr ""
 "Empiece a escribir para buscar en Proton Drive y en los archivos de este "
 "equipo."
 
-#: crates/pdfs-gui/src/hud/mod.rs:906
+#: crates/pdfs-gui/src/hud/mod.rs:907
 msgid "No pinned files"
 msgstr "No hay archivos anclados"
 
-#: crates/pdfs-gui/src/hud/mod.rs:907
+#: crates/pdfs-gui/src/hud/mod.rs:908
 #, rust-format
 msgid "{n} pinned file"
 msgid_plural "{n} pinned files"
 msgstr[0] "{n} archivo anclado"
 msgstr[1] "{n} archivos anclados"
 
-#: crates/pdfs-gui/src/hud/mod.rs:920
+#: crates/pdfs-gui/src/hud/mod.rs:921
 #, rust-format
 msgid "{drive} in Drive · {local} on this computer · indexing…"
 msgstr "{drive} en Drive · {local} en este equipo · indexando…"
 
 #. Translators: result counts in the footer; {drive} and {local} are numbers.
-#: crates/pdfs-gui/src/hud/mod.rs:925
+#: crates/pdfs-gui/src/hud/mod.rs:926
 #, rust-format
 msgid "{drive} in Drive · {local} on this computer"
 msgstr "{drive} en Drive · {local} en este equipo"
 
 #. Translators: {name} is a file name.
-#: crates/pdfs-gui/src/hud/mod.rs:1056
+#: crates/pdfs-gui/src/hud/mod.rs:1057
 #, rust-format
 msgid "Opening {name}…"
 msgstr "Abriendo {name}…"
 
-#: crates/pdfs-gui/src/hud/mod.rs:1096
+#: crates/pdfs-gui/src/hud/mod.rs:1097
 #, rust-format
 msgid "Could not open: {message}"
 msgstr "No se pudo abrir: {message}"
 
-#: crates/pdfs-gui/src/hud/mod.rs:1100
+#: crates/pdfs-gui/src/hud/mod.rs:1101
 msgid "Couldn't reach Proton Drive"
 msgstr "No se pudo contactar con Proton Drive"
 
@@ -8116,7 +8123,7 @@ msgstr "{count} mes."
 msgid "{count}y"
 msgstr "{count} a"
 
-#: crates/pdfs-gui/src/query.rs:170
+#: crates/pdfs-gui/src/query.rs:180
 #, rust-format
 msgid "cannot reach the Proton Drive daemon: {error}"
 msgstr "no se puede contactar con el demonio de Proton Drive: {error}"
