@@ -1,7 +1,23 @@
 [Desktop Entry]
 Type=Application
-Name=Proton Docs
-Comment=Open Proton Docs documents and sheets in the browser
+Name=Open Proton Docs
+Name[de]=Proton Docs öffnen
+Name[en_GB]=Open Proton Docs
+Name[es]=Abrir Proton Docs
+Name[fr]=Ouvrir Proton Docs
+Name[it]=Apri Proton Docs
+Name[nl]=Proton Docs openen
+Name[pl]=Otwórz Proton Docs
+Name[pt_BR]=Abrir o Proton Docs
+Comment=Opens Proton Docs documents and sheets in the browser (unofficial client)
+Comment[de]=Öffnet Dokumente und Tabellen von Proton Docs im Browser (inoffizieller Client)
+Comment[en_GB]=Opens Proton Docs documents and sheets in the browser (unofficial client)
+Comment[es]=Abre documentos y hojas de cálculo de Proton Docs en el navegador (cliente no oficial)
+Comment[fr]=Ouvre les documents et feuilles de calcul Proton Docs dans le navigateur (client non officiel)
+Comment[it]=Apre documenti e fogli di calcolo di Proton Docs nel browser (client non ufficiale)
+Comment[nl]=Opent documenten en spreadsheets van Proton Docs in de browser (onofficiële client)
+Comment[pl]=Otwiera dokumenty i arkusze Proton Docs w przeglądarce (nieoficjalny klient)
+Comment[pt_BR]=Abre documentos e planilhas do Proton Docs no navegador (cliente não oficial)
 Exec=pdfs open-document %f
 Icon=io.narl.proton-drive-linux
 Terminal=false
