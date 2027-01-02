@@ -1,6 +1,7 @@
 //! Every case, in the order a target runs them.
 
 pub mod cli;
+pub mod computers;
 pub mod contract;
 pub mod faults;
 pub mod moves;
