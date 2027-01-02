@@ -1442,7 +1442,12 @@ fn install_window_actions(ui: &Rc<Ui>, window: &adw::ApplicationWindow) {
             .application_name(name)
             .application_icon("io.narl.proton-drive-linux")
             .version(env!("CARGO_PKG_VERSION"))
-            .developer_name("Nils Pukropp")
+            // Shown right under the app's name.
+            .developer_name(gettext_f(
+                // Translators: {name} is the developer's name.
+                "Unofficial client by {name}",
+                &[("name", "Nils Pukropp")],
+            ))
             .website(website)
             .issue_url(format!("{repo}/issues"))
             .copyright("© 2026 Nils Pukropp (contact@narl.io)")

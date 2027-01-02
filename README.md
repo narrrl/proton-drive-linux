@@ -4,7 +4,7 @@
 
 # Proton Drive for Linux
 
-**Proton Drive on the Linux desktop.** Your files as a folder that downloads on demand, synced
+**An unofficial Proton Drive client for the Linux desktop.** Your files as a folder that downloads on demand, synced
 local folders, Photos, sharing, and a native GTK4 app with tray and search launcher, plus a
 scriptable CLI.
 
