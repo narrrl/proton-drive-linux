@@ -77,6 +77,10 @@ struct Args {
     instance_a: String,
     #[arg(long, default_value = "acc-b")]
     instance_b: String,
+    /// Instance name for a second computer of account A, which syncs the same
+    /// folders as the first.
+    #[arg(long, default_value = "acc-a2")]
+    instance_a2: String,
     /// Run only the reference: no account, no daemon. What CI runs.
     #[arg(long)]
     offline_only: bool,
@@ -95,7 +99,8 @@ struct Args {
     /// One mode pairing of the sync folders instead of all four.
     #[arg(long)]
     quick: bool,
-    /// Leave out the sync folders: no mode pairings, moves or recovery.
+    /// Leave out the sync folders: no mode pairings, moves, recovery or second
+    /// computer.
     #[arg(long)]
     no_sync_folders: bool,
     /// Restart the daemon mid-suite and check that written bytes survive.
@@ -157,6 +162,7 @@ fn all_cases() -> Vec<(&'static str, Vec<Case>)> {
         ("shares", cases::shares::share_cases()),
         ("moves", cases::moves::move_cases()),
         ("recovery", cases::recovery::recovery_cases()),
+        ("computers", cases::computers::computer_cases()),
     ]
 }
 
@@ -482,6 +488,7 @@ fn run_accounts(
             let paths = vec![janitor_a.new_sync_folder()?, janitor_a.new_sync_folder()?];
             run_managed_matrix(&daemon_a, paths, reference, &janitor_a, &my_files)?;
             run_recovery(&daemon_a, &janitor_a)?;
+            run_computers(args, env_a, &daemon_a, &janitor_a, run_dir, journal)?;
         }
         Ok(())
     })();
@@ -781,6 +788,74 @@ fn run_recovery(daemon: &Arc<Daemon>, janitor: &Janitor) -> Result<()> {
     );
     report::report().push(run);
     outcome
+}
+
+/// The cases with a second computer of account A. Its daemon runs only for
+/// them, so that it does not answer for the calls the other cases count.
+fn run_computers(
+    args: &Args,
+    env_file: &Path,
+    first: &Arc<Daemon>,
+    janitor: &Janitor,
+    run_dir: &Path,
+    journal: &mut journal::Watch,
+) -> Result<()> {
+    let pool = cases::computers::computer_cases();
+    let selected = select(cases::computers::computer_cases(), Kind::Live);
+    if selected.is_empty() {
+        return Ok(());
+    }
+    check!(
+        args.instance_a2 != args.instance_a && args.instance_a2 != args.instance_b,
+        "--instance-a2 needs an instance of its own"
+    );
+    let (second, _) = bring_up(args, env_file, &args.instance_a2, run_dir)?;
+    if args.journal_check {
+        journal.add(&second);
+    }
+    let home = janitor::acceptance_home(&args.instance_a2);
+    let outcome = (|| -> Result<()> {
+        // What a run that died left synced there.
+        cases::computers::detach(&second, &home)?;
+        let pair = SyncPair::new(
+            first.clone(),
+            vec![janitor.new_sync_folder()?],
+            options().sync_timeout,
+        );
+        let mut run = Run::new("two computers", Kind::Live, pair.paths[0].clone());
+        announce(
+            &mut run,
+            vec![
+                ("first", first.describe()),
+                ("second", second.describe()),
+                ("cases", describe_cases(Kind::Live, selected.len(), &pool)),
+            ],
+        );
+        let started = Instant::now();
+        pair.create()?;
+        let computers =
+            cases::computers::set_up(&pair, &second, janitor.new_sync_folder()?, &home)?;
+        let mut target = Target::new(
+            "two computers",
+            Kind::Live,
+            Storage::Local,
+            pair.paths[0].clone(),
+        );
+        target.daemon = Some(first.clone());
+        target.extra = Some(Arc::new(computers) as Arc<dyn std::any::Any + Send + Sync>);
+        let limit = options().timeout.max(options().sync_timeout * 8);
+        let outcome = run_cases(&mut run, &selected, &target, limit);
+        fact(
+            "result",
+            &tally(run.counts(), Some(started.elapsed().as_secs_f64())),
+        );
+        report::report().push(run);
+        outcome
+    })();
+    // Before the first computer's cleanup deletes the folders on Drive.
+    let detached = cases::computers::detach(&second, &home);
+    second.stop();
+    outcome.and(detached)
 }
 
 fn finish(

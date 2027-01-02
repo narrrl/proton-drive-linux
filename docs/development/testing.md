@@ -131,7 +131,7 @@ program sees: creation and open flags, positioned and vectored I/O, truncation a
 open-file lifetime, names, `readdir` under concurrent change, metadata, extended attributes,
 holes, refusals of unsupported operations, concurrent I/O, and real application workloads. On top
 of that come the regressions from [BUGS.md](../BUGS.md), moves between locations, recovery, shares
-between two accounts, injected faults, and what each case costs in requests to Drive.
+between two accounts, two computers of one account, injected faults, and what each case costs in requests to Drive.
 
 > [!CAUTION]
 > Every mode except `--offline-only` creates and deletes real files in Proton Drive. Run it on
@@ -153,7 +153,7 @@ suite types them into `pdfs login` and never prints or stores them; the session 
 instance's keyring entry, so the next run does not sign in again. When Proton asks for a CAPTCHA,
 sign in once by hand with `PDFS_INSTANCE=acc-a pdfs login`.
 
-Each account runs on an instance of its own (`acc-a` and `acc-b`, see
+Each account runs on an instance of its own (`acc-a` and `acc-b`, and `acc-a2` for the second computer, see
 [A second account next to your own](#a-second-account-next-to-your-own)) with a `pdfs daemon` the
 suite starts and stops itself, logging to `~/.cache/pdfs-acceptance/logs/run-<id>/`. Your own
 daemon, session, mounts and systemd unit are never touched. The suite refuses a `pdfs` built
@@ -182,7 +182,11 @@ instead, and listed under the target's `accepted` line. The choice is made in th
 7. Registers a third sync folder for the recovery cases: Sync From Scratch must change nothing
    that already matched, and a mirror folder whose local files are all gone must still switch to
    on-demand, with every file intact on Drive (B255).
-8. Removes everything it made, on both accounts, and reports `cleanup`. A run that leaves
+8. Starts a second computer of account A, an instance of its own (`acc-a2`), which joins the first
+   one's backup with `pdfs devices join` and syncs one of its folders. New files, edits, renames and
+   deletions have to reach the other computer by themselves, both ways. Edits of one file on both are
+   both kept, and a folder added later is offered to the other computer, not synced by itself.
+9. Removes everything it made, on both accounts, and reports `cleanup`. A run that leaves
    anything behind fails.
 
 Cleanup finds remote folders by uid, never by name. It removes each sync folder with
@@ -337,7 +341,7 @@ limit.
 | `--budget SECONDS` | Lists cases that pass but take longer (`PDFS_ACCEPTANCE_BUDGET`) |
 | `--journal-check` | Fails the run if a daemon logged an error or a panic during it, or the warnings "queued write conflicts; keeping a conflict copy", "a fuse worker has held the same job for a long time" and "re-interned an authority missing from the local tree". A conflict a case makes on purpose (its file is named `intended-conflict-…`) and a `Failed to send FUSE reply: No such file or directory` during a stop do not count |
 | `--durability` | Restarts A's daemon mid-suite and checks the bytes written before it |
-| `--no-sync-folders` | My files and shares only: no mode pairings, moves or recovery |
+| `--no-sync-folders` | My files and shares only: no mode pairings, moves, recovery or second computer |
 | `--allow-nonempty` | Run on an account that holds more than the suite's folders |
 | `--fail-fast` | Stops at the first failure |
 | `--list` | Prints every case and where it runs |
