@@ -87,7 +87,7 @@ use sync::*;
 #[command(
     name = "pdfs",
     version,
-    about = "Proton Drive for Linux (Files On-Demand)"
+    about = "Proton Drive for Linux: an unofficial client with files on demand"
 )]
 struct Cli {
     /// Emit machine-readable JSON instead of formatted text.
